@@ -25,14 +25,14 @@ function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: Thr
   const people = meta.people.filter((p) => p.status === 'active');
   const content = (
     <div className="msg-assign">
-      <Typography.Text type="secondary">Person</Typography.Text>
-      <Select autoFocus showSearch={{ optionFilterProp: 'label' }} allowClear placeholder="Nobody" className="ss-full" value={t.assignee_id ?? undefined} aria-label="Assign to user"
+      <Typography.Text type="secondary">Assignee</Typography.Text>
+      <Select autoFocus showSearch={{ optionFilterProp: 'label' }} allowClear placeholder="Unassigned" className="ss-full" value={t.assignee_id ?? undefined} aria-label="Assign to user"
         options={[{ value: meta.user.id, label: `${meta.user.name} (me)` }, ...people.filter((p) => p.id !== meta.user.id).map((p) => ({ value: p.id, label: p.name }))]}
-        onChange={(v) => { onOpenChange(false); void onPatch({ assigneeId: v ?? null }, v ? 'Assigned' : 'Assignee removed'); }} />
+        onChange={(v) => { onOpenChange(false); void onPatch({ assigneeId: v ?? null }, v ? 'Assigned' : 'Unassigned'); }} />
       <Typography.Text type="secondary">Team inbox</Typography.Text>
       <Select allowClear placeholder="None" className="ss-full" value={t.queue_id ?? undefined} aria-label="Move to a team inbox" options={boot.queues.filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }))}
         onChange={(v) => { onOpenChange(false); void onPatch({ queueId: v ?? null }, 'Moved'); }} />
-      <Typography.Text type="secondary" className="msg-assign-note">If the person is away, it goes to their cover person or back to the team inbox.</Typography.Text>
+      <Typography.Text type="secondary" className="msg-assign-note">If the assignee is away, the conversation goes to their cover.</Typography.Text>
     </div>
   );
   return (
@@ -68,18 +68,18 @@ function MessageItem({ m, mine, participants, onAction, canEdit }: { m: Message;
         {m.direction === 'out' && outsideChannel && m.outside_body && m.body && m.outside_body !== m.body && !m.outside_body.includes(m.body) ? <div className="msg-inner-note">Written by staff (not sent): “{m.body}”</div> : null}
         <div className="msg-foot">
           {m.direction === 'out' && status && m.channel !== 'note' ? <Tag color={status.color} variant="filled">{status.label}{m.status === 'scheduled' && m.scheduled_at ? ` until ${dayjs(m.scheduled_at).format('ddd h:mm A')}` : ''}</Tag> : null}
-          {simulated ? <Tooltip title="Texting or email is not connected yet. Nothing left this computer."><Tag color="warning" variant="filled">Simulated</Tag></Tooltip> : null}
+          {simulated ? <Tooltip title="Not connected. Nothing was sent."><Tag color="warning" variant="filled">Simulated</Tag></Tooltip> : null}
           {m.urgent_reason ? <Tooltip title={`Reason: ${m.urgent_reason}`}><Tag color="orange" variant="filled">Urgent, sent in quiet hours</Tag></Tooltip> : null}
-          {m.meta?.shared_phone === true ? <Tooltip title="Other people have this phone number on their record too."><Tag variant="filled">Shared phone</Tag></Tooltip> : null}
+          {m.meta?.shared_phone === true ? <Tooltip title="This number is also on other records"><Tag variant="filled">Shared phone</Tag></Tooltip> : null}
           {m.meta?.keyword === 'confirm' ? <Tag color="green" variant="filled">Replied 1 (confirm)</Tag> : m.meta?.keyword === 'change' ? <Tag color="gold" variant="filled">Replied 2 (change)</Tag> : null}
           {read ? <span className="msg-read"><CheckOutlined /> Read {dayjs(read).format('MMM D, h:mm A')}</span> : null}
-          {canEdit && m.status === 'scheduled' ? <Button size="small" type="link" onClick={() => onAction('cancel', m)}>Cancel</Button> : null}
-          {canEdit && m.status === 'failed' ? <Button size="small" type="link" icon={<ReloadOutlined />} onClick={() => onAction('retry', m)}>Try again</Button> : null}
-          {canEdit && m.channel !== 'note' && m.direction === 'in' ? <Button size="small" type="link" className="msg-hover-action" onClick={() => onAction('task', m)}>Make a task</Button> : null}
+          {canEdit && m.status === 'scheduled' ? <Button size="small" type="link" onClick={() => onAction('cancel', m)}>Cancel send</Button> : null}
+          {canEdit && m.status === 'failed' ? <Button size="small" type="link" icon={<ReloadOutlined />} onClick={() => onAction('retry', m)}>Retry</Button> : null}
+          {canEdit && m.channel !== 'note' && m.direction === 'in' ? <Button size="small" type="link" className="msg-hover-action" onClick={() => onAction('task', m)}>Create task</Button> : null}
         </div>
         {m.reasons?.length > 0 && m.status !== 'sent' && m.status !== 'delivered' ? (
           <div className={m.status === 'scheduled' ? 'msg-why msg-why-hold' : 'msg-why'} role="note">
-            <strong>{m.status === 'scheduled' ? 'Why it is waiting' : m.status === 'failed' ? 'Why it was not delivered' : 'Why it was not sent'}</strong>
+            <strong>{m.status === 'scheduled' ? 'Held' : m.status === 'failed' ? 'Not delivered' : 'Not sent'}</strong>
             <ul className="msg-reasons">{m.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
           </div>
         ) : null}
@@ -142,14 +142,14 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   }, [detail?.messages]);
 
   if (isLoading) return <div className="msg-conversation"><Skeleton active paragraph={{ rows: 8 }} className="msg-pad" /></div>;
-  if (error || !detail) return <div className="msg-conversation"><Result status="warning" title="This conversation could not be opened" subTitle={errorText(error, 'It may have been removed, or your role may not include it.')} extra={onBack ? <Button onClick={onBack}>Back to the list</Button> : undefined} /></div>;
+  if (error || !detail) return <div className="msg-conversation"><Result status="warning" title="Could not open the conversation" subTitle={errorText(error, 'It may have been removed, or you may not have access.')} extra={onBack ? <Button onClick={onBack}>Back</Button> : undefined} /></div>;
 
   const t = detail.thread;
   const replying = others.filter((o) => o.state === 'replying');
   const viewing = others.filter((o) => o.state === 'viewing');
   const onAction = async (action: 'task' | 'cancel' | 'retry', m: Message) => {
     if (action === 'task') { setTaskMessage(m.id); setDialog('task'); return; }
-    try { await api(`/api/messaging/messages/${m.id}/${action}`, { json: {} }); message.success(action === 'cancel' ? 'Message cancelled' : 'Trying again'); await changed(); }
+    try { await api(`/api/messaging/messages/${m.id}/${action}`, { json: {} }); message.success(action === 'cancel' ? 'Message cancelled' : 'Retrying'); await changed(); }
     catch (e) { message.error(errorText(e)); }
   };
   const simulate = async () => {
@@ -162,9 +162,9 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting on member' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
       { key: 'tags', label: 'Tags' }, { key: 'unread', label: 'Mark as unread' }, { type: 'divider' as const },
-      { key: 'link', label: 'Link to a record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge another conversation into this one' }, { key: 'task', label: 'Make a task' },
-      { key: 'sensitive', label: t.sensitive ? 'Remove the sensitive mark' : 'Mark as sensitive' },
-      ...(boot.devTools ? [{ type: 'divider' as const }, { key: 'simulate', label: 'Simulate a reply (testing only)' }] : []),
+      { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'task', label: 'Create task' },
+      { key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' },
+      ...(boot.devTools ? [{ type: 'divider' as const }, { key: 'simulate', label: 'Simulate reply' }] : []),
     ] : []),
   ];
   const onMore = (key: string) => {
@@ -172,7 +172,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     else if (key === 'task') { setTaskMessage(null); setDialog('task'); }
     else if (key === 'tags') { setTagDraft(t.tags ?? []); setDialog('tags'); }
     else if (key === 'pending') void patch({ status: t.status === 'pending' ? 'open' : 'pending' });
-    else if (key === 'sensitive') modal.confirm({ title: t.sensitive ? 'Remove the sensitive mark?' : 'Mark this conversation as sensitive?', content: t.sensitive ? 'Previews will show in lists again and texts may carry operational wording.' : 'Previews are hidden in lists. Texts and email can only say “Please call us”.', okText: 'Yes', onOk: () => patch({ sensitive: !t.sensitive }) });
+    else if (key === 'sensitive') modal.confirm({ title: t.sensitive ? 'Clear sensitive mark?' : 'Mark this conversation as sensitive?', content: t.sensitive ? 'Previews will show in lists again and texts may carry operational wording.' : 'Previews are hidden in lists. Texts and email can only say “Please call us”.', okText: t.sensitive ? 'Clear mark' : 'Mark as sensitive', onOk: () => patch({ sensitive: !t.sensitive }) });
     else if (key === 'unread') void api(`/api/messaging/threads/${id}/read`, { json: { read: false } }).then(() => { message.success('Marked as unread'); void refresh(); });
     else if (key.startsWith('priority:')) void patch({ priority: key.slice(9) });
   };
@@ -180,12 +180,12 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   return (
     <section className={`msg-conversation ${embedded ? 'msg-conversation-embedded' : ''}`} aria-label={`Conversation: ${t.subject}`}>
       <header className="msg-conv-head">
-        {onBack && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label="Back to the list" className="msg-back" />}
+        {onBack && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label="Back" className="msg-back" />}
         <div className="msg-conv-title">
           <Typography.Title level={5} className="msg-conv-subject" editable={canEdit ? { onChange: (v) => { if (v.trim() && v !== t.subject) void patch({ subject: v }); }, tooltip: 'Rename' } : false}>{t.subject}</Typography.Title>
           <div className="msg-conv-sub">
-            {detail.person ? <Link to={recordPath(detail.person.object, detail.person.id)}>{detail.person.name}</Link> : <span>{t.external_address ? (t.external_address.includes('@') ? t.external_address : formatPhone(t.external_address)) : 'Nobody yet'}</span>}
-            {detail.person?.kind === 'helper' && detail.person.memberName ? <span> · helper for {detail.person.memberId ? <Link to={recordPath('member', detail.person.memberId)}>{detail.person.memberName}</Link> : detail.person.memberName}</span> : null}
+            {detail.person ? <Link to={recordPath(detail.person.object, detail.person.id)}>{detail.person.name}</Link> : <span>{t.external_address ? (t.external_address.includes('@') ? t.external_address : formatPhone(t.external_address)) : 'No contact'}</span>}
+            {detail.person?.kind === 'helper' && detail.person.memberName ? <span> · Helper for {detail.person.memberId ? <Link to={recordPath('member', detail.person.memberId)}>{detail.person.memberName}</Link> : detail.person.memberName}</span> : null}
             <Tag color={t.status === 'open' ? 'blue' : t.status === 'pending' ? 'gold' : 'default'} variant="filled">{STATUS_LABELS[t.status]}</Tag>
             {t.priority === 'urgent' || t.priority === 'high' ? <Tag color={t.priority === 'urgent' ? 'red' : 'orange'} variant="filled">{t.priority === 'urgent' ? 'Urgent' : 'High'}</Tag> : null}
             {t.sensitive ? <Tag color="red" variant="filled">Sensitive</Tag> : null}
@@ -196,20 +196,20 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         </div>
         <Space size={6} className="msg-conv-actions" wrap>
           {canEdit && <AssignMenu detail={detail} boot={boot} onPatch={patch} open={assignOpen} onOpenChange={setAssignOpen} />}
-          {canEdit && (t.snoozed ? <Button onClick={() => void patch({ snoozedUntil: null }, 'Snooze ended')}>End snooze</Button> : <Tooltip title="Snooze (s)"><Button icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')} aria-label="Snooze" /></Tooltip>)}
+          {canEdit && (t.snoozed ? <Button onClick={() => void patch({ snoozedUntil: null }, 'Snooze cleared')}>End snooze</Button> : <Tooltip title="Snooze (s)"><Button icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')} aria-label="Snooze" /></Tooltip>)}
           {canEdit && <Button type={t.status === 'closed' ? 'default' : 'primary'} ghost={t.status !== 'closed'} icon={<CheckOutlined />} onClick={() => void patch({ status: t.status === 'closed' ? 'open' : 'closed' }, t.status === 'closed' ? 'Reopened' : 'Closed')}>{t.status === 'closed' ? 'Reopen' : 'Close'}</Button>}
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => onMore(key) }}><Button icon={<EllipsisOutlined />} aria-label="More actions" /></Dropdown>
         </Space>
       </header>
       {detail.person?.safetyHold && <Alert type="error" banner showIcon icon={<WarningOutlined />} title="Safety hold. Do not contact helpers. Texts and email may only say “Please call us”." />}
-      {!detail.person && t.external_address && <Alert type="warning" banner showIcon title="This phone number or email is not linked to a record." description="Find out who it is, then link the conversation to their record. Replies by text or email stay off until then." action={canEdit ? <Button size="small" onClick={() => setDialog('link')}>Link to a record</Button> : undefined} />}
+      {!detail.person && t.external_address && <Alert type="warning" banner showIcon title="Not linked to a record" description="Replies by text or email are off until you link a record." action={canEdit ? <Button size="small" onClick={() => setDialog('link')}>Link record</Button> : undefined} />}
       {(replying.length > 0 || viewing.length > 0) && (
         <div className={`msg-collision ${replying.length ? 'msg-collision-replying' : ''}`} role="status">
-          <ExclamationCircleOutlined /> {replying.length ? `${replying.map((o) => o.user_name ?? 'Someone').join(', ')} ${replying.length === 1 ? 'is' : 'are'} writing a reply. Check with them before you send.` : `${viewing.map((o) => o.user_name ?? 'Someone').join(', ')} ${viewing.length === 1 ? 'is' : 'are'} also looking at this.`}
+          <ExclamationCircleOutlined /> {replying.length ? `${replying.map((o) => o.user_name ?? 'Someone').join(', ')} ${replying.length === 1 ? 'is' : 'are'} writing a reply` : `${viewing.map((o) => o.user_name ?? 'Someone').join(', ')} ${viewing.length === 1 ? 'is' : 'are'} also viewing`}
         </div>
       )}
       <div className="msg-scroll" ref={scroller} tabIndex={0} aria-label="Messages">
-        {detail.messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet. Write the first one below." /> : (
+        {detail.messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
           <ol className="msg-list">
             {grouped.map((g) => (
               <li key={g.day} className="msg-day"><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div>
@@ -227,13 +227,13 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       <TaskDialog open={dialog === 'task'} onClose={() => setDialog(null)} thread={t} messageId={taskMessage} onDone={() => void changed()} />
       <DetailsDrawer open={dialog === 'details'} onClose={() => setDialog(null)} detail={detail} boot={boot} onChanged={() => void changed()} onPatch={patch} />
       <Modal title="Tags" open={dialog === 'tags'} onCancel={() => setDialog(null)} okText="Save" onOk={() => { setDialog(null); void patch({ tags: tagDraft }, 'Tags saved'); }} destroyOnHidden>
-        <Select mode="tags" className="ss-full" value={tagDraft} onChange={setTagDraft} placeholder="Type a tag and press Enter" options={boot.tags.map((x) => ({ value: x, label: x }))} aria-label="Tags" autoFocus />
+        <Select mode="tags" className="ss-full" value={tagDraft} onChange={setTagDraft} placeholder="Add tags" options={boot.tags.map((x) => ({ value: x, label: x }))} aria-label="Tags" autoFocus />
       </Modal>
       <Modal title="Simulate a reply" open={dialog === 'simulate'} onCancel={() => setDialog(null)} okText="Add reply" okButtonProps={{ disabled: !simText.trim() }} onOk={() => void simulate()} destroyOnHidden>
-        <Alert type="info" showIcon className="ss-gap-bottom" title="For testing only. Adds a fictional reply as if the person had written back. Try STOP, START or HELP as a text." />
+        <Alert type="info" showIcon className="ss-gap-bottom" title="Test only. Adds a fictional reply. Try STOP, START, or HELP." />
         <Space orientation="vertical" className="ss-full">
           <Select value={simChannel} onChange={setSimChannel} className="ss-full" aria-label="Channel" options={[{ value: 'sms', label: 'Text message' }, { value: 'email', label: 'Email' }, { value: 'secure', label: 'Secure message' }]} />
-          <Input.TextArea value={simText} onChange={(e) => setSimText(e.target.value)} autoSize={{ minRows: 3 }} placeholder="Inbound message text" aria-label="Reply text" />
+          <Input.TextArea value={simText} onChange={(e) => setSimText(e.target.value)} autoSize={{ minRows: 3 }} placeholder="Reply text" aria-label="Reply text" />
         </Space>
       </Modal>
     </section>

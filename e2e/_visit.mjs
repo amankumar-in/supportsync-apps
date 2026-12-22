@@ -71,13 +71,13 @@ if (await m.getByLabel('Blur background').count()) {
   console.log('blur: on =', await m.getByLabel('Blur background').isChecked(), '| failure shown =', await m.getByText('background blur is not working').count());
 } else console.log('blur: the control is not offered on this screen');
 await m.screenshot({ path: 'shots/_visit_precall_m.png', fullPage: true });
-await m.getByRole('button', { name: 'Join the visit' }).click();
+await m.getByRole('button', { name: 'Join visit' }).click();
 await m.getByText('You are in the waiting room').waitFor({ timeout: 15000 });
 await m.screenshot({ path: 'shots/_visit_waiting.png' });
 
 // Staff see the arrival before starting, then start and let the member in.
 await s.getByText(/Zed R\. is in the waiting room/).waitFor({ timeout: 15000 });
-await s.getByRole('button', { name: 'Start the visit' }).click();
+await s.getByRole('button', { name: 'Start visit' }).click();
 await s.locator('.vv-room').waitFor({ timeout: 15000 });
 await s.getByRole('button', { name: 'People' }).click();
 await s.getByRole('button', { name: 'Message' }).click(); await s.getByRole('menuitem', { name: /running about 5 minutes late/ }).click();
@@ -99,7 +99,7 @@ await m.getByRole('button', { name: 'Mute', exact: true }).click();
 await s.locator('.vv-tile:not(.vv-self) [aria-label="Muted"]').waitFor({ timeout: 8000 }); console.log('member mute shown to staff: true');
 await s.screenshot({ path: 'shots/_visit_room_staff.png' }); await m.screenshot({ path: 'shots/_visit_room_member.png' });
 // Recording for the note: the host asks, the member is asked and agrees, it records, the host stops it and it is saved.
-await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Record for the note' }).click();
+await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Start recording' }).click();
 await m.getByText(/wants to record the sound of this visit/).waitFor({ timeout: 8000 });
 await m.getByRole('button', { name: 'Agree' }).click();
 await s.getByText('Recording', { exact: true }).first().waitFor({ timeout: 8000 }); await m.getByText('Recording', { exact: true }).first().waitFor({ timeout: 8000 });
@@ -114,7 +114,7 @@ console.log('transcript:', (await recPanel.locator('.vv-transcript').innerText()
 // Whiteboard: the host opens it and draws; the member sees the line, cannot draw until the host allows it, then can.
 const ink = (p) => p.evaluate(() => { const c = document.querySelector('.vv-board-canvas'); if (!c) return -1; const g = c.getContext('2d'); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) n++; return n; });
 const drawOn = async (p, y) => { const box = await p.locator('.vv-board-canvas').boundingBox(); await p.mouse.move(box.x + box.width * 0.2, box.y + box.height * y); await p.mouse.down(); await p.mouse.move(box.x + box.width * 0.7, box.y + box.height * (y + 0.1), { steps: 14 }); await p.mouse.up(); await p.waitForTimeout(700); };
-await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Open a whiteboard' }).click();
+await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Open whiteboard' }).click();
 await m.locator('.vv-board-canvas').waitFor({ timeout: 8000 }); await s.locator('.vv-board-canvas').waitFor();
 await drawOn(s, 0.3);
 const afterHost = [await ink(s), await ink(m)];
@@ -123,16 +123,16 @@ await s.getByLabel('Everyone can draw').click(); await m.waitForTimeout(600); aw
 const afterMember = [await ink(s), await ink(m)];
 console.log('whiteboard: host line seen by both:', afterHost[0] > 0 && afterHost[1] > 0, '| member blocked until allowed:', blocked, '| member line seen by host:', afterMember[0] > afterHost[0]);
 await s.screenshot({ path: 'shots/_visit_board_staff.png' }); await m.screenshot({ path: 'shots/_visit_board_member.png' });
-await s.getByRole('button', { name: 'Close the whiteboard' }).click(); await m.locator('.vv-board-canvas').waitFor({ state: 'detached', timeout: 8000 }); console.log('whiteboard closed for both: true');
+await s.getByRole('button', { name: 'Close whiteboard' }).click(); await m.locator('.vv-board-canvas').waitFor({ state: 'detached', timeout: 8000 }); console.log('whiteboard closed for both: true');
 // Breakout rooms: the member goes to Room 1 alone; neither side sees the other; the member asks for the host; the host goes; everyone comes back.
 const others = (p) => p.locator('.vv-tile:not(.vv-self)').count();
 await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Breakout rooms' }).click();
 await s.getByLabel('Room for Zed R.').click({ force: true }); await s.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'Room 1' }).click();
-await s.getByRole('button', { name: 'Open the rooms' }).click();
+await s.getByRole('button', { name: 'Open rooms' }).click();
 await m.getByText(/You are in Room 1/).waitFor({ timeout: 8000 }); await s.waitForTimeout(1200);
 console.log('breakout: apart, staff sees', await others(s), 'others and member sees', await others(m));
 await m.getByRole('button', { name: 'Ask the host to come' }).click(); await s.getByText(/Zed R\. in Room 1 is asking you to come/).waitFor({ timeout: 8000 }); console.log('breakout: the request reached the host: true');
-await s.locator('.vv-breakout-room', { hasText: 'Room 1' }).getByRole('button', { name: 'Go to this room' }).click();
+await s.locator('.vv-breakout-room', { hasText: 'Room 1' }).getByRole('button', { name: 'Join room' }).click();
 console.log('breakout: host joined the room, pictures both ways:', (await Promise.all([playing(s), playing(m)])).join(' '));
 await s.getByPlaceholder('Say something to every room').fill('Two more minutes.'); await s.getByRole('button', { name: 'Send' }).last().click(); await m.getByText(/Two more minutes/).waitFor({ timeout: 8000 }); console.log('breakout: the message to every room arrived: true');
 await s.screenshot({ path: 'shots/_visit_breakout_staff.png' }); await m.screenshot({ path: 'shots/_visit_breakout_member.png' });
@@ -148,7 +148,7 @@ await s.getByRole('button', { name: 'Member and safety' }).click(); await s.getB
 await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Visit log' }).click(); await s.locator('.vv-log').waitFor(); await s.screenshot({ path: 'shots/_visit_log_panel.png' });
 // A dropped connection: the member reloads and comes back without the waiting room.
 await m.reload(); await m.getByRole('button', { name: 'Turn on camera and microphone' }).click(); await m.getByText('Your camera works.').waitFor({ timeout: 15000 });
-await m.getByRole('button', { name: 'Join the visit' }).click(); await m.locator('.vv-room').waitFor({ timeout: 15000 });
+await m.getByRole('button', { name: 'Join visit' }).click(); await m.locator('.vv-room').waitFor({ timeout: 15000 });
 console.log('member came back without the waiting room: true | picture again:', await playing(s));
 // End for everyone, then the outcome.
 await s.getByRole('button', { name: 'Leave or end' }).click(); await s.getByRole('button', { name: 'End for everyone' }).click();

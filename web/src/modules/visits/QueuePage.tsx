@@ -36,7 +36,7 @@ export function VisitQueuePage() {
   const open = async (v: QueueVisit) => {
     setOpening(v.eventRef);
     try { navigate(`/visits/${v.visitId ?? (await openVisitFor(v.eventRef)).id}`); }
-    catch (e) { void message.error(e instanceof ApiError ? e.message : 'The visit could not be opened.'); }
+    catch (e) { void message.error(e instanceof ApiError ? e.message : 'Could not open the visit.'); }
     finally { setOpening(null); }
   };
   return (
@@ -44,26 +44,25 @@ export function VisitQueuePage() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">Video visits</Typography.Title>
-          <Typography.Text type="secondary">Today’s video appointments and who is in the waiting room. This list updates by itself.</Typography.Text>
         </div>
         <Space wrap>
-          <Segmented value={scope} onChange={(v) => setScope(v as 'mine' | 'all')} options={[{ value: 'mine', label: 'Mine' }, { value: 'all', label: 'Everyone I can see' }]} aria-label="Whose visits" />
+          <Segmented value={scope} onChange={(v) => setScope(v as 'mine' | 'all')} options={[{ value: 'mine', label: 'Mine' }, { value: 'all', label: 'All' }]} aria-label="Visit scope" />
           <Button onClick={() => navigate('/visits/history')}>Session history</Button>
           <Button onClick={() => navigate('/calendar')}>Calendar</Button>
         </Space>
       </header>
-      {q.error && <Alert type="error" showIcon title="The list could not be loaded" description={q.error instanceof ApiError ? q.error.message : undefined} className="vv-gap" />}
+      {q.error && <Alert type="error" showIcon title="Could not load video visits" description={q.error instanceof ApiError ? q.error.message : undefined} className="vv-gap" />}
       {q.isPending ? <Skeleton active /> : (
         <Table<QueueVisit>
           rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 760 }}
-          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={scope === 'mine' ? 'You have no video visits today. To make one, add an appointment and choose “Video visit” for where it happens.' : 'There are no video visits today.'} /> }}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={scope === 'mine' ? 'No video visits today' : 'No video visits today'} /> }}
           rowClassName={(v) => (v.waiting.length ? 'vv-row-waiting' : '')}
           columns={[
             { title: 'Time', key: 'time', width: 150, render: (_, v) => <span className="ss-num">{formatClock(v.start)} – {formatClock(v.end)}</span> },
             { title: 'Member', key: 'member', render: (_, v) => v.memberName ?? <Typography.Text type="secondary">{v.title}</Typography.Text> },
-            { title: 'Waiting room', key: 'waiting', render: (_, v) => (v.waiting.length ? <Space size={4} wrap>{v.waiting.map((w) => <Tag key={w.id} color="gold">{w.name} · {since(w.since, now)}</Tag>)}</Space> : <Typography.Text type="secondary">Nobody</Typography.Text>) },
-            { title: 'Status', key: 'status', width: 170, render: (_, v) => (v.outcome ? <Tag>{v.outcome}</Tag> : v.status === 'ended' ? <Tag color="orange">Ended, outcome needed</Tag> : v.status === 'open' ? <Tag color="green">In progress · {v.inVisit} in the visit</Tag> : v.window === 'early' ? <Tag>Link not open yet</Tag> : <Tag color="blue">Not started</Tag>) },
-            { title: '', key: 'go', width: 150, align: 'right', render: (_, v) => <Button type={v.waiting.length || v.status === 'open' ? 'primary' : 'default'} icon={<VideoCameraOutlined />} loading={opening === v.eventRef} onClick={() => void open(v)}>{v.status === 'ended' ? 'Open' : v.status === 'open' ? 'Join' : 'Start'}</Button> },
+            { title: 'Waiting room', key: 'waiting', render: (_, v) => (v.waiting.length ? <Space size={4} wrap>{v.waiting.map((w) => <Tag key={w.id} color="gold">{w.name} · {since(w.since, now)}</Tag>)}</Space> : <Typography.Text type="secondary">None</Typography.Text>) },
+            { title: 'Status', key: 'status', width: 170, render: (_, v) => (v.outcome ? <Tag>{v.outcome}</Tag> : v.status === 'ended' ? <Tag color="orange">Outcome needed</Tag> : v.status === 'open' ? <Tag color="green">In progress · {v.inVisit} joined</Tag> : v.window === 'early' ? <Tag>Not open</Tag> : <Tag color="blue">Not started</Tag>) },
+            { title: '', key: 'go', width: 170, align: 'right', render: (_, v) => <Button type={v.waiting.length || v.status === 'open' ? 'primary' : 'default'} icon={<VideoCameraOutlined />} loading={opening === v.eventRef} onClick={() => void open(v)}>{v.status === 'ended' ? 'Open visit' : v.status === 'open' ? 'Join visit' : 'Start visit'}</Button> },
           ]}
         />
       )}

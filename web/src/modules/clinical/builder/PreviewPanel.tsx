@@ -53,13 +53,13 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
         </div>
         <div className={`clb-device clb-device-${width}`}>
           <div className="clb-device-screen">
-            {fieldCount === 0 ? <Typography.Text type="secondary">Add a question to see the form here.</Typography.Text> : (
+            {fieldCount === 0 ? <Typography.Text type="secondary">No questions</Typography.Text> : (
               <>
                 <Typography.Title level={4} className="clb-device-title">{tr(def.title, lang)}</Typography.Title>
                 {def.instructions && <Typography.Paragraph type="secondary">{tr(def.instructions, lang)}</Typography.Paragraph>}
-                {paged && reachable.length > 1 && <Progress percent={Math.round(((Math.min(pageIndex, reachable.length - 1) + 1) / reachable.length) * 100)} showInfo={false} size="small" aria-label="Progress through the pages" />}
+                {paged && reachable.length > 1 && <Progress percent={Math.round(((Math.min(pageIndex, reachable.length - 1) + 1) / reachable.length) * 100)} showInfo={false} size="small" aria-label="Page progress" />}
                 {evaluation?.stop
-                  ? <Alert type="error" showIcon title="The form stopped here" description={evaluation.stop.message} />
+                  ? <Alert type="error" showIcon title="Form stopped" description={evaluation.stop.message} />
                   : <FormRenderer def={def} answers={answers} onChange={change} evaluation={evaluation} lang={lang} showErrors={showErrors} pageKey={paged ? page?.key : undefined} touch={width !== 'desktop'} idPrefix="clbprev" staffNotes />}
                 {paged && reachable.length > 1 && !evaluation?.stop && (
                   <div className="clb-device-nav">
@@ -74,7 +74,7 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
         </div>
       </div>
       <aside className="clb-preview-side" aria-label="Test results">
-        <Card size="small" className="cl-card" title="Test results" extra={<Tag color={evaluation?.complete ? 'green' : 'default'} variant="outlined">{evaluation?.complete ? 'Ready to finish' : 'Not finished'}</Tag>}>
+        <Card size="small" className="cl-card" title="Test results" extra={<Tag color={evaluation?.complete ? 'green' : 'default'} variant="outlined">{evaluation?.complete ? 'Complete' : 'Incomplete'}</Tag>}>
           <div className="cl-stack-sm">
             <div><Typography.Text type="secondary">Answered</Typography.Text><Progress percent={evaluation?.progress.percent ?? 0} size="small" format={() => `${evaluation?.progress.answered ?? 0} of ${evaluation?.progress.total ?? 0}`} /></div>
             {Object.keys(evaluation?.scores ?? {}).length > 0 && (
@@ -83,51 +83,49 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
                 {Object.values(evaluation!.scores).map((score) => <div key={score.key}><Typography.Text type="secondary" className="cl-small">{score.label || score.key}</Typography.Text><ScoreDisplay evaluation={evaluation} scoreKey={score.key} lang={lang} /></div>)}
               </div>
             )}
-            {evaluation?.stop && <Alert type="error" showIcon title={`Stopped early (${evaluation.stop.outcome})`} description={evaluation.stop.task ? `A task would be created: ${text(evaluation.stop.task.subject)}` : 'No score is given.'} />}
+            {evaluation?.stop && <Alert type="error" showIcon title={`Stopped early (${evaluation.stop.outcome})`} description={evaluation.stop.task ? `Task: ${text(evaluation.stop.task.subject)}` : 'No score'} />}
             <div className="cl-stack-sm">
-              <Typography.Text strong>Alerts raised</Typography.Text>
-              {(evaluation?.alerts ?? []).length === 0 && <Typography.Text type="secondary">None with these answers.</Typography.Text>}
+              <Typography.Text strong>Alerts</Typography.Text>
+              {(evaluation?.alerts ?? []).length === 0 && <Typography.Text type="secondary">No alerts</Typography.Text>}
               {(evaluation?.alerts ?? []).map((alert) => (
                 <div key={alert.key} className={`clb-test-alert cl-sev-${alert.severity}`}>
-                  <SeverityTag severity={alert.severity} /> {alert.message || <em>No wording yet</em>}
+                  <SeverityTag severity={alert.severity} /> {alert.message || <em>No message</em>}
                   {alert.task && <div className="cl-small cl-muted">Task: {text(alert.task.subject)} ({alert.task.priority ?? 'normal'} priority)</div>}
-                  {alert.notifySupervisor && <div className="cl-small cl-muted">The supervisor is told.</div>}
+                  {alert.notifySupervisor && <div className="cl-small cl-muted">Notifies supervisor</div>}
                   {alert.flag && <div className="cl-small cl-muted">Chart flag: {alert.flag}</div>}
                 </div>
               ))}
             </div>
             <div className="cl-stack-sm">
-              <div className="cl-row-between"><Typography.Text strong>Still needed ({errors.length})</Typography.Text><Button size="small" onClick={() => setShowErrors(true)}>Show on the form</Button></div>
-              {errors.length === 0 ? <Typography.Text type="secondary">Nothing is missing.</Typography.Text> : (
+              <div className="cl-row-between"><Typography.Text strong>Missing ({errors.length})</Typography.Text><Button size="small" onClick={() => setShowErrors(true)}>Show errors</Button></div>
+              {errors.length === 0 ? <Typography.Text type="secondary">Nothing missing</Typography.Text> : (
                 <ul className="clb-test-errors">
                   {errors.slice(0, 12).map((e, i) => <li key={`${e.field}-${i}`}><Button type="link" className="clb-link" onClick={() => { const p = reachable.findIndex((pg) => pg.sections.some((s) => s.fields.some((f) => f.key === e.field))); if (p >= 0) setPageIndex(p); setShowErrors(true); window.setTimeout(() => focusFormField('clbprev', e.field), 80); }}>{e.message}</Button></li>)}
-                  {errors.length > 12 && <li className="cl-muted">and {errors.length - 12} more</li>}
+                  {errors.length > 12 && <li className="cl-muted">{errors.length - 12} more</li>}
                 </ul>
               )}
               {(evaluation?.warnings ?? []).map((w, i) => <Alert key={i} type="warning" showIcon title={w.message} />)}
             </div>
           </div>
         </Card>
-        <Card size="small" className="cl-card" title="Test with facts about a member">
+        <Card size="small" className="cl-card" title="Test member facts">
           <div className="cl-stack-sm">
-            <Typography.Text type="secondary" className="cl-small">Rules can depend on the member’s age or sex. Set them here to try each path.</Typography.Text>
             <div className="clb-grid2">
               <label className="clb-row"><span className="clb-row-label">Age</span><InputNumber className="clb-points" min={0} max={120} value={age} onChange={(v) => { setAge(v); setServer(null); }} /></label>
               <label className="clb-row"><span className="clb-row-label">Sex at birth</span><Select allowClear placeholder="Not recorded" value={sex} onChange={(v) => { setSex(v); setServer(null); }} options={[{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }]} /></label>
             </div>
             {canUseServer && (
               <>
-                <Typography.Text type="secondary" className="cl-small">Or check on the server with a real member’s facts. This uses the last saved working copy and saves nothing.</Typography.Text>
-                <LookupInput object="member" value={memberId ?? undefined} onChange={(v) => { setMemberId(v); setServer(null); }} placeholder="Member (optional)" />
-                <Button loading={checking} onClick={() => void askServer()}>Check on the server</Button>
-                {server && <Tag color="blue" variant="outlined">Showing the server’s result</Tag>}
+                <LookupInput object="member" value={memberId ?? undefined} onChange={(v) => { setMemberId(v); setServer(null); }} placeholder="Member" />
+                <Button loading={checking} onClick={() => void askServer()}>Run server check</Button>
+                {server && <Tag color="blue" variant="outlined">Server result</Tag>}
               </>
             )}
           </div>
         </Card>
         {reachable.length > 1 && (
-          <Card size="small" className="cl-card" title="Pages reached">
-            <Steps orientation="vertical" size="small" current={Math.min(pageIndex, reachable.length - 1)} onChange={setPageIndex} items={def.pages.map((p, i) => { const state = evaluation?.pages.find((x) => x.key === p.key); return { title: text(p.title) || `Page ${i + 1}`, content: state?.reachable === false ? 'Skipped with these answers' : undefined, disabled: state?.reachable === false }; }).filter((s) => !s.disabled)} />
+          <Card size="small" className="cl-card" title="Pages">
+            <Steps orientation="vertical" size="small" current={Math.min(pageIndex, reachable.length - 1)} onChange={setPageIndex} items={def.pages.map((p, i) => { const state = evaluation?.pages.find((x) => x.key === p.key); return { title: text(p.title) || `Page ${i + 1}`, content: state?.reachable === false ? 'Skipped' : undefined, disabled: state?.reachable === false }; }).filter((s) => !s.disabled)} />
           </Card>
         )}
       </aside>

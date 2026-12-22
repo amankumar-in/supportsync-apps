@@ -79,7 +79,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     patch(item.key, { status: 'uploading', percent: 0, cancel: handle.cancel, message: undefined });
     handle.done.then((body) => {
       const result = body.results?.[0];
-      if (!result) patch(item.key, { status: 'failed', message: 'The server did not answer. Try again.' });
+      if (!result) patch(item.key, { status: 'failed', message: 'No response from the server. Retry.' });
       else if (result.status === 'duplicate') patch(item.key, { status: 'duplicate', result, message: result.message });
       else if (result.status === 'skipped') patch(item.key, { status: 'skipped', result });
       else if (result.status === 'failed') patch(item.key, { status: 'failed', result, message: result.message });
@@ -118,7 +118,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         made.set(key, created.id);
         return created.id;
       } catch (error) {
-        message.error(`The folder “${dir[dir.length - 1]}” could not be made: ${errorText(error)}`);
+        message.error(`Folder “${dir[dir.length - 1]}” could not be created: ${errorText(error)}`);
         made.set(key, parent);
         return parent;
       }
@@ -146,7 +146,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const busy = items.filter((i) => i.status === 'uploading' || i.status === 'waiting').length;
   const done = items.filter((i) => i.status === 'done').length;
   const duplicates = items.filter((i) => i.status === 'duplicate');
-  const title = busy ? `Uploading ${busy} ${busy === 1 ? 'file' : 'files'}` : duplicates.length ? `${duplicates.length} ${duplicates.length === 1 ? 'file needs' : 'files need'} your choice` : `${done} ${done === 1 ? 'upload' : 'uploads'} complete`;
+  const title = busy ? `Uploading ${busy} ${busy === 1 ? 'document' : 'documents'}` : duplicates.length ? `${duplicates.length} ${duplicates.length === 1 ? 'duplicate' : 'duplicates'}` : `${done} ${done === 1 ? 'upload' : 'uploads'} complete`;
 
   return (
     <UploadContext.Provider value={value}>
@@ -158,16 +158,16 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             <Space size={2}>
               {busy > 0 && <Button size="small" type="text" onClick={cancelAll}>Cancel all</Button>}
               <Button size="small" type="text" aria-label={collapsed ? 'Show uploads' : 'Hide uploads'} icon={collapsed ? <UpOutlined /> : <DownOutlined />} onClick={() => setCollapsed(!collapsed)} />
-              <Button size="small" type="text" aria-label="Close the upload list" icon={<CloseOutlined />} onClick={close} />
+              <Button size="small" type="text" aria-label="Close uploads" icon={<CloseOutlined />} onClick={close} />
             </Space>
           </header>
           {!collapsed && (
             <div className="dx-uploads-body">
               {duplicates.length > 1 && (
                 <div className="dx-uploads-all">
-                  <Typography.Text type="secondary">For every file already here:</Typography.Text>
+                  <Typography.Text type="secondary">Duplicates:</Typography.Text>
                   <Space wrap size={4}>
-                    <Button size="small" onClick={() => answerAll('new_version')}>Add as new versions</Button>
+                    <Button size="small" onClick={() => answerAll('new_version')}>New versions</Button>
                     <Button size="small" onClick={() => answerAll('keep_both')}>Keep both</Button>
                     <Button size="small" onClick={() => answerAll('skip')}>Skip</Button>
                   </Space>
@@ -179,7 +179,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                     <span className="dx-upload-icon" aria-hidden><FileOutlined /></span>
                     <div className="dx-upload-main">
                       <Typography.Text ellipsis className="dx-upload-name" title={item.file.name}>{item.file.name}</Typography.Text>
-                      <Typography.Text type="secondary" className="dx-upload-where">{item.message ?? (item.status === 'waiting' ? `Waiting · to ${item.target.label}` : `To ${item.target.label}`)}</Typography.Text>
+                      <Typography.Text type="secondary" className="dx-upload-where">{item.message ?? (item.status === 'waiting' ? `Pending · ${item.target.label}` : item.target.label)}</Typography.Text>
                       {item.status === 'uploading' && <Progress percent={item.percent} size="small" showInfo={false} />}
                       {item.status === 'duplicate' && (
                         <Radio.Group size="small" className="dx-upload-choice" onChange={(e) => answer(item, e.target.value as 'new_version' | 'keep_both' | 'skip')} optionType="button"
@@ -189,11 +189,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                     <span className="dx-upload-state">
                       {item.status === 'uploading' && <Tooltip title="Cancel"><Button size="small" type="text" aria-label={`Cancel ${item.file.name}`} icon={<CloseOutlined />} onClick={() => item.cancel?.()} /></Tooltip>}
                       {item.status === 'done' && <CheckCircleFilled className="dx-ok" aria-label="Uploaded" />}
-                      {item.status === 'duplicate' && <ExclamationCircleFilled className="dx-warn" aria-label="Already here" />}
+                      {item.status === 'duplicate' && <ExclamationCircleFilled className="dx-warn" aria-label="Duplicate" />}
                       {(item.status === 'failed' || item.status === 'cancelled') && (
                         <Space size={2}>
                           <CloseCircleFilled className="dx-bad" aria-label={item.status === 'failed' ? 'Failed' : 'Cancelled'} />
-                          <Tooltip title="Try again"><Button size="small" type="text" aria-label={`Try ${item.file.name} again`} icon={<ReloadOutlined />} onClick={() => retry(item)} /></Tooltip>
+                          <Tooltip title="Retry"><Button size="small" type="text" aria-label={`Retry ${item.file.name}`} icon={<ReloadOutlined />} onClick={() => retry(item)} /></Tooltip>
                         </Space>
                       )}
                     </span>

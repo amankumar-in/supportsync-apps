@@ -13,11 +13,11 @@ export function folderTree(folders: Folder[], parent: string | null = null): Arr
 export function MoveDialog({ folders, count, current, onMove, onCancel }: { folders: Folder[]; count: number; current: string | null; onMove: (folderId: string | null) => Promise<void>; onCancel: () => void }) {
   const [picked, setPicked] = useState<string>(current ?? TOP);
   const [busy, setBusy] = useState(false);
-  const tree = useMemo(() => [{ key: TOP, title: 'Documents (top level)', color: null, children: folderTree(folders) }], [folders]);
+  const tree = useMemo(() => [{ key: TOP, title: 'Documents', color: null, children: folderTree(folders) }], [folders]);
   return (
-    <Modal open title={count === 1 ? 'Move this file' : `Move ${count} files`} okText="Move here" confirmLoading={busy} okButtonProps={{ disabled: picked === (current ?? TOP) }} onCancel={onCancel}
+    <Modal open title={count === 1 ? 'Move document' : `Move ${count} documents`} okText="Move" confirmLoading={busy} okButtonProps={{ disabled: picked === (current ?? TOP) }} onCancel={onCancel}
       onOk={() => { setBusy(true); void onMove(picked === TOP ? null : picked).finally(() => setBusy(false)); }}>
-      {folders.length === 0 && <Typography.Paragraph type="secondary">There are no folders yet. Make one with “New folder”.</Typography.Paragraph>}
+      {folders.length === 0 && <Typography.Paragraph type="secondary">No folders</Typography.Paragraph>}
       <Tree className="dx-move-tree" blockNode defaultExpandAll selectedKeys={[picked]} onSelect={(keys) => { if (keys[0]) setPicked(String(keys[0])); }} treeData={tree}
         titleRender={(node) => <span className="dx-tree-node"><FolderIcon color={node.color} /> {node.title}</span>} />
     </Modal>

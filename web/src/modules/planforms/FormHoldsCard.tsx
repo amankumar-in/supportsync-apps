@@ -20,17 +20,16 @@ export function FormHoldsCard({ episodeId }: { episodeId: string }) {
         <Typography.Text strong>{h.formTitle}</Typography.Text>
         <Typography.Text>{h.reason}</Typography.Text>
         {h.cleared
-          ? <Typography.Text type="secondary">Cleared {formatDate(h.cleared.at)}{h.cleared.by ? ` by ${h.cleared.by}` : ''} after {h.days} {h.days === 1 ? 'day' : 'days'}: {h.cleared.how}</Typography.Text>
-          : <Typography.Text type="secondary">What will clear it: {h.clearsWhen} · {h.owner ? `With ${h.owner}` : 'No owner'} · on hold {h.days === 0 ? 'since today' : `for ${h.days} ${h.days === 1 ? 'day' : 'days'}`}</Typography.Text>}
+          ? <Typography.Text type="secondary">Cleared {formatDate(h.cleared.at)}{h.cleared.by ? ` · ${h.cleared.by}` : ''} · {h.days} {h.days === 1 ? 'day' : 'days'} · {h.cleared.how}</Typography.Text>
+          : <Typography.Text type="secondary">Clears when: {h.clearsWhen} · {h.owner ? `Owner: ${h.owner}` : 'No owner'} · {h.days === 0 ? 'Started today' : `${h.days} ${h.days === 1 ? 'day' : 'days'}`}</Typography.Text>}
       </div>
-      {!h.cleared && <Button size="small" onClick={() => navigate(`/plan-forms/${h.formId}`)}>Open the form</Button>}
+      {!h.cleared && <Button size="small" onClick={() => navigate(`/plan-forms/${h.formId}`)}>Open form</Button>}
     </li>
   );
   return (
     <section className="pf-card" aria-label="Form holds">
       <Typography.Title level={5}><PauseCircleOutlined /> Form holds {open.length > 0 && <Tag color="gold" variant="filled">{open.length} open</Tag>}</Typography.Title>
-      <Typography.Paragraph type="secondary">A hold stops one form only. Notes, tasks, outreach and other forms carry on. Only a person clears a hold.</Typography.Paragraph>
-      {open.length > 0 ? <ul className="pf-holds">{open.map(line)}</ul> : <Typography.Text type="secondary">Nothing is on hold now.</Typography.Text>}
+      {open.length > 0 ? <ul className="pf-holds">{open.map(line)}</ul> : <Typography.Text type="secondary">No holds</Typography.Text>}
       {cleared.length > 0 && <Collapse ghost size="small" className="pf-holds-past" items={[{ key: 'c', label: `Cleared holds (${cleared.length})`, children: <ul className="pf-holds">{cleared.map(line)}</ul> }]} />}
     </section>
   );

@@ -33,8 +33,8 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
   const send = async (body: Record<string, unknown>, done: string) => {
     const result = await actions.run({ request: () => calendarApi.roster(event.instance_id, { ...body, scope }), done });
     if (result?.event?.roster) setRoster(result.event.roster);
-    if (result?.waitlisted?.length) void message.info(`${result.waitlisted.length} added to the waiting list: the group is full.`);
-    if (result?.promoted?.length) void message.info(`${result.promoted.length} moved from the waiting list into the group.`);
+    if (result?.waitlisted?.length) void message.info(`${result.waitlisted.length} added to the waiting list (group full)`);
+    if (result?.promoted?.length) void message.info(`${result.promoted.length} moved from the waiting list to the group`);
   };
   const row = (r: RosterEntry) => (
     <List.Item
@@ -50,7 +50,7 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
     >
       <List.Item.Meta
         title={<Link to={`/o/member/${r.member_id}`}>{names[r.member_id] ?? 'Member'}</Link>}
-        description={event.can_edit && r.status === 'enrolled' ? <Input size="small" placeholder="Attendance note (optional)" value={notes[r.member_id] ?? r.attendance_note ?? ''} onChange={(e) => setNotes({ ...notes, [r.member_id]: e.target.value })} maxLength={300} aria-label="Attendance note" /> : r.attendance_note}
+        description={event.can_edit && r.status === 'enrolled' ? <Input size="small" placeholder="Attendance note" value={notes[r.member_id] ?? r.attendance_note ?? ''} onChange={(e) => setNotes({ ...notes, [r.member_id]: e.target.value })} maxLength={300} aria-label="Attendance note" /> : r.attendance_note}
       />
     </List.Item>
   );
@@ -59,27 +59,26 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
       {asClass ? (
         <Segmented block className="ss-gap-bottom" value={tab} onChange={(k) => setTab(k as 'class' | 'roll')} options={[{ value: 'class', label: 'Class plan and invitations' }, { value: 'roll', label: 'Roll call' }]} />
       ) : event.can_edit ? (
-        <Button className="ss-gap-bottom" onClick={() => { setAsClass(true); setTab('class'); }}>Make this a class with a plan</Button>
+        <Button className="ss-gap-bottom" onClick={() => { setAsClass(true); setTab('class'); }}>Convert to class</Button>
       ) : null}
       {asClass && tab === 'class' ? <ClassSession event={event} onRosterChanged={() => void reloadRoster()} /> : (<>
-      <Typography.Paragraph type="secondary">{whenText(event, tz, format)}{isRepeating(event) ? '. Roll call applies to this session only.' : ''}</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">{whenText(event, tz, format)}{isRepeating(event) ? ' · Roll call applies to this session only' : ''}</Typography.Paragraph>
       {event.can_edit && (
         <Space.Compact className="ss-full ss-gap-bottom">
-          <RecordSelect object="member" value={adding} onChange={(v: never) => setAdding(v)} placeholder="Add a member to the group" />
+          <RecordSelect object="member" value={adding} onChange={(v: never) => setAdding(v)} placeholder="Add member" />
           <Button type="primary" icon={<UserAddOutlined />} disabled={!adding} onClick={() => { if (adding) { void send({ add: [adding] }, 'Added to the group'); setAdding(null); } }}>Add</Button>
         </Space.Compact>
       )}
       {event.can_edit && enrolled.length > 0 && attendance.length > 0 && (
         <Space className="ss-gap-bottom" wrap>
-          <Typography.Text type="secondary">Mark everyone:</Typography.Text>
+          <Typography.Text type="secondary">Mark all:</Typography.Text>
           {attendance.slice(0, 3).map((a) => <Button key={a.value} size="small" onClick={() => void send({ attendance: enrolled.map((r) => ({ member_id: r.member_id, attendance: a.value })) }, 'Attendance saved')}>{a.label}</Button>)}
         </Space>
       )}
-      {enrolled.length ? <List dataSource={enrolled} renderItem={row} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No one is enrolled yet." />}
+      {enrolled.length ? <List dataSource={enrolled} renderItem={row} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No one enrolled" />}
       {waiting.length > 0 && (
         <>
           <Typography.Title level={5} className="ss-gap-top">Waiting list</Typography.Title>
-          <Typography.Paragraph type="secondary" className="cal-note">When a place opens, the person who has waited longest moves in.</Typography.Paragraph>
           <List dataSource={waiting} renderItem={row} />
         </>
       )}

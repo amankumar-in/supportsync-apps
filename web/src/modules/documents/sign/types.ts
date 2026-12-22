@@ -31,7 +31,7 @@ export interface InboxRow {
 }
 export interface Inbox { mine: InboxRow[]; waiting: InboxRow[]; drafts: InboxRow[]; completed: InboxRow[]; closed: InboxRow[] }
 
-export const KIND_LABEL: Record<SignerKind, string> = { member: 'Member', helper: 'Helper for the member', staff: 'Staff', outside: 'Outside party' };
+export const KIND_LABEL: Record<SignerKind, string> = { member: 'Member', helper: 'Helper', staff: 'Staff', outside: 'Outside party' };
 export const SIGNER_STATUS: Record<string, { label: string; color: string }> = {
   waiting: { label: 'Not their turn yet', color: 'default' }, sent: { label: 'Asked to sign', color: 'blue' }, viewed: { label: 'Opened it', color: 'cyan' }, signed: { label: 'Signed', color: 'green' }, declined: { label: 'Declined', color: 'red' },
 };

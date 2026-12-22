@@ -22,7 +22,7 @@ export const rowFromUnsigned = (n: UnsignedNote): NoteListRow => ({
 });
 
 function Due({ row }: { row: NoteListRow }) {
-  if (row.status === 'pending_cosign' && row.waitingDays !== null && row.waitingDays !== undefined) return <span className={row.waitingDays >= 3 ? 'cln-aging-warn' : undefined}>{row.waitingDays === 0 ? 'Sent today' : `Waiting ${row.waitingDays} day${row.waitingDays === 1 ? '' : 's'}`}</span>;
+  if (row.status === 'pending_cosign' && row.waitingDays !== null && row.waitingDays !== undefined) return <span className={row.waitingDays >= 3 ? 'cln-aging-warn' : undefined}>{row.waitingDays === 0 ? 'Sent today' : `Pending ${row.waitingDays} day${row.waitingDays === 1 ? '' : 's'}`}</span>;
   const aging = agingText(row.aging);
   return aging ? <span className={`cln-aging-${aging.tone}`}>{aging.text}</span> : null;
 }
@@ -31,7 +31,7 @@ export function NoteList({ rows, loading, showMember = true, showAuthor = true, 
   rows: NoteListRow[]; loading?: boolean; showMember?: boolean; showAuthor?: boolean; showDue?: boolean; pagination?: TablePaginationConfig | false; empty?: ReactNode; onChange?: (pagination: TablePaginationConfig) => void;
 }) {
   const screens = Grid.useBreakpoint();
-  const blank = empty ?? <Blank>No notes here.</Blank>;
+  const blank = empty ?? <Blank>No notes</Blank>;
   if (!screens.md) {
     return (
       <div className="cln-cards" aria-busy={loading}>
@@ -45,7 +45,7 @@ export function NoteList({ rows, loading, showMember = true, showAuthor = true, 
             {row.preview && <div className="cln-preview">{row.preview}</div>}
           </Link>
         ))}
-        {pagination && pagination.total !== undefined && pagination.total > rows.length && <div className="cl-muted cl-small">Showing {rows.length} of {pagination.total}. Use the filters to narrow the list.</div>}
+        {pagination && pagination.total !== undefined && pagination.total > rows.length && <div className="cl-muted cl-small">Showing {rows.length} of {pagination.total}</div>}
       </div>
     );
   }
@@ -58,10 +58,10 @@ export function NoteList({ rows, loading, showMember = true, showAuthor = true, 
           ...(showMember ? [{ title: 'Number', dataIndex: 'number', key: 'number' }] : []),
           { title: 'Date of service', key: 'date', render: (_: unknown, row: NoteListRow) => <span className="ss-num">{formatDate(row.service_date)}</span> },
           { title: 'Type', key: 'type', render: (_: unknown, row: NoteListRow) => <PickTag list="note_type" value={row.type} /> },
-          ...(showAuthor ? [{ title: 'Written by', dataIndex: 'authorName', key: 'author' }] : []),
+          ...(showAuthor ? [{ title: 'Author', dataIndex: 'authorName', key: 'author' }] : []),
           { title: 'Status', key: 'status', render: (_: unknown, row: NoteListRow) => <NoteTags note={row} compact /> },
-          ...(showDue ? [{ title: 'Signature', key: 'due', render: (_: unknown, row: NoteListRow) => <Due row={row} /> }] : []),
-          ...(rows.some((r) => r.preview) ? [{ title: showDue ? 'Reviewer’s comment' : 'Text', key: 'preview', render: (_: unknown, row: NoteListRow) => <div className="cln-preview cln-preview-cell">{row.preview}</div> }] : []),
+          ...(showDue ? [{ title: 'Due', key: 'due', render: (_: unknown, row: NoteListRow) => <Due row={row} /> }] : []),
+          ...(rows.some((r) => r.preview) ? [{ title: showDue ? 'Reviewer comment' : 'Narrative', key: 'preview', render: (_: unknown, row: NoteListRow) => <div className="cln-preview cln-preview-cell">{row.preview}</div> }] : []),
         ]}
       />
     </div>

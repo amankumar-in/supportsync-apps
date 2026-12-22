@@ -20,12 +20,12 @@ import '../../styles/messaging.css';
 const VIEW_ORDER: View[] = ['mine', 'unassigned', 'team', 'all', 'waiting', 'snoozed', 'mentions', 'closed'];
 const SORTS = [{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }, { value: 'due', label: 'Reply due soonest' }, { value: 'waiting', label: 'Waiting longest' }];
 const EMPTY_TEXT: Record<View, string> = {
-  mine: 'All done. Nothing assigned to you is waiting.', unassigned: 'Nothing is waiting for an owner.', team: 'Your team’s inboxes are clear.', all: 'No conversations yet.',
-  waiting: 'Nothing is waiting on a member.', closed: 'No closed conversations.', snoozed: 'Nothing is snoozed.', mentions: 'Nobody has mentioned you.',
+  mine: 'No conversations assigned to you', unassigned: 'No unassigned conversations', team: 'No team inbox conversations', all: 'No conversations yet',
+  waiting: 'No conversations waiting on a member', closed: 'No closed conversations', snoozed: 'No snoozed conversations', mentions: 'No mentions',
 };
 
 function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }: { t: Thread; active: boolean; cursor: boolean; selected: boolean; onOpen: () => void; onSelect: (checked: boolean, shift: boolean) => void; selectable: boolean }) {
-  const who = t.person_name ?? t.external_address ?? 'Nobody yet';
+  const who = t.person_name ?? t.external_address ?? 'No contact';
   return (
     <li className={`msg-row ${active ? 'msg-row-active' : ''} ${cursor ? 'msg-row-cursor' : ''} ${t.unread ? 'msg-row-unread' : ''}`} data-thread={t.id}>
       {selectable && <Checkbox className="msg-row-check" checked={selected} onClick={(e) => e.stopPropagation()} onChange={(e) => onSelect(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select ${t.subject}`} />}
@@ -35,7 +35,7 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
           <time className="msg-row-time" dateTime={t.last_message_at ?? t.created_at}>{shortWhen(t.last_message_at ?? t.created_at)}</time>
         </span>
         <span className="msg-row-subject">{channelIcon(t.channel)} {t.subject}</span>
-        <span className="msg-row-preview">{t.sensitive ? <><LockOutlined /> Sensitive: open to read</> : t.last_preview ?? 'No messages yet'}</span>
+        <span className="msg-row-preview">{t.sensitive ? <><LockOutlined /> Sensitive</> : t.last_preview ?? 'No messages yet'}</span>
         <span className="msg-row-tags">
           <SlaTag sla={t.sla} />
           {t.status === 'pending' ? <Tag color="gold" variant="filled">Waiting on member</Tag> : t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
@@ -143,8 +143,8 @@ export function InboxPage() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (!allowed) return <Result status="403" title="Your role cannot open the inbox" subTitle="Ask your agency administrator if you need access." extra={<Link to="/"><Button type="primary">Go home</Button></Link>} />;
-  if (bootError) return <Result status="warning" title="The inbox could not be loaded" subTitle={errorText(bootError)} extra={<Button onClick={() => void refresh()}>Try again</Button>} />;
+  if (!allowed) return <Result status="403" title="You don’t have access to the inbox" subTitle="Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  if (bootError) return <Result status="warning" title="Could not load the inbox" subTitle={errorText(bootError)} extra={<Button onClick={() => void refresh()}>Retry</Button>} />;
 
   const counts = boot?.counts;
   const showList = !phone || !openId;
@@ -182,7 +182,7 @@ export function InboxPage() {
       <Select allowClear placeholder="Any team inbox" value={queueId} onChange={(v) => { setQueueId(v); setPage(1); }} options={(boot?.queues ?? []).map((x) => ({ value: x.id, label: x.name }))} aria-label="Team inbox" />
       <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any tag" value={tag} onChange={(v) => { setTag(v); setPage(1); }} options={(boot?.tags ?? []).map((x) => ({ value: x, label: x }))} aria-label="Tag" />
       <Select value={sort} onChange={setSort} options={SORTS} aria-label="Sort" />
-      <Typography.Text type="secondary" className="msg-filter-tip">Search also understands from:name, tag:housing, is:unread, assignee:me, channel:text, has:attachment, before:2026-12-01.</Typography.Text>
+      <Typography.Text type="secondary" className="msg-filter-tip">Search operators: from:name, tag:housing, is:unread, assignee:me, channel:text, has:attachment, before:2026-12-01.</Typography.Text>
     </div>
   );
   const activeFilters = Number(unreadOnly) + Number(Boolean(queueId)) + Number(Boolean(tag)) + Number(sort !== 'newest');
@@ -209,7 +209,7 @@ export function InboxPage() {
               <div className="msg-bulk" role="toolbar" aria-label="Actions for selected conversations">
                 <Checkbox checked={selected.length === threads.length} indeterminate={selected.length < threads.length} onChange={(e) => setSelected(e.target.checked ? threads.map((t) => t.id) : [])} aria-label="Select all" />
                 <span className="msg-bulk-count">{selected.length} selected</span>
-                <Dropdown trigger={['click']} menu={{ items: [{ key: 'me', label: 'Me' }, { key: 'none', label: 'Nobody' }, ...meta.people.filter((p) => p.status === 'active' && p.id !== meta.user.id).map((p) => ({ key: p.id, label: p.name }))], className: 'msg-menu-scroll', onClick: ({ key }) => void bulk({ assigneeId: key === 'me' ? meta.user.id : key === 'none' ? null : key }, 'Assigned') }}><Button size="small" icon={<UserSwitchOutlined />}>Assign</Button></Dropdown>
+                <Dropdown trigger={['click']} menu={{ items: [{ key: 'me', label: 'Me' }, { key: 'none', label: 'Unassigned' }, ...meta.people.filter((p) => p.status === 'active' && p.id !== meta.user.id).map((p) => ({ key: p.id, label: p.name }))], className: 'msg-menu-scroll', onClick: ({ key }) => void bulk({ assigneeId: key === 'me' ? meta.user.id : key === 'none' ? null : key }, 'Assigned') }}><Button size="small" icon={<UserSwitchOutlined />}>Assign</Button></Dropdown>
                 <Button size="small" icon={<CheckOutlined />} onClick={() => void bulk({ status: 'closed' }, 'Closed')}>Close</Button>
                 <Button size="small" icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')}>Snooze</Button>
                 <Dropdown trigger={['click']} menu={{ items: [{ key: 'read', label: 'Mark as read' }, { key: 'unread', label: 'Mark as unread' }, { key: 'open', label: 'Reopen' }, { key: 'pending', label: 'Mark as waiting on member' }, { type: 'divider' }, { key: 'urgent', label: 'Set priority: urgent' }, { key: 'normal', label: 'Set priority: normal' },
@@ -218,18 +218,18 @@ export function InboxPage() {
               </div>
             )}
           </header>
-          {offline.length > 0 && <Alert type="warning" banner showIcon className="msg-offline" title={offline.length === 2 ? 'Texting and email are not connected yet.' : offline[0]!.channel === 'sms' ? 'Texting is not connected yet.' : 'Email is not connected yet.'} action={can('setup.integrations') ? <Link to="/setup/messaging">Set up</Link> : undefined} />}
+          {offline.length > 0 && <Alert type="warning" banner showIcon className="msg-offline" title={offline.length === 2 ? 'Texting and email are not connected' : offline[0]!.channel === 'sms' ? 'Texting is not connected' : 'Email is not connected'} action={can('setup.integrations') ? <Link to="/setup/messaging">Set up</Link> : undefined} />}
           <div className="msg-rows-scroll">
             {list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} className="msg-pad" />
-              : list.error ? <Result status="warning" title="Conversations could not be loaded" subTitle={errorText(list.error)} extra={<Button onClick={() => void list.refetch()}>Try again</Button>} />
-              : threads.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description={q || activeFilters ? 'Nothing matches your search.' : EMPTY_TEXT[view]} />
+              : list.error ? <Result status="warning" title="Could not load conversations" subTitle={errorText(list.error)} extra={<Button onClick={() => void list.refetch()}>Retry</Button>} />
+              : threads.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description={q || activeFilters ? 'No conversations' : EMPTY_TEXT[view]} />
               : <ul className="msg-rows">{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={canEdit} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
           </div>
           {(list.data?.total ?? 0) > 30 && <footer className="msg-list-foot"><Pagination simple size="small" current={page} pageSize={30} total={list.data?.total ?? 0} onChange={setPage} /></footer>}
         </section>
       )}
       {showConversation && boot ? <Conversation ref={conversation} key={openId} id={openId!} boot={boot} onBack={phone || !wide ? () => open(null) : undefined} onChanged={() => void list.refetch()} />
-        : !phone && <section className="msg-conversation msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span>Choose a conversation to read it.<br />Press <kbd className="ss-kbd">?</kbd> for keyboard shortcuts.</span>} /></section>}
+        : !phone && <section className="msg-conversation msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversation selected" /></section>}
 
       <ComposeWindow open={dialog === 'new'} onClose={() => setDialog(null)} boot={boot} onSent={(id) => { void refresh(); open(id); }} />
       <ShortcutsDialog open={dialog === 'help'} onClose={() => setDialog(null)} />

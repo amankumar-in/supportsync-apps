@@ -18,30 +18,29 @@ export function Breakouts({ room }: { room: Room }) {
     const assigned = everyone.filter((p) => (place[p.id] ?? -1) >= 0 && (place[p.id] ?? -1) < count).length;
     return (
       <div className="vv-breakout">
-        <Typography.Paragraph type="secondary">People in different rooms cannot see or hear each other. Anyone left in the main room stays together there.</Typography.Paragraph>
         <label className="vv-breakout-row"><span>Rooms</span><InputNumber min={1} max={5} value={count} onChange={(n) => setCount(n ?? 2)} aria-label="Number of rooms" /></label>
         {Array.from({ length: count }, (_, i) => <Input key={i} className="vv-breakout-name" value={names[i]} maxLength={40} aria-label={`Name of room ${i + 1}`} onChange={(e) => setNames(names.map((n, j) => (j === i ? e.target.value : n)))} />)}
-        <Typography.Text strong className="vv-breakout-head">Who goes where</Typography.Text>
+        <Typography.Text strong className="vv-breakout-head">Assign participants</Typography.Text>
         {everyone.map((p) => (
           <label key={p.id} className="vv-breakout-row"><span className="vv-breakout-who">{p.name}</span>
             <Select size="small" className="vv-breakout-select" value={Math.min(place[p.id] ?? -1, count - 1)} options={options} aria-label={`Room for ${p.name}`} onChange={(v) => setPlace({ ...place, [p.id]: v })} />
           </label>
         ))}
-        <Button type="primary" block disabled={!assigned} onClick={start}>Open the rooms</Button>
-        {!assigned && <Typography.Text type="secondary">Put at least one person in a room first.</Typography.Text>}
+        <Button type="primary" block disabled={!assigned} onClick={start}>Open rooms</Button>
+        {!assigned && <Typography.Text type="secondary">Assign at least one person to a room.</Typography.Text>}
       </div>
     );
   }
   const rooms = breakout.rooms ?? [];
   return (
     <div className="vv-breakout">
-      <Typography.Paragraph type="secondary">You are in {breakout.mine?.name ?? 'the main room'}. Only the people in your room can see and hear you.</Typography.Paragraph>
+      <Typography.Text type="secondary">You are in {breakout.mine?.name ?? 'the main room'}</Typography.Text>
       {rooms.map((r) => (
         <section key={r.id} className="vv-breakout-room" aria-label={r.name}>
           <div className="vv-breakout-row"><Typography.Text strong>{r.name} <Typography.Text type="secondary">{r.seats.length}</Typography.Text></Typography.Text>
-            {breakout.mine?.id !== r.id && <Button size="small" onClick={() => actions.breakoutMove(me.id, r.id)}>Go to this room</Button>}
+            {breakout.mine?.id !== r.id && <Button size="small" onClick={() => actions.breakoutMove(me.id, r.id)}>Join room</Button>}
           </div>
-          {r.seats.length === 0 && <Typography.Text type="secondary">Nobody here</Typography.Text>}
+          {r.seats.length === 0 && <Typography.Text type="secondary">No one here</Typography.Text>}
           {r.seats.map((p) => (
             <label key={p.id} className="vv-breakout-row"><span className="vv-breakout-who">{p.name}{p.id === me.id ? ' (you)' : ''}</span>
               <Select size="small" className="vv-breakout-select" value={r.id} options={rooms.map((x) => ({ value: x.id, label: x.name }))} aria-label={`Move ${p.name}`} onChange={(to) => actions.breakoutMove(p.id, to)} />
@@ -50,10 +49,10 @@ export function Breakouts({ room }: { room: Room }) {
         </section>
       ))}
       <Space.Compact className="vv-breakout-say">
-        <Input value={say} maxLength={300} placeholder="Say something to every room" aria-label="Message to every room" onChange={(e) => setSay(e.target.value)} onPressEnter={() => { if (say.trim()) { actions.breakoutSay(say.trim()); setSay(''); } }} />
+        <Input value={say} maxLength={300} placeholder="Message to all rooms" aria-label="Message to all rooms" onChange={(e) => setSay(e.target.value)} onPressEnter={() => { if (say.trim()) { actions.breakoutSay(say.trim()); setSay(''); } }} />
         <Button disabled={!say.trim()} onClick={() => { actions.breakoutSay(say.trim()); setSay(''); }}>Send</Button>
       </Space.Compact>
-      <Button type="primary" block onClick={() => actions.breakoutEnd()}>Bring everyone back</Button>
+      <Button type="primary" block onClick={() => actions.breakoutEnd()}>End breakout rooms</Button>
     </div>
   );
 }

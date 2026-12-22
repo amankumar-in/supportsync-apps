@@ -27,7 +27,7 @@ export function AppointmentPublicPage() {
   const a = data ?? q.data;
   const slots = useQuery({ queryKey: ['public-appt-slots', token], queryFn: () => api<{ slots: Array<{ start: string; end: string }> }>(`${base}/slots`), enabled: moving });
   if (q.isPending) return <div className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></div>;
-  if (q.error || !a) return <div className="calp-shell"><Result status="warning" title="This link is not working" subTitle="It may have expired. Please call the agency." /></div>;
+  if (q.error || !a) return <div className="calp-shell"><Result status="warning" title="This link is not available" subTitle="It may have expired. Please call the agency." /></div>;
   const act = async (path: string, body?: unknown) => { setBusy(true); setProblem(null); try { setData(await api<Appt>(`${base}/${path}`, { json: body ?? {} })); } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.'); } finally { setBusy(false); } };
   const cancelled = a.status.startsWith('cancelled');
   const when = `${longDate(dayOf(a.start, tz))}, ${clock(minuteOf(a.start, tz), '12h')} – ${clock(minuteOf(a.end, tz), '12h')}`;
@@ -39,30 +39,30 @@ export function AppointmentPublicPage() {
           <Typography.Text type="secondary">{a.agency.name}</Typography.Text>
           <Typography.Title level={3} className="calp-title">Your appointment</Typography.Title>
           <Typography.Paragraph className="calp-when"><CalendarOutlined /> {when}</Typography.Paragraph>
-          <Typography.Text type="secondary">{zoneCity(tz)} time{a.location_type === 'telehealth' ? ' · video visit' : a.location_type === 'phone' ? ' · phone call' : ''}</Typography.Text>
-          <div className="ss-gap-top">{cancelled ? <Tag color="red">Cancelled</Tag> : a.confirmed ? <Tag color="green" icon={<CheckCircleOutlined />}>Confirmed</Tag> : <Tag>Not confirmed yet</Tag>}</div>
+          <Typography.Text type="secondary">{zoneCity(tz)} time{a.location_type === 'telehealth' ? ' · Video visit' : a.location_type === 'phone' ? ' · Phone call' : ''}</Typography.Text>
+          <div className="ss-gap-top">{cancelled ? <Tag color="red">Cancelled</Tag> : a.confirmed ? <Tag color="green" icon={<CheckCircleOutlined />}>Confirmed</Tag> : <Tag>Not confirmed</Tag>}</div>
           {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
           {!cancelled && (
             <Space wrap className="calp-actions">
               {a.can_confirm && !a.confirmed && <Button type="primary" size="large" loading={busy} onClick={() => void act('confirm')}>I'll be there</Button>}
-              {a.can_reschedule && <Button size="large" onClick={() => setMoving(true)}>Change the time</Button>}
-              {a.can_cancel && <Button size="large" danger onClick={() => setCancelOpen(true)}>Cancel</Button>}
+              {a.can_reschedule && <Button size="large" onClick={() => setMoving(true)}>Change time</Button>}
+              {a.can_cancel && <Button size="large" danger onClick={() => setCancelOpen(true)}>Cancel appointment</Button>}
               <Button size="large" href={`${API_URL}${base}/ics`} icon={<CalendarOutlined />}>Add to my calendar</Button>
             </Space>
           )}
           {!a.can_cancel && !cancelled && <Typography.Paragraph type="secondary" className="calp-note">To change this appointment, please call {a.agency.phone ? <a href={`tel:${a.agency.phone}`}>{a.agency.phone}</a> : 'the agency'}.</Typography.Paragraph>}
           {moving && (
             <div className="calp-move">
-              <Typography.Text strong>Pick a new time</Typography.Text>
+              <Typography.Text strong>Select a new time</Typography.Text>
               {slots.isPending ? <Skeleton active /> : (slots.data?.slots ?? []).length === 0 ? <Typography.Text type="secondary">No other times are open online. Please call the agency.</Typography.Text> : (
                 <div className="calp-time-list">{slots.data!.slots.slice(0, 40).map((s) => <Button key={s.start} className="calp-time" loading={busy} onClick={() => { void act('reschedule', { start: s.start }).then(() => setMoving(false)); }}>{shortDate(dayOf(s.start, tz))} {clock(minuteOf(s.start, tz), '12h')}</Button>)}</div>
               )}
             </div>
           )}
         </Card>
-        <Modal open={cancelOpen} title="Cancel this appointment?" okText="Cancel appointment" okButtonProps={{ danger: true, loading: busy }} cancelText="Keep it" onCancel={() => setCancelOpen(false)} onOk={() => { void act('cancel', { reason: reason || undefined }).then(() => setCancelOpen(false)); }}>
+        <Modal open={cancelOpen} title="Cancel this appointment?" okText="Cancel appointment" okButtonProps={{ danger: true, loading: busy }} cancelText="Keep appointment" onCancel={() => setCancelOpen(false)} onOk={() => { void act('cancel', { reason: reason || undefined }).then(() => setCancelOpen(false)); }}>
           <Typography.Paragraph type="secondary">Cancelling less than {a.late_cancel_hours} hours before may count as a late cancellation.</Typography.Paragraph>
-          <Input.TextArea placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoSize={{ minRows: 2, maxRows: 4 }} aria-label="Reason" />
+          <Input.TextArea placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoSize={{ minRows: 2, maxRows: 4 }} aria-label="Reason" />
         </Modal>
       </div>
     </ConfigProvider>

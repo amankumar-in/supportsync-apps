@@ -90,7 +90,7 @@ export function EventEditor({ target, onClose }: { target: EditorTarget; onClose
     return v;
   }, [boot, loaded, target, tz]);
 
-  const body = loadError ? <Alert type="error" showIcon title="This entry could not be opened." description={errorText(loadError)} /> : !initial ? <Skeleton active paragraph={{ rows: 10 }} /> : (
+  const body = loadError ? <Alert type="error" showIcon title="Could not open this entry" description={errorText(loadError)} /> : !initial ? <Skeleton active paragraph={{ rows: 10 }} /> : (
     <EditorForm initial={initial} event={isEdit ? loaded?.event ?? null : null} duplicateOf={'duplicate' in target && target.duplicate ? loaded?.event ?? null : null} startTab={'draft' in target && ((target.draft as Record<string, unknown>)._tab === 'find' || target.tab === 'find') ? 'find' : 'details'} memberLabel={'draft' in target ? (target.draft as Record<string, unknown>)._memberName as string | undefined : undefined} onClose={onClose} />
   );
   return (
@@ -171,9 +171,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   const save = async () => {
     if (saving) return;
     setError(null);
-    if (backwards) { setError('The end must be after the start.'); return; }
-    if (v.kind === 'event' && !v.title.trim()) { setError('Add a title.'); titleRef.current?.focus(); return; }
-    if (isAppt && !v.member_id && !v.is_group) { setError('Choose the member this appointment is for. For a meeting without a member, choose Event.'); return; }
+    if (backwards) { setError('End must be after start.'); return; }
+    if (v.kind === 'event' && !v.title.trim()) { setError('Title is required.'); titleRef.current?.focus(); return; }
+    if (isAppt && !v.member_id && !v.is_group) { setError('Member is required for an appointment. Use Event for a meeting without a member.'); return; }
     // A new appointment in the past, or one moved into the past, is usually a wrong date. Ask once; late entries are still allowed.
     const movedIntoPast = isAppt && !v.all_day && startAt.getTime() < Date.now() && (!event || new Date(String(event.start_at)).getTime() !== startAt.getTime());
     if (movedIntoPast && !(await confirmPast(modal, whenLabel(startAt, shownTz, format)))) return;
@@ -196,7 +196,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         canSkip: !event && Boolean(v.rrule),
       });
       if (result) onClose();
-      else setError('Not saved. Check the message above and try again.');
+      else setError('Not saved. Check the message above.');
     } catch (e) { setError(errorText(e)); } finally { setSaving(false); }
   };
   const close = useCallback(() => {
@@ -239,7 +239,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   const details = (
     <div className="cal-editor-grid">
       <div className="cal-editor-main">
-        <Field icon={<CalendarOutlined />} label="When">
+        <Field icon={<CalendarOutlined />} label="Date and time">
           <div className="cal-editor-when">
             <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: v.end_day < d ? d : v.end_day }) : setStart(d, v.start_min))} className="cal-editor-date" ariaLabel="Start date" />
             {!v.all_day && <TimeSelect label="Start time" format={format} day={v.start_day} tz={shownTz} value={v.start_min} onChange={(m) => setStart(v.start_day, m)} />}
@@ -256,7 +256,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               prefix={<RetweetOutlined />}
             />
           </Space>
-          {backwards && <Typography.Text type="danger">The end must be after the start.</Typography.Text>}
+          {backwards && <Typography.Text type="danger">End must be after start.</Typography.Text>}
           {zones && !v.all_day && (
             <div className="cal-editor-zones">
               <label className="cal-editor-zone"><span>Start time zone</span><ZoneSelect value={v.time_zone ?? tz} onChange={(z) => patch({ time_zone: z === tz ? null : z })} /></label>
@@ -279,58 +279,58 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           <Field icon={<UserOutlined />} label="Member">
             {canSeeMembers ? (
               <>
-                <RecordSelect object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search by name or record number" onChange={(id: never) => {
+                <RecordSelect object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search members" onChange={(id: never) => {
                   patch({ member_id: id, authorization_id: null, episode_id: null });
                   // Start from the member's case: episode, program, authorization for the date and the lead care manager.
                   if (id) void caseDefaults(id as string, v.start_day).then((d) => patch({ episode_id: d.episodeId, ...(d.programId && !v.program_id ? { program_id: d.programId } : {}), authorization_id: d.authorizationId, ...(d.careManagerId && v.staff_id === boot?.me.id && boot?.staff.some((p) => p.id === d.careManagerId) ? { staff_id: d.careManagerId } : {}) })).catch(() => undefined);
                 }} onLabel={(id, name) => setLabels((l) => ({ ...l, [id]: name }))} />
                 {v.member_id && <MemberContext memberId={v.member_id} eventId={event?.id} day={v.start_day} />}
                 {(v.member_ids.length > 0 || v.member_id) && (
-                  <Collapse ghost size="small" className="cal-editor-collapse" defaultActiveKey={v.member_ids.length ? ['others'] : []} items={[{ key: 'others', label: 'Family or couple session: other members', children: <RecordSelect object="member" multiple value={v.member_ids} labels={{ ...labels, ...(event?._labels?.members ?? {}) as Record<string, string> }} placeholder="Add other members" onChange={(ids: never) => set('member_ids', ids)} onLabel={(id, name) => setLabels((l) => ({ ...l, [id]: name }))} /> }]} />
+                  <Collapse ghost size="small" className="cal-editor-collapse" defaultActiveKey={v.member_ids.length ? ['others'] : []} items={[{ key: 'others', label: 'Other members', children: <RecordSelect object="member" multiple value={v.member_ids} labels={{ ...labels, ...(event?._labels?.members ?? {}) as Record<string, string> }} placeholder="Add other members" onChange={(ids: never) => set('member_ids', ids)} onLabel={(id, name) => setLabels((l) => ({ ...l, [id]: name }))} /> }]} />
                 )}
               </>
-            ) : <Typography.Text type="secondary">Your role cannot see member records.</Typography.Text>}
+            ) : <Typography.Text type="secondary">No access to member records</Typography.Text>}
           </Field>
         )}
 
         {isAppt && (
           <Field icon={<FileTextOutlined />} label="Appointment type">
             <Select
-              className="ss-full" allowClear placeholder="Choose a type" value={v.appointment_type_id ?? undefined} showSearch={{ optionFilterProp: 'label' }} aria-label="Appointment type"
+              className="ss-full" allowClear placeholder="Select type" value={v.appointment_type_id ?? undefined} showSearch={{ optionFilterProp: 'label' }} aria-label="Appointment type"
               options={types.map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min` }))}
-              notFoundContent="No appointment types yet. An administrator adds them under Calendar, Settings."
+              notFoundContent="No appointment types"
               onChange={(id) => {
                 const t = id ? typeById.get(id) : undefined;
                 const end = t ? new Date(startAt.getTime() + t.default_duration * 60000) : endAt;
                 patch({ appointment_type_id: id ?? null, end_day: dayOf(end, shownTz), end_min: minuteOf(end, shownTz), location_type: v.location_type ?? t?.default_location_type ?? null, is_group: t?.group_allowed ? v.is_group : false, capacity: v.capacity ?? t?.capacity ?? null });
               }}
             />
-            {type && <Typography.Text type="secondary" className="cal-note">{[type.service_code && `Service code ${type.service_code}`, type.place_of_service && `place of service ${type.place_of_service}`, (type.buffer_before || type.buffer_after) && `buffer ${type.buffer_before ?? 0}/${type.buffer_after ?? 0} min`, type.requires_authorization && 'needs an authorization'].filter(Boolean).join(' · ')}</Typography.Text>}
+            {type && <Typography.Text type="secondary" className="cal-note">{[type.service_code && `Service code ${type.service_code}`, type.place_of_service && `Place of service ${type.place_of_service}`, (type.buffer_before || type.buffer_after) && `Buffer ${type.buffer_before ?? 0}/${type.buffer_after ?? 0} min`, type.requires_authorization && 'Requires authorization'].filter(Boolean).join(' · ')}</Typography.Text>}
             {v.member_id && (
               <div className="cal-editor-pair">
-                <RecordSelect object="authorization" value={v.authorization_id} label={event?._labels ? null : null} placeholder={type?.requires_authorization ? 'Authorization (required for this type)' : 'Authorization (optional)'} filters={[{ field: 'member_id', op: 'eq', value: v.member_id }]} onChange={(id: never) => set('authorization_id', id)} />
-                <RecordSelect object="program" value={v.program_id} label={event?._labels?.program_id ?? null} placeholder="Program (optional)" onChange={(id: never) => set('program_id', id)} />
+                <RecordSelect object="authorization" value={v.authorization_id} label={event?._labels ? null : null} placeholder={type?.requires_authorization ? 'Authorization (required)' : 'Authorization'} filters={[{ field: 'member_id', op: 'eq', value: v.member_id }]} onChange={(id: never) => set('authorization_id', id)} />
+                <RecordSelect object="program" value={v.program_id} label={event?._labels?.program_id ?? null} placeholder="Program" onChange={(id: never) => set('program_id', id)} />
               </div>
             )}
             {type?.group_allowed && (
               <Space wrap className="ss-gap-top">
                 <Switch checked={v.is_group} onChange={(on) => set('is_group', on)} /> <span>Group session</span>
-                {v.is_group && <InputNumber min={1} max={500} value={v.capacity ?? undefined} onChange={(n) => set('capacity', n ?? null)} addonBefore="Places" aria-label="Places in the group" />}
+                {v.is_group && <InputNumber min={1} max={500} value={v.capacity ?? undefined} onChange={(n) => set('capacity', n ?? null)} addonBefore="Capacity" aria-label="Capacity" />}
               </Space>
             )}
           </Field>
         )}
 
         {(isAppt || v.kind === 'out_of_office' || v.kind === 'focus_time' || v.kind === 'blocked') && (boot?.me.is_scheduler || boot?.me.can_manage_others) && (
-          <Field icon={<UserOutlined />} label={isAppt ? 'With' : 'For'}>
+          <Field icon={<UserOutlined />} label="Staff">
             <StaffSelect value={v.staff_id} onChange={(id: never) => set('staff_id', id)} allowClear={false} />
           </Field>
         )}
 
         {(isAppt || v.kind === 'event') && (
-          <Field icon={<EnvironmentOutlined />} label="Where">
+          <Field icon={<EnvironmentOutlined />} label="Location">
             <Segmented
-              className="cal-editor-where" value={v.location_type ?? 'none'} onChange={(val) => set('location_type', val === 'none' ? null : String(val))} aria-label="How the visit happens"
+              className="cal-editor-where" value={v.location_type ?? 'none'} onChange={(val) => set('location_type', val === 'none' ? null : String(val))} aria-label="Location type"
               options={[{ value: 'none', label: 'Not set' }, ...listOpts('event_location_type').filter((o) => isAppt || ['site', 'telehealth', 'phone', 'address'].includes(o.value))]}
             />
             {(v.location_type === 'site' || (!v.location_type && (boot?.sites ?? []).length > 0)) && (
@@ -339,18 +339,18 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
                 <Select className="ss-full" allowClear placeholder="Room" value={v.room_id ?? undefined} onChange={(id) => set('room_id', id ?? null)} options={rooms.map((r) => ({ value: r.id, label: `${r.name}${r.capacity ? ` (${r.capacity})` : ''}` }))} aria-label="Room" />
               </div>
             )}
-            {['address', 'community', 'member_home'].includes(v.location_type ?? '') && <Input placeholder={v.location_type === 'member_home' ? "Member's address (from their record if left empty)" : 'Address'} value={v.address} onChange={(e) => set('address', e.target.value)} maxLength={300} aria-label="Address" className="ss-gap-top" />}
-            {v.location_type === 'telehealth' && <Input prefix={<VideoCameraOutlined />} placeholder="Paste the video link (SupportSync does not host video visits yet)" value={v.telehealth_url} onChange={(e) => set('telehealth_url', e.target.value)} maxLength={500} aria-label="Video link" className="ss-gap-top" />}
+            {['address', 'community', 'member_home'].includes(v.location_type ?? '') && <Input placeholder={v.location_type === 'member_home' ? "Address (uses member record if empty)" : 'Address'} value={v.address} onChange={(e) => set('address', e.target.value)} maxLength={300} aria-label="Address" className="ss-gap-top" />}
+            {v.location_type === 'telehealth' && <Input prefix={<VideoCameraOutlined />} placeholder="Video link" value={v.telehealth_url} onChange={(e) => set('telehealth_url', e.target.value)} maxLength={500} aria-label="Video link" className="ss-gap-top" />}
             {(boot?.resources ?? []).length > 0 && (
-              <Select mode="multiple" className="ss-full ss-gap-top" allowClear placeholder="Equipment or vehicles (optional)" value={v.resource_ids} onChange={(ids) => set('resource_ids', ids)} options={(boot?.resources ?? []).filter((r) => r.id !== v.room_id).map((r) => ({ value: r.id, label: `${r.name}${r.type ? ` · ${r.type}` : ''}` }))} aria-label="Equipment or vehicles" maxTagCount="responsive" />
+              <Select mode="multiple" className="ss-full ss-gap-top" allowClear placeholder="Equipment or vehicles" value={v.resource_ids} onChange={(ids) => set('resource_ids', ids)} options={(boot?.resources ?? []).filter((r) => r.id !== v.room_id).map((r) => ({ value: r.id, label: `${r.name}${r.type ? ` · ${r.type}` : ''}` }))} aria-label="Equipment or vehicles" maxTagCount="responsive" />
             )}
             {['member_home', 'community', 'address'].includes(v.location_type ?? '') && (
               <Space wrap className="ss-gap-top">
                 <InputNumber min={0} max={240} value={v.travel_minutes_before ?? undefined} onChange={(n) => set('travel_minutes_before', n ?? null)} addonBefore="Travel before" addonAfter="min" aria-label="Travel minutes before" />
-                <InputNumber min={0} max={240} value={v.travel_minutes_after ?? undefined} onChange={(n) => set('travel_minutes_after', n ?? null)} addonBefore="after" addonAfter="min" aria-label="Travel minutes after" />
+                <InputNumber min={0} max={240} value={v.travel_minutes_after ?? undefined} onChange={(n) => set('travel_minutes_after', n ?? null)} addonBefore="Travel after" addonAfter="min" aria-label="Travel minutes after" />
               </Space>
             )}
-            <Input.TextArea placeholder="Directions, parking, gate code (optional)" value={v.location_notes} onChange={(e) => set('location_notes', e.target.value)} autoSize={{ minRows: 1, maxRows: 3 }} maxLength={500} aria-label="Location notes" className="ss-gap-top" />
+            <Input.TextArea placeholder="Location notes" value={v.location_notes} onChange={(e) => set('location_notes', e.target.value)} autoSize={{ minRows: 1, maxRows: 3 }} maxLength={500} aria-label="Location notes" className="ss-gap-top" />
             {isAppt && (
               <Space wrap className="ss-gap-top">
                 <Checkbox checked={v.interpreter_needed} onChange={(e) => set('interpreter_needed', e.target.checked)}>Interpreter needed</Checkbox>
@@ -363,37 +363,37 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 
         {v.kind === 'out_of_office' && (
           <Field icon={<ClockCircleOutlined />} label="Time off">
-            <Select className="ss-full" allowClear placeholder="Type of time off" value={v.time_off_type ?? undefined} onChange={(t) => set('time_off_type', t ?? null)} options={listOpts('time_off_type')} aria-label="Type of time off" />
+            <Select className="ss-full" allowClear placeholder="Time off type" value={v.time_off_type ?? undefined} onChange={(t) => set('time_off_type', t ?? null)} options={listOpts('time_off_type')} aria-label="Time off type" />
             <Checkbox checked={v.auto_decline} onChange={(e) => set('auto_decline', e.target.checked)} className="ss-gap-top">Decline new invitations during this time</Checkbox>
-            <Input.TextArea placeholder="Message sent with declined invitations (optional)" value={v.out_of_office_message} onChange={(e) => set('out_of_office_message', e.target.value)} autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} className="ss-gap-top" aria-label="Out of office message" />
-            {boot?.agency_settings.time_off_needs_approval && <Typography.Text type="secondary" className="cal-note">Your supervisor is asked to approve this.</Typography.Text>}
+            <Input.TextArea placeholder="Auto-reply message" value={v.out_of_office_message} onChange={(e) => set('out_of_office_message', e.target.value)} autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} className="ss-gap-top" aria-label="Out of office message" />
+            {boot?.agency_settings.time_off_needs_approval && <Typography.Text type="secondary" className="cal-note">Requires supervisor approval.</Typography.Text>}
           </Field>
         )}
 
         <Field icon={<FileTextOutlined />} label="Description">
-          <RichTextEditor value={v.description} onChange={(html) => set('description', html)} placeholder="Add a description" ariaLabel="Description" />
-          {isAppt && <Typography.Text type="secondary" className="cal-note">Do not put clinical details here: use the note. Descriptions are shown to everyone who can see this entry's details.</Typography.Text>}
+          <RichTextEditor value={v.description} onChange={(html) => set('description', html)} placeholder="Description" ariaLabel="Description" />
+          {isAppt && <Typography.Text type="secondary" className="cal-note">Don’t enter clinical details here. Everyone who can see the entry’s details sees the description.</Typography.Text>}
         </Field>
       </div>
 
       <div className="cal-editor-side">
         {(v.kind === 'event' || isAppt) && (
           <Field icon={<TeamOutlined />} label="Guests" compact>
-            <StaffSelect multiple value={staffGuests} placeholder="Add colleagues" exclude={v.staff_id ? [v.staff_id] : []} onChange={(ids: never) => {
+            <StaffSelect multiple value={staffGuests} placeholder="Add staff" exclude={v.staff_id ? [v.staff_id] : []} onChange={(ids: never) => {
               const list = ids as string[];
               const kept = v.attendees.filter((a) => a.type !== 'staff' || list.includes(a.user_id!));
               const added = list.filter((id) => !kept.some((a) => a.user_id === id)).map((id) => ({ type: 'staff' as const, user_id: id, rsvp: null, optional: false }));
               set('attendees', [...kept, ...added]);
             }} />
             <Space.Compact className="ss-full ss-gap-top">
-              <Input placeholder="Outside guest's email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} onPressEnter={addEmailGuest} aria-label="Outside guest's email" />
+              <Input placeholder="Guest email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} onPressEnter={addEmailGuest} aria-label="Guest email" />
               <Button icon={<PlusOutlined />} onClick={addEmailGuest} aria-label="Add guest" />
             </Space.Compact>
             {v.attendees.length > 0 && (
               <List size="small" className="cal-editor-guests" dataSource={v.attendees} renderItem={(a, i) => (
                 <List.Item actions={[
-                  a.type === 'staff' ? <Select key="role" size="small" allowClear variant="borderless" className="cal-editor-role" placeholder="Role" aria-label="Role in this visit" value={a.role ?? undefined} options={staffRoles} onChange={(role?: string) => set('attendees', v.attendees.map((x, j) => (j === i ? { ...x, role: role ?? undefined } : x)))} /> : null,
-                  <Tooltip key="o" title={a.optional ? 'Optional: click to make required' : 'Required: click to make optional'}><Button size="small" type="text" onClick={() => set('attendees', v.attendees.map((x, j) => (j === i ? { ...x, optional: !x.optional } : x)))}>{a.optional ? 'Optional' : 'Required'}</Button></Tooltip>,
+                  a.type === 'staff' ? <Select key="role" size="small" allowClear variant="borderless" className="cal-editor-role" placeholder="Role" aria-label="Role" value={a.role ?? undefined} options={staffRoles} onChange={(role?: string) => set('attendees', v.attendees.map((x, j) => (j === i ? { ...x, role: role ?? undefined } : x)))} /> : null,
+                  <Tooltip key="o" title={a.optional ? 'Make required' : 'Make optional'}><Button size="small" type="text" onClick={() => set('attendees', v.attendees.map((x, j) => (j === i ? { ...x, optional: !x.optional } : x)))}>{a.optional ? 'Optional' : 'Required'}</Button></Tooltip>,
                   <Button key="r" size="small" type="text" icon={<CloseOutlined />} aria-label="Remove guest" onClick={() => set('attendees', v.attendees.filter((_, j) => j !== i))} />,
                 ].filter(Boolean)}>
                   <Space size={6}>{a.user_id ? <StaffAvatar person={boot?.staff.find((s) => s.id === a.user_id)} size={20} /> : null}<span>{a.name ?? (a.user_id ? boot?.staff.find((s) => s.id === a.user_id)?.name : a.email)}</span>{a.rsvp && <Tag>{a.rsvp === 'yes' ? 'Going' : a.rsvp === 'no' ? 'Not going' : 'Maybe'}</Tag>}</Space>
@@ -402,33 +402,33 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
             )}
             {v.attendees.length > 0 && (
               <div className="cal-editor-perms">
-                <Typography.Text type="secondary">Guests can</Typography.Text>
-                <Checkbox checked={v.guest_permissions.modify} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, modify: e.target.checked })}>change the entry</Checkbox>
-                <Checkbox checked={v.guest_permissions.invite} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, invite: e.target.checked })}>invite others</Checkbox>
-                <Checkbox checked={v.guest_permissions.see_guests} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, see_guests: e.target.checked })}>see the guest list</Checkbox>
+                <Typography.Text type="secondary">Guest permissions</Typography.Text>
+                <Checkbox checked={v.guest_permissions.modify} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, modify: e.target.checked })}>Edit entry</Checkbox>
+                <Checkbox checked={v.guest_permissions.invite} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, invite: e.target.checked })}>Invite others</Checkbox>
+                <Checkbox checked={v.guest_permissions.see_guests} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, see_guests: e.target.checked })}>See guest list</Checkbox>
               </div>
             )}
-            {v.attendees.some((a) => a.type === 'guest') && isAppt && <Typography.Text type="secondary" className="cal-note">Outside guests get a neutral invitation ("Appointment") with no member name or details.</Typography.Text>}
-            {v.attendees.length > 0 && <Button type="link" size="small" className="cal-link-button" onClick={() => setTab('find')}>Find a time that suits everyone</Button>}
+            {v.attendees.some((a) => a.type === 'guest') && isAppt && <Typography.Text type="secondary" className="cal-note">Outside guests get a neutral invitation with no member name or details.</Typography.Text>}
+            {v.attendees.length > 0 && <Button type="link" size="small" className="cal-link-button" onClick={() => setTab('find')}>Find a time</Button>}
           </Field>
         )}
 
         <Field icon={<CalendarOutlined />} label="Calendar" compact>
           <Select className="ss-full" value={v.calendar_id ?? undefined} onChange={(id) => set('calendar_id', id)} options={writable.map((c) => ({ value: c.id, label: c.is_mine ? `${c.name} (mine)` : c.name }))} aria-label="Calendar" disabled={Boolean(event?.external_source)} />
-          <ColorSwatches value={v.color} allowNone noneLabel={isAppt ? 'Appointment type or calendar color' : 'Calendar color'} onChange={(c) => set('color', c)} />
+          <ColorSwatches value={v.color} allowNone noneLabel={isAppt ? 'Default color' : 'Calendar color'} onChange={(c) => set('color', c)} />
         </Field>
         <Field icon={<LockOutlined />} label="Privacy" compact>
-          <Radio.Group value={v.visibility} onChange={(e) => set('visibility', e.target.value)} className="cal-scope" aria-label="Who sees details">
-            <Radio value="default">Calendar's usual setting</Radio>
-            <Radio value="public">Everyone who can see this calendar sees details</Radio>
-            <Radio value="private">Private: others see only "Busy"</Radio>
+          <Radio.Group value={v.visibility} onChange={(e) => set('visibility', e.target.value)} className="cal-scope" aria-label="Visibility">
+            <Radio value="default">Calendar default</Radio>
+            <Radio value="public">Public: details visible to calendar viewers</Radio>
+            <Radio value="private">Private: others see Busy only</Radio>
           </Radio.Group>
-          <Segmented className="ss-gap-top" value={v.show_as} onChange={(s) => set('show_as', s as Values['show_as'])} options={[{ value: 'busy', label: 'Show as busy' }, { value: 'free', label: 'Show as free' }]} aria-label="Show as" />
+          <Segmented className="ss-gap-top" value={v.show_as} onChange={(s) => set('show_as', s as Values['show_as'])} options={[{ value: 'busy', label: 'Busy' }, { value: 'free', label: 'Free' }]} aria-label="Show as" />
         </Field>
         <Field icon={<BellOutlined />} label="Reminders" compact>
-          <Checkbox checked={v.use_default_reminders} onChange={(e) => patch({ use_default_reminders: e.target.checked, reminders: e.target.checked ? [] : v.reminders.length ? v.reminders : (calendarById.get(v.calendar_id ?? '')?.default_reminders ?? boot?.settings.default_reminders ?? []) })}>Use the usual reminders</Checkbox>
+          <Checkbox checked={v.use_default_reminders} onChange={(e) => patch({ use_default_reminders: e.target.checked, reminders: e.target.checked ? [] : v.reminders.length ? v.reminders : (calendarById.get(v.calendar_id ?? '')?.default_reminders ?? boot?.settings.default_reminders ?? []) })}>Use default reminders</Checkbox>
           {!v.use_default_reminders && <RemindersEditor value={v.reminders} onChange={(r) => set('reminders', r)} channels={isAppt ? ['in_app', 'email', 'sms'] : ['in_app', 'email']} />}
-          {v.use_default_reminders && isAppt && <Typography.Text type="secondary" className="cal-note">The member gets the appointment type's reminders, if they agreed to be contacted.</Typography.Text>}
+          {v.use_default_reminders && isAppt && <Typography.Text type="secondary" className="cal-note">Members get the appointment type’s reminders if they agreed to contact.</Typography.Text>}
         </Field>
       </div>
     </div>
@@ -439,20 +439,20 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
     <div className="cal-editor" onKeyDown={(e) => e.stopPropagation()}>
       <div className="cal-editor-head">
         <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={close} />
-        <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Add title (optional${type ? `, "${type.name}" if left empty` : ''})` : 'Add title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />
+        <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />
         <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>Save</Button>
       </div>
       <div className="cal-editor-kinds">
         {event && event.kind === 'appointment'
           ? <Tag className="cal-editor-kindtag">Appointment</Tag>
-          : <Segmented value={v.kind} onChange={(k) => patch({ kind: k as Kind, all_day: k === 'appointment' ? false : v.all_day, show_as: k === 'focus_time' ? 'busy' : v.show_as, auto_decline: k === 'out_of_office' })} options={KINDS.filter((k) => !event || k.value !== 'appointment')} aria-label="Kind of entry" />}
-        {duplicateOf && <Tag color="blue">Copy of {duplicateOf.title || 'an entry'}</Tag>}
+          : <Segmented value={v.kind} onChange={(k) => patch({ kind: k as Kind, all_day: k === 'appointment' ? false : v.all_day, show_as: k === 'focus_time' ? 'busy' : v.show_as, auto_decline: k === 'out_of_office' })} options={KINDS.filter((k) => !event || k.value !== 'appointment')} aria-label="Entry type" />}
+        {duplicateOf && <Tag color="blue">Copy of {duplicateOf.title || 'entry'}</Tag>}
         {event && isRepeating(event) && <Tag icon={<RetweetOutlined />}>Repeating</Tag>}
       </div>
       {error && <Alert type="error" showIcon className="cal-editor-alert" title={error} closable onClose={() => setError(null)} />}
       {warnings.length > 0 && (
         <Alert type="warning" showIcon icon={<ExclamationCircleOutlined />} className="cal-editor-alert" title={warnings.length === 1 ? warnings[0]!.message : `${warnings.length} scheduling warnings`}
-          description={warnings.length > 1 ? <ul className="cal-editor-warnlist">{warnings.slice(0, 8).map((w, i) => <li key={i}>{w.occurrence ? <strong>{shortDate(`${w.occurrence.slice(0, 4)}-${w.occurrence.slice(4, 6)}-${w.occurrence.slice(6, 8)}`)}: </strong> : null}{w.message}</li>)}{warnings.length > 8 && <li>and {warnings.length - 8} more</li>}</ul> : (conflicts.data?.can_override === false || boot?.me.can_override_conflicts === false ? 'Your role cannot save over this. Pick another time.' : 'You can still save; you will be asked for a reason.')}
+          description={warnings.length > 1 ? <ul className="cal-editor-warnlist">{warnings.slice(0, 8).map((w, i) => <li key={i}>{w.occurrence ? <strong>{shortDate(`${w.occurrence.slice(0, 4)}-${w.occurrence.slice(4, 6)}-${w.occurrence.slice(6, 8)}`)}: </strong> : null}{w.message}</li>)}{warnings.length > 8 && <li>{warnings.length - 8} more</li>}</ul> : (conflicts.data?.can_override === false || boot?.me.can_override_conflicts === false ? 'You can’t save over this conflict. Select another time.' : 'You can still save. You will be asked for a reason.')}
           action={<Button size="small" onClick={() => setTab('find')}>Find a time</Button>}
         />
       )}
@@ -465,9 +465,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       />
       {hasMemberOrGuests && (
         <div className="cal-editor-foot">
-          <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>{event ? 'Tell guests and the member about the change' : 'Send invitations'}</Checkbox>
-          {notify && v.attendees.some((a) => a.type === 'guest') && <Input size="small" placeholder="Add a note to the email (optional)" value={notifyNote} onChange={(e) => setNotifyNote(e.target.value)} maxLength={300} aria-label="Note for the email" className="cal-editor-notenote" />}
-          <Typography.Text type="secondary" className="cal-note">Staff involved always get an in-app notice. The member is messaged only if they agreed to that kind of contact.</Typography.Text>
+          <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>{event ? 'Notify guests and member' : 'Send invitations'}</Checkbox>
+          {notify && v.attendees.some((a) => a.type === 'guest') && <Input size="small" placeholder="Note to guests" value={notifyNote} onChange={(e) => setNotifyNote(e.target.value)} maxLength={300} aria-label="Note to guests" className="cal-editor-notenote" />}
+          <Typography.Text type="secondary" className="cal-note">The member is messaged only if they agreed to that kind of contact.</Typography.Text>
         </div>
       )}
       {customOpen && <CustomRepeat day={v.start_day} value={v.rrule} onClose={() => setCustomOpen(false)} onSave={(rule) => { set('rrule', rule); setCustomOpen(false); }} />}
@@ -497,11 +497,11 @@ function MemberContext({ memberId, eventId, day }: { memberId: string; eventId?:
   const line = (e: CalEvent) => <li key={e.instance_id}>{shortDate(dayOf(e.start_at, tz), true)}, {timeRange(e.start_at, e.end_at, tz, format)} · {e.title}{e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</li>;
   return (
     <div className="cal-member-context">
-      {sameDay.length > 0 && <Alert type="warning" showIcon className="ss-gap-top" title={`This member already has ${sameDay.length === 1 ? 'an appointment' : `${sameDay.length} appointments`} that day.`} description={<ul className="cal-editor-warnlist">{sameDay.map(line)}</ul>} />}
+      {sameDay.length > 0 && <Alert type="warning" showIcon className="ss-gap-top" title={`Member already has ${sameDay.length === 1 ? 'an appointment' : `${sameDay.length} appointments`} that day`} description={<ul className="cal-editor-warnlist">{sameDay.map(line)}</ul>} />}
       <Collapse ghost size="small" className="cal-editor-collapse" items={[
-        { key: 'u', label: `Upcoming (${data.upcoming.filter((e) => e.id !== eventId).length})`, children: data.upcoming.length ? <ul className="cal-editor-warnlist">{data.upcoming.filter((e) => e.id !== eventId).slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None.</Typography.Text> },
-        { key: 'n', label: `No-shows (${data.counts.no_show})`, children: missed.length ? <ul className="cal-editor-warnlist">{missed.slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None.</Typography.Text> },
-        { key: 'c', label: `Cancelled (${data.counts.cancelled}${data.counts.late_cancel ? `, ${data.counts.late_cancel} late` : ''})`, children: cancelled.length ? <ul className="cal-editor-warnlist">{cancelled.slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None.</Typography.Text> },
+        { key: 'u', label: `Upcoming (${data.upcoming.filter((e) => e.id !== eventId).length})`, children: data.upcoming.length ? <ul className="cal-editor-warnlist">{data.upcoming.filter((e) => e.id !== eventId).slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None</Typography.Text> },
+        { key: 'n', label: `No-shows (${data.counts.no_show})`, children: missed.length ? <ul className="cal-editor-warnlist">{missed.slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None</Typography.Text> },
+        { key: 'c', label: `Cancelled (${data.counts.cancelled}${data.counts.late_cancel ? `, ${data.counts.late_cancel} late` : ''})`, children: cancelled.length ? <ul className="cal-editor-warnlist">{cancelled.slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None</Typography.Text> },
       ]} />
     </div>
   );
@@ -527,7 +527,7 @@ function CustomRepeat({ day, value, onClose, onSave }: { day: Day; value: string
       <Form layout="vertical">
         <Form.Item label="Repeat every">
           <Space.Compact>
-            <InputNumber min={1} max={99} value={rule.interval} onChange={(n) => setRule({ ...rule, interval: Number(n ?? 1) })} aria-label="Every how many" />
+            <InputNumber min={1} max={99} value={rule.interval} onChange={(n) => setRule({ ...rule, interval: Number(n ?? 1) })} aria-label="Interval" />
             <Select value={rule.freq} onChange={(f) => setRule({ ...rule, freq: f })} options={[{ value: 'DAILY', label: rule.interval > 1 ? 'days' : 'day' }, { value: 'WEEKLY', label: rule.interval > 1 ? 'weeks' : 'week' }, { value: 'MONTHLY', label: rule.interval > 1 ? 'months' : 'month' }, { value: 'YEARLY', label: rule.interval > 1 ? 'years' : 'year' }]} aria-label="Unit" className="cal-repeat-unit" />
           </Space.Compact>
         </Form.Item>
@@ -581,7 +581,7 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
     ...staffIds.map((id) => ({ key: id, label: <Space size={6}><StaffAvatar person={staffById.get(id)} size={20} /><span>{staffById.get(id)?.name ?? 'Staff'}{optional.includes(id) && <Typography.Text type="secondary"> (optional)</Typography.Text>}</span></Space>, busy: fb.data?.staff[id]?.busy ?? [], ooo: fb.data?.staff[id]?.out_of_office ?? [], hours: fb.data?.staff[id]?.working_hours ?? null })),
     ...resourceIds.map((id) => ({ key: id, label: <span>{resourceById.get(id)?.name ?? 'Room'}</span>, busy: fb.data?.resources[id]?.busy ?? [], ooo: [], hours: null })),
   ];
-  if (!staffIds.length && !resourceIds.length) return <Empty description="Add the staff member, guests or a room to compare their free time." />;
+  if (!staffIds.length && !resourceIds.length) return <Empty description="No staff or rooms selected" />;
   return (
     <div className="cal-ft">
       <Space wrap className="cal-ft-head">
@@ -613,9 +613,9 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
           </div>
         ))}
       </div>
-      <Typography.Text type="secondary" className="cal-note">Click a free spot to use that time. Grey is outside working hours, dark is busy, striped is time off.</Typography.Text>
+      <Typography.Text type="secondary" className="cal-note">Select a free spot to use that time. Gray is outside working hours, dark is busy, striped is time off.</Typography.Text>
       <Typography.Title level={5} className="ss-gap-top">Suggested times</Typography.Title>
-      {!required.length ? <Typography.Text type="secondary">Mark at least one person as required.</Typography.Text> : suggestions.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : suggestions.isError ? <Alert type="error" showIcon title={errorText(suggestions.error)} /> : suggestions.data?.suggestions.length ? (
+      {!required.length ? <Typography.Text type="secondary">Mark at least one guest as required.</Typography.Text> : suggestions.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : suggestions.isError ? <Alert type="error" showIcon title={errorText(suggestions.error)} /> : suggestions.data?.suggestions.length ? (
         <div className="cal-ft-suggestions">
           {suggestions.data.suggestions.map((s) => (
             <Button key={s.start_at} onClick={() => onPick(new Date(s.start_at), new Date(s.end_at))} className="cal-ft-suggestion">
@@ -625,7 +625,7 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
             </Button>
           ))}
         </div>
-      ) : <Typography.Text type="secondary">No time in the next two weeks fits everyone required. Try fewer people, a shorter length, or another room.</Typography.Text>}
+      ) : <Typography.Text type="secondary">No times available in the next two weeks</Typography.Text>}
       <Typography.Text className="ss-sr-only">{todayIn(tz)}{boot ? '' : ''}</Typography.Text>
     </div>
   );

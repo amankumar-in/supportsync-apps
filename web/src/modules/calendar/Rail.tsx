@@ -106,7 +106,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
         <Dropdown
           trigger={['click']}
           menu={{ items: [
-            { key: 'only', label: 'Display this only', icon: <EyeOutlined />, onClick: () => only(c.id) },
+            { key: 'only', label: 'Show only this', icon: <EyeOutlined />, onClick: () => only(c.id) },
             ...(!c.is_mine ? [{ key: 'hide', label: 'Hide from list', icon: <EyeInvisibleOutlined />, onClick: () => hide(c.id) }] : []),
             { key: 'color', label: 'Change color', onClick: () => setColorFor(c) },
             { type: 'divider' as const },
@@ -124,19 +124,19 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
       <Space.Compact className="cal-create">
         <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => onCreate('appointment_full')} disabled={!boot?.permissions.calendar_event.create}>Create</Button>
         <Dropdown trigger={['click']} disabled={!boot?.permissions.calendar_event.create} menu={{ items: [
-          { key: 'appointment', label: 'Appointment' }, { key: 'event', label: 'Event or meeting' }, { key: 'task', label: 'Task', disabled: !can('task.create') },
+          { key: 'appointment', label: 'Appointment' }, { key: 'event', label: 'Event' }, { key: 'task', label: 'Task', disabled: !can('task.create') },
           { key: 'out_of_office', label: 'Out of office' }, { key: 'focus_time', label: 'Focus time' }, { key: 'blocked', label: 'Blocked time' },
-          { type: 'divider' as const }, { key: 'find', label: 'Find a time for several people' },
+          { type: 'divider' as const }, { key: 'find', label: 'Find a time' },
           ...(boot?.permissions.booking_page.view ? [{ key: 'booking', label: 'Booking pages' }] : []),
         ], onClick: ({ key }) => { if (key === 'find') onFindTime(); else if (key === 'booking') navigate('/calendar/booking-pages'); else onCreate(key as QuickKind); } }}>
-          <Button type="primary" size="large" icon={<CaretDownOutlined />} aria-label="More kinds of entries" />
+          <Button type="primary" size="large" icon={<CaretDownOutlined />} aria-label="More entry types" />
         </Dropdown>
       </Space.Compact>
 
       <MiniMonth value={date} rangeFirst={rangeFirst} rangeLast={rangeLast} weekStart={boot?.settings.week_start ?? 0} tz={tz} onPick={onPick} />
 
       <div className="cal-rail-people">
-        <StaffSelect value={null} onChange={(v: never) => addPerson(v)} ariaLabel="Add a colleague's calendar" placeholder="Add a colleague's calendar" exclude={me ? [me.id] : []} className="cal-rail-people-select" />
+        <StaffSelect value={null} onChange={(v: never) => addPerson(v)} ariaLabel="Add staff calendar" placeholder="Add staff calendar" exclude={me ? [me.id] : []} className="cal-rail-people-select" />
       </div>
 
       <Collapse
@@ -144,27 +144,27 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
         items={[
           ...(sets.length || boot?.me.is_scheduler ? [{
             key: 'sets', label: <span className="cal-rail-head"><TeamOutlined /> Schedule sets</span>,
-            extra: <Tooltip title="Save the people and rooms on screen as a set"><Button type="text" size="small" icon={<PlusOutlined />} aria-label="Save a schedule set" onClick={(e) => { e.stopPropagation(); setSetOpen(true); }} /></Tooltip>,
+            extra: <Tooltip title="Save schedule set"><Button type="text" size="small" icon={<PlusOutlined />} aria-label="Save schedule set" onClick={(e) => { e.stopPropagation(); setSetOpen(true); }} /></Tooltip>,
             children: sets.length ? (
               <div className="cal-rail-sets">
                 {sets.map((s, i) => (
                   <div key={`${s.name}-${i}`} className="cal-rail-set">
                     <Button type="link" className="cal-link-button" onClick={() => { void saveFilters({ staff_columns: s.staff_ids, room_columns: s.resource_ids }); navigate(`/calendar/${s.resource_ids.length && !s.staff_ids.length ? 'rooms' : 'staff'}/${date}`); }}>{s.name}</Button>
                     <Typography.Text type="secondary" className="cal-rail-set-count">{s.staff_ids.length + s.resource_ids.length}</Typography.Text>
-                    <Button type="text" size="small" aria-label={`Remove the set ${s.name}`} onClick={() => void saveFilters({ schedule_sets: sets.filter((_, j) => j !== i) })}>×</Button>
+                    <Button type="text" size="small" aria-label={`Remove ${s.name}`} onClick={() => void saveFilters({ schedule_sets: sets.filter((_, j) => j !== i) })}>×</Button>
                   </div>
                 ))}
               </div>
-            ) : <Typography.Text type="secondary" className="cal-note">Save the staff and rooms you look at together, for example "ECM team".</Typography.Text>,
+            ) : <Typography.Text type="secondary" className="cal-note">No schedule sets</Typography.Text>,
           }] : []),
           {
             key: 'mine', label: <span className="cal-rail-head">My calendars</span>,
-            children: <div className="cal-rail-cals">{mine.map(calendarRow)}{mine.length === 0 && <Typography.Text type="secondary">None yet.</Typography.Text>}</div>,
+            children: <div className="cal-rail-cals">{mine.map(calendarRow)}{mine.length === 0 && <Typography.Text type="secondary">None</Typography.Text>}</div>,
           },
           {
             key: 'other', label: <span className="cal-rail-head">Other calendars</span>,
             extra: <Tooltip title="Add or create calendars"><Button type="text" size="small" icon={<UserAddOutlined />} aria-label="Add or create calendars" onClick={(e) => { e.stopPropagation(); navigate('/settings/calendar?tab=add'); }} /></Tooltip>,
-            children: <div className="cal-rail-cals">{others.map(calendarRow)}{others.length === 0 && <Typography.Text type="secondary" className="cal-note">Add a colleague above, or subscribe to a room, team or holiday calendar.</Typography.Text>}</div>,
+            children: <div className="cal-rail-cals">{others.map(calendarRow)}{others.length === 0 && <Typography.Text type="secondary" className="cal-note">No other calendars</Typography.Text>}</div>,
           },
           {
             key: 'filters', label: <span className="cal-rail-head"><FilterOutlined /> Filters{filterCount ? ` (${filterCount})` : ''}</span>,
@@ -175,7 +175,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
                 {siteOptions.length > 0 && <Select mode="multiple" allowClear placeholder="Every site" aria-label="Site" value={boot?.settings.site_filter ?? []} onChange={(v) => void saveSettings({ site_filter: v })} options={siteOptions} maxTagCount="responsive" className="ss-full" />}
                 <label className="cal-rail-switch"><Switch size="small" checked={filters.show_tasks !== false} onChange={(on) => void saveFilters({ show_tasks: on })} /> <CheckSquareOutlined /> Tasks</label>
                 <label className="cal-rail-switch"><Switch size="small" checked={filters.show_holidays !== false} onChange={(on) => void saveFilters({ show_holidays: on })} /> Holidays</label>
-                <label className="cal-rail-switch"><Switch size="small" checked={boot?.settings.show_declined !== false} onChange={(on) => void saveSettings({ show_declined: on })} /> Entries I declined</label>
+                <label className="cal-rail-switch"><Switch size="small" checked={boot?.settings.show_declined !== false} onChange={(on) => void saveSettings({ show_declined: on })} /> Declined entries</label>
                 <label className="cal-rail-switch"><Switch size="small" checked={Boolean(filters.booked_only)} onChange={(on) => void saveFilters({ booked_only: on })} /> Appointments only</label>
                 {filterCount > 0 && <Button size="small" onClick={() => { void saveFilters({ statuses: [], type_ids: [], booked_only: false }); void saveSettings({ site_filter: [] }); }}>Clear filters</Button>}
               </div>
@@ -189,18 +189,18 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
       <Modal open={Boolean(colorFor)} title={colorFor ? `Color for ${colorFor.name}` : ''} footer={null} onCancel={() => setColorFor(null)} width={340} destroyOnHidden>
         {colorFor && (
           <>
-            <ColorSwatches value={calendarColor(colorFor.id, colorCtx)} allowNone noneLabel="Use the calendar's own color" onChange={(color) => {
+            <ColorSwatches value={calendarColor(colorFor.id, colorCtx)} allowNone noneLabel="Calendar color" onChange={(color) => {
               const next = { ...(filters.calendar_colors ?? {}) };
               if (color) next[colorFor.id] = color; else delete next[colorFor.id];
               void saveFilters({ calendar_colors: next });
               setColorFor(null);
             }} />
-            <Typography.Paragraph type="secondary" className="cal-note">Only you see this color. {colorFor.level === 'manage' ? 'To change it for everyone, open Settings and sharing.' : ''}</Typography.Paragraph>
+            <Typography.Paragraph type="secondary" className="cal-note">Only you see this color.</Typography.Paragraph>
           </>
         )}
       </Modal>
       <Modal
-        open={setOpen} title="Save a schedule set" okText="Save" onCancel={() => setSetOpen(false)} destroyOnHidden
+        open={setOpen} title="Save schedule set" okText="Save" onCancel={() => setSetOpen(false)} destroyOnHidden
         onOk={() => {
           const name = setName.trim();
           if (!name) return;
@@ -209,8 +209,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
           setSetName(''); setSetOpen(false);
         }}
       >
-        <Typography.Paragraph type="secondary">Saves the staff columns ({filters.staff_columns?.length ?? 0}) and room columns ({filters.room_columns?.length ?? 0}) you have chosen, so you can switch back to them in one click.</Typography.Paragraph>
-        <Input autoFocus aria-label="Name of the set" placeholder="For example: ECM team" value={setName} onChange={(e) => setSetName(e.target.value)} maxLength={60} />
+        <Input autoFocus aria-label="Name" placeholder="Name" value={setName} onChange={(e) => setSetName(e.target.value)} maxLength={60} />
       </Modal>
     </aside>
   );

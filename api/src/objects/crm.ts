@@ -38,6 +38,7 @@ defineObject({
     { object: 'opportunity', field: 'organization_id' },
     { object: 'referral', field: 'source_organization_id', label: 'Referrals from them' },
     { object: 'organization', field: 'parent_id', label: 'Branches' },
+    { object: 'task', field: 'organization_id' }, { object: 'referral_out', field: 'organization_id', label: 'Referrals to them' }, { object: 'member', field: 'pcp_organization_id', label: 'Members (primary care)' },
   ],
   defaultSort: { field: 'name', dir: 'asc' },
 });
@@ -66,7 +67,7 @@ defineObject({
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
   listColumns: ['first_name', 'last_name', 'job_title', 'organization_id', 'phone', 'email', 'next_follow_up', 'owner_id'],
-  related: [{ object: 'referral', field: 'source_contact_id', label: 'Referrals from them' }, { object: 'opportunity', field: 'contact_id' }],
+  related: [{ object: 'referral', field: 'source_contact_id', label: 'Referrals from them' }, { object: 'opportunity', field: 'contact_id' }, { object: 'task', field: 'contact_id' }, { object: 'referral_out', field: 'contact_id', label: 'Referrals to them' }],
   defaultSort: { field: 'last_name', dir: 'asc' },
 });
 
@@ -103,6 +104,7 @@ defineObject({
     { key: 'address', label: 'Address', columns: 2, fields: [...addressKeys(), 'county'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['contact_attempts', 'last_contact_date', 'next_follow_up', 'lost_reason', 'converted_member_id', 'converted_referral_id', 'converted_on', 'tags'] },
   ],
+  related: [{ object: 'task', field: 'lead_id' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
   listColumns: ['number', 'first_name', 'last_name', 'status', 'rating', 'phone', 'source', 'interests', 'next_follow_up', 'owner_id', 'created_at'],
 });
 
@@ -129,6 +131,7 @@ defineObject({
     { key: 'next', label: 'Next step', columns: 2, fields: ['next_step', 'next_step_date', 'lost_reason', 'competitors'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'tags'] },
   ],
+  related: [{ object: 'task', field: 'opportunity_id' }],
   listColumns: ['name', 'organization_id', 'type', 'stage', 'amount', 'probability', 'close_date', 'next_step', 'owner_id'],
 });
 

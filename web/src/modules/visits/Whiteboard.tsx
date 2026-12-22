@@ -74,14 +74,14 @@ export function Whiteboard({ board, me, host, onStroke, onUndo, onClear, onClose
         <Space wrap size={6}>
           {mayDraw && COLORS.map((c, i) => <button key={c} type="button" className={`vv-board-color vv-board-c${i}${color === c ? ' is-on' : ''}`} aria-label={`${COLOR_NAMES[i]} pen`} aria-pressed={color === c} onClick={() => setColor(c)} />)}
           {mayDraw && WIDTHS.map((w, i) => <button key={w} type="button" className={`vv-board-width${width === w ? ' is-on' : ''}`} aria-label={['Thin', 'Medium', 'Thick'][i] + ' line'} aria-pressed={width === w} onClick={() => setWidth(w)}><span className={`vv-board-dot vv-board-dot${i}`} /></button>)}
-          {mayDraw && <Tooltip title="Take back my last line"><Button size="small" icon={<UndoOutlined />} disabled={!mine} onClick={onUndo} aria-label="Take back my last line" /></Tooltip>}
-          {host && <Popconfirm title="Clear the whole board for everyone?" okText="Clear" onConfirm={onClear}><Button size="small" icon={<ClearOutlined />}>Clear</Button></Popconfirm>}
+          {mayDraw && <Tooltip title="Undo last line"><Button size="small" icon={<UndoOutlined />} disabled={!mine} onClick={onUndo} aria-label="Undo last line" /></Tooltip>}
+          {host && <Popconfirm title="Clear the board for everyone?" okText="Clear" onConfirm={onClear}><Button size="small" icon={<ClearOutlined />}>Clear</Button></Popconfirm>}
         </Space>
         <Space wrap size={8}>
           {host && <label className="vv-board-toggle"><Switch size="small" checked={board.everyone} onChange={onEveryone} aria-label="Everyone can draw" /> Everyone can draw</label>}
-          {!mayDraw && <Typography.Text type="secondary">Only the host is drawing</Typography.Text>}
-          <Tooltip title="Saves the picture to this device. The whiteboard is not kept with the visit."><Button size="small" icon={<DownloadOutlined />} onClick={save}>Save a picture</Button></Tooltip>
-          {host && <Button size="small" icon={<CloseOutlined />} onClick={onClose}>Close the whiteboard</Button>}
+          {!mayDraw && <Typography.Text type="secondary">Only the host can draw</Typography.Text>}
+          <Tooltip title="The whiteboard is not saved with the visit"><Button size="small" icon={<DownloadOutlined />} onClick={save}>Download image</Button></Tooltip>
+          {host && <Button size="small" icon={<CloseOutlined />} onClick={onClose}>Close whiteboard</Button>}
         </Space>
       </div>
       <canvas ref={canvas} className={`vv-board-canvas${mayDraw ? ' is-draw' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Shared drawing area" />

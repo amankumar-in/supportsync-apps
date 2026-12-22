@@ -15,12 +15,12 @@ export function SupervisionPage() {
   const tab = params.get('tab') ?? 'queue';
   return (
     <div className="ss-page cls-page">
-      <PageHead title="Supervision and review" sub={supervisor ? 'Work waiting for your review, your team’s caseloads and supervision notes.' : 'What you have sent for review, your caseload and your supervision notes.'} />
+      <PageHead title="Supervision and review" />
       <Tabs
         activeKey={tab} destroyOnHidden
         onChange={(key) => setParams(key === 'queue' ? {} : { tab: key }, { replace: true })}
         items={[
-          { key: 'queue', label: supervisor ? 'Review queue' : 'Sent for review', children: <ReviewQueue /> },
+          { key: 'queue', label: supervisor ? 'Review queue' : 'Submitted for review', children: <ReviewQueue /> },
           ...(can('episode.view') ? [{ key: 'caseload', label: supervisor ? 'Caseloads' : 'My caseload', children: <Caseload /> }] : []),
           ...(can('note.view') ? [{ key: 'documentation', label: 'Documentation due', children: <Documentation /> }] : []),
           { key: 'sessions', label: 'Supervision sessions', children: <Sessions /> },

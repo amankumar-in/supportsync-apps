@@ -96,6 +96,6 @@ export const agingText = (aging: NoteAging | null | undefined): { text: string; 
 
 /** Labels for the header fields that can be carried forward from an earlier note. */
 export const HEADER_LABELS: Record<string, string> = {
-  type: 'Note type', contact_method: 'How', place_of_service: 'Place of service', site_id: 'Site', participants: 'Who took part', core_services: 'ECM core services', plan: 'Plan',
-  service_code: 'Procedure code', modifiers: 'Modifiers', diagnosis_code: 'Diagnosis code', template_form_id: 'Template', narrative: 'What happened', member_response: 'Member’s response', content: 'Template answers',
+  type: 'Note type', contact_method: 'Contact method', place_of_service: 'Place of service', site_id: 'Site', participants: 'Participants', core_services: 'ECM core services', plan: 'Plan',
+  service_code: 'Procedure code', modifiers: 'Modifiers', diagnosis_code: 'Diagnosis code', template_form_id: 'Template', narrative: 'Narrative', member_response: 'Member response', content: 'Template answers',
 };

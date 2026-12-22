@@ -9,7 +9,7 @@ import { ConditionEditor, Row, TextField } from './pieces';
 
 const SEVERITIES: Array<{ value: Severity; label: string }> = [{ value: 'none', label: 'No concern (green)' }, { value: 'low', label: 'Low (blue)' }, { value: 'moderate', label: 'Moderate (yellow)' }, { value: 'high', label: 'High (orange)' }, { value: 'critical', label: 'Urgent (red)' }];
 const PRIORITIES = [{ value: 'low', label: 'Low' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'urgent', label: 'Urgent' }];
-const ASSIGN = [{ value: 'author', label: 'The person who filled in the form' }, { value: 'care_manager', label: 'The member’s care manager' }, { value: 'supervisor', label: 'The supervisor' }];
+const ASSIGN = [{ value: 'author', label: 'Form completer' }, { value: 'care_manager', label: 'Care manager' }, { value: 'supervisor', label: 'Supervisor' }];
 
 function RuleCard({ title, onRemove, disabled, children }: { title: ReactNode; onRemove: () => void; disabled?: boolean; children: ReactNode }) {
   return <Card size="small" className="cl-card clb-rule-card" title={title} extra={!disabled && <Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={onRemove}>Remove</Button>}>{children}</Card>;
@@ -26,7 +26,7 @@ function Section({ title, intro, onAdd, addLabel, disabled, children, count }: {
 function TaskEditor({ task, onChange, spanish, disabled, id }: { task: TaskTemplate | undefined; onChange: (task: TaskTemplate | undefined) => void; spanish: boolean; disabled?: boolean; id: string }) {
   return (
     <div className="clb-props">
-      <Checkbox disabled={disabled} checked={Boolean(task)} onChange={(e) => onChange(e.target.checked ? { subject: 'Follow up on this form', priority: 'high', assignTo: 'author' } : undefined)}>Create a follow-up task</Checkbox>
+      <Checkbox disabled={disabled} checked={Boolean(task)} onChange={(e) => onChange(e.target.checked ? { subject: 'Follow up on this form', priority: 'high', assignTo: 'author' } : undefined)}>Create follow-up task</Checkbox>
       {task && (
         <div className="clb-nested">
           <TextField id={`${id}-subject`} label="Task wording" value={task.subject} spanish={spanish} disabled={disabled} onChange={(v) => onChange({ ...task, subject: v ?? '' })} />
@@ -52,17 +52,17 @@ function BandsEditor({ score, def, set, disabled, spanish }: { score: ScoreDef; 
           <div className="clb-band-main">
             <Row label="From" htmlFor={`clb-b-${score.key}-${index}-min`}><InputNumber id={`clb-b-${score.key}-${index}-min`} disabled={disabled} className="clb-points" value={band.min} onChange={(v) => put(index, { min: v ?? 0 })} /></Row>
             <Row label="To" htmlFor={`clb-b-${score.key}-${index}-max`}><InputNumber id={`clb-b-${score.key}-${index}-max`} disabled={disabled} className="clb-points" value={band.max} onChange={(v) => put(index, { max: v ?? 0 })} /></Row>
-            <Row label="What it means" htmlFor={`clb-b-${score.key}-${index}-l`}><Input id={`clb-b-${score.key}-${index}-l`} disabled={disabled} placeholder="For example: Moderate depression" value={text(band.label)} onChange={(e) => put(index, { label: spanish && typeof band.label === 'object' ? { ...band.label, en: e.target.value } : e.target.value })} /></Row>
+            <Row label="What it means" htmlFor={`clb-b-${score.key}-${index}-l`}><Input id={`clb-b-${score.key}-${index}-l`} disabled={disabled} placeholder="Band label" value={text(band.label)} onChange={(e) => put(index, { label: spanish && typeof band.label === 'object' ? { ...band.label, en: e.target.value } : e.target.value })} /></Row>
             <Row label="Color" htmlFor={`clb-b-${score.key}-${index}-s`}><Select id={`clb-b-${score.key}-${index}-s`} disabled={disabled} allowClear placeholder="None" value={band.severity} options={SEVERITIES} onChange={(severity) => put(index, { severity })} /></Row>
             {!disabled && <Button type="text" danger size="small" className="clb-band-remove" icon={<DeleteOutlined />} aria-label="Remove this range" onClick={() => set((s) => { s.bands!.splice(index, 1); })} />}
           </div>
-          {spanish && <Input disabled={disabled} lang="es" aria-label="Meaning in Spanish" placeholder="Spanish wording" value={typeof band.label === 'object' ? band.label.es ?? '' : ''} onChange={(e) => put(index, { label: e.target.value ? { en: text(band.label), es: e.target.value } : text(band.label) })} />}
-          <TextField id={`clb-b-${score.key}-${index}-g`} label="What staff should do" value={band.guidance} spanish={spanish} multiline disabled={disabled} onChange={(v) => put(index, { guidance: v })} />
+          {spanish && <Input disabled={disabled} lang="es" aria-label="Meaning in Spanish" placeholder="Spanish text" value={typeof band.label === 'object' ? band.label.es ?? '' : ''} onChange={(e) => put(index, { label: e.target.value ? { en: text(band.label), es: e.target.value } : text(band.label) })} />}
+          <TextField id={`clb-b-${score.key}-${index}-g`} label="Guidance" value={band.guidance} spanish={spanish} multiline disabled={disabled} onChange={(v) => put(index, { guidance: v })} />
           <details className="clb-details">
             <summary>More: result code and when this range applies{band.when || band.result ? ' (set)' : ''}</summary>
             <div className="clb-props clb-gap-top">
               <Row label="Result code" help="A short code other parts of the product can read, for example refer_mcp." htmlFor={`clb-b-${score.key}-${index}-r`}><Input id={`clb-b-${score.key}-${index}-r`} disabled={disabled} className="clb-mono" value={band.result ?? ''} onChange={(e) => put(index, { result: e.target.value || undefined })} /></Row>
-              <Row label="This range applies only when" help="For cut-offs that differ by age or sex."><ConditionEditor def={def} value={band.when} disabled={disabled} emptyText="Always." onChange={(when) => put(index, { when })} /></Row>
+              <Row label="Applies when" help="For cut-offs that differ by age or sex."><ConditionEditor def={def} value={band.when} disabled={disabled} emptyText="Always." onChange={(when) => put(index, { when })} /></Row>
             </div>
           </details>
         </div>
@@ -115,21 +115,21 @@ export function ScoringPanel({ def, mutate, disabled }: { def: FormDefinition; m
             <RuleCard key={score.key} disabled={disabled} title={<span>{text(score.label) || 'Score'} <Typography.Text type="secondary" className="cl-small">short name: {score.key}</Typography.Text></span>} onRemove={() => mutate((draft) => { draft.scoring = draft.scoring!.filter((s) => s.key !== score.key); if (!draft.scoring.length) delete draft.scoring; })}>
               <div className="clb-props">
                 <div className="clb-grid2">
-                  <TextField id={`clb-sc-${score.key}-label`} label="Name of the score" value={score.label} spanish={spanish} disabled={disabled} onChange={(v) => set((s) => { s.label = v ?? ''; })} />
-                  <Row label="How it is worked out" htmlFor={`clb-sc-${score.key}-m`}>
-                    <Select id={`clb-sc-${score.key}-m`} disabled={disabled} value={score.method} onChange={(method) => set((s) => { s.method = method; if (method === 'formula') s.formula = s.formula ?? 'sum()'; })} options={[{ value: 'sum', label: 'Add up the points' }, { value: 'count', label: 'Count certain answers' }, { value: 'mean', label: 'Average of the points' }, { value: 'formula', label: 'A formula' }]} />
+                  <TextField id={`clb-sc-${score.key}-label`} label="Score name" value={score.label} spanish={spanish} disabled={disabled} onChange={(v) => set((s) => { s.label = v ?? ''; })} />
+                  <Row label="Method" htmlFor={`clb-sc-${score.key}-m`}>
+                    <Select id={`clb-sc-${score.key}-m`} disabled={disabled} value={score.method} onChange={(method) => set((s) => { s.method = method; if (method === 'formula') s.formula = s.formula ?? 'sum()'; })} options={[{ value: 'sum', label: 'Sum of points' }, { value: 'count', label: 'Count of answers' }, { value: 'mean', label: 'Average of points' }, { value: 'formula', label: 'A formula' }]} />
                   </Row>
                 </div>
                 {score.method === 'formula'
                   ? <Row label="Formula" htmlFor={`clb-sc-${score.key}-f`}><FormulaInput id={`clb-sc-${score.key}-f`} def={def} disabled={disabled} value={score.formula} onChange={(formula) => set((s) => { s.formula = formula; })} /></Row>
                   : (
                     <>
-                      <Row label="Questions that count" htmlFor={`clb-sc-${score.key}-items`} help={!items.length ? 'Add choice, yes/no, number or scale questions first.' : undefined}>
-                        <Select id={`clb-sc-${score.key}-items`} disabled={disabled} mode="multiple" showSearch={{ optionFilterProp: 'label' }} placeholder="Choose questions" value={score.items ?? []} options={items.map((i) => ({ value: i.value, label: i.scored || score.method === 'count' ? i.label : `${i.label} (no points set)` }))} onChange={(next) => set((s) => { s.items = next; s.reverse = s.reverse?.filter((r) => next.includes(r)); })} />
+                      <Row label="Questions" htmlFor={`clb-sc-${score.key}-items`} help={!items.length ? 'Add choice, yes/no, number or scale questions first.' : undefined}>
+                        <Select id={`clb-sc-${score.key}-items`} disabled={disabled} mode="multiple" showSearch={{ optionFilterProp: 'label' }} placeholder="Select questions" value={score.items ?? []} options={items.map((i) => ({ value: i.value, label: i.scored || score.method === 'count' ? i.label : `${i.label} (no points set)` }))} onChange={(next) => set((s) => { s.items = next; s.reverse = s.reverse?.filter((r) => next.includes(r)); })} />
                       </Row>
                       {score.method === 'count'
-                        ? <Row label="Answers that count as one point" help="Type each answer value and press Enter. Leave empty to count “yes”." htmlFor={`clb-sc-${score.key}-cv`}><Select id={`clb-sc-${score.key}-cv`} disabled={disabled} mode="tags" value={(score.countValues ?? []).map(String)} onChange={(v) => set((s) => { s.countValues = v.length ? v : undefined; })} /></Row>
-                        : <Row label="Questions scored in reverse" help="The highest choice gives the fewest points." htmlFor={`clb-sc-${score.key}-rev`}><Select id={`clb-sc-${score.key}-rev`} disabled={disabled} mode="multiple" placeholder="None" value={score.reverse ?? []} options={items.filter((i) => score.items?.includes(i.value)).map((i) => ({ value: i.value, label: i.label }))} onChange={(v) => set((s) => { s.reverse = v.length ? v : undefined; })} /></Row>}
+                        ? <Row label="Counted answers" help="Type each answer value and press Enter. Leave empty to count “yes”." htmlFor={`clb-sc-${score.key}-cv`}><Select id={`clb-sc-${score.key}-cv`} disabled={disabled} mode="tags" value={(score.countValues ?? []).map(String)} onChange={(v) => set((s) => { s.countValues = v.length ? v : undefined; })} /></Row>
+                        : <Row label="Reverse-scored questions" help="The highest choice gives the fewest points." htmlFor={`clb-sc-${score.key}-rev`}><Select id={`clb-sc-${score.key}-rev`} disabled={disabled} mode="multiple" placeholder="None" value={score.reverse ?? []} options={items.filter((i) => score.items?.includes(i.value)).map((i) => ({ value: i.value, label: i.label }))} onChange={(v) => set((s) => { s.reverse = v.length ? v : undefined; })} /></Row>}
                       <details className="clb-details">
                         <summary>Weights{score.weights && Object.keys(score.weights).length ? ' (set)' : ''}</summary>
                         <div className="clb-weights clb-gap-top">
@@ -140,8 +140,8 @@ export function ScoringPanel({ def, mutate, disabled }: { def: FormDefinition; m
                       </details>
                     </>
                   )}
-                <Row label="Highest possible score" help={suggested !== null ? `From the points set now: ${suggested}. Leave empty to work it out.` : 'Leave empty to work it out.'} htmlFor={`clb-sc-${score.key}-max`}><InputNumber id={`clb-sc-${score.key}-max`} disabled={disabled} className="clb-points" value={score.max ?? null} onChange={(v) => set((s) => { s.max = v ?? undefined; })} /></Row>
-                <Row label="Ranges and what they mean"><BandsEditor score={score} def={def} set={set} disabled={disabled} spanish={spanish} /></Row>
+                <Row label="Maximum score" help={suggested !== null ? `From the points set now: ${suggested}. Leave empty to work it out.` : 'Leave empty to work it out.'} htmlFor={`clb-sc-${score.key}-max`}><InputNumber id={`clb-sc-${score.key}-max`} disabled={disabled} className="clb-points" value={score.max ?? null} onChange={(v) => set((s) => { s.max = v ?? undefined; })} /></Row>
+                <Row label="Score ranges"><BandsEditor score={score} def={def} set={set} disabled={disabled} spanish={spanish} /></Row>
               </div>
             </RuleCard>
           );
@@ -155,14 +155,14 @@ export function ScoringPanel({ def, mutate, disabled }: { def: FormDefinition; m
           return (
             <RuleCard key={alert.key} disabled={disabled} title={<span><Tag color={alert.severity === 'critical' ? 'red' : alert.severity === 'high' ? 'orange' : alert.severity === 'moderate' ? 'gold' : 'blue'} variant="outlined">{SEVERITIES.find((s) => s.value === alert.severity)?.label.split(' (')[0]}</Tag>{text(alert.message) || 'New alert'}</span>} onRemove={() => mutate((draft) => { draft.alerts = draft.alerts!.filter((a) => a.key !== alert.key); if (!draft.alerts.length) delete draft.alerts; })}>
               <div className="clb-props">
-                <Row label="Raise the alert when"><ConditionEditor def={def} value={alert.when} disabled={disabled} emptyText="Add a condition. Without one the alert is raised every time." onChange={(when) => set((a) => { a.when = when ?? { all: [] }; })} /></Row>
-                <TextField id={`clb-al-${alert.key}-m`} label="What staff see" value={alert.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((a) => { a.message = v ?? ''; })} />
+                <Row label="Alert when"><ConditionEditor def={def} value={alert.when} disabled={disabled} emptyText="Add a condition. Without one the alert is raised every time." onChange={(when) => set((a) => { a.when = when ?? { all: [] }; })} /></Row>
+                <TextField id={`clb-al-${alert.key}-m`} label="Alert message" value={alert.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((a) => { a.message = v ?? ''; })} />
                 <div className="clb-grid2">
                   <Row label="How serious" htmlFor={`clb-al-${alert.key}-s`}><Select id={`clb-al-${alert.key}-s`} disabled={disabled} value={alert.severity} options={SEVERITIES} onChange={(severity) => set((a) => { a.severity = severity; })} /></Row>
-                  <Row label="Flag on the chart" help="A short code, for example suicide_risk. Leave empty for none." htmlFor={`clb-al-${alert.key}-f`}><Input id={`clb-al-${alert.key}-f`} disabled={disabled} className="clb-mono" value={alert.flag ?? ''} onChange={(e) => set((a) => { a.flag = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') || undefined; })} /></Row>
+                  <Row label="Chart flag" help="A short code, for example suicide_risk. Leave empty for none." htmlFor={`clb-al-${alert.key}-f`}><Input id={`clb-al-${alert.key}-f`} disabled={disabled} className="clb-mono" value={alert.flag ?? ''} onChange={(e) => set((a) => { a.flag = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') || undefined; })} /></Row>
                 </div>
                 <TaskEditor id={`clb-al-${alert.key}-t`} task={alert.task} spanish={spanish} disabled={disabled} onChange={(task) => set((a) => { a.task = task; })} />
-                <Checkbox disabled={disabled} checked={Boolean(alert.notifySupervisor)} onChange={(e) => set((a) => { a.notifySupervisor = e.target.checked || undefined; })}>Also tell the supervisor (the message has no clinical detail)</Checkbox>
+                <Checkbox disabled={disabled} checked={Boolean(alert.notifySupervisor)} onChange={(e) => set((a) => { a.notifySupervisor = e.target.checked || undefined; })}>Notify supervisor (no clinical detail in message)</Checkbox>
               </div>
             </RuleCard>
           );
@@ -196,7 +196,7 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
   return (
     <div className="cl-stack">
       <section className="clb-rules-section">
-        <Typography.Title level={5} className="clb-h">Every rule in this form</Typography.Title>
+        <Typography.Title level={5} className="clb-h">All rules</Typography.Title>
         <Typography.Text type="secondary">Read this top to bottom to check the form behaves as you mean it to.</Typography.Text>
         {warnings.map((w) => <Alert key={w} type="warning" showIcon className="clb-gap-top" title={w} />)}
         {lines.length === 0
@@ -224,9 +224,9 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
               <div className="clb-props">
                 <Row label="When"><ConditionEditor def={def} value={rule.when} disabled={disabled} emptyText="Add a condition." onChange={(when) => set((r) => { r.when = when ?? { all: [] }; })} /></Row>
                 <div className="clb-grid3">
-                  <Row label="Then" htmlFor={`clb-sk-${rule.key}-a`}><Select id={`clb-sk-${rule.key}-a`} disabled={disabled} value={rule.action} options={[{ value: 'goto_page', label: 'Jump to a page' }, { value: 'end', label: 'End the form' }]} onChange={(action) => set((r) => { r.action = action; if (action === 'end') delete r.target; else r.target = r.target ?? def.pages[def.pages.length - 1]?.key; })} /></Row>
-                  {rule.action === 'goto_page' && <Row label="Page to jump to" htmlFor={`clb-sk-${rule.key}-t`}><Select id={`clb-sk-${rule.key}-t`} disabled={disabled} value={rule.target} options={pageOptions} onChange={(target) => set((r) => { r.target = target; })} /></Row>}
-                  <Row label="After this page" help="Leave empty to apply after any page." htmlFor={`clb-sk-${rule.key}-f`}><Select id={`clb-sk-${rule.key}-f`} disabled={disabled} allowClear placeholder="Any page" value={rule.fromPage} options={pageOptions} onChange={(fromPage) => set((r) => { r.fromPage = fromPage; })} /></Row>
+                  <Row label="Then" htmlFor={`clb-sk-${rule.key}-a`}><Select id={`clb-sk-${rule.key}-a`} disabled={disabled} value={rule.action} options={[{ value: 'goto_page', label: 'Skip to page' }, { value: 'end', label: 'End the form' }]} onChange={(action) => set((r) => { r.action = action; if (action === 'end') delete r.target; else r.target = r.target ?? def.pages[def.pages.length - 1]?.key; })} /></Row>
+                  {rule.action === 'goto_page' && <Row label="Target page" htmlFor={`clb-sk-${rule.key}-t`}><Select id={`clb-sk-${rule.key}-t`} disabled={disabled} value={rule.target} options={pageOptions} onChange={(target) => set((r) => { r.target = target; })} /></Row>}
+                  <Row label="After page" help="Leave empty to apply after any page." htmlFor={`clb-sk-${rule.key}-f`}><Select id={`clb-sk-${rule.key}-f`} disabled={disabled} allowClear placeholder="Any page" value={rule.fromPage} options={pageOptions} onChange={(fromPage) => set((r) => { r.fromPage = fromPage; })} /></Row>
                 </div>
               </div>
             </RuleCard>
@@ -244,7 +244,7 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
                 <Row label="Stop when"><ConditionEditor def={def} value={rule.when} disabled={disabled} emptyText="Add a condition." onChange={(when) => set((r) => { r.when = when ?? { all: [] }; })} /></Row>
                 <TextField id={`clb-st-${rule.key}-m`} label="Display text" value={rule.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((r) => { r.message = v ?? ''; })} />
                 <div className="clb-grid2">
-                  <Row label="Result recorded" help="A short code, for example crisis or already_in_care." htmlFor={`clb-st-${rule.key}-o`}><Input id={`clb-st-${rule.key}-o`} disabled={disabled} className="clb-mono" value={rule.outcome} onChange={(e) => set((r) => { r.outcome = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'); })} /></Row>
+                  <Row label="Result code" help="A short code, for example crisis or already_in_care." htmlFor={`clb-st-${rule.key}-o`}><Input id={`clb-st-${rule.key}-o`} disabled={disabled} className="clb-mono" value={rule.outcome} onChange={(e) => set((r) => { r.outcome = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'); })} /></Row>
                   <Row label="How serious" htmlFor={`clb-st-${rule.key}-s`}><Select id={`clb-st-${rule.key}-s`} disabled={disabled} value={rule.severity ?? 'high'} options={SEVERITIES} onChange={(severity) => set((r) => { r.severity = severity; })} /></Row>
                 </div>
                 <TaskEditor id={`clb-st-${rule.key}-t`} task={rule.task} spanish={spanish} disabled={disabled} onChange={(task) => set((r) => { r.task = task; })} />
@@ -254,18 +254,18 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
         })}
       </Section>
 
-      <Section title="Checks across answers" intro="Compare two or more answers, for example an end date that must come after a start date." addLabel="Add a check" disabled={disabled} count={checks.length}
+      <Section title="Cross-field validation" intro="Compare two or more answers, for example an end date that must come after a start date." addLabel="Add a check" disabled={disabled} count={checks.length}
         onAdd={() => mutate((draft) => { draft.validations = [...(draft.validations ?? []), { key: uniqueKey('check', (draft.validations ?? []).map((s) => s.key)), when: { all: [] }, message: '', level: 'error' }]; })}>
         {checks.map((rule) => {
           const set = (change: (r: typeof rule) => void) => mutate((draft) => { const r = draft.validations?.find((x) => x.key === rule.key); if (r) change(r); });
           return (
             <RuleCard key={rule.key} disabled={disabled} title={text(rule.message) || 'New check'} onRemove={() => mutate((draft) => { draft.validations = draft.validations!.filter((s) => s.key !== rule.key); if (!draft.validations.length) delete draft.validations; })}>
               <div className="clb-props">
-                <Row label="There is a problem when"><ConditionEditor def={def} value={rule.when} disabled={disabled} emptyText="Add a condition." onChange={(when) => set((r) => { r.when = when ?? { all: [] }; })} /></Row>
+                <Row label="Invalid when"><ConditionEditor def={def} value={rule.when} disabled={disabled} emptyText="Add a condition." onChange={(when) => set((r) => { r.when = when ?? { all: [] }; })} /></Row>
                 <TextField id={`clb-ck-${rule.key}-m`} label="Message" value={rule.message} spanish={spanish} disabled={disabled} onChange={(v) => set((r) => { r.message = v ?? ''; })} />
                 <div className="clb-grid2">
-                  <Row label="What it does" htmlFor={`clb-ck-${rule.key}-l`}><Select id={`clb-ck-${rule.key}-l`} disabled={disabled} value={rule.level} options={[{ value: 'error', label: 'The form cannot be finished' }, { value: 'warning', label: 'Warn, but let the person continue' }]} onChange={(level) => set((r) => { r.level = level; })} /></Row>
-                  <Row label="Show the message at" htmlFor={`clb-ck-${rule.key}-f`}><Select id={`clb-ck-${rule.key}-f`} disabled={disabled} mode="multiple" placeholder="Top of the form" value={rule.fields ?? []} options={allFields(def).map((f) => ({ value: f.key, label: text(f.label) || f.key }))} onChange={(fields) => set((r) => { r.fields = fields.length ? fields : undefined; })} /></Row>
+                  <Row label="What it does" htmlFor={`clb-ck-${rule.key}-l`}><Select id={`clb-ck-${rule.key}-l`} disabled={disabled} value={rule.level} options={[{ value: 'error', label: 'Blocks completion' }, { value: 'warning', label: 'Warning only' }]} onChange={(level) => set((r) => { r.level = level; })} /></Row>
+                  <Row label="Show message at" htmlFor={`clb-ck-${rule.key}-f`}><Select id={`clb-ck-${rule.key}-f`} disabled={disabled} mode="multiple" placeholder="Top of the form" value={rule.fields ?? []} options={allFields(def).map((f) => ({ value: f.key, label: text(f.label) || f.key }))} onChange={(fields) => set((r) => { r.fields = fields.length ? fields : undefined; })} /></Row>
                 </div>
               </div>
             </RuleCard>

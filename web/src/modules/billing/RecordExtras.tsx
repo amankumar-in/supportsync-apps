@@ -46,7 +46,8 @@ interface LedgerLine { id: string; kind: 'charge' | 'entry'; date: string; numbe
 interface MemberLedger { balance: number; accountBalance: number; lines: LedgerLine[] }
 
 export function MemberBillingTab({ member }: { member: RecordRow }) {
-  const { can } = useMeta();
+  const { can, meta } = useMeta();
+  const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const pick = usePickLabel();
   const seeCharges = can('service_line.view');
   const seeClaims = can('claim.view');
@@ -79,6 +80,14 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
         ...(balance.data ? [{ label: 'Owed by the member', value: <Money value={balance.data.balance} />, hint: balance.data.paid ? <>Member has paid <Money value={balance.data.paid} /></> : undefined }] : []),
       ]} />
       {balance.data?.notice && <Alert type="info" showIcon title={balance.data.notice} />}
+      {memberBilling && (
+        <>
+          <Link to={`/billing/member-accounts?tab=accounts&member=${member.id}`}>Member account</Link>
+          <RecordsCard object="member_statement" title="Statements" addText="" empty="No statements" readOnly filters={mine} columns={['number', 'statement_date', 'balance', 'status', 'sent_at']} />
+          <RecordsCard object="member_receipt" title="Receipts" addText="" empty="No receipts" readOnly filters={mine} columns={['number', 'received_on', 'amount', 'method', 'status']} />
+          <RecordsCard object="payment_plan" title="Payment plans" addText="" empty="No payment plans" readOnly filters={mine} columns={['number', 'total', 'paid', 'installment', 'frequency', 'next_due', 'status']} />
+        </>
+      )}
       <RecordsCard object="monthly_service_setup" title="CHI/PIN initiations" addText="Add initiation" empty="No CHI/PIN initiations" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'family', 'practitioner_id', 'initiating_visit_on', 'consent_on', 'consent_form', 'end_date']} />
       <RecordsCard object="abn_notice" title="Advance Beneficiary Notices (ABN)" addText="Add ABN" empty="No ABNs" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until']} />
 

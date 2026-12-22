@@ -67,7 +67,7 @@ export function ComposeWindow({ open, onClose, onSent, boot, preset }: { open: b
 
   const close = () => {
     if (!dirty) { onClose(); return; }
-    modal.confirm({ title: 'Discard this message?', content: 'What you wrote and any attached files are not kept.', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep writing', onOk: onClose });
+    modal.confirm({ title: 'Discard this message?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep writing', onOk: onClose });
   };
   const applyTemplate = async (id: string | undefined) => {
     if (!id) { setTemplate(null); if (lockedToTemplate) setBody(''); return; }
@@ -81,9 +81,9 @@ export function ComposeWindow({ open, onClose, onSent, boot, preset }: { open: b
     catch (e) { message.error(errorText(e, 'Could not attach the file.')); }
   };
   const send = async (thenStatus?: 'open' | 'pending' | 'closed') => {
-    if (!recipient) { message.warning('Choose who the message is for.'); return; }
-    if (!channel || option?.available === false) { message.warning('No channel can reach this person right now. The reasons are under the channels.'); return; }
-    if (!body.trim() && !neutral) { message.warning('Write a message or pick a template first.'); return; }
+    if (!recipient) { message.warning('Select a recipient.'); return; }
+    if (!channel || option?.available === false) { message.warning('No channel is available for this recipient.'); return; }
+    if (!body.trim() && !neutral) { message.warning('Write a message or select a template.'); return; }
     setBusy(true); setRefused([]);
     try {
       const r = await api<{ id: string | null; result: SendResult | null }>('/api/messaging/threads', {
@@ -94,7 +94,7 @@ export function ComposeWindow({ open, onClose, onSent, boot, preset }: { open: b
       });
       if (!r.id || r.result?.outcome === 'blocked') { setRefused(r.result?.reasons ?? ['The message was not sent.']); return; }
       if (r.result?.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.result.reasons[0] });
-      else message.success(r.result?.simulated ? 'Simulated: nothing left this computer' : 'Sent');
+      else message.success(r.result?.simulated ? 'Simulated · Nothing sent' : 'Sent');
       onSent(r.id);
       onClose();
     } catch (e) { message.error(errorText(e, 'Could not send.')); } finally { setBusy(false); }
@@ -120,7 +120,7 @@ export function ComposeWindow({ open, onClose, onSent, boot, preset }: { open: b
               {to === 'person' ? <PersonPicker value={person} onChange={setPerson} placeholder="Member, helper, contact or lead" autoFocus={!preset} />
                 : <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="(805) 555-0142 or name@example.org" aria-label="Phone number or email" autoFocus />}
             </div>
-            <Radio.Group size="small" value={to} onChange={(e) => { setTo(e.target.value as 'person' | 'address'); setPerson(null); setAddress(''); }} optionType="button" options={[{ value: 'person', label: 'Record' }, { value: 'address', label: 'Number or email' }]} aria-label="Send to" />
+            <Radio.Group size="small" value={to} onChange={(e) => { setTo(e.target.value as 'person' | 'address'); setPerson(null); setAddress(''); }} optionType="button" options={[{ value: 'person', label: 'Record' }, { value: 'address', label: 'Phone or email' }]} aria-label="Send to" />
           </div>
           {recipient && (
             <div className="msg-compose-row">
@@ -135,19 +135,19 @@ export function ComposeWindow({ open, onClose, onSent, boot, preset }: { open: b
           {options.some((o) => !o.available) && (
             <ul className="msg-channel-why">{options.filter((o) => !o.available).map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {o.reasons.join(' ')}</li>)}</ul>
           )}
-          {outside && option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected yet. This will be simulated and will not reach anyone.</span></div>}
+          {outside && option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
           {outside && option?.note && option.holdUntil && <div className="msg-hint msg-hint-info"><span>{option.note}</span></div>}
           {channel === 'email' && !neutral && <Input variant="borderless" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Email subject" maxLength={200} className="msg-compose-subject" aria-label="Email subject" />}
           <div className="msg-compose-tools">
-            <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" disabled={!channel} placeholder={lockedToTemplate ? 'Pick a template (texts use approved wording)' : 'Insert a template'} className="msg-template-select"
-              value={template?.templateId} onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates for this channel" />
+            <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" disabled={!channel} placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select"
+              value={template?.templateId} onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
             {outside && !sensitive && <Select<Purpose> size="small" value={purpose} onChange={setPurpose} className="msg-purpose-select" aria-label="Purpose" options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />}
           </div>
           {template && (template.usedFallback || !template.approved || template.missing.length > 0) && (
             <div className="msg-template-notes">
-              {template.usedFallback && <Tag color="warning">No version in this person’s language. Using {(template.language ?? 'English').replace(/^./, (c) => c.toUpperCase())}.</Tag>}
-              {!template.approved && outside && <Tag color="error">This version is not approved for {channel === 'sms' ? 'texts' : 'email'} yet</Tag>}
-              {template.missing.length > 0 && <Tag color="error">Missing for this person: {template.missing.join(', ')}</Tag>}
+              {template.usedFallback && <Tag color="warning">No version in the recipient’s language · Using {(template.language ?? 'English').replace(/^./, (c) => c.toUpperCase())}</Tag>}
+              {!template.approved && outside && <Tag color="error">Not approved for {channel === 'sms' ? 'texts' : 'email'}</Tag>}
+              {template.missing.length > 0 && <Tag color="error">Missing: {template.missing.join(', ')}</Tag>}
             </div>
           )}
           <div ref={bodyRef} className="msg-compose-text">
@@ -155,13 +155,13 @@ export function ComposeWindow({ open, onClose, onSent, boot, preset }: { open: b
               ? <Alert type="info" title={sensitive || purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} />
               : <Input.TextArea value={body} onChange={(e) => setBody(e.target.value)} readOnly={lockedToTemplate} variant="borderless" autoSize={{ minRows: size === 'max' ? 14 : 6, maxRows: size === 'max' ? 30 : 12 }} aria-label="Message"
                   onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } }}
-                  placeholder={!recipient ? 'Choose who the message is for first.' : !channel ? (optionsQuery.isFetching ? 'Checking how this person can be reached…' : 'No channel can reach this person right now. The reasons are listed above.') : lockedToTemplate ? 'Pick a template above. Its approved wording appears here.' : channel === 'secure' ? 'Write a secure message. The person reads it after signing in.' : channel === 'sms' ? 'Write a text. Your agency name and opt-out wording are added for you.' : 'Write an email. No health details: use a secure message for those.'} />}
+                  placeholder={!recipient ? 'Select a recipient first' : !channel ? (optionsQuery.isFetching ? 'Checking channels…' : 'No channel available') : lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : channel === 'sms' ? 'Write a text' : 'Write an email. No health details.'} />}
           </div>
           {files.length > 0 && <div className="msg-file-chips">{files.map((f) => <Tag key={f.id} closable onClose={() => setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<PaperClipOutlined />}>{f.name} {fileSize(f.size)}</Tag>)}</div>}
           {refused.length > 0 && <Alert type="error" showIcon title="Not sent" description={<ul className="msg-reasons">{refused.map((x) => <li key={x}>{x}</li>)}</ul>} />}
           {more && (
             <div className="msg-compose-more">
-              <label className="msg-compose-more-item"><span>Inbox subject</span><Input size="small" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={200} placeholder="Staff see this; the person does not" /></label>
+              <label className="msg-compose-more-item"><span>Inbox subject</span><Input size="small" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={200} placeholder="Visible to staff only" /></label>
               <label className="msg-compose-more-item"><span>Team inbox</span><Select size="small" allowClear placeholder="None" value={queueId} onChange={(v) => setQueueId(v ?? null)} options={(boot?.queues ?? []).filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }))} /></label>
               <label className="msg-compose-more-item"><span>Category</span><PicklistInput picklist="conversation_category" value={category ?? undefined} onChange={(v: unknown) => setCategory((v as string) ?? null)} /></label>
               <label className="msg-compose-more-item"><span>Priority</span><PicklistInput picklist="priority" value={priority} onChange={(v: unknown) => setPriority(String(v ?? 'normal'))} /></label>
@@ -172,14 +172,14 @@ export function ComposeWindow({ open, onClose, onSent, boot, preset }: { open: b
             <Space size={4} wrap>
               <Space.Compact>
                 <Button type="primary" icon={<SendOutlined />} loading={busy} disabled={!channel || option?.available === false} onClick={() => void send()}>{option?.holdUntil && outside ? 'Send when allowed' : 'Send'}</Button>
-                <Dropdown trigger={['click']} disabled={!channel || option?.available === false} menu={{ items: [{ key: 'closed', label: 'Send and close the conversation' }, { key: 'pending', label: 'Send and wait for a reply' }], onClick: ({ key }) => void send(key as 'pending' | 'closed') }}>
+                <Dropdown trigger={['click']} disabled={!channel || option?.available === false} menu={{ items: [{ key: 'closed', label: 'Send and close' }, { key: 'pending', label: 'Send and mark waiting' }], onClick: ({ key }) => void send(key as 'pending' | 'closed') }}>
                   <Button type="primary" aria-label="More ways to send" icon={<SendOutlined rotate={90} />} />
                 </Dropdown>
               </Space.Compact>
-              {(channel === 'secure' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Tooltip title="Attach a file"><Button type="text" icon={<PaperClipOutlined />} aria-label="Attach a file" /></Tooltip></Upload>}
-              <Tooltip title="Inbox subject, team inbox, category, priority, sensitive"><Button type="text" icon={<SettingOutlined />} aria-label="Conversation options" aria-expanded={more} onClick={() => setMore((v) => !v)} /></Tooltip>
+              {(channel === 'secure' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Tooltip title="Attach file"><Button type="text" icon={<PaperClipOutlined />} aria-label="Attach file" /></Tooltip></Upload>}
+              <Tooltip title="Conversation options"><Button type="text" icon={<SettingOutlined />} aria-label="Conversation options" aria-expanded={more} onClick={() => setMore((v) => !v)} /></Tooltip>
             </Space>
-            {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} characters{count.segments > 1 ? `, ${count.segments} parts` : ''}</Typography.Text>}
+            {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} characters{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
           </footer>
         </div>
       )}

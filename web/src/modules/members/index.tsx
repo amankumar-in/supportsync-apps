@@ -17,6 +17,7 @@ registerRecordLayout('member', [
   { key: 'schedule', label: 'Schedule', tabs: ['appointments'] },
   { key: 'coverage', label: 'Coverage', tabs: ['eligibility', 'rel-authorization-member_id'], labels: { eligibility: 'Eligibility' } },
   { key: 'documents', label: 'Documents', tabs: ['rel-document-member_id', 'chart-consents'] },
+  { key: 'messages', label: 'Messages', tabs: ['messages'] },
   { key: 'billing', label: 'Billing', tabs: ['billing'] },
   { key: 'record', label: 'Record', tabs: ['details', 'rel-referral-member_id', 'rel-member_contact-member_id', 'member-app', 'history'], labels: { 'rel-referral-member_id': 'Incoming referrals' } },
 ]);

@@ -176,6 +176,7 @@ defineObject({
     { key: 'subscriber', label: 'Subscriber', columns: 2, collapsed: true, fields: ['subscriber_name', 'subscriber_relationship', 'subscriber_date_of_birth'] },
     { key: 'verify', label: 'Verification', columns: 2, fields: ['last_verified_on', 'last_verified_result', 'last_check_id', 'notes'] },
   ],
+  related: [{ object: 'eligibility_check', field: 'coverage_id', label: 'Eligibility checks' }, { object: 'service_line', field: 'coverage_id', label: 'Charges' }, { object: 'claim', field: 'coverage_id' }],
   listColumns: ['member_id', 'payer_id', 'member_number_text', 'rank', 'effective_date', 'end_date', 'last_verified_on', 'last_verified_result', 'status'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
@@ -316,6 +317,8 @@ defineObject({
   listColumns: ['number', 'member_id', 'program_id', 'stage', 'engagement_status', 'care_manager_id', 'enrolled_on', 'next_contact_due', 'assessment_due', 'care_plan_due'],
   related: [
     { object: 'outreach_attempt', field: 'episode_id', label: 'Outreach' }, { object: 'authorization', field: 'episode_id' }, { object: 'note', field: 'episode_id' }, { object: 'task', field: 'episode_id' },
+    { object: 'care_plan', field: 'episode_id' }, { object: 'form_response', field: 'episode_id', label: 'Assessments and forms' }, { object: 'plan_form', field: 'episode_id', label: 'Plan forms' }, { object: 'consent', field: 'episode_id' },
+    { object: 'referral', field: 'episode_id', label: 'Incoming referrals' }, { object: 'referral_out', field: 'episode_id', label: 'Outgoing referrals' }, { object: 'transition_event', field: 'episode_id', label: 'Transitions of care' }, { object: 'service_line', field: 'episode_id', label: 'Charges' },
   ],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
@@ -407,6 +410,7 @@ defineObject({
     { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'notes'] },
     { key: 'info', label: 'More information asked for', columns: 3, collapsed: true, fields: ['info_requested', 'info_requested_on', 'info_due', 'info_replied_on', 'info_reply_reference'] },
   ],
+  related: [{ object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
   listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {

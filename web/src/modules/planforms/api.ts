@@ -57,11 +57,11 @@ export const acknowledgeForm = (id: string, body: { reference: string; at?: stri
 export const cancelForm = (id: string, reason: string) => api<{ ok: boolean }>(`/api/plan-forms/${id}/cancel`, { json: { reason } });
 
 export const STATUS: Record<string, { label: string; color: string }> = {
-  draft: { label: 'Draft', color: 'default' }, finalized: { label: 'Final, not sent', color: 'blue' }, sent: { label: 'Sent, waiting for confirmation', color: 'gold' },
-  acknowledged: { label: 'Plan confirmed receipt', color: 'green' }, superseded: { label: 'Replaced by a correction', color: 'default' }, cancelled: { label: 'Cancelled', color: 'default' },
+  draft: { label: 'Draft', color: 'default' }, finalized: { label: 'Final', color: 'blue' }, sent: { label: 'Submitted', color: 'gold' },
+  acknowledged: { label: 'Acknowledged', color: 'green' }, superseded: { label: 'Superseded', color: 'default' }, cancelled: { label: 'Cancelled', color: 'default' },
 };
 export const ROUTES: Array<{ value: string; label: string }> = [
-  { value: 'portal', label: 'Plan’s provider portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'fax', label: 'Fax' },
-  { value: 'phone', label: 'Phone' }, { value: 'mail', label: 'Mail' }, { value: 'in_person', label: 'Handed over in person' },
+  { value: 'portal', label: 'Provider portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'fax', label: 'Fax' },
+  { value: 'phone', label: 'Phone' }, { value: 'mail', label: 'Mail' }, { value: 'in_person', label: 'In person' },
 ];
-export const KIND: Record<string, string> = { referral: 'Referral', screening: 'Screening', assessment: 'Assessment', care_plan: 'Care plan', discontinuation: 'Ending services', consent: 'Consent' };
+export const KIND: Record<string, string> = { referral: 'Referral', screening: 'Screening', assessment: 'Assessment', care_plan: 'Care plan', discontinuation: 'Discontinuation', consent: 'Consent' };

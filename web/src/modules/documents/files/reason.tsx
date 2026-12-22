@@ -10,11 +10,11 @@ export function useReasonPrompt(): [(what: string) => Promise<string | null>, Re
   const ask = useCallback((what: string) => new Promise<string | null>((resolve) => { resolver.current = resolve; form.resetFields(); setOpen(what); }), [form]);
   const finish = (value: string | null) => { resolver.current?.(value); resolver.current = null; setOpen(null); };
   const node = (
-    <Modal open={open !== null} title="Why are you opening this?" okText="Open" onCancel={() => finish(null)} onOk={() => form.submit()} destroyOnHidden>
-      <p>{open} is marked sensitive. Your reason is recorded with your name and the time, and people who review access can see it.</p>
+    <Modal open={open !== null} title="Reason for access" okText="Open" onCancel={() => finish(null)} onOk={() => form.submit()} destroyOnHidden>
+      <p>{open} is sensitive. Your reason is recorded in the access log.</p>
       <Form form={form} layout="vertical" onFinish={(v) => finish(v.reason.trim())}>
-        <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Say why you need to open it.' }]}>
-          <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} placeholder="For example: preparing the care plan review with the member" autoFocus />
+        <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}>
+          <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} autoFocus />
         </Form.Item>
       </Form>
     </Modal>

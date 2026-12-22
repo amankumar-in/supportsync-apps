@@ -15,7 +15,7 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
   const { can } = useMeta();
   const record = { object, id, label };
   const checklist = useChecklist(record);
-  if (!can('document.view')) return <Typography.Text type="secondary">Your role cannot see documents.</Typography.Text>;
+  if (!can('document.view')) return <Typography.Text type="secondary">Your role can't view documents.</Typography.Text>;
   return (
     <UploadProvider>
       {object === 'member' && (checklist.data?.length ?? 0) > 0 && (

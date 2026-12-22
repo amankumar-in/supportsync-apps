@@ -43,11 +43,11 @@ export function SessionList({ memberId, compact }: { memberId?: string; compact?
           <label className="vv-filter-date">To <DateInput value={to ?? undefined} onChange={(d) => setTo((d as string | null) ?? null)} /></label>
         </div>
       )}
-      {query.error && <Alert type="error" showIcon title="Sessions could not be loaded" description={query.error instanceof ApiError ? query.error.message : undefined} />}
+      {query.error && <Alert type="error" showIcon title="Could not load sessions" description={query.error instanceof ApiError ? query.error.message : undefined} />}
       {query.isPending ? <Skeleton active /> : (
         <Table<Session>
           size={compact ? 'small' : 'middle'} rowKey="id" dataSource={query.data?.sessions ?? []} pagination={(query.data?.sessions.length ?? 0) > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? 'No sessions found' : 'No video sessions yet'} /> }}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? 'No sessions' : 'No sessions yet'} /> }}
           columns={[
             { title: 'Date and time', render: (_, s) => <Link to={`/visits/${s.id}`}>{formatDateTime(s.started_at ?? s.scheduled)}</Link> },
             ...(memberId ? [] : [{ title: 'Member', render: (_: unknown, s: Session) => (s.member ? <Link to={`/o/member/${s.member.id}`}>{s.member.name}</Link> : s.title) }]),
@@ -69,8 +69,8 @@ export function VisitHistoryPage() {
   return (
     <div className="ss-page">
       <header className="ss-page-head">
-        <Typography.Title level={3} className="ss-page-title">Video session history</Typography.Title>
-        <Space wrap><Button onClick={() => navigate('/visits')}>Today’s visits</Button></Space>
+        <Typography.Title level={3} className="ss-page-title">Session history</Typography.Title>
+        <Space wrap><Button onClick={() => navigate('/visits')}>Video visits</Button></Space>
       </header>
       <SessionList />
     </div>

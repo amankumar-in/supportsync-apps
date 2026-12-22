@@ -32,60 +32,60 @@ function TemplateDrawer({ open, template, kind, onClose, onSaved }: { open: bool
     } catch (e) { if (!(e && typeof e === 'object' && 'errorFields' in e)) message.error(errorText(e)); } finally { setSaving(false); }
   };
   return (
-    <Drawer open={open} onClose={onClose} size={640} destroyOnHidden title={template ? 'Change template' : 'Add a template'} footer={<div className="clp-drawer-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></div>}>
+    <Drawer open={open} onClose={onClose} size={640} destroyOnHidden title={template ? 'Edit template' : 'Add template'} footer={<div className="clp-drawer-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></div>}>
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="kind" label="Type" rules={[{ required: true }]}><Radio.Group optionType="button" disabled={Boolean(template)} options={[{ value: 'goal', label: 'Goal' }, { value: 'intervention', label: 'Action' }]} /></Form.Item>
-        <Form.Item name="title" label="Title" rules={[{ required: true, whitespace: true, message: 'Give the template a short title.' }]} extra="Staff see this when they search the library."><Input maxLength={200} /></Form.Item>
-        <Form.Item name="domain" label="Area of need"><PicklistInput picklist="care_domain" /></Form.Item>
-        {current === 'goal' && <Form.Item name="problem" label="Need or problem it answers"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>}
-        <Form.Item name="text" label={current === 'goal' ? 'Goal wording' : 'Action wording'} rules={[{ required: true, whitespace: true, message: 'Write the wording staff will start from.' }]} extra="Staff edit this to fit each member. A template never fills in the member’s own words."><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
+        <Form.Item name="kind" label="Type" rules={[{ required: true }]}><Radio.Group optionType="button" disabled={Boolean(template)} options={[{ value: 'goal', label: 'Goal' }, { value: 'intervention', label: 'Intervention' }]} /></Form.Item>
+        <Form.Item name="title" label="Title" rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={200} /></Form.Item>
+        <Form.Item name="domain" label="Care domain"><PicklistInput picklist="care_domain" /></Form.Item>
+        {current === 'goal' && <Form.Item name="problem" label="Problem"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>}
+        <Form.Item name="text" label={current === 'goal' ? 'Goal text' : 'Intervention text'} rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
         {current === 'goal' ? (
           <>
             <div className="clp-form-grid">
-              <Form.Item name="measurable" label="How progress is measured"><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
-              <Form.Item name="target_days" label="Usual days to reach it"><InputNumber min={0} max={3650} className="ss-full" /></Form.Item>
+              <Form.Item name="measurable" label="Measure"><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
+              <Form.Item name="target_days" label="Target days"><InputNumber min={0} max={3650} className="ss-full" /></Form.Item>
             </div>
             <Form.Item name="core_services" label="ECM core services"><PicklistInput picklist="ecm_core_service" multiple /></Form.Item>
-            <Typography.Title level={5} className="clp-form-title">Objectives that come with this goal</Typography.Title>
+            <Typography.Title level={5} className="clp-form-title">Objectives</Typography.Title>
             <Form.List name="objectives">
               {(fields, { add, remove }) => (
                 <div className="clp-list-edit">
                   {fields.map((field) => (
                     <div key={field.key} className="clp-inline-row">
-                      <Form.Item name={[field.name, 'text']} className="cl-grow" rules={[{ required: true, whitespace: true, message: 'Describe the objective, or remove it.' }]}><Input aria-label="Objective" placeholder="Objective" /></Form.Item>
+                      <Form.Item name={[field.name, 'text']} className="cl-grow" rules={[{ required: true, whitespace: true, message: 'Objective is required.' }]}><Input aria-label="Objective" placeholder="Objective" /></Form.Item>
                       <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove objective" onClick={() => remove(field.name)} />
                     </div>
                   ))}
-                  <Button icon={<PlusOutlined />} onClick={() => add({ status: 'not_started' })}>Add an objective</Button>
+                  <Button icon={<PlusOutlined />} onClick={() => add({ status: 'not_started' })}>Add objective</Button>
                 </div>
               )}
             </Form.List>
-            <Typography.Title level={5} className="clp-form-title">Actions that come with this goal</Typography.Title>
+            <Typography.Title level={5} className="clp-form-title">Interventions</Typography.Title>
             <Form.List name="interventions">
               {(fields, { add, remove }) => (
                 <div className="clp-list-edit">
                   {fields.map((field, index) => (
                     <div key={field.key} className="clp-list-card">
-                      <div className="clp-list-card-head"><Typography.Text strong>Action {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove</Button></div>
-                      <Form.Item name={[field.name, 'description']} label="What will be done" rules={[{ required: true, whitespace: true, message: 'Describe the action, or remove it.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
+                      <div className="clp-list-card-head"><Typography.Text strong>Intervention {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove</Button></div>
+                      <Form.Item name={[field.name, 'description']} label="Intervention" rules={[{ required: true, whitespace: true, message: 'Intervention is required.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
                       <div className="clp-form-grid">
-                        <Form.Item name={[field.name, 'responsible_type']} label="Who usually does it" initialValue="staff"><PicklistInput picklist="responsible_type" /></Form.Item>
-                        <Form.Item name={[field.name, 'frequency']} label="How often"><AutoComplete options={FREQUENCIES.map((value) => ({ value }))} /></Form.Item>
+                        <Form.Item name={[field.name, 'responsible_type']} label="Responsible party" initialValue="staff"><PicklistInput picklist="responsible_type" /></Form.Item>
+                        <Form.Item name={[field.name, 'frequency']} label="Frequency"><AutoComplete options={FREQUENCIES.map((value) => ({ value }))} /></Form.Item>
                       </div>
                     </div>
                   ))}
-                  <Button icon={<PlusOutlined />} onClick={() => add({ responsible_type: 'staff' })}>Add an action</Button>
+                  <Button icon={<PlusOutlined />} onClick={() => add({ responsible_type: 'staff' })}>Add intervention</Button>
                 </div>
               )}
             </Form.List>
           </>
         ) : (
           <div className="clp-form-grid">
-            <Form.Item name="responsible_type" label="Who usually does it"><PicklistInput picklist="responsible_type" /></Form.Item>
-            <Form.Item name="frequency" label="How often"><AutoComplete options={FREQUENCIES.map((value) => ({ value }))} /></Form.Item>
+            <Form.Item name="responsible_type" label="Responsible party"><PicklistInput picklist="responsible_type" /></Form.Item>
+            <Form.Item name="frequency" label="Frequency"><AutoComplete options={FREQUENCIES.map((value) => ({ value }))} /></Form.Item>
           </div>
         )}
-        <Form.Item name="status" label="Status" className="clp-form-title"><Radio.Group options={[{ value: 'active', label: 'In use' }, { value: 'inactive', label: 'Retired (hidden from staff)' }]} /></Form.Item>
+        <Form.Item name="status" label="Status" className="clp-form-title"><Radio.Group options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Retired' }]} /></Form.Item>
       </Form>
     </Drawer>
   );
@@ -110,46 +110,46 @@ export function GoalLibraryPage() {
   const act = async (work: () => Promise<unknown>, done: string) => { try { await work(); message.success(done); reload(); } catch (e) { message.error(errorText(e)); } };
   const seed = async () => {
     setSeeding(true);
-    try { const r = await cPost<{ created: number }>('/care-plans/library/seed'); message.success(r.created ? `${r.created} starter templates added` : 'The library already has templates, so nothing was added.'); reload(); }
+    try { const r = await cPost<{ created: number }>('/care-plans/library/seed'); message.success(r.created ? `${r.created} starter templates added` : 'Library already has templates'); reload(); }
     catch (e) { message.error(errorText(e)); } finally { setSeeding(false); }
   };
 
-  if (!can('care_plan_template.view')) return <LoadError page error={new Error('Your role does not include the goal and action library.')} />;
+  if (!can('care_plan_template.view')) return <LoadError page error={new Error('You don’t have access to the goal library.')} />;
   return (
     <div className="ss-page">
       <PageHead
-        title="Goal and action library" sub="Wording your staff can start from when they write a care plan. Change it, retire it or add your own."
+        title="Goal and intervention library"
         extra={canCreate ? (
-          <Dropdown.Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ template: null, kind: 'goal' })} menu={{ items: [{ key: 'goal', label: 'Add a goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add an action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}>Add a template</Dropdown.Button>
+          <Dropdown.Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ template: null, kind: 'goal' })} menu={{ items: [{ key: 'goal', label: 'Add goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add intervention template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}>Add template</Dropdown.Button>
         ) : undefined}
       />
       <div className="cl-toolbar">
         <Input className="cl-toolbar-search" allowClear prefix={<SearchOutlined />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Segmented value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: 'All' }, { value: 'goal', label: `Goals (${all.filter((t) => t.kind === 'goal' && t.status !== 'inactive').length})` }, { value: 'intervention', label: `Actions (${all.filter((t) => t.kind === 'intervention' && t.status !== 'inactive').length})` }]} />
-        <Select className="clp-compare-select" allowClear placeholder="Any area of need" aria-label="Area of need" value={domain} onChange={setDomain} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
-        <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'In use' }, { value: 'inactive', label: 'Retired' }, { value: 'all', label: 'In use and retired' }]} />
+        <Segmented value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: 'All' }, { value: 'goal', label: `Goals (${all.filter((t) => t.kind === 'goal' && t.status !== 'inactive').length})` }, { value: 'intervention', label: `Interventions (${all.filter((t) => t.kind === 'intervention' && t.status !== 'inactive').length})` }]} />
+        <Select className="clp-compare-select" allowClear placeholder="Care domain" aria-label="Care domain" value={domain} onChange={setDomain} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+        <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Retired' }, { value: 'all', label: 'All' }]} />
       </div>
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
         <div className="cl-table">
           <Table<TemplateRow>
             rowKey="id" loading={query.isLoading} dataSource={shown} size="middle" scroll={{ x: 720 }} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false}
-            locale={{ emptyText: all.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates match." /> : (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="The library is empty.">
-                {can('setup.customize') ? <Button type="primary" loading={seeding} onClick={() => void seed()}>Add the starter library</Button> : canCreate ? <Button type="primary" onClick={() => setEditing({ template: null, kind: 'goal' })}>Add a template</Button> : null}
+            locale={{ emptyText: all.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates" /> : (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates">
+                {can('setup.customize') ? <Button type="primary" loading={seeding} onClick={() => void seed()}>Add starter library</Button> : canCreate ? <Button type="primary" onClick={() => setEditing({ template: null, kind: 'goal' })}>Add template</Button> : null}
               </Empty>
             ) }}
             columns={[
               { title: 'Template', key: 'title', render: (_, t) => <div><Button type="link" className="clp-link" disabled={!canEdit} onClick={() => setEditing({ template: t, kind: t.kind })}>{t.title}</Button><div className="cl-muted cl-small cl-pre">{t.text}</div></div> },
-              { title: 'Type', dataIndex: 'kind', width: 100, render: (v: string) => <Tag variant="filled">{v === 'goal' ? 'Goal' : 'Action'}</Tag> },
-              { title: 'Area of need', dataIndex: 'domain', width: 200, responsive: ['md'], render: (v: string | null) => label('care_domain', v) || <span className="ss-empty">—</span> },
-              { title: 'Comes with', key: 'with', width: 150, responsive: ['lg'], render: (_, t) => (t.kind === 'goal' ? `${(t.interventions ?? []).length} actions${t.target_days ? `, ${t.target_days} days` : ''}` : t.frequency ?? '') },
+              { title: 'Type', dataIndex: 'kind', width: 100, render: (v: string) => <Tag variant="filled">{v === 'goal' ? 'Goal' : 'Intervention'}</Tag> },
+              { title: 'Care domain', dataIndex: 'domain', width: 200, responsive: ['md'], render: (v: string | null) => label('care_domain', v) || <span className="ss-empty">—</span> },
+              { title: 'Details', key: 'with', width: 150, responsive: ['lg'], render: (_, t) => (t.kind === 'goal' ? `${(t.interventions ?? []).length} interventions${t.target_days ? ` · ${t.target_days} days` : ''}` : t.frequency ?? '') },
               { title: 'Status', dataIndex: 'status', width: 110, render: (v: string) => <PickTag list="active_status" value={v === 'inactive' ? 'inactive' : 'active'} /> },
               ...(canEdit ? [{
                 title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 170,
                 render: (_: unknown, t: TemplateRow) => (
                   <div className="cl-row">
-                    <Button size="small" onClick={() => void act(() => saveRow('care_plan_template', t.id, { status: t.status === 'inactive' ? 'active' : 'inactive' }), t.status === 'inactive' ? 'Back in use' : 'Retired')}>{t.status === 'inactive' ? 'Use again' : 'Retire'}</Button>
-                    {can('care_plan_template.delete') && <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={`Delete ${t.title}`} onClick={() => modal.confirm({ title: 'Delete this template?', content: 'Plans already written from it are not changed.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act(() => removeRow('care_plan_template', t.id), 'Template deleted') })} />}
+                    <Button size="small" onClick={() => void act(() => saveRow('care_plan_template', t.id, { status: t.status === 'inactive' ? 'active' : 'inactive' }), t.status === 'inactive' ? 'Reactivated' : 'Retired')}>{t.status === 'inactive' ? 'Reactivate' : 'Retire'}</Button>
+                    {can('care_plan_template.delete') && <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={`Delete ${t.title}`} onClick={() => modal.confirm({ title: 'Delete template?', content: 'Existing care plans are not changed.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act(() => removeRow('care_plan_template', t.id), 'Template deleted') })} />}
                   </div>
                 ),
               }] : []),

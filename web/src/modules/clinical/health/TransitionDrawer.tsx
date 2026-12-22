@@ -32,7 +32,6 @@ export function TransitionDrawer({ id, onClose, onFollowUp }: { id: string | nul
     catch (e) { message.error(errorText(e)); }
     finally { setBusy(null); }
   };
-  const open = g?.tasks.filter((x) => !['done', 'cancelled'].includes(x.status)) ?? [];
 
   return (
     <Drawer open={Boolean(id)} onClose={onClose} size="large" destroyOnHidden title={t ? <span className="cl-row">{String(t.number)} <PickTag list="transition_type" value={String(t.type)} /></span> : 'Transition'}>
@@ -42,58 +41,57 @@ export function TransitionDrawer({ id, onClose, onFollowUp }: { id: string | nul
         <div className="cl-stack">
           {g?.endsEcm && (
             <Alert
-              type="warning" showIcon title={String(t.type) === 'death' ? 'The member has died' : 'This change may end ECM with this agency'}
-              description={<><ul className="clc-unknown">{g.information.map((line) => <li key={line}>{line}</li>)}</ul>{g.episodeId && <Link to={`/o/episode/${g.episodeId}`}>Open the case to start closing</Link>}</>}
+              type="warning" showIcon title={String(t.type) === 'death' ? 'Member deceased' : 'May end ECM enrollment'}
+              description={<><ul className="clc-unknown">{g.information.map((line) => <li key={line}>{line}</li>)}</ul>{g.episodeId && <Link to={`/o/episode/${g.episodeId}`}>Open case closing</Link>}</>}
             />
           )}
           {g && !g.acknowledgment.acknowledged_at && (
             <Alert
               type={g.acknowledgment.late ? 'error' : 'info'} showIcon
-              title={g.acknowledgment.late ? 'Not acknowledged in time' : 'Waiting for the owner to acknowledge'}
-              description={`${g.acknowledgment.due_at ? `Due by ${formatDateTime(g.acknowledgment.due_at)}. ` : ''}${g.acknowledgment.escalated_at ? `Escalated to the backup and the supervisors ${formatDateTime(g.acknowledgment.escalated_at)}. ` : `If nobody acknowledges it within ${g.acknowledgment.hours} hours it goes to the backup and the supervisors. `}This time is your agency’s setting.`}
+              title={g.acknowledgment.late ? 'Acknowledgment overdue' : 'Pending acknowledgment'}
+              description={`${g.acknowledgment.due_at ? `Due ${formatDateTime(g.acknowledgment.due_at)}` : ''}${g.acknowledgment.escalated_at ? ` · Escalated ${formatDateTime(g.acknowledgment.escalated_at)}` : ` · Escalates after ${g.acknowledgment.hours} hours`}`}
               action={canEdit ? <Button size="small" loading={busy === 'ack'} onClick={() => void run('ack', () => cPost(`/transitions/${t.id}/acknowledge`), 'Acknowledged')}>Acknowledge</Button> : undefined}
             />
           )}
           <Facts columns={2} items={[
             { label: 'Member', value: <MemberLink id={String(t.member_id)} name={String(t._labels?.member_id ?? '')} /> },
-            { label: 'When', value: `${formatDate(t.admit_date as string | null) || 'Date not recorded'}${t.discharge_date ? ` to ${formatDate(t.discharge_date as string)}` : ''}` },
-            { label: 'Where', value: (t.facility as string | null) || '—' },
-            { label: 'How we learned of it', value: <><PickTag list="transition_source" value={String(t.source ?? '')} />{t.source_detail ? ` ${String(t.source_detail)}` : ''}</> },
-            { label: 'Owner', value: t.owner_user_id ? personName(String(t.owner_user_id)) : <Tag color="gold" variant="filled">No owner</Tag> },
-            { label: 'Backup', value: t.backup_user_id ? personName(String(t.backup_user_id)) : 'None named' },
-            { label: 'Acknowledged', value: t.acknowledged_at ? `${formatDateTime(String(t.acknowledged_at))}${t.acknowledged_by ? ` by ${personName(String(t.acknowledged_by))}` : ''}` : 'Not yet' },
-            ...(t.taken_over_from ? [{ label: 'Taken over from', value: personName(String(t.taken_over_from)) }] : []),
-            ...(t.follow_up_due ? [{ label: 'Follow-up contact', value: t.follow_up_done_on ? `Done ${formatDate(String(t.follow_up_done_on))}` : `Due ${formatDate(String(t.follow_up_due))}` }] : []),
+            { label: 'Dates', value: `${formatDate(t.admit_date as string | null) || 'Not recorded'}${t.discharge_date ? ` to ${formatDate(t.discharge_date as string)}` : ''}` },
+            { label: 'Facility', value: (t.facility as string | null) || '—' },
+            { label: 'Source', value: <><PickTag list="transition_source" value={String(t.source ?? '')} />{t.source_detail ? ` ${String(t.source_detail)}` : ''}</> },
+            { label: 'Owner', value: t.owner_user_id ? personName(String(t.owner_user_id)) : <Tag color="gold" variant="filled">Unassigned</Tag> },
+            { label: 'Backup', value: t.backup_user_id ? personName(String(t.backup_user_id)) : 'None' },
+            { label: 'Acknowledged', value: t.acknowledged_at ? `${formatDateTime(String(t.acknowledged_at))}${t.acknowledged_by ? ` · ${personName(String(t.acknowledged_by))}` : ''}` : 'Pending' },
+            ...(t.taken_over_from ? [{ label: 'Reassigned from', value: personName(String(t.taken_over_from)) }] : []),
+            ...(t.follow_up_due ? [{ label: 'Follow-up contact', value: t.follow_up_done_on ? `Completed ${formatDate(String(t.follow_up_done_on))}` : `Due ${formatDate(String(t.follow_up_due))}` }] : []),
           ]} />
           <div className="cl-row">
-            {g?.canTakeOver && <Button loading={busy === 'take'} onClick={() => void run('take', () => cPost(`/transitions/${t.id}/take-over`), 'It is yours now, with its open tasks')}>Take it over</Button>}
-            {canEdit && !t.follow_up_done_on && onFollowUp && <Button type="primary" onClick={onFollowUp}>Record the follow-up contact</Button>}
-            <Link to={`/o/transition_event/${String(t.id)}`}>Details and change history</Link>
+            {g?.canTakeOver && <Button loading={busy === 'take'} onClick={() => void run('take', () => cPost(`/transitions/${t.id}/take-over`), 'Transition reassigned to you')}>Take over</Button>}
+            {canEdit && !t.follow_up_done_on && onFollowUp && <Button type="primary" onClick={onFollowUp}>Record follow-up</Button>}
+            <Link to={`/o/transition_event/${String(t.id)}`}>Audit trail</Link>
           </div>
 
           <section aria-label="Follow-up tasks">
             <Typography.Title level={5} className="clc-section-title">Follow-up tasks</Typography.Title>
             {guide.isLoading ? <Skeleton active paragraph={{ rows: 2 }} title={false} /> : !g?.tasks.length
-              ? <Typography.Text type="secondary">No tasks were made for this transition.</Typography.Text>
+              ? <Typography.Text type="secondary">No tasks</Typography.Text>
               : (
                 <ul className="clc-duties">
                   {g.tasks.map((task) => (
                     <li key={task.id}>
                       <Tag color={task.status === 'done' ? 'green' : task.status === 'cancelled' ? 'default' : 'blue'} variant="filled">{task.status === 'done' ? 'Done' : task.status === 'cancelled' ? 'Cancelled' : 'Open'}</Tag>
-                      <span><Link to={`/tasks?task=${task.id}`}>{task.subject}</Link><br /><Typography.Text type="secondary">{task.assignee ?? 'Nobody'}{task.due_date ? ` · due ${formatDate(task.due_date)}` : ''}</Typography.Text></span>
+                      <span><Link to={`/tasks?task=${task.id}`}>{task.subject}</Link><br /><Typography.Text type="secondary">{task.assignee ?? 'Unassigned'}{task.due_date ? ` · due ${formatDate(task.due_date)}` : ''}</Typography.Text></span>
                     </li>
                   ))}
                 </ul>
               )}
-            {open.length > 0 && <Typography.Paragraph type="secondary" className="cl-small">These come from your agency’s template for this kind of transition. The backup watches each one.</Typography.Paragraph>}
           </section>
 
           {!g?.endsEcm && (
             <section aria-label="Care plan">
               <Typography.Title level={5} className="clc-section-title">Care plan</Typography.Title>
               {g?.carePlan
-                ? <Typography.Paragraph>A transition is a reason to review the care plan with the member. <Link to={`/care-plans/${g.carePlan.id}`}>Open care plan {g.carePlan.number}, version {g.carePlan.version}</Link> and start a new version there if goals or services change. Signed versions stay as they are.</Typography.Paragraph>
-                : <Typography.Paragraph type="secondary">There is no care plan on this case yet.</Typography.Paragraph>}
+                ? <Typography.Paragraph><Link to={`/care-plans/${g.carePlan.id}`}>Care plan {g.carePlan.number} v{g.carePlan.version}</Link></Typography.Paragraph>
+                : <Typography.Paragraph type="secondary">No care plan</Typography.Paragraph>}
             </section>
           )}
         </div>

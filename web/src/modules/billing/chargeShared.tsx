@@ -10,6 +10,7 @@ import type { RecordRow } from '../../lib/types';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../platform/FieldInput';
 import { billingPatch, billingPost, useBillingRefresh } from './data';
+import { RecordsCard } from './RecordsCard';
 import { codeText, count, DeadlineTag, errorText, fixFor, label, levelMeta, LoadError, Money, OVERRIDABLE, paths, PickTag, ReasonModal, usePhone, usePickLabel, type ReasonRequest } from './shared';
 import type { Charge, Finding } from './types';
 
@@ -62,7 +63,7 @@ export function ChargeFindings({ charge, onAccept, compact }: { charge: Charge; 
 }
 
 // ----- Charge drawer -----
-type DrawerTab = 'details' | 'checks' | 'history';
+type DrawerTab = 'details' | 'checks' | 'related' | 'history';
 
 /** Everything about one charge, with the actions a biller takes on it. Opened from any list with ?charge=<id>. */
 export function ChargeDrawer({ chargeId, onClose, onBuild }: { chargeId: string | null; onClose: () => void; onBuild?: (ids: string[]) => void }) {
@@ -155,6 +156,13 @@ function ChargeDetail({ charge, onBuild, onClose }: { charge: Charge; onBuild?: 
               <ChargeFindings charge={charge} onAccept={canEdit && can('billing.submit') ? accept : undefined} />
               {charge.check_results?.checked_at && <Typography.Text type="secondary">Last checked {formatDateTime(charge.check_results.checked_at)}.</Typography.Text>}
               <AcceptedChecks charge={charge} />
+            </div>
+          ) },
+          { key: 'related', label: 'Related', children: (
+            <div className="bl-stack">
+              <RecordsCard object="remittance_line" title="Payments and adjustments" addText="" empty="No payments" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['remittance_id', 'paid', 'allowed', 'patient_responsibility', 'adjustment_summary', 'posted']} />
+              <RecordsCard object="work_item" title="Denials and follow-up" addText="" empty="No follow-up items" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['number', 'type', 'status', 'amount', 'payer_reason_codes', 'follow_up_on']} />
+              <RecordsCard object="billing_transaction" title="Ledger" addText="" empty="No ledger entries" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['number', 'posted_on', 'type', 'amount', 'reference', 'reason_text']} />
             </div>
           ) },
           { key: 'history', label: 'History', children: <ActivityTimeline object="service_line" id={charge.id} canAdd={canEdit} /> },

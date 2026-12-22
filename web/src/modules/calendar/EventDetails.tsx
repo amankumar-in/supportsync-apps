@@ -26,11 +26,11 @@ import { PaymentModal } from '../billing/MemberPayment';
 import type { Attendee, CalEvent } from './types';
 
 const STATUS_FLOW: Record<string, Array<{ action: string; label: string; primary?: boolean }>> = {
-  requested: [{ action: 'approve', label: 'Approve request', primary: true }, { action: 'confirm', label: 'Mark confirmed' }],
-  scheduled: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'confirm', label: 'Mark confirmed' }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Mark completed' }, { action: 'no_show', label: 'No-show' }],
-  confirmed: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Mark completed' }, { action: 'no_show', label: 'No-show' }],
-  checked_in: [{ action: 'start', label: 'Start session', primary: true }, { action: 'complete', label: 'Mark completed' }, { action: 'reopen', label: 'Undo check-in' }],
-  in_session: [{ action: 'complete', label: 'Mark completed', primary: true }, { action: 'reopen', label: 'Reopen' }],
+  requested: [{ action: 'approve', label: 'Approve', primary: true }, { action: 'confirm', label: 'Confirm' }],
+  scheduled: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'confirm', label: 'Confirm' }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Complete' }, { action: 'no_show', label: 'No-show' }],
+  confirmed: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Complete' }, { action: 'no_show', label: 'No-show' }],
+  checked_in: [{ action: 'start', label: 'Start session', primary: true }, { action: 'complete', label: 'Complete' }, { action: 'reopen', label: 'Undo check-in' }],
+  in_session: [{ action: 'complete', label: 'Complete', primary: true }, { action: 'reopen', label: 'Reopen' }],
   completed: [{ action: 'reopen', label: 'Reopen' }],
   no_show: [{ action: 'reopen', label: 'Reopen' }],
   cancelled_by_member: [{ action: 'reopen', label: 'Reopen' }],
@@ -92,7 +92,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         <div className="cal-details-title-row"><span className={cx('cal-details-swatch', cv.token('neutral'))} aria-hidden /><Typography.Title level={4} className="cal-details-title">{event.title || 'Busy'}</Typography.Title></div>
         <Typography.Paragraph className="cal-details-when">{whenText(event, tz, format)}</Typography.Paragraph>
         {event._labels?.staff_id && <Row icon={<UserOutlined />}>{event._labels.staff_id}</Row>}
-        <Typography.Paragraph type="secondary" className="cal-note">You can see that this time is taken, but not what it is. The owner of the calendar decides who sees details.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="cal-note">Details are hidden by the calendar owner.</Typography.Paragraph>
       </div>
     );
   }
@@ -106,16 +106,16 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const guestEmails = (event.attendees ?? []).map((a) => a.email).filter(Boolean) as string[];
 
   const more = [
-    ...(event.can_edit && isAppointment && !locked && !closed ? [{ key: 'reschedule', icon: <ClockCircleOutlined />, label: 'Reschedule with a reason' }] : []),
+    ...(event.can_edit && isAppointment && !locked && !closed ? [{ key: 'reschedule', icon: <ClockCircleOutlined />, label: 'Reschedule' }] : []),
     ...(boot?.permissions.calendar_event.create ? [{ key: 'duplicate', icon: <CopyOutlined />, label: 'Duplicate' }] : []),
-    ...(writable.length && boot?.permissions.calendar_event.create ? [{ key: 'copyto', icon: <CalendarOutlined />, label: 'Copy to another calendar', children: writable.map((c) => ({ key: `copy-${c.id}`, label: c.name })) }] : []),
+    ...(writable.length && boot?.permissions.calendar_event.create ? [{ key: 'copyto', icon: <CalendarOutlined />, label: 'Copy to calendar', children: writable.map((c) => ({ key: `copy-${c.id}`, label: c.name })) }] : []),
     ...(statusActions.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })) }] : []),
-    ...(isAppointment && event.member_id && event.can_edit && !closed ? [{ key: 'confirm-request', icon: <MessageOutlined />, label: 'Ask the member to confirm' }] : []),
-    ...(isAppointment && event.member_id && memberBilling && can('billing.post') ? [{ key: 'take-payment', icon: <DollarOutlined />, label: 'Take a copay or payment' }] : []),
+    ...(isAppointment && event.member_id && event.can_edit && !closed ? [{ key: 'confirm-request', icon: <MessageOutlined />, label: 'Request confirmation' }] : []),
+    ...(isAppointment && event.member_id && memberBilling && can('billing.post') ? [{ key: 'take-payment', icon: <DollarOutlined />, label: 'Take payment' }] : []),
     ...(guestEmails.length ? [{ key: 'email', icon: <MailOutlined />, label: 'Email guests' }] : []),
-    { key: 'ics', icon: <DownloadOutlined />, label: 'Download calendar file' },
+    { key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' },
     { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
-    ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History of changes' }] : []),
+    ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }] : []),
     ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
   ];
   const onMore = async (key: string) => {
@@ -127,9 +127,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'confirm-request') {
       try {
         const r = await calendarApi.requestConfirmation(event.instance_id);
-        const why: Record<string, string> = { no_permission: 'The member has not agreed to be contacted that way.', no_contact_details: 'The member has no phone number or email on file.', safety_hold: 'The member is on a safety hold, so no messages are sent.', quiet_hours: 'It is the member\'s quiet hours. The message will go out after they end.', member_not_found: 'The member record was not found.' };
+        const why: Record<string, string> = { no_permission: 'The member has not agreed to this kind of contact.', no_contact_details: 'The member has no phone number or email on file.', safety_hold: 'The member is on a safety hold, so no messages are sent.', quiet_hours: 'It is the member\'s quiet hours. The message will go out after they end.', member_not_found: 'The member record was not found.' };
         if (r.queued) void message.success(`A confirmation request will be sent by ${r.channel === 'sms' ? 'text' : 'email'}.`);
-        else void message.warning(why[r.reason ?? ''] ?? 'The request was not sent.');
+        else void message.warning(why[r.reason ?? ''] ?? 'Request not sent.');
       } catch (e) { void message.error(errorText(e)); }
     }
     else if (key === 'email') window.location.assign(`mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`);
@@ -150,19 +150,18 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           <Space wrap>
             {join
               ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target="_blank" rel="noopener noreferrer">Join video visit</Button>
-              : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open the video visit</Button>}
-            {!join && <Typography.Text type="secondary">Runs here. The member joins from their link or the member app.</Typography.Text>}
-            {event.telehealth_url && <Tooltip title="Copy the link"><Button icon={<LinkOutlined />} aria-label="Copy the video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
+              : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open video visit</Button>}
+            {event.telehealth_url && <Tooltip title="Copy link"><Button icon={<LinkOutlined />} aria-label="Copy video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
           </Space>
         </Row>,
       );
     }
     if (event.location_type === 'phone') bits.push(<Row key="phone" icon={<PhoneOutlined />}>Phone call</Row>);
     if (labels.site_id || labels.room_id) bits.push(<Row key="site" icon={<EnvironmentOutlined />}>{[labels.site_id, labels.room_id].filter(Boolean).join(' · ')}</Row>);
-    if (event.address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.address)}`} target="_blank" rel="noopener noreferrer">{event.address}</a>{event.location_type === 'member_home' && <Typography.Text type="secondary"> · home visit</Typography.Text>}</Row>);
+    if (event.address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.address)}`} target="_blank" rel="noopener noreferrer">{event.address}</a>{event.location_type === 'member_home' && <Typography.Text type="secondary"> · Home visit</Typography.Text>}</Row>);
     else if (event.location_type === 'member_home') bits.push(<Row key="home" icon={<EnvironmentOutlined />}>Home visit</Row>);
     if (event.location_notes) bits.push(<Row key="notes" icon={<span />}><Typography.Text type="secondary">{event.location_notes}</Typography.Text></Row>);
-    if (event.travel_minutes_before || event.travel_minutes_after) bits.push(<Row key="travel" icon={<span />}><Typography.Text type="secondary">Travel: {event.travel_minutes_before ?? 0} min before, {event.travel_minutes_after ?? 0} min after</Typography.Text></Row>);
+    if (event.travel_minutes_before || event.travel_minutes_after) bits.push(<Row key="travel" icon={<span />}><Typography.Text type="secondary">Travel: {event.travel_minutes_before ?? 0} min before · {event.travel_minutes_after ?? 0} min after</Typography.Text></Row>);
     return bits;
   })();
 
@@ -187,14 +186,14 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           <Typography.Text className="cal-details-when">{whenText(event, tz, format)}</Typography.Text>
           {series && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> {series.description}</Typography.Text>}
           {!series && isRepeating(event) && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> Repeats</Typography.Text>}
-          {event.is_exception && <Typography.Text type="secondary" className="cal-details-repeat">This date was changed on its own.</Typography.Text>}
+          {event.is_exception && <Typography.Text type="secondary" className="cal-details-repeat">Changed from the series</Typography.Text>}
           {series && (series.exceptions?.length ?? 0) > 0 && (
             <Collapse ghost size="small" className="cal-details-exceptions" items={[{ key: 'x', label: `${series.exceptions!.length} ${series.exceptions!.length === 1 ? 'date differs' : 'dates differ'} from the pattern`, children: (
               <ul className="cal-exception-list">
                 {series.exceptions!.map((x) => (
                   <li key={x.occurrence}>
                     <span>{x.original_start ? shortDate(dayOf(x.original_start, tz), true) : x.occurrence.slice(0, 8)}</span>
-                    <Typography.Text type="secondary">{x.kind === 'removed' ? 'Removed from the series' : x.kind === 'cancelled' ? 'Cancelled' : x.kind === 'moved' && x.start_at ? `Moved to ${shortDate(dayOf(x.start_at, tz), true)}, ${clock(minuteOf(x.start_at, tz), format)}` : 'Changed on its own'}</Typography.Text>
+                    <Typography.Text type="secondary">{x.kind === 'removed' ? 'Removed from the series' : x.kind === 'cancelled' ? 'Cancelled' : x.kind === 'moved' && x.start_at ? `Moved to ${shortDate(dayOf(x.start_at, tz), true)}, ${clock(minuteOf(x.start_at, tz), format)}` : 'Changed'}</Typography.Text>
                     {x.id && x.id !== event.id && <a onClick={() => void openOther(x.id!)}>Open</a>}
                   </li>
                 ))}
@@ -207,7 +206,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           <Space size={4} wrap className="cal-details-tags">
             {isAppointment && <StatusTag status={event.status} />}
             {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
-            {event.approval_status === 'pending' && <Tag color="gold">Waiting for approval</Tag>}
+            {event.approval_status === 'pending' && <Tag color="gold">Pending approval</Tag>}
             {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}
             {event.late_cancel && <Tag color="volcano">Late cancel</Tag>}
             {event.booked_online && <Tag color="blue">Booked online</Tag>}
@@ -218,7 +217,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         </div>
       </div>
 
-      {error && <Alert type="warning" showIcon className="ss-gap-top" title="Some details could not be loaded." description={errorText(error)} />}
+      {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
 
       {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
         <div className="cal-details-flow">
@@ -226,24 +225,24 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           {statusActions.filter((a) => !a.primary && ['confirm', 'complete', 'no_show'].includes(a.action)).slice(0, 2).map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
           {event.status === 'completed' && (event.note_id
             ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
-            : can('note.create') && <Button type="primary" icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write the note</Button>)}
+            : can('note.create') && <Button type="primary" icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
         </div>
       )}
 
       <div className="cal-details-body">
         {where}
         {event.member_id && <MemberRow event={event} onClose={onClose} />}
-        {event.staff_id && <Row icon={<UserOutlined />}><Space size={6}><StaffAvatar person={staffById.get(event.staff_id)} size={20} /><span>{event._labels?.staff_id ?? staffById.get(event.staff_id)?.name}</span>{event.organizer_id && event.organizer_id !== event.staff_id && <Typography.Text type="secondary">· booked by {event._labels?.organizer_id ?? staffById.get(event.organizer_id)?.name}</Typography.Text>}</Space></Row>}
+        {event.staff_id && <Row icon={<UserOutlined />}><Space size={6}><StaffAvatar person={staffById.get(event.staff_id)} size={20} /><span>{event._labels?.staff_id ?? staffById.get(event.staff_id)?.name}</span>{event.organizer_id && event.organizer_id !== event.staff_id && <Typography.Text type="secondary">· Booked by {event._labels?.organizer_id ?? staffById.get(event.organizer_id)?.name}</Typography.Text>}</Space></Row>}
         {event.is_group && (
           <Row icon={<TeamOutlined />}>
             <Space wrap>
-              <span>Group: {(event.roster ?? []).filter((r) => r.status === 'enrolled').length}{event.capacity ? ` of ${event.capacity}` : ''} enrolled{(event.roster ?? []).some((r) => r.status === 'waitlisted') ? `, ${(event.roster ?? []).filter((r) => r.status === 'waitlisted').length} waiting` : ''}</span>
-              <Button size="small" onClick={() => setRosterOpen(true)}>{event.can_edit ? 'Roster and roll call' : 'See roster'}</Button>
+              <span>Group · {(event.roster ?? []).filter((r) => r.status === 'enrolled').length}{event.capacity ? ` of ${event.capacity}` : ''} enrolled{(event.roster ?? []).some((r) => r.status === 'waitlisted') ? ` · ${(event.roster ?? []).filter((r) => r.status === 'waitlisted').length} waitlisted` : ''}</span>
+              <Button size="small" onClick={() => setRosterOpen(true)}>{event.can_edit ? 'Roster and roll call' : 'View roster'}</Button>
             </Space>
           </Row>
         )}
         {(event.attendees?.length ?? 0) > 0 && (event.guest_permissions?.see_guests !== false || isOrganizer) && <Guests event={event} isOrganizer={isOrganizer} />}
-        {type && <Row icon={<CalendarOutlined />}>{type.name}{event.service_code && <Typography.Text type="secondary"> · service code {event.service_code}</Typography.Text>}</Row>}
+        {type && <Row icon={<CalendarOutlined />}>{type.name}{event.service_code && <Typography.Text type="secondary"> · Service code {event.service_code}</Typography.Text>}</Row>}
         {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/o/authorization/${event.authorization_id}`} onClick={onClose}>Authorization</Link></Row>}
         {event.program_id && event._labels?.program_id && <Row icon={<span />}><Typography.Text type="secondary">Program: {event._labels.program_id}</Typography.Text></Row>}
         {(event.interpreter_needed || event.transportation_needed) && <Row icon={<span />}><Space wrap>{event.interpreter_needed && <Tag color="purple">Interpreter{event.language ? `: ${event.language}` : ''}</Tag>}{event.transportation_needed && <Tag color="cyan">Transportation needed</Tag>}</Space></Row>}
@@ -254,23 +253,23 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/o/document/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
         {calendar && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
         {(event.cancel_reason || event.no_show_reason) && (
-          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show: ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Cancelled${event.cancelled_by ? ` by ${event.cancelled_by === 'member' ? 'the member' : 'the agency'}` : ''}: ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}`} description={event.cancel_note ?? undefined} />
+          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Cancelled${event.cancelled_by ? ` · by ${event.cancelled_by === 'member' ? 'member' : 'agency'}` : ''} · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}`} description={event.cancel_note ?? undefined} />
         )}
-        {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="This appointment was moved to a new time." action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open the new one</Button>} />}
+        {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="Moved to a new time" action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open new appointment</Button>} />}
         {care?.coverage && (
           <Row icon={<SafetyCertificateOutlined />}>
             <Space wrap size={8}>
-              <span>{care.coverage.checked_at ? <>Coverage: <strong>{care.coverage.active === true ? 'Active' : care.coverage.active === false ? 'Not active' : care.coverage.status ?? 'Not answered'}</strong>{care.coverage.payer ? ` · ${care.coverage.payer}` : ''} · last checked {fromNow(care.coverage.checked_at)}</> : 'Coverage has not been checked'}</span>
-              {care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check now</Button>}
-              {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open the check</Link>}
+              <span>{care.coverage.checked_at ? <>Coverage: <strong>{care.coverage.active === true ? 'Active' : care.coverage.active === false ? 'Not active' : care.coverage.status ?? 'Not answered'}</strong>{care.coverage.payer ? ` · ${care.coverage.payer}` : ''} · Checked {fromNow(care.coverage.checked_at)}</> : 'Coverage not checked'}</span>
+              {care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check coverage</Button>}
+              {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open check</Link>}
             </Space>
           </Row>
         )}
-        {care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent for ${care.consent.type === 'telehealth_video' ? 'video' : 'phone'} visits is on file`} description="Video and phone are separate consents. Record it on the member's chart, or take it at the start of the visit." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}
-        {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled from an earlier time{event.reschedule_reason ? ` (${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason})` : ''}. <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open the earlier one</a></Typography.Paragraph>}
+        {care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent on file (${care.consent.type === 'telehealth_video' ? 'video' : 'phone'})`} description="Video and phone need separate consents." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}
+        {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled{event.reschedule_reason ? ` · ${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason}` : ''} · <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open original</a></Typography.Paragraph>}
         {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Conflict override: {event.conflict_override_reason}</Typography.Paragraph>}
         {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}
-        {typeof event.lead_id === 'string' && <Row icon={<UserOutlined />}><Link to={`/o/lead/${event.lead_id}`} onClick={onClose}>Open the lead created by this booking</Link></Row>}
+        {typeof event.lead_id === 'string' && <Row icon={<UserOutlined />}><Link to={`/o/lead/${event.lead_id}`} onClick={onClose}>Open lead</Link></Row>}
         {amGuest && <RsvpBar event={event} guest={amGuest} />}
         {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
         <Typography.Text type="secondary" className="cal-details-meta">
@@ -306,10 +305,10 @@ function BookingAnswers({ answers, pageId }: { answers: BookingAnswerData; pageI
   const list = answers.labelled ?? Object.entries(answers.answers ?? {}).map(([key, value]) => ({ key, label: wording.get(key) ?? 'Answer', value }));
   return (
     <div className="cal-booking-answers">
-      <Typography.Text strong>From the booking page</Typography.Text>
+      <Typography.Text strong>Booking details</Typography.Text>
       <dl className="cal-dl">
         {c && <div><dt>Name</dt><dd>{bookerName(answers) ?? '—'}</dd></div>}
-        {c?.phone && <div><dt>Phone</dt><dd><a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>{answers.ok_text ? ' · OK to text' : ' · no texts'}</dd></div>}
+        {c?.phone && <div><dt>Phone</dt><dd><a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>{answers.ok_text ? ' · OK to text' : ' · No texts'}</dd></div>}
         {c?.email && <div><dt>Email</dt><dd><a href={`mailto:${c.email}`}>{c.email}</a></dd></div>}
         {c?.date_of_birth && <div><dt>Date of birth</dt><dd>{c.date_of_birth}</dd></div>}
         {c?.cin && <div><dt>Medi-Cal ID</dt><dd>{c.cin}</dd></div>}
@@ -341,9 +340,9 @@ function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void })
   return (
     <Row icon={<UserOutlined />}>
       <div>
-        {name ? <Link to={`/o/member/${event.member_id}`} onClick={onClose} className="cal-details-member">{name}</Link> : <Typography.Text type="secondary">A member (you do not have access to member details)</Typography.Text>}
+        {name ? <Link to={`/o/member/${event.member_id}`} onClick={onClose} className="cal-details-member">{name}</Link> : <Typography.Text type="secondary">Member (no access to details)</Typography.Text>}
         {phones.length > 0 && <div className="cal-details-phones">{phones.map((p) => <a key={p} href={`tel:${p}`}><PhoneOutlined /> {formatPhone(p)}</a>)}</div>}
-        {others.length > 0 && <div className="cal-note">Also: {others.map((m) => event._labels?.members?.[m] ?? 'a member').join(', ')}</div>}
+        {others.length > 0 && <div className="cal-note">Also: {others.map((m) => event._labels?.members?.[m] ?? 'Member').join(', ')}</div>}
       </div>
     </Row>
   );
@@ -367,12 +366,12 @@ function Guests({ event, isOrganizer }: { event: CalEvent; isOrganizer: boolean 
               <li key={`${a.user_id ?? a.member_id ?? a.email}-${i}`} className={cx('cal-guest', a.rsvp && `is-${a.rsvp}`)}>
                 {a.user_id ? <StaffAvatar person={staffById.get(a.user_id)} size={22} /> : <span className="cal-guest-initial" aria-hidden>{name.slice(0, 1).toUpperCase()}</span>}
                 <span className="cal-guest-name">{name}{a.role && <Typography.Text type="secondary"> · {option('appointment_staff_role', a.role)?.label ?? a.role}</Typography.Text>}{a.optional && <Typography.Text type="secondary"> · optional</Typography.Text>}{a.user_id === event.organizer_id && <Typography.Text type="secondary"> · organizer</Typography.Text>}</span>
-                <Typography.Text type="secondary" className="cal-guest-rsvp">{a.rsvp ? RSVP_TEXT[a.rsvp] : 'Awaiting'}</Typography.Text>
+                <Typography.Text type="secondary" className="cal-guest-rsvp">{a.rsvp ? RSVP_TEXT[a.rsvp] : 'No answer'}</Typography.Text>
                 {a.rsvp_note && <div className="cal-guest-note">“{a.rsvp_note}”</div>}
                 {a.proposed_start && (
                   <div className="cal-guest-note">
                     Proposed {shortDate(dayOf(a.proposed_start, tz))}, {timeRange(a.proposed_start, a.proposed_end ?? a.proposed_start, tz, format)}
-                    {isOrganizer && a.user_id && <Button size="small" type="link" onClick={() => void actions.run({ request: (extra) => calendarApi.acceptProposal(event.instance_id, a.user_id!, extra), done: 'Moved to the proposed time' })}>Accept</Button>}
+                    {isOrganizer && a.user_id && <Button size="small" type="link" onClick={() => void actions.run({ request: (extra) => calendarApi.acceptProposal(event.instance_id, a.user_id!, extra), done: 'Moved to the proposed time' })}>Accept time</Button>}
                   </div>
                 )}
               </li>
@@ -394,7 +393,7 @@ function RsvpBar({ event, guest }: { event: CalEvent; guest: Attendee }) {
   const answer = (response: 'yes' | 'no' | 'maybe', extra: Record<string, unknown> = {}) => actions.run({
     request: () => calendarApi.rsvp(event.instance_id, { response, note: note.trim() || undefined, scope: isRepeating(event) ? 'all' : undefined, ...extra }),
     optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, attendees: (e.attendees ?? []).map((a) => (a.user_id === guest.user_id ? { ...a, rsvp: response } : a)) } : e)),
-    done: response === 'yes' ? 'You are going' : response === 'no' ? 'You declined' : 'You said maybe',
+    done: response === 'yes' ? 'Going' : response === 'no' ? 'Declined' : 'Maybe',
   });
   const length = Math.round((new Date(event.end_at).getTime() - new Date(event.start_at).getTime()) / 60000);
   return (
@@ -402,7 +401,7 @@ function RsvpBar({ event, guest }: { event: CalEvent; guest: Attendee }) {
       <Divider className="cal-rsvp-divider" />
       <Typography.Text strong>Going?</Typography.Text>
       <Segmented value={guest.rsvp ?? undefined} onChange={(v) => void answer(v as 'yes' | 'no' | 'maybe')} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'maybe', label: 'Maybe' }]} aria-label="Your answer" />
-      <Input size="small" placeholder="Add a note for the organizer" value={note} onChange={(e) => setNote(e.target.value)} onPressEnter={() => guest.rsvp && void answer(guest.rsvp)} maxLength={300} aria-label="Note for the organizer" className="ss-gap-top" />
+      <Input size="small" placeholder="Note to organizer" value={note} onChange={(e) => setNote(e.target.value)} onPressEnter={() => guest.rsvp && void answer(guest.rsvp)} maxLength={300} aria-label="Note for the organizer" className="ss-gap-top" />
       {proposing ? (
         <Space className="ss-gap-top" wrap>
           <Typography.Text type="secondary">Propose:</Typography.Text>
@@ -415,8 +414,7 @@ function RsvpBar({ event, guest }: { event: CalEvent; guest: Attendee }) {
           }}>Send</Button>
           <Button size="small" onClick={() => setProposing(false)}>Cancel</Button>
         </Space>
-      ) : <Button type="link" size="small" className="cal-link-button" onClick={() => setProposing(true)}>Propose a new time</Button>}
-      <Typography.Paragraph type="secondary" className="cal-note">Your answer tells the organizer your plans. It is not a record of attendance.</Typography.Paragraph>
+      ) : <Button type="link" size="small" className="cal-link-button" onClick={() => setProposing(true)}>Propose new time</Button>}
     </div>
   );
 }
@@ -433,7 +431,7 @@ function Delivery({ event }: { event: CalEvent }) {
       key: 'd', label: <span><BellOutlined /> Reminders and messages</span>,
       children: error ? <Typography.Text type="danger">{errorText(error)}</Typography.Text> : isFetching && !data ? <Typography.Text type="secondary">Loading…</Typography.Text> : items.length ? (
         <Timeline items={items.map((i) => ({ color: i.color, content: <span><Typography.Text type="secondary">{shortDate(dayOf(i.at, tz))} {timeRange(i.at, i.at, tz, format).split(' – ')[0]}</Typography.Text> · {i.text}</span> }))} />
-      ) : <Typography.Text type="secondary">Nothing has been sent for this appointment yet.</Typography.Text>,
+      ) : <Typography.Text type="secondary">No messages sent</Typography.Text>,
     }]} />
   );
 }

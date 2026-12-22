@@ -24,15 +24,15 @@ export function FolderDialog({ folder, parentId, roles, onClose, onSaved }: { fo
     finally { setBusy(false); }
   };
   return (
-    <Modal open title={folder ? 'Folder' : 'New folder'} okText={folder ? 'Save' : 'Create folder'} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
+    <Modal open title={folder ? 'Edit folder' : 'New folder'} okText={folder ? 'Save' : 'Create folder'} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       {problem && <Alert className="dx-alert" type="error" showIcon title={problem} />}
       <Form form={form} layout="vertical" requiredMark={false} onFinish={(values) => void save(values)} initialValues={{ name: folder?.name ?? '', color: folder?.color ?? 'gray', description: folder?.description ?? '', allowed_roles: folder?.allowed_roles ?? [] }}>
-        <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Give the folder a name.' }]}><Input maxLength={120} autoFocus /></Form.Item>
-        <Form.Item name="color" label="Colour"><Select options={FOLDER_COLORS} /></Form.Item>
-        <Form.Item name="description" label="What it is for"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
+        <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus /></Form.Item>
+        <Form.Item name="color" label="Color"><Select options={FOLDER_COLORS} /></Form.Item>
+        <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
         {can('setup.customize') && roles.length > 0 && (
-          <Form.Item name="allowed_roles" label="Who can open it" extra="Leave empty for everyone who can see documents. Choose roles to keep it to them.">
-            <Select mode="multiple" allowClear placeholder="Everyone who can see documents" options={roles.map((r) => ({ value: r.id, label: r.name }))} optionFilterProp="label" />
+          <Form.Item name="allowed_roles" label="Allowed roles">
+            <Select mode="multiple" allowClear placeholder="All roles" options={roles.map((r) => ({ value: r.id, label: r.name }))} optionFilterProp="label" />
           </Form.Item>
         )}
       </Form>

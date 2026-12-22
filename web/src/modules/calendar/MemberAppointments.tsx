@@ -39,9 +39,9 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
   const get = useEventActions({ onReschedule: reschedule.open });
   const [which, setWhich] = useState<'upcoming' | 'past'>('upcoming');
   const { data, isPending, error, refetch } = useAppointments(memberId);
-  if (!memberId) return <Empty description="No member is linked." />;
+  if (!memberId) return <Empty description="No member" />;
   if (isPending) return <Skeleton active />;
-  if (error) return <Alert type="error" showIcon title={errorText(error)} action={<Button size="small" onClick={() => void refetch()}>Try again</Button>} />;
+  if (error) return <Alert type="error" showIcon title={errorText(error)} action={<Button size="small" onClick={() => void refetch()}>Retry</Button>} />;
   const rows = (which === 'upcoming' ? data!.upcoming : data!.past).filter((e) => !episode || !e.episode_id || e.episode_id === episode.id);
   return (
     <div className="cal-member-tab">
@@ -53,15 +53,15 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
       </Space>
       <Table
         size="small" rowKey="instance_id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 720 }}
-        locale={{ emptyText: which === 'upcoming' ? 'No upcoming appointments.' : 'No past appointments.' }}
+        locale={{ emptyText: which === 'upcoming' ? 'No upcoming appointments' : 'No past appointments' }}
         onRow={(e) => ({ onDoubleClick: () => host.showEvent(e) })}
         columns={[
-          { title: 'When', key: 'when', render: (_, e: CalEvent) => <a onClick={() => host.showEvent(e)}>{shortDate(dayOf(e.start_at, tz), true)}, {timeRange(e.start_at, e.end_at, tz, format)}</a> },
+          { title: 'Date and time', key: 'when', render: (_, e: CalEvent) => <a onClick={() => host.showEvent(e)}>{shortDate(dayOf(e.start_at, tz), true)}, {timeRange(e.start_at, e.end_at, tz, format)}</a> },
           { title: 'Type', key: 'type', render: (_, e: CalEvent) => e._labels?.appointment_type_id ?? e.title },
-          { title: 'With', key: 'staff', render: (_, e: CalEvent) => e._labels?.staff_id ?? '' },
-          { title: 'Where', key: 'where', render: (_, e: CalEvent) => e._labels?.room_id ?? e._labels?.site_id ?? (e.location_type === 'telehealth' ? 'Video' : e.location_type === 'phone' ? 'Phone' : e.address ?? '') },
+          { title: 'Staff', key: 'staff', render: (_, e: CalEvent) => e._labels?.staff_id ?? '' },
+          { title: 'Location', key: 'where', render: (_, e: CalEvent) => e._labels?.room_id ?? e._labels?.site_id ?? (e.location_type === 'telehealth' ? 'Video' : e.location_type === 'phone' ? 'Phone' : e.address ?? '') },
           { title: 'Status', key: 'status', render: (_, e: CalEvent) => <StatusTag status={e.status} /> },
-          { title: 'Note', key: 'note', render: (_, e: CalEvent) => (e.note_id ? <Link to={`/notes/${e.note_id}`}>Open the note</Link> : e.status === 'completed' ? <Typography.Text type="warning">Not written yet</Typography.Text> : null) },
+          { title: 'Note', key: 'note', render: (_, e: CalEvent) => (e.note_id ? <Link to={`/notes/${e.note_id}`}>Open note</Link> : e.status === 'completed' ? <Typography.Text type="warning">No note</Typography.Text> : null) },
           { title: '', key: 'act', width: 120, render: (_, e: CalEvent) => <RowActions event={e} get={get} label={e.title} /> },
         ]}
       />

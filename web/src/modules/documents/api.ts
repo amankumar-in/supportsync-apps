@@ -28,7 +28,7 @@ export interface DocumentDetail {
 export interface UploadResult { name: string; status: 'uploaded' | 'new_version' | 'duplicate' | 'skipped' | 'failed'; message?: string; document?: DocumentRow; existing?: { id: string; name: string; version: number } }
 export interface ActivityRow { id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null; ip: string | null }
 
-export const errorText = (error: unknown, fallback = 'Something went wrong. Please try again.') => (error instanceof ApiError || error instanceof Error ? error.message : fallback);
+export const errorText = (error: unknown, fallback = 'Something went wrong. Try again.') => (error instanceof ApiError || error instanceof Error ? error.message : fallback);
 
 export function formatBytes(bytes: number | null | undefined): string {
   const n = Number(bytes ?? 0);
@@ -49,7 +49,7 @@ export async function fetchBytes(path: string, init: RequestInit = {}): Promise<
   catch { throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The file could not be opened.');
+    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Document could not be opened.');
   }
   const header = response.headers.get('content-disposition') ?? '';
   const encoded = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1];

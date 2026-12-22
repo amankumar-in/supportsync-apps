@@ -36,7 +36,7 @@ export const isAppointment = (event: CalEvent) => event.kind === 'appointment' &
 
 /** "12 min", "1 hr 5 min" since a moment. */
 export const minutesSince = (instant: string, now: number) => Math.max(0, Math.floor((now - new Date(instant).getTime()) / 60_000));
-export const waitText = (minutes: number) => (minutes < 1 ? 'just arrived' : `waiting ${durationText(minutes)}`);
+export const waitText = (minutes: number) => (minutes < 1 ? 'Just arrived' : `Waiting ${durationText(minutes)}`);
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** Where an appointment happens, in a few words. */
@@ -113,7 +113,7 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
       if (s === 'completed' && (event.note_id || (mayEdit && can('note.create'))) && (event.member_id || event.note_id)) {
         list.push({ key: 'note', label: event.note_id ? 'Open note' : 'Write note', icon: <FileTextOutlined />, onClick: () => void actions.startNote(event) });
       }
-      if (s === 'scheduled' && allowed('confirm')) list.push(status('confirm', 'Mark confirmed', <CheckOutlined />));
+      if (s === 'scheduled' && allowed('confirm')) list.push(status('confirm', 'Confirm', <CheckOutlined />));
       if (!future && ['scheduled', 'confirmed'].includes(s) && allowed('no_show')) list.push(status('no_show', 'No-show', <UserDeleteOutlined />));
       if (OPEN_STATUSES.includes(s) && mayEdit) {
         list.push({ key: 'reschedule', label: s === 'requested' ? 'Propose another time' : 'Reschedule', icon: <CalendarOutlined />, onClick: () => options.onReschedule(event) });
@@ -124,7 +124,7 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
       more.push(...list.filter((a) => a !== primary));
     }
     if (details) more.push({ key: 'details', label: 'Open details', icon: <EyeOutlined />, onClick: () => host.showEvent(event) });
-    if (mayEdit) more.push({ key: 'edit', label: 'Open in editor', icon: <EditOutlined />, onClick: () => host.editEvent(event.instance_id) });
+    if (mayEdit) more.push({ key: 'edit', label: 'Edit', icon: <EditOutlined />, onClick: () => host.editEvent(event.instance_id) });
     if (mayEdit && event.kind !== 'appointment' && boot?.permissions.calendar_event.delete) more.push({ key: 'delete', label: 'Delete', icon: <StopOutlined />, danger: true, onClick: () => void actions.deleteEvent(event) });
     return { primary, more };
   };
@@ -179,11 +179,11 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
   };
   return (
     <Modal
-      open centered width={440} destroyOnHidden title={proposing ? 'Propose another time' : 'Reschedule appointment'} okText={proposing ? 'Move the request' : 'Reschedule'}
-      okButtonProps={{ disabled: same, loading: busy }} cancelText="Keep the time" onOk={() => void submit()} onCancel={onClose}
+      open centered width={440} destroyOnHidden title={proposing ? 'Propose another time' : 'Reschedule appointment'} okText={proposing ? 'Propose time' : 'Reschedule'}
+      okButtonProps={{ disabled: same, loading: busy }} cancelText="Cancel" onOk={() => void submit()} onCancel={onClose}
     >
       <Typography.Paragraph type="secondary" className="ss-tight">
-        {event._labels?.member_id ?? event.title} · now {shortDate(dayOf(event.start_at, tz))}, {timeRange(event.start_at, event.end_at, tz, format)}
+        {event._labels?.member_id ?? event.title} · Current: {shortDate(dayOf(event.start_at, tz))}, {timeRange(event.start_at, event.end_at, tz, format)}
       </Typography.Paragraph>
       <Form layout="vertical" requiredMark="optional">
         <div className="calf-form-row">
@@ -191,12 +191,12 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
           <Form.Item label="Start time" htmlFor="calf-resched-time"><TimeSelect id="calf-resched-time" label="Start time" format={format} value={minute} onChange={setMinute} /></Form.Item>
         </div>
         <Typography.Paragraph type="secondary" className="calf-hint">
-          {same ? 'Pick a different date, time or person.' : `New time: ${shortDate(day)}, ${timeOf(start, tz, format)} – ${timeOf(new Date(start.getTime() + length * 60_000), tz, format)} (${durationText(length)})`}
+          {same ? 'No change' : `New time: ${shortDate(day)}, ${timeOf(start, tz, format)} – ${timeOf(new Date(start.getTime() + length * 60_000), tz, format)} (${durationText(length)})`}
         </Typography.Paragraph>
-        {boot?.me.can_manage_others !== false && <Form.Item label="With" htmlFor="calf-resched-staff"><StaffSelect id="calf-resched-staff" value={staff} onChange={(v: string | null) => setStaff(v)} allowClear={false} /></Form.Item>}
-        <Form.Item label="Reason" htmlFor="calf-resched-reason"><Select id="calf-resched-reason" allowClear placeholder="Choose a reason (optional)" value={reason} onChange={setReason} options={reasons} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
-        {event.member_id && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Tell the member about the new time</Checkbox>}
-        {event.member_id && <Typography.Paragraph type="secondary" className="calf-hint">A notice goes out only if the member agreed to be contacted that way.</Typography.Paragraph>}
+        {boot?.me.can_manage_others !== false && <Form.Item label="Staff" htmlFor="calf-resched-staff"><StaffSelect id="calf-resched-staff" value={staff} onChange={(v: string | null) => setStaff(v)} allowClear={false} /></Form.Item>}
+        <Form.Item label="Reason" htmlFor="calf-resched-reason"><Select id="calf-resched-reason" allowClear placeholder="Select reason" value={reason} onChange={setReason} options={reasons} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
+        {event.member_id && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Notify member</Checkbox>}
+        {event.member_id && <Typography.Paragraph type="secondary" className="calf-hint">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}
       </Form>
     </Modal>
   );

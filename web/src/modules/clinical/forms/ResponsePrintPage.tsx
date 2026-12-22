@@ -13,7 +13,7 @@ export function ResponsePrintPage() {
   if (q.error || !q.data) return <div className="ss-page"><LoadError page error={q.error} onRetry={() => void q.refetch()} /></div>;
   const p = q.data;
   return (
-    <PrintPage title={p.title} sub={p.version ? `Version ${p.version}` : undefined} back={`/forms/responses/${id}`} watermark={p.watermark}>
+    <PrintPage title={p.title} sub={p.version ? `v${p.version}` : undefined} back={`/forms/responses/${id}`} watermark={p.watermark}>
       <dl className="cl-print-header">{p.header.map((h) => <div key={h.label}><dt>{h.label}</dt><dd>{h.value}</dd></div>)}</dl>
       {p.stop && <p className="cl-print-stop"><strong>Stopped early:</strong> {p.stop}</p>}
       {p.pages.map((page, pi) => (
@@ -44,7 +44,7 @@ export function ResponsePrintPage() {
       {p.resultNote && <section className="cl-print-section"><Typography.Title level={4}>Result note</Typography.Title><p className="cl-prewrap">{p.resultNote}</p></section>}
       <section className="cl-print-section">
         <Typography.Title level={4}>Signatures</Typography.Title>
-        {p.signatures.length ? p.signatures.map((s, i) => <p key={i}>{s.role}: {s.name}{s.credentials ? `, ${s.credentials}` : ''}{s.signedAt ? ` · ${formatDateTime(s.signedAt)}` : ''}</p>) : <p className="cl-muted">Not signed.</p>}
+        {p.signatures.length ? p.signatures.map((s, i) => <p key={i}>{s.role}: {s.name}{s.credentials ? `, ${s.credentials}` : ''}{s.signedAt ? ` · ${formatDateTime(s.signedAt)}` : ''}</p>) : <p className="cl-muted">Not signed</p>}
       </section>
       {p.amendments.length > 0 && <section className="cl-print-section"><Typography.Title level={4}>Amendments</Typography.Title>{p.amendments.map((a, i) => <div key={i} className="cl-print-amend"><strong>{formatDateTime(a.at)} · {a.by}</strong><div>Reason: {a.reason}</div><div className="cl-prewrap">{a.text}</div></div>)}</section>}
       {(p.source || p.license) && <p className="cl-muted cl-print-source">{[p.source, p.license].filter(Boolean).join(' · ')}</p>}

@@ -29,14 +29,14 @@ export function MySettings() {
     <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
       <Space orientation="vertical" size="middle" className="ss-full">
         <Card title="Email signature" loading={isLoading}>
-          <Form.Item name="signature" label="Added to the end of emails you send from the inbox" extra="Your name, job title and the agency’s phone number. Texts and secure messages do not use it."><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
+          <Form.Item name="signature" label="Signature" extra="Added to emails only, not texts or secure messages."><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
         </Card>
         <Card title="Time away" loading={isLoading}>
-          {away && <Alert type="info" showIcon className="ss-gap-bottom" title="You are marked as away now. New replies in your conversations go to your cover." />}
-          <Form.Item name="range" label="Away from and until" extra="While you are away, new conversations and new replies in your conversations go to your cover person. With no cover person they go back to the team inbox, unassigned."><DatePicker.RangePicker format="MMM D, YYYY" allowEmpty={[true, true]} /></Form.Item>
+          {away && <Alert type="info" showIcon className="ss-gap-bottom" title="Away now · New replies go to your cover" />}
+          <Form.Item name="range" label="Away dates" extra="With no cover, conversations return to the team inbox unassigned."><DatePicker.RangePicker format="MMM D, YYYY" allowEmpty={[true, true]} /></Form.Item>
           <Space size="middle" wrap className="msg-form-row">
-            <Form.Item name="coverUserId" label="Cover person"><UserInput /></Form.Item>
-            <Form.Item name="coverQueueId" label="Or send to this team inbox"><Select allowClear placeholder="The conversation’s own team inbox" className="msg-form-select" options={(boot?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
+            <Form.Item name="coverUserId" label="Cover"><UserInput /></Form.Item>
+            <Form.Item name="coverQueueId" label="Cover team inbox"><Select allowClear placeholder="Conversation’s team inbox" className="msg-form-select" options={(boot?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
           </Space>
         </Card>
         <div><Button type="primary" htmlType="submit" loading={saving}>Save</Button></div>

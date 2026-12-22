@@ -23,14 +23,14 @@ type CountKey = Exclude<keyof Manager, 'care_manager_id' | 'care_manager_name' |
 const CASE_METRICS: Array<{ key: Exclude<CaseMetric, `stage:${string}` | 'total'>; label: string; short: string }> = [
   { key: 'assessments_overdue', label: 'Assessments overdue', short: 'Assessments overdue' },
   { key: 'care_plans_overdue', label: 'Care plans overdue', short: 'Care plans overdue' },
-  { key: 'no_contact_this_month', label: 'Enrolled members with no contact this month', short: 'No contact this month' },
-  { key: 'contact_overdue', label: 'Next contact overdue', short: 'Contact overdue' },
+  { key: 'no_contact_this_month', label: 'No contact this month', short: 'No contact this month' },
+  { key: 'contact_overdue', label: 'Contact overdue', short: 'Contact overdue' },
   { key: 'consents_expiring', label: 'Consents ending within 30 days', short: 'Consents ending' },
   { key: 'authorizations_ending', label: 'Authorizations ending within 30 days', short: 'Authorizations ending' },
 ];
 const WORK_METRICS: Array<{ key: CountKey; label: string }> = [
   { key: 'overdue_tasks', label: 'Overdue tasks' }, { key: 'unsigned_notes', label: 'Unsigned notes' }, { key: 'unsigned_notes_overdue', label: 'Unsigned notes past due' },
-  { key: 'notes_waiting_cosign', label: 'Notes waiting for co-signature' }, { key: 'referrals_follow_up_overdue', label: 'Referral follow-ups overdue' }, { key: 'transitions_follow_up_overdue', label: 'Hospital follow-ups overdue' },
+  { key: 'notes_waiting_cosign', label: 'Notes pending co-signature' }, { key: 'referrals_follow_up_overdue', label: 'Overdue referral follow-ups' }, { key: 'transitions_follow_up_overdue', label: 'Overdue transition follow-ups' },
 ];
 
 function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
@@ -48,8 +48,7 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
 }
 
 export function Caseload() {
-  const { option, can } = useMeta();
-  const supervisor = can('notes.cosign');
+  const { option } = useMeta();
   const query = useClinical<CaseloadView>(['caseload'], '/caseload?detail=1');
   const [drill, setDrill] = useState<{ managerId: string | null; metric: CaseMetric } | null>(null);
   const stageLabel = (stage: string) => option('episode_stage', stage)?.label ?? stage;
@@ -62,7 +61,7 @@ export function Caseload() {
   const number = (m: Manager, value: number, metric: CaseMetric | null, bad?: boolean) => {
     if (!value) return <span className="ss-empty ss-num">0</span>;
     if (!metric) return <span className={`ss-num${bad ? ' cls-bad' : ''}`}>{value}</span>;
-    return <Button type="link" size="small" className={`cls-count ss-num${bad ? ' cls-bad' : ''}`} aria-label={`${value}: show these cases for ${m.care_manager_name}`} onClick={() => setDrill({ managerId: m.care_manager_id, metric })}>{value}</Button>;
+    return <Button type="link" size="small" className={`cls-count ss-num${bad ? ' cls-bad' : ''}`} aria-label={`${value}: cases for ${m.care_manager_name}`} onClick={() => setDrill({ managerId: m.care_manager_id, metric })}>{value}</Button>;
   };
   const columns: ColumnsType<Manager> = [
     { title: 'Care manager', dataIndex: 'care_manager_name', fixed: 'left', sorter: (a, b) => a.care_manager_name.localeCompare(b.care_manager_name), render: (name: string, m) => <Button type="link" className="cls-name" onClick={() => setDrill({ managerId: m.care_manager_id, metric: 'total' })}>{name}</Button> },
@@ -79,24 +78,24 @@ export function Caseload() {
     { title: 'Member', key: 'member', render: (_, c) => <MemberLink id={c.member_id} name={[c.last_name, c.first_name].filter(Boolean).join(', ')} /> },
     { title: 'Episode', dataIndex: 'number' },
     { title: 'Stage', dataIndex: 'stage', render: (v: string) => <PickTag list="episode_stage" value={v} /> },
-    { title: 'Last contact', dataIndex: 'last_contact_on', sorter: (a, b) => String(a.last_contact_on ?? '').localeCompare(String(b.last_contact_on ?? '')), render: (v: string | null, c) => (v ? <span>{formatDate(v)} <Typography.Text type="secondary">({c.days_since_contact} day{c.days_since_contact === 1 ? '' : 's'} ago)</Typography.Text></span> : <Tag color="gold" variant="outlined">No completed contact yet</Tag>) },
-    { title: 'Next contact due', dataIndex: 'next_contact_due', render: (v: string | null) => (v ? <span className={v.slice(0, 10) < today ? 'cls-bad' : undefined}>{formatDate(v)}</span> : <span className="ss-empty">—</span>) },
+    { title: 'Last contact', dataIndex: 'last_contact_on', sorter: (a, b) => String(a.last_contact_on ?? '').localeCompare(String(b.last_contact_on ?? '')), render: (v: string | null, c) => (v ? <span>{formatDate(v)} <Typography.Text type="secondary">({c.days_since_contact} day{c.days_since_contact === 1 ? '' : 's'} ago)</Typography.Text></span> : <Tag color="gold" variant="outlined">No contact</Tag>) },
+    { title: 'Next contact', dataIndex: 'next_contact_due', render: (v: string | null) => (v ? <span className={v.slice(0, 10) < today ? 'cls-bad' : undefined}>{formatDate(v)}</span> : <span className="ss-empty">—</span>) },
     { title: 'Assessment', key: 'assessment', render: (_, c) => (c.assessment_done ? `Done ${formatDate(c.assessment_done)}` : c.assessment_due ? <span className={c.assessment_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.assessment_due)}</span> : <span className="ss-empty">—</span>) },
     { title: 'Care plan', key: 'care_plan', render: (_, c) => (c.care_plan_done ? `Done ${formatDate(c.care_plan_done)}` : c.care_plan_due ? <span className={c.care_plan_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.care_plan_due)}</span> : <span className="ss-empty">—</span>) },
     { title: 'Authorization ends', dataIndex: 'benefit_end', render: (v: string | null) => (v ? formatDate(v) : <span className="ss-empty">—</span>) },
   ];
 
   return (
-    <Loadable query={query} isEmpty={(d) => d.managers.length === 0} empty={<Blank>There are no open cases{supervisor ? '' : ' assigned to you'}.</Blank>}>
+    <Loadable query={query} isEmpty={(d) => d.managers.length === 0} empty={<Blank>No open cases</Blank>}>
       {() => (
         <div className="cl-stack">
           <StatLine items={[
             { label: 'open cases', value: sum('total') },
             { label: 'assessments overdue', value: sum('assessments_overdue'), tone: sum('assessments_overdue') ? 'bad' : undefined },
             { label: 'care plans overdue', value: sum('care_plans_overdue'), tone: sum('care_plans_overdue') ? 'bad' : undefined },
-            { label: 'enrolled members with no contact this month', value: sum('no_contact_this_month'), tone: sum('no_contact_this_month') ? 'warn' : undefined },
+            { label: 'no contact this month', value: sum('no_contact_this_month'), tone: sum('no_contact_this_month') ? 'warn' : undefined },
             { label: 'unsigned notes past due', value: sum('unsigned_notes_overdue'), tone: sum('unsigned_notes_overdue') ? 'bad' : undefined },
-            { label: 'notes waiting for co-signature', value: sum('notes_waiting_cosign') },
+            { label: 'notes pending co-signature', value: sum('notes_waiting_cosign') },
           ]} />
           <div className="cl-table">
             <Table<Manager>
@@ -111,7 +110,7 @@ export function Caseload() {
               ) : undefined}
             />
           </div>
-          <Typography.Text type="secondary" className="cl-small">As of {formatDate(today)}. These are counts and dates only. Select a number to see the cases behind it; you see only the members you are allowed to open.</Typography.Text>
+          <Typography.Text type="secondary" className="cl-small">As of {formatDate(today)}</Typography.Text>
           <Drawer open={Boolean(drill)} onClose={() => setDrill(null)} size="large" title={drillManager ? `${drillManager.care_manager_name}: ${drillLabel}` : 'Cases'} destroyOnHidden>
             {drillManager && (
               <div className="cl-stack">
@@ -121,7 +120,7 @@ export function Caseload() {
                   ))}
                 </div>
                 <div className="cl-table cl-table-plain">
-                  <Table<CaseRow> rowKey="episode_id" size="small" columns={caseColumns} dataSource={drillCases} pagination={drillCases.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No cases match.' }} showSorterTooltip={false} />
+                  <Table<CaseRow> rowKey="episode_id" size="small" columns={caseColumns} dataSource={drillCases} pagination={drillCases.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No cases' }} showSorterTooltip={false} />
                 </div>
               </div>
             )}

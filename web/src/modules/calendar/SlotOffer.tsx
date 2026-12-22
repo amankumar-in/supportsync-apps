@@ -49,9 +49,9 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
 
   return (
     <Modal
-      open centered width={620} title="Fill this opening from the waitlist" onCancel={onClose} destroyOnHidden
+      open centered width={620} title="Waitlist matches" onCancel={onClose} destroyOnHidden
       footer={outcome ? <Button type="primary" onClick={onClose}>Done</Button> : [
-        <Button key="close" onClick={onClose}>Not now</Button>,
+        <Button key="close" onClick={onClose}>Close</Button>,
         <Button key="offer" type="primary" disabled={!picked.length} loading={busy} onClick={() => void offer()}>Offer to {picked.length || ''} {picked.length === 1 ? 'person' : 'people'}</Button>,
       ]}
     >
@@ -61,19 +61,19 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
           size="small" dataSource={outcome}
           renderItem={(r) => {
             const entry = list.find((m) => m.id === r.waitlist_entry_id)?.entry;
-            return <List.Item><span>{entry?.member_name ?? 'Member'}: {r.offered ? `offer sent by ${r.channel === 'sms' ? 'text' : 'email'}` : `not sent, because the member ${reasonText[r.reason ?? ''] ?? 'could not be contacted'}`}</span></List.Item>;
+            return <List.Item><span>{entry?.member_name ?? 'Member'}: {r.offered ? `Offer sent by ${r.channel === 'sms' ? 'text' : 'email'}` : `not sent, because the member ${reasonText[r.reason ?? ''] ?? 'could not be contacted'}`}</span></List.Item>;
           }}
         />
       ) : query.isLoading ? <Skeleton active /> : query.error ? <Alert type="error" showIcon title={errorText(query.error)} /> : !list.length ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nobody on the waitlist fits this time." />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No waitlist matches" />
       ) : (
         <>
-          <Typography.Paragraph type="secondary">Each person you pick gets a link. The first to accept gets the appointment and the others are told it was taken. The message names only the agency, the date and the time.</Typography.Paragraph>
+          <Typography.Paragraph type="secondary">The first person to accept gets the appointment. The others are told it was taken.</Typography.Paragraph>
           <Checkbox.Group value={picked} onChange={(v) => setPicked(v as string[])} className="ss-full">
             <List
               size="small" dataSource={list}
               renderItem={(m) => (
-                <List.Item actions={can('waitlist_entry.edit') ? [<Button key="book" size="small" loading={busy} onClick={() => void book(m.id)}>Book now</Button>] : undefined}>
+                <List.Item actions={can('waitlist_entry.edit') ? [<Button key="book" size="small" loading={busy} onClick={() => void book(m.id)}>Book</Button>] : undefined}>
                   <Checkbox value={m.id} className="cal-offer-row">
                     <Space orientation="vertical" size={2}>
                       <span><strong>{m.entry.member_name ?? 'Member'}</strong> {m.entry.urgency && m.entry.urgency !== 'normal' ? <Tag color={option('priority', m.entry.urgency)?.color ?? 'red'}>{option('priority', m.entry.urgency)?.label ?? m.entry.urgency}</Tag> : null}</span>
@@ -85,8 +85,8 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
             />
           </Checkbox.Group>
           <Space className="ss-gap-top" wrap>
-            <span>Send by</span>
-            <Radio.Group value={channel ?? 'auto'} onChange={(e) => setChannel(e.target.value === 'auto' ? undefined : e.target.value)} options={[{ value: 'auto', label: 'Each person’s preferred way' }, { value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} />
+            <span>Channel</span>
+            <Radio.Group value={channel ?? 'auto'} onChange={(e) => setChannel(e.target.value === 'auto' ? undefined : e.target.value)} options={[{ value: 'auto', label: 'Preferred contact method' }, { value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} />
           </Space>
         </>
       )}

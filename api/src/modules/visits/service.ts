@@ -28,7 +28,7 @@ import './tables.js';
 export type Role = 'host' | 'staff' | 'member' | 'guest';
 export type SeatState = 'waiting' | 'admitted' | 'removed' | 'left';
 export const OUTCOMES = {
-  completed: 'Completed', interrupted: 'Interrupted', cancelled: 'Cancelled', abandoned: 'Abandoned', no_show: 'No-show', technical_failure: 'Attempted, but failed for a technical reason',
+  completed: 'Completed', interrupted: 'Interrupted', cancelled: 'Cancelled', abandoned: 'Abandoned', no_show: 'No-show', technical_failure: 'Technical failure',
 } as const;
 export type Outcome = keyof typeof OUTCOMES;
 

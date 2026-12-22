@@ -74,8 +74,8 @@ function MessageRow({ m, me, onChanged, onThread, inThread }: { m: ChatMessage; 
         </div>
       </div>
       <Space size={0} className="chat-message-actions">
-        <Popover trigger="click" content={<Space size={2}>{EMOJI.map((e) => <Button key={e} type="text" size="small" onClick={() => void patch({ react: e })} aria-label={`React with ${e}`}>{e}</Button>)}</Space>}><Button size="small" type="text" icon={<SmileOutlined />} aria-label="Add a reaction" /></Popover>
-        {!inThread && <Tooltip title="Reply in a thread"><Button size="small" type="text" icon={<CommentOutlined />} onClick={() => onThread?.(m)} aria-label="Reply in a thread" /></Tooltip>}
+        <Popover trigger="click" content={<Space size={2}>{EMOJI.map((e) => <Button key={e} type="text" size="small" onClick={() => void patch({ react: e })} aria-label={`React with ${e}`}>{e}</Button>)}</Space>}><Button size="small" type="text" icon={<SmileOutlined />} aria-label="Add reaction" /></Popover>
+        {!inThread && <Tooltip title="Reply in thread"><Button size="small" type="text" icon={<CommentOutlined />} onClick={() => onThread?.(m)} aria-label="Reply in thread" /></Tooltip>}
         {m.user_id === me && <Button size="small" type="text" icon={<EditOutlined />} onClick={() => setEditing(m.body.replace(/@\[([^\]]+)\]\([^)]+\)/g, '@$1'))} aria-label="Edit" />}
         {m.user_id === me && <Button size="small" type="text" icon={<DeleteOutlined />} onClick={() => void patch({ delete: true })} aria-label="Delete" />}
       </Space>
@@ -100,11 +100,11 @@ function Stream({ channelId, parentId, me, onThread }: { channelId: string; pare
   return (
     <>
       <div className="chat-scroll" ref={scroller} tabIndex={0} aria-label="Messages">
-        {isLoading ? <Skeleton active className="msg-pad" /> : error ? <Result status="warning" title="Messages could not be loaded" subTitle={errorText(error)} /> : messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing here yet. Say hello." /> : (
+        {isLoading ? <Skeleton active className="msg-pad" /> : error ? <Result status="warning" title="Could not load messages" subTitle={errorText(error)} /> : messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
           <ol className="chat-list">{days.map((g) => <li key={g.day}><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div><ol className="chat-list">{g.items.map((m) => <MessageRow key={m.id} m={m} me={me} onChanged={() => void refetch()} onThread={onThread} inThread={Boolean(parentId)} />)}</ol></li>)}</ol>
         )}
       </div>
-      <Writer channelId={channelId} parentId={parentId} placeholder={parentId ? 'Reply in this thread' : 'Write a message. Type @ to mention someone.'} onPosted={() => { void refetch(); void client.invalidateQueries({ queryKey: ['chat', 'messages', channelId, null] }); }} />
+      <Writer channelId={channelId} parentId={parentId} placeholder={parentId ? 'Reply' : 'Message (@ to mention)'} onPosted={() => { void refetch(); void client.invalidateQueries({ queryKey: ['chat', 'messages', channelId, null] }); }} />
     </>
   );
 }
@@ -161,12 +161,12 @@ export function ChatPage() {
       <ul className="msg-view-list">{all.filter((c) => c.kind === 'channel').map(row)}</ul>
       <div className="chat-side-head"><Typography.Text type="secondary" className="msg-views-label">Direct messages</Typography.Text><Button size="small" type="text" icon={<PlusOutlined />} onClick={() => { setDmUsers([]); setDialog('dm'); }} aria-label="New direct message" /></div>
       <ul className="msg-view-list">{all.filter((c) => c.kind === 'dm').map(row)}</ul>
-      {all.filter((c) => c.kind === 'dm').length === 0 && <Typography.Text type="secondary" className="chat-side-empty">No direct messages yet.</Typography.Text>}
+      {all.filter((c) => c.kind === 'dm').length === 0 && <Typography.Text type="secondary" className="chat-side-empty">No direct messages</Typography.Text>}
     </nav>
   );
 
   if (channels.isLoading) return <div className="ss-page"><Skeleton active /></div>;
-  if (channels.error) return <Result status="warning" title="Chat could not be loaded" subTitle={errorText(channels.error)} extra={<Button onClick={() => void channels.refetch()}>Try again</Button>} />;
+  if (channels.error) return <Result status="warning" title="Could not load chat" subTitle={errorText(channels.error)} extra={<Button onClick={() => void channels.refetch()}>Retry</Button>} />;
 
   return (
     <div className={`chat ${phone ? 'chat-phone' : ''}`}>
@@ -178,45 +178,45 @@ export function ChatPage() {
             <div className="chat-head-title"><Typography.Title level={5} className="msg-conv-subject">{current.kind === 'dm' ? titleOf(current) : `#${current.name}`}</Typography.Title>{current.topic ? <Typography.Text type="secondary" ellipsis>{current.topic}</Typography.Text> : null}</div>
             <Space size={4}>
               <Tooltip title="People"><Button icon={<TeamOutlined />} onClick={() => { setAddUser(undefined); setDialog('members'); }}>{current.members.length}</Button></Tooltip>
-              <Tooltip title={current.muted ? 'Notifications are off for this conversation' : 'Notifications are on'}><Button icon={<BellOutlined />} type={current.muted ? 'dashed' : 'default'} onClick={() => void patchChannel({ muted: !current.muted }, current.muted ? 'Notifications on' : 'Notifications off')} aria-label={current.muted ? 'Turn notifications on' : 'Turn notifications off'} /></Tooltip>
-              {current.kind === 'channel' && <Dropdown trigger={['click']} menu={{ items: [{ key: 'leave', label: 'Leave the channel' }, { key: 'archive', label: 'Archive the channel', danger: true }], onClick: ({ key }) => { if (key === 'leave') void patchChannel({ leave: true }, 'You left the channel').then(() => open(null)); else void patchChannel({ archived: true }, 'Channel archived').then(() => open(null)); } }}><Button aria-label="More">More</Button></Dropdown>}
+              <Tooltip title={current.muted ? 'Notifications off' : 'Notifications on'}><Button icon={<BellOutlined />} type={current.muted ? 'dashed' : 'default'} onClick={() => void patchChannel({ muted: !current.muted }, current.muted ? 'Notifications on' : 'Notifications off')} aria-label={current.muted ? 'Turn notifications on' : 'Turn notifications off'} /></Tooltip>
+              {current.kind === 'channel' && <Dropdown trigger={['click']} menu={{ items: [{ key: 'leave', label: 'Leave channel' }, { key: 'archive', label: 'Archive channel', danger: true }], onClick: ({ key }) => { if (key === 'leave') void patchChannel({ leave: true }, 'Left channel').then(() => open(null)); else void patchChannel({ archived: true }, 'Channel archived').then(() => open(null)); } }}><Button aria-label="More">More</Button></Dropdown>}
             </Space>
           </header>
-          <Alert type="info" banner showIcon className="chat-banner" title="Chat is for working together. Details about a member belong on the member’s record, not here." />
-          {current.joined ? <Stream key={current.id} channelId={current.id} me={me} onThread={setThread} /> : <Result title={`You have not joined #${current.name}`} extra={<Button type="primary" onClick={() => void patchChannel({ join: true }, 'Joined')}>Join the channel</Button>} />}
+          <Alert type="info" banner showIcon className="chat-banner" title="Keep member details on the member’s record, not in chat." />
+          {current.joined ? <Stream key={current.id} channelId={current.id} me={me} onThread={setThread} /> : <Result title={`Not joined #${current.name}`} extra={<Button type="primary" onClick={() => void patchChannel({ join: true }, 'Joined')}>Join channel</Button>} />}
         </section>
-      ) : !phone && <section className="chat-main msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Choose a channel or start a direct message." /></section>}
+      ) : !phone && <section className="chat-main msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversation selected" /></section>}
 
       <Drawer title="Thread" open={Boolean(thread)} onClose={() => setThread(null)} size="default" destroyOnHidden className="chat-thread-drawer">
         {thread && current && <div className="chat-thread"><Stream channelId={current.id} parentId={thread.id} me={me} /></div>}
       </Drawer>
       <Modal title="New channel" open={dialog === 'channel'} onCancel={() => setDialog(null)} okText="Create channel" onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void createChannel(v)}>
-          <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Give the channel a name.' }]} extra="Lowercase with dashes, for example ecm-team or front-desk."><Input maxLength={60} prefix="#" /></Form.Item>
-          <Form.Item name="topic" label="What it is for"><Input maxLength={200} /></Form.Item>
+          <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]} extra="Lowercase, with dashes. Example: ecm-team"><Input maxLength={60} prefix="#" /></Form.Item>
+          <Form.Item name="topic" label="Topic"><Input maxLength={200} /></Form.Item>
           <Form.Item name="teamId" label="Team" extra="Everyone on the team is added."><Select allowClear options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} placeholder="None" /></Form.Item>
           <Form.Item name="programId" label="Program"><LookupInput object="program" /></Form.Item>
-          <Form.Item name="memberIds" label="People to add"><UserInput multiple /></Form.Item>
-          <Form.Item name="isPrivate" label="Private" valuePropName="checked" extra="Only people who are added can find and read a private channel."><Switch /></Form.Item>
+          <Form.Item name="memberIds" label="Members"><UserInput multiple /></Form.Item>
+          <Form.Item name="isPrivate" label="Private" valuePropName="checked"><Switch /></Form.Item>
         </Form>
       </Modal>
       <Modal title="New direct message" open={dialog === 'dm'} onCancel={() => setDialog(null)} okText="Open" okButtonProps={{ disabled: !dmUsers.length }} onOk={() => void startDm()} destroyOnHidden>
         <UserInput multiple value={dmUsers} onChange={(v) => setDmUsers(((v as string[] | undefined) ?? []).filter((u) => u !== me))} />
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Choose one person, or up to eight for a small group.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="ss-gap-top">Select up to 8 people.</Typography.Paragraph>
       </Modal>
       <Modal title="Search chat" open={dialog === 'search'} onCancel={() => setDialog(null)} footer={null} destroyOnHidden>
         <Input.Search autoFocus allowClear placeholder="Search messages" onSearch={setTerm} onChange={(e) => { if (!e.target.value) setTerm(''); }} aria-label="Search messages" />
-        <List className="ss-gap-top msg-pick-list" loading={search.isFetching} dataSource={search.data?.results ?? []} locale={{ emptyText: term.length > 1 ? 'Nothing found' : 'Type a word and press Enter' }} renderItem={(r) => (
+        <List className="ss-gap-top msg-pick-list" loading={search.isFetching} dataSource={search.data?.results ?? []} locale={{ emptyText: term.length > 1 ? 'No results' : 'Enter a word to search' }} renderItem={(r) => (
           <List.Item className="msg-pick-item" onClick={() => { setDialog(null); open(r.channel_id); }}>
             <span className="msg-pick-main"><Typography.Text strong>{personName(r.user_id)} <span className="msg-quiet">in {r.kind === 'dm' ? 'a direct message' : `#${r.name}`} · {dayjs(r.created_at).format('MMM D, h:mm A')}</span></Typography.Text><Typography.Text ellipsis><BodyText text={r.body} /></Typography.Text></span>
           </List.Item>
         )} />
       </Modal>
-      <Modal title="People in this conversation" open={dialog === 'members'} onCancel={() => setDialog(null)} footer={null} destroyOnHidden>
+      <Modal title="People" open={dialog === 'members'} onCancel={() => setDialog(null)} footer={null} destroyOnHidden>
         <List size="small" dataSource={current?.members ?? []} renderItem={(u) => (
           <List.Item actions={current?.kind === 'channel' && u !== me ? [<Button key="x" size="small" type="link" danger onClick={() => void patchChannel({ removeMembers: [u] }, 'Removed')}>Remove</Button>] : undefined}><Space><Avatar size="small" className="msg-avatar">{initials(personName(u))}</Avatar>{personName(u)}{u === me ? <span className="msg-quiet">(you)</span> : null}</Space></List.Item>
         )} />
-        {current?.kind === 'channel' && <Space.Compact className="ss-full ss-gap-top"><UserInput value={addUser} onChange={(v) => setAddUser(v as string | undefined)} /><Button type="primary" disabled={!addUser} onClick={() => void patchChannel({ addMembers: [addUser] }, 'Added').then(() => setAddUser(undefined))}>Add</Button></Space.Compact>}
+        {current?.kind === 'channel' && <Space.Compact className="ss-full ss-gap-top"><UserInput value={addUser} onChange={(v) => setAddUser(v as string | undefined)} /><Button type="primary" disabled={!addUser} onClick={() => void patchChannel({ addMembers: [addUser] }, 'Added').then(() => setAddUser(undefined))}>Add person</Button></Space.Compact>}
       </Modal>
     </div>
   );

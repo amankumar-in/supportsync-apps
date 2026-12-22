@@ -58,7 +58,7 @@ function DaySheet() {
   const [starting, setStarting] = useState(false);
   const checkAll = async () => {
     setStarting(true);
-    try { const r = await cal<{ members: number }>('/api/calendar/day-coverage', { json: { date } }); void message.info(`Checking coverage for ${r.members} member${r.members === 1 ? '' : 's'}. Each result shows on its appointment.`); await cover.refetch(); }
+    try { const r = await cal<{ members: number }>('/api/calendar/day-coverage', { json: { date } }); void message.info(`Checking coverage for ${r.members} member${r.members === 1 ? '' : 's'}`); await cover.refetch(); }
     catch (e) { void message.error(errorText(e)); } finally { setStarting(false); }
   };
   const coverage = (e: CalEvent) => {
@@ -70,7 +70,7 @@ function DaySheet() {
       <Space size={4} wrap>
         <Tooltip title={[c.headline, c.payer, c.for_date ? `For ${longDate(c.for_date)}` : null].filter(Boolean).join(' · ')}><Link to={`/o/eligibility_check/${c.check_id}`}>{tag}</Link></Tooltip>
         {(c.share_of_cost ?? 0) > 0 && <Tag color="gold" variant="outlined">Share of cost</Tag>}
-        {!c.same_month && <Typography.Text type="secondary" className="calf-wait">from {c.for_date?.slice(0, 7)}</Typography.Text>}
+        {!c.same_month && <Typography.Text type="secondary" className="calf-wait">From {c.for_date?.slice(0, 7)}</Typography.Text>}
       </Space>
     );
   };
@@ -101,8 +101,8 @@ function DaySheet() {
     { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}</span> },
     { title: 'Member', key: 'who', render: (_: unknown, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
     { title: 'Type', key: 'type', render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
-    ...(who !== 'me' && group === 'time' ? [{ title: 'With', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
-    { title: 'Where', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
+    ...(who !== 'me' && group === 'time' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
+    { title: 'Location', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
     ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 170, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
     { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
@@ -126,19 +126,19 @@ function DaySheet() {
         <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
         <Select
           className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
-          options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'Everyone' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
+          options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
         />
         <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
-        {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking coverage ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check coverage for the day'}</Button>}
+        {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking coverage ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check coverage'}</Button>}
         {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
         <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
         {can('data.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv`}>Download</Button>}
       </>}
     >
-      {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ': the agency is closed.' : ''}`} /> : null}
+      {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null}
       <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'cancelled', 'cancelled']] as const).map(([key, label, f]) => ({
         label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
-        hint: f === 'all' ? 'Show every appointment' : `Show only these`, onClick: () => setFilter(filter === f ? 'all' : f),
+        hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
       }))} />
       {waitingRoom.length > 0 && date === today && (
         <Card size="small" title={`Waiting room (${waitingRoom.length})`} className="calf-waiting ss-gap-bottom">
@@ -146,7 +146,7 @@ function DaySheet() {
             {waitingRoom.map((e) => (
               <div key={e.instance_id} className={minutesSince(e.checked_in_at ?? e.start_at, now) > 15 ? 'calf-waiting-item is-long' : 'calf-waiting-item'}>
                 <EventWho event={e} />
-                <Typography.Text type="secondary">{waitText(minutesSince(e.checked_in_at ?? e.start_at, now))} · for {e._labels?.staff_id ?? 'staff'} at <EventTime event={e} tz={tz} format={format} /></Typography.Text>
+                <Typography.Text type="secondary">{waitText(minutesSince(e.checked_in_at ?? e.start_at, now))} · {e._labels?.staff_id ?? 'Staff'} · <EventTime event={e} tz={tz} format={format} /></Typography.Text>
                 <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} />
               </div>
             ))}
@@ -154,18 +154,18 @@ function DaySheet() {
         </Card>
       )}
       <Space wrap className="calf-toolbar">
-        <Input.Search allowClear placeholder="Find a member, staff or type" value={q} onChange={(e) => setQ(e.target.value)} className="calf-search" aria-label="Find on the day sheet" />
+        <Input.Search allowClear placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} className="calf-search" aria-label="Search day sheet" />
         {who !== 'me' && <Segmented value={group} onChange={(v) => setGroup(v as 'time' | 'staff')} options={[{ value: 'time', label: 'By time' }, { value: 'staff', label: 'By staff' }]} aria-label="Group by" />}
         {filter !== 'all' && <Button onClick={() => setFilter('all')}>Show all</Button>}
       </Space>
-      {error ? <Alert type="error" showIcon title="The day sheet did not load." description={errorText(error)} action={<Button onClick={() => void refetch()}>Try again</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
-        <Empty description={all.length ? 'Nothing matches the filter.' : `No appointments on ${longDate(date)}.`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book an appointment</Button></Empty>
+      {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
+        <Empty description={all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></Empty>
       ) : phone ? (
         <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} extra={<StatusTag status={e.status} />} />)}</div>
       ) : group === 'staff' && who !== 'me' ? (
         <div className="calf-groups">
           {byStaff.map(([staffId, list]) => (
-            <Card key={staffId} size="small" title={<Space><StaffAvatar person={staffById.get(staffId)} size={22} />{staffById.get(staffId)?.name ?? 'No staff member'}<Typography.Text type="secondary">{list.length}</Typography.Text></Space>} className="calf-group">
+            <Card key={staffId} size="small" title={<Space><StaffAvatar person={staffById.get(staffId)} size={22} />{staffById.get(staffId)?.name ?? 'Unassigned'}<Typography.Text type="secondary">{list.length}</Typography.Text></Space>} className="calf-group">
               <Table size="small" rowKey="instance_id" dataSource={list} pagination={false} columns={columns} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : '')} />
             </Card>
           ))}

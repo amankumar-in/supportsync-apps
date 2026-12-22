@@ -35,7 +35,7 @@ function Centre() {
   };
   const items = data?.items ?? [];
   const open = async (n: Notice) => { if (!n.read_at) await update({ ids: [n.id], read: true }); if (n.link) navigate(n.link); };
-  if (error) return <Result status="warning" title="Notifications could not be loaded" subTitle={errorText(error)} extra={<Button onClick={() => void refetch()}>Try again</Button>} />;
+  if (error) return <Result status="warning" title="Could not load notifications" subTitle={errorText(error)} extra={<Button onClick={() => void refetch()}>Retry</Button>} />;
   return (
     <Card>
       <div className="ss-list-toolbar">
@@ -47,16 +47,16 @@ function Centre() {
             <Button size="small" icon={<CheckOutlined />} onClick={() => void update({ ids: selected, read: true })}>Mark read</Button>
             <Button size="small" onClick={() => void update({ ids: selected, read: false })}>Mark unread</Button>
             <Button size="small" icon={<ClockCircleOutlined />} onClick={() => setSnoozing(selected)}>Snooze</Button>
-            <Button size="small" icon={<InboxOutlined />} onClick={() => void update({ ids: selected, archived: filter !== 'archived' }, filter === 'archived' ? 'Moved back' : 'Archived')}>{filter === 'archived' ? 'Move back' : 'Archive'}</Button>
+            <Button size="small" icon={<InboxOutlined />} onClick={() => void update({ ids: selected, archived: filter !== 'archived' }, filter === 'archived' ? 'Unarchived' : 'Archived')}>{filter === 'archived' ? 'Unarchive' : 'Archive'}</Button>
           </Space>
         ) : filter !== 'archived' && (data?.unread ?? 0) > 0 ? <Button size="small" icon={<CheckOutlined />} onClick={() => void update({ all: true, read: true }, 'All marked as read')}>Mark all as read</Button> : null}
       </div>
-      <List loading={isLoading} dataSource={items} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'all' ? 'You are all caught up.' : 'Nothing here.'} /> }} renderItem={(n) => (
+      <List loading={isLoading} dataSource={items} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={'No notifications'} /> }} renderItem={(n) => (
         <List.Item className={`notice-row ${n.read_at ? '' : 'ss-notice-unread'}`}
           actions={[
             <Tooltip key="r" title={n.read_at ? 'Mark as unread' : 'Mark as read'}><Button size="small" type="text" icon={<CheckOutlined />} onClick={() => void update({ ids: [n.id], read: !n.read_at })} aria-label={n.read_at ? 'Mark as unread' : 'Mark as read'} /></Tooltip>,
             <Tooltip key="s" title={n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? 'End snooze' : 'Snooze'}><Button size="small" type="text" icon={<ClockCircleOutlined />} onClick={() => (n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? void update({ ids: [n.id], snoozedUntil: null }) : setSnoozing([n.id]))} aria-label="Snooze" /></Tooltip>,
-            <Tooltip key="a" title={n.archived_at ? 'Move back' : 'Archive'}><Button size="small" type="text" icon={<InboxOutlined />} onClick={() => void update({ ids: [n.id], archived: !n.archived_at })} aria-label={n.archived_at ? 'Move back' : 'Archive'} /></Tooltip>,
+            <Tooltip key="a" title={n.archived_at ? 'Unarchive' : 'Archive'}><Button size="small" type="text" icon={<InboxOutlined />} onClick={() => void update({ ids: [n.id], archived: !n.archived_at })} aria-label={n.archived_at ? 'Unarchive' : 'Archive'} /></Tooltip>,
           ]}>
           <Checkbox className="notice-check" checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
           <List.Item.Meta
@@ -65,7 +65,7 @@ function Centre() {
         </List.Item>
       )} />
       {(data?.total ?? 0) > 50 && <Pagination className="ss-gap-top" size="small" current={page} pageSize={50} total={data?.total ?? 0} onChange={setPage} showSizeChanger={false} />}
-      <SnoozeDialog open={Boolean(snoozing)} onClose={() => setSnoozing(null)} title="Remind me again" onPick={(iso) => update({ ids: snoozing ?? [], snoozedUntil: iso }, 'Snoozed')} />
+      <SnoozeDialog open={Boolean(snoozing)} onClose={() => setSnoozing(null)} title="Snooze" onPick={(iso) => update({ ids: snoozing ?? [], snoozedUntil: iso }, 'Snoozed')} />
     </Card>
   );
 }
@@ -89,44 +89,44 @@ export function NotificationPreferences() {
       await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(data.push.publicKey) });
       await api('/api/messaging/push/subscribe', { json: subscription.toJSON() });
-      message.success('Browser notifications are on for this browser'); await refetch();
+      message.success('Browser notifications on'); await refetch();
     } catch (e) { message.error(errorText(e, 'Could not turn on browser notifications.')); } finally { setBusy(false); }
   };
   const disablePush = async () => {
     setBusy(true);
-    try { const reg = await navigator.serviceWorker.getRegistration('/messaging-sw.js'); const sub = await reg?.pushManager.getSubscription(); await sub?.unsubscribe(); await api('/api/messaging/push/unsubscribe', { json: sub ? { endpoint: sub.endpoint } : {} }); message.success('Browser notifications are off'); await refetch(); }
+    try { const reg = await navigator.serviceWorker.getRegistration('/messaging-sw.js'); const sub = await reg?.pushManager.getSubscription(); await sub?.unsubscribe(); await api('/api/messaging/push/unsubscribe', { json: sub ? { endpoint: sub.endpoint } : {} }); message.success('Browser notifications off'); await refetch(); }
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
-  if (error) return <Result status="warning" title="Your choices could not be loaded" subTitle={errorText(error)} />;
+  if (error) return <Result status="warning" title="Could not load preferences" subTitle={errorText(error)} />;
   const pushReady = Boolean(data?.push.configured && supported && data.push.subscriptions > 0);
   return (
     <Space orientation="vertical" size="middle" className="ss-full">
-      {data && !data.email.connected && <Alert type="warning" showIcon title="Email is not connected yet." description="You can choose email here now. Nothing will be emailed until an administrator connects email in Setup." />}
-      <Card title="How to tell me" loading={isLoading}>
+      {data && !data.email.connected && <Alert type="warning" showIcon title="Email is not connected" description="No emails are sent until an administrator connects email in Setup." />}
+      <Card title="Delivery" loading={isLoading}>
         <Table size="small" rowKey="key" pagination={false} dataSource={data?.events ?? []} scroll={{ x: 'max-content' }} columns={[
-          { title: 'When', dataIndex: 'label', render: (v: string, row) => <Space orientation="vertical" size={0}><span>{v}</span><span className="msg-quiet">{row.group}</span></Space> },
-          { title: 'In SupportSync', dataIndex: 'in_app', align: 'center', render: (v: boolean, row) => <Switch size="small" checked={v} onChange={(next) => void save({ events: { [row.key]: { in_app: next } } })} aria-label={`${row.label}: show in SupportSync`} /> },
+          { title: 'Event', dataIndex: 'label', render: (v: string, row) => <Space orientation="vertical" size={0}><span>{v}</span><span className="msg-quiet">{row.group}</span></Space> },
+          { title: 'In app', dataIndex: 'in_app', align: 'center', render: (v: boolean, row) => <Switch size="small" checked={v} onChange={(next) => void save({ events: { [row.key]: { in_app: next } } })} aria-label={`${row.label}: in app`} /> },
           { title: 'Email', dataIndex: 'email', render: (v: string, row) => <Select size="small" value={v} options={EMAIL_CHOICES} className="notice-email-select" onChange={(next) => void save({ events: { [row.key]: { email: next } } })} aria-label={`${row.label}: email`} /> },
-          { title: 'Browser', dataIndex: 'push', align: 'center', render: (v: boolean, row) => <Tooltip title={pushReady ? undefined : 'Turn on browser notifications below first'}><Switch size="small" checked={v} disabled={!pushReady} onChange={(next) => void save({ events: { [row.key]: { push: next } } })} aria-label={`${row.label}: browser notification`} /></Tooltip> },
+          { title: 'Browser', dataIndex: 'push', align: 'center', render: (v: boolean, row) => <Tooltip title={pushReady ? undefined : 'Turn on browser notifications first'}><Switch size="small" checked={v} disabled={!pushReady} onChange={(next) => void save({ events: { [row.key]: { push: next } } })} aria-label={`${row.label}: browser notification`} /></Tooltip> },
         ]} />
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Emails and browser notifications never include details. They say that something is waiting and link back here.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="ss-gap-top">Emails and browser notifications never include details.</Typography.Paragraph>
       </Card>
-      <Card title="Summaries and quiet time" loading={isLoading}>
+      <Card title="Summaries and quiet hours" loading={isLoading}>
         <Space size="large" wrap align="start">
-          <label className="notice-field"><span>Send summaries at</span><Select value={data?.digestHour ?? 8} onChange={(v) => void save({ digestHour: v })} options={Array.from({ length: 24 }, (_, h) => ({ value: h, label: dayjs().hour(h).minute(0).format('h:mm A') }))} className="notice-email-select" /></label>
-          <label className="notice-field"><span>Do not disturb from</span><TimePicker use12Hours format="h:mm A" minuteStep={15} value={data?.quietStart ? dayjs(data.quietStart, 'HH:mm') : null} onChange={(v) => void save({ quietStart: v ? v.format('HH:mm') : null })} /></label>
-          <label className="notice-field"><span>until</span><TimePicker use12Hours format="h:mm A" minuteStep={15} value={data?.quietEnd ? dayjs(data.quietEnd, 'HH:mm') : null} onChange={(v) => void save({ quietEnd: v ? v.format('HH:mm') : null })} /></label>
+          <label className="notice-field"><span>Summary time</span><Select value={data?.digestHour ?? 8} onChange={(v) => void save({ digestHour: v })} options={Array.from({ length: 24 }, (_, h) => ({ value: h, label: dayjs().hour(h).minute(0).format('h:mm A') }))} className="notice-email-select" /></label>
+          <label className="notice-field"><span>Quiet hours from</span><TimePicker use12Hours format="h:mm A" minuteStep={15} value={data?.quietStart ? dayjs(data.quietStart, 'HH:mm') : null} onChange={(v) => void save({ quietStart: v ? v.format('HH:mm') : null })} /></label>
+          <label className="notice-field"><span>Quiet hours to</span><TimePicker use12Hours format="h:mm A" minuteStep={15} value={data?.quietEnd ? dayjs(data.quietEnd, 'HH:mm') : null} onChange={(v) => void save({ quietEnd: v ? v.format('HH:mm') : null })} /></label>
           <label className="notice-field"><span>Pause email and browser notifications</span>
             {data?.pausedUntil && dayjs(data.pausedUntil).isAfter(dayjs()) ? <Space><Tag icon={<ClockCircleOutlined />}>Paused until {dayjs(data.pausedUntil).format('ddd h:mm A')}</Tag><Button size="small" onClick={() => void save({ pausedUntil: null })}>Resume</Button></Space>
               : <Select placeholder="Not paused" className="notice-email-select" value={undefined} onChange={(hours: number) => void save({ pausedUntil: dayjs().add(hours, 'hour').toISOString() })} options={[{ value: 1, label: 'For 1 hour' }, { value: 4, label: 'For 4 hours' }, { value: 24, label: 'Until this time tomorrow' }, { value: 168, label: 'For a week' }]} />}
           </label>
         </Space>
-        <Typography.Paragraph type="secondary" className="ss-gap-top">During do-not-disturb time you still see everything in SupportSync. Urgent alerts, such as an overdue reply, still come through.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="ss-gap-top">Urgent alerts, such as an overdue reply, still come through during quiet hours.</Typography.Paragraph>
       </Card>
       <Card title="Browser notifications" loading={isLoading}>
-        {!data?.push.configured ? <Alert type="info" showIcon title="Browser notifications are not set up yet." description="An administrator needs to add the site’s notification keys. Until then, notifications show in SupportSync and by email only." />
-          : !supported ? <Alert type="info" showIcon title="This browser cannot show notifications from websites." />
-          : data.push.subscriptions > 0 ? <Space wrap><Tag color="success" icon={<BellOutlined />}>On in {data.push.subscriptions} {data.push.subscriptions === 1 ? 'browser' : 'browsers'}</Tag><Button loading={busy} onClick={() => void enablePush()}>Turn on in this browser</Button><Button danger loading={busy} onClick={() => void disablePush()}>Turn off here</Button></Space>
+        {!data?.push.configured ? <Alert type="info" showIcon title="Browser notifications are not set up" description="An administrator must add the site’s notification keys." />
+          : !supported ? <Alert type="info" showIcon title="This browser doesn’t support notifications" />
+          : data.push.subscriptions > 0 ? <Space wrap><Tag color="success" icon={<BellOutlined />}>On in {data.push.subscriptions} {data.push.subscriptions === 1 ? 'browser' : 'browsers'}</Tag><Button loading={busy} onClick={() => void enablePush()}>Turn on in this browser</Button><Button danger loading={busy} onClick={() => void disablePush()}>Turn off in this browser</Button></Space>
           : <Button type="primary" icon={<BellOutlined />} loading={busy} onClick={() => void enablePush()}>Turn on in this browser</Button>}
       </Card>
     </Space>
@@ -139,7 +139,7 @@ export function NotificationsPage() {
   if (params.get('tab') === 'messaging') return <Navigate to="/settings/signature" replace />;
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Notifications</Typography.Title><Typography.Text type="secondary">Alerts and mentions. Delivery preferences are in <Link to="/settings/notifications">Settings › Notifications</Link>.</Typography.Text></div></header>
+      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Notifications</Typography.Title><Link to="/settings/notifications">Notification settings</Link></div></header>
       <Centre />
     </div>
   );

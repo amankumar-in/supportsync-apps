@@ -30,7 +30,7 @@ export function useRecorder(room: Room, media: LocalMedia, visitId: string, onSa
   useEffect(() => {
     if (!mine) return undefined;
     const mime = pickMime();
-    if (!mime) { setProblem('This browser cannot record sound.'); return undefined; }
+    if (!mime) { setProblem('This browser can’t record audio.'); return undefined; }
     const ctx = new AudioContext();
     const out = ctx.createMediaStreamDestination();
     const tracks = [...(local.current?.getAudioTracks() ?? []), ...peers.current.flatMap((p) => p.media?.camera?.getAudioTracks() ?? [])];
@@ -46,7 +46,7 @@ export function useRecorder(room: Room, media: LocalMedia, visitId: string, onSa
       if (!blob.size) return;
       setSaving(true); setProblem(null);
       api(`/api/visits/${visitId}/recordings?seconds=${seconds}&started=${encodeURIComponent(started.toISOString())}`, { method: 'POST', body: blob, headers: { 'Content-Type': mime.split(';')[0]! } })
-        .then(() => saved.current(), (e: unknown) => setProblem(e instanceof ApiError ? e.message : 'The recording could not be saved.'))
+        .then(() => saved.current(), (e: unknown) => setProblem(e instanceof ApiError ? e.message : 'Could not save the recording.'))
         .finally(() => setSaving(false));
     };
     recorder.start(5000);
@@ -68,7 +68,7 @@ export function Recordings({ visitId, canHost, onNote }: { visitId: string; canH
   const play = (r: Rec) => run(`p${r.id}`, async () => {
     const agency = activeAgency.get();
     const response = await fetch(`${API_URL}/api/visits/${visitId}/recordings/${r.id}/audio`, { credentials: 'include', headers: agency ? { 'x-agency-id': agency } : {} });
-    if (!response.ok) throw new ApiError(response.status, 'error', 'The recording could not be played.');
+    if (!response.ok) throw new ApiError(response.status, 'error', 'Could not play the recording.');
     const url = URL.createObjectURL(await response.blob());
     setAudio((all) => ({ ...all, [r.id]: url }));
   });

@@ -32,36 +32,36 @@ export function StatusDialog({ referral, preset, presetReason, onClose }: { refe
   const waiting = referral.plan_tracked === true && !referral.authorization_decision_on;
   const closing = status === 'loop_closed';
   const save = async () => {
-    if (!status) { setError('Choose the status.'); return; }
-    if (!on) { setError('Enter the date of the status.'); return; }
-    if (closing && !reason) { setError('Choose the reason the referral loop closed.'); return; }
+    if (!status) { setError('Status is required.'); return; }
+    if (!on) { setError('Status date is required.'); return; }
+    if (closing && !reason) { setError('Closure reason is required.'); return; }
     setSaving(true); setError(null);
     try {
       const result = await cPost<{ warnings: string[]; closureReasonLabel: string | null }>(`/referrals-out/${referral.id}/status`, { status, on, closureReason: closing || status === 'declined' ? reason : null, note: note.trim() || null });
       refresh(); onClose();
-      if (result.warnings.length) modal.warning({ title: 'Status saved, with a note', content: result.warnings.join(' ') });
-      else message.success(closing ? `Referral loop closed: ${result.closureReasonLabel ?? ''}` : 'Status saved');
+      if (result.warnings.length) modal.warning({ title: 'Status saved with warnings', content: result.warnings.join(' ') });
+      else message.success(closing ? `Loop closed: ${result.closureReasonLabel ?? ''}` : 'Status saved');
     } catch (e) { setError(errorText(e)); }
     finally { setSaving(false); }
   };
   return (
-    <Modal title={`Update the status of ${referral.number ?? 'this referral'}`} open onCancel={onClose} okText={closing ? 'Close the loop' : 'Save status'} okButtonProps={{ loading: saving, disabled: waiting }} onOk={() => void save()} destroyOnHidden>
-      {waiting && <Alert className="ss-gap-bottom" type="warning" showIcon title="Waiting for the plan’s decision" description="This service needs the plan’s authorization. Record the plan’s decision date on the referral before recording a status." />}
+    <Modal title={`Update status: ${referral.number ?? 'Referral'}`} open onCancel={onClose} okText={closing ? 'Close loop' : 'Save status'} okButtonProps={{ loading: saving, disabled: waiting }} onOk={() => void save()} destroyOnHidden>
+      {waiting && <Alert className="ss-gap-bottom" type="warning" showIcon title="Pending plan authorization decision" description="Enter the plan decision date on the referral before recording a status." />}
       <Form layout="vertical">
         <Form.Item label="Status" required htmlFor="clc-status">
-          <Select id="clc-status" className="ss-full" placeholder="Choose" value={status ?? undefined} onChange={(v) => { setStatus(v); setError(null); }} options={(picklist('referral_loop_status')?.options ?? []).filter((o) => (LOOP_STATUSES as readonly string[]).includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} />
+          <Select id="clc-status" className="ss-full" placeholder="Select" value={status ?? undefined} onChange={(v) => { setStatus(v); setError(null); }} options={(picklist('referral_loop_status')?.options ?? []).filter((o) => (LOOP_STATUSES as readonly string[]).includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} />
         </Form.Item>
-        <Form.Item label="Date of this status" required htmlFor="clc-status-on" extra={last ? `Not before ${formatDate(last.on)} (the previous entry) and not in the future.` : 'Not in the future.'}>
+        <Form.Item label="Status date" required htmlFor="clc-status-on" extra={last ? `On or after ${formatDate(last.on)}, not in the future` : 'Not in the future'}>
           <span className="clc-date"><DateInput id="clc-status-on" value={on ?? undefined} onChange={setOn} /></span>
         </Form.Item>
         {(closing || status === 'declined') && (
-          <Form.Item label={closing ? 'Reason the loop closed' : 'Reason (the state’s guidance asks for one)'} required={closing} htmlFor="clc-status-reason" extra={referral.plan_denied === true ? undefined : '“Authorization Denied” can be chosen only when the plan’s denial is recorded on the referral.'}>
-            <Select id="clc-status-reason" className="ss-full" allowClear placeholder="Choose" value={reason ?? undefined} onChange={(v) => setReason(v ?? null)} options={(picklist('referral_loop_closure')?.options ?? []).map((o) => ({ value: o.value, label: o.label, disabled: o.value === '7' && referral.plan_denied !== true }))} />
+          <Form.Item label={closing ? 'Closure reason' : 'Reason'} required={closing} htmlFor="clc-status-reason" extra={referral.plan_denied === true ? undefined : 'Authorization Denied requires a recorded plan denial.'}>
+            <Select id="clc-status-reason" className="ss-full" allowClear placeholder="Select" value={reason ?? undefined} onChange={(v) => setReason(v ?? null)} options={(picklist('referral_loop_closure')?.options ?? []).map((o) => ({ value: o.value, label: o.label, disabled: o.value === '7' && referral.plan_denied !== true }))} />
           </Form.Item>
         )}
-        <Form.Item label="Note (optional)" htmlFor="clc-status-note"><Input.TextArea id="clc-status-note" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></Form.Item>
+        <Form.Item label="Comments" htmlFor="clc-status-note"><Input.TextArea id="clc-status-note" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></Form.Item>
       </Form>
-      {closing && <Alert className="ss-gap-bottom" type="info" showIcon title="Closing the loop is final" description="A later need is recorded as a new referral linked to this one." />}
+      {closing && <Alert className="ss-gap-bottom" type="info" showIcon title="Closing the loop is final." />}
       {error && <Alert type="error" showIcon title={error} />}
     </Modal>
   );
@@ -79,19 +79,18 @@ function OutcomeDialog({ referral, onClose }: { referral: RecordRow | null; onCl
   useEffect(() => { if (referral) { setOutcome(null); setDate(today); setNotes(''); setError(null); } }, [referral, today]);
   if (!referral) return null;
   const save = async () => {
-    if (!outcome) { setError('Choose the outcome.'); return; }
+    if (!outcome) { setError('Outcome is required.'); return; }
     setSaving(true); setError(null);
     try { await cPost(`/referrals-out/${referral.id}/outcome`, { outcome, date: date ?? undefined, notes: notes.trim() || null }); message.success('Outcome recorded'); refresh(); onClose(); }
     catch (e) { setError(errorText(e)); }
     finally { setSaving(false); }
   };
   return (
-    <Modal title="Record the outcome" open onCancel={onClose} okText="Save outcome" okButtonProps={{ loading: saving }} onOk={() => void save()} destroyOnHidden>
-      <Typography.Paragraph type="secondary">Recording the outcome finishes this referral and closes its follow-up task. A new need is a new linked referral.</Typography.Paragraph>
+    <Modal title="Record outcome" open onCancel={onClose} okText="Save outcome" okButtonProps={{ loading: saving }} onOk={() => void save()} destroyOnHidden>
       <Form layout="vertical">
         <Form.Item label="Outcome" required htmlFor="clc-outcome"><PicklistInput id="clc-outcome" picklist="referral_out_outcome" value={outcome ?? undefined} onChange={(v) => setOutcome(v as string | null)} /></Form.Item>
         <Form.Item label="Outcome date" htmlFor="clc-outcome-date"><span className="clc-date"><DateInput id="clc-outcome-date" value={date ?? undefined} onChange={setDate} /></span></Form.Item>
-        <Form.Item label="Notes (optional)" htmlFor="clc-outcome-notes"><Input.TextArea id="clc-outcome-notes" rows={3} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} /></Form.Item>
+        <Form.Item label="Comments" htmlFor="clc-outcome-notes"><Input.TextArea id="clc-outcome-notes" rows={3} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} /></Form.Item>
       </Form>
       {error && <Alert type="error" showIcon title={error} />}
     </Modal>
@@ -110,17 +109,17 @@ function FollowUpDialog({ referral, onClose }: { referral: RecordRow | null; onC
   if (!referral) return null;
   const days = settings.data?.settings.referralFollowUpDays;
   const save = async () => {
-    if (!note.trim()) { setError('Write what you found out.'); return; }
+    if (!note.trim()) { setError('Comments are required.'); return; }
     setSaving(true); setError(null);
-    try { await cPost(`/referrals-out/${referral.id}/follow-up`, { note: note.trim(), nextDate }); message.success('Follow-up logged and the next one scheduled'); refresh(); onClose(); }
+    try { await cPost(`/referrals-out/${referral.id}/follow-up`, { note: note.trim(), nextDate }); message.success('Follow-up logged'); refresh(); onClose(); }
     catch (e) { setError(errorText(e)); }
     finally { setSaving(false); }
   };
   return (
-    <Modal title="Log a follow-up" open onCancel={onClose} okText="Save follow-up" okButtonProps={{ loading: saving }} onOk={() => void save()} destroyOnHidden>
+    <Modal title="Log follow-up" open onCancel={onClose} okText="Save follow-up" okButtonProps={{ loading: saving }} onOk={() => void save()} destroyOnHidden>
       <Form layout="vertical">
-        <Form.Item label="What did you find out?" required htmlFor="clc-fu-note" extra="For example who you spoke with and whether the member has been connected."><Input.TextArea id="clc-fu-note" autoFocus rows={3} maxLength={4000} value={note} onChange={(e) => { setNote(e.target.value); setError(null); }} /></Form.Item>
-        <Form.Item label="Next follow-up" htmlFor="clc-fu-next" extra={days ? `Leave empty to use the agency’s setting: ${days} days from today.` : undefined}><span className="clc-date"><DateInput id="clc-fu-next" value={nextDate ?? undefined} onChange={setNextDate} /></span></Form.Item>
+        <Form.Item label="Comments" required htmlFor="clc-fu-note"><Input.TextArea id="clc-fu-note" autoFocus rows={3} maxLength={4000} value={note} onChange={(e) => { setNote(e.target.value); setError(null); }} /></Form.Item>
+        <Form.Item label="Next follow-up" htmlFor="clc-fu-next" extra={days ? `Default: ${days} days from today` : undefined}><span className="clc-date"><DateInput id="clc-fu-next" value={nextDate ?? undefined} onChange={setNextDate} /></span></Form.Item>
       </Form>
       {error && <Alert type="error" showIcon title={error} />}
     </Modal>
@@ -145,7 +144,7 @@ export function ReferralDrawer({ id, onClose, onOpenOther, statusPreset, onPrese
   const closeDialog = () => { setDialog(null); setSuggested(null); onPresetUsed?.(); void guide.refetch(); };
 
   const reRefer = () => modal.confirm({
-    title: 'Refer the member again?', content: 'A new referral to the same service and organization is created today, linked to this one. Nothing about the member is sent with it until you add it.', okText: 'Create the new referral',
+    title: 'Create new referral?', content: 'A new referral to the same service and organization is created today, linked to this one.', okText: 'Create referral',
     onOk: async () => {
       try {
         const result = await cPost<{ referral: RecordRow }>(`/referrals-out/${id}/re-refer`);
@@ -159,14 +158,14 @@ export function ReferralDrawer({ id, onClose, onOpenOther, statusPreset, onPrese
   const followUp = day(referral?.follow_up_date);
   const late = open && followUp !== null && followUp < today;
   return (
-    <Drawer title={referral ? `${referral.number ?? 'Referral'}: ${label('referral_out_service', referral.service)}` : 'Referral out'} open={Boolean(id)} onClose={onClose} size="large" rootClassName="clc-drawer">
+    <Drawer title={referral ? `${referral.number ?? 'Referral'}: ${label('referral_out_service', referral.service)}` : 'Referral'} open={Boolean(id)} onClose={onClose} size="large" rootClassName="clc-drawer">
       {query.isLoading || (id && !referral && !query.error) ? <Skeleton active paragraph={{ rows: 8 }} /> : query.error || !referral ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
         <div className="cl-stack">
           <div className="cl-row-between">
             <span className="cl-row">
               <PickTag list="referral_loop_status" value={referral.loop_status} />
               {Boolean(referral.outcome) && <PickTag list="referral_out_outcome" value={referral.outcome} />}
-              {referral.plan_tracked === true && <Tag variant="outlined">Plan-authorized service</Tag>}
+              {referral.plan_tracked === true && <Tag variant="outlined">Plan authorization required</Tag>}
               {late && <Tag color="red" variant="outlined" icon={<ClockCircleOutlined />}>Follow-up overdue</Tag>}
             </span>
             <Link to={memberPath(String(referral.member_id))}>{referral._labels?.member_id ?? 'Open member'}</Link>
@@ -174,72 +173,72 @@ export function ReferralDrawer({ id, onClose, onOpenOther, statusPreset, onPrese
           {canEdit && (
             <div className="clc-actions">
               {open && <Button type="primary" icon={<SwapOutlined />} onClick={() => setDialog('status')}>Update status</Button>}
-              {open && <Button icon={<PhoneOutlined />} onClick={() => setDialog('follow')}>Log a follow-up</Button>}
+              {open && <Button icon={<PhoneOutlined />} onClick={() => setDialog('follow')}>Log follow-up</Button>}
               {open && referral.plan_tracked !== true && <Button icon={<CheckCircleOutlined />} onClick={() => setDialog('outcome')}>Record outcome</Button>}
-              {!open && can('referral_out.create') && <Button icon={<RedoOutlined />} onClick={reRefer}>Refer again</Button>}
-              <Link to={`/o/referral_out/${referral.id}`}><Button type="link">Edit details</Button></Link>
+              {!open && can('referral_out.create') && <Button icon={<RedoOutlined />} onClick={reRefer}>Create new referral</Button>}
+              <Link to={`/o/referral_out/${referral.id}`}><Button type="link">Edit referral</Button></Link>
             </div>
           )}
-          {referral.plan_tracked === true && !referral.authorization_decision_on && <Alert type="warning" showIcon title="Waiting for the plan’s authorization decision" description="The state’s referral statuses start after the plan decides. Add the decision date under “Edit details”." />}
-          {referral.loop_status === 'loop_closed' && <Alert type="success" showIcon title={`Referral loop closed on ${formatDate(referral.closed_on)}`} description={label('referral_loop_closure', referral.closure_reason)} />}
+          {referral.plan_tracked === true && !referral.authorization_decision_on && <Alert type="warning" showIcon title="Pending plan authorization decision" description="Enter the decision date under Edit referral." />}
+          {referral.loop_status === 'loop_closed' && <Alert type="success" showIcon title={`Loop closed ${formatDate(referral.closed_on)}`} description={label('referral_loop_closure', referral.closure_reason)} />}
           {open && guide.data?.suggestion && canEdit && (
-            <Alert type="info" showIcon title={`Suggested status: ${label('referral_loop_status', guide.data.suggestion.status)}${guide.data.suggestion.closureReason ? `, ${label('referral_loop_closure', guide.data.suggestion.closureReason)}` : ''}`}
-              description={`${guide.data.suggestion.why} It stays a suggestion until you record it.`}
-              action={<Button size="small" onClick={() => { setSuggested({ status: guide.data!.suggestion!.status as LoopStatus, reason: guide.data!.suggestion!.closureReason ?? null }); setDialog('status'); }}>Record this status</Button>} />
+            <Alert type="info" showIcon title={`Suggested status: ${label('referral_loop_status', guide.data.suggestion.status)}${guide.data.suggestion.closureReason ? ` · ${label('referral_loop_closure', guide.data.suggestion.closureReason)}` : ''}`}
+              description={guide.data.suggestion.why}
+              action={<Button size="small" onClick={() => { setSuggested({ status: guide.data!.suggestion!.status as LoopStatus, reason: guide.data!.suggestion!.closureReason ?? null }); setDialog('status'); }}>Record status</Button>} />
           )}
           {(guide.data?.planDuties.length ?? 0) > 0 && (
-            <section aria-label="What to expect from the plan">
-              <Typography.Title level={5} className="clc-section-title">What to expect from the plan</Typography.Title>
-              <Typography.Paragraph type="secondary">From the state’s closed-loop referral guidance. These are the plan’s duties, shown so you know when to ask.</Typography.Paragraph>
+            <section aria-label="Plan duties">
+              <Typography.Title level={5} className="clc-section-title">Plan duties</Typography.Title>
               <ul className="clc-duties">
                 {guide.data!.planDuties.map((d) => (
                   <li key={d.key}>
-                    <Tag color={d.state === 'done' ? 'green' : d.state === 'late' ? 'red' : d.state === 'waiting' ? 'gold' : 'default'} variant="filled">{d.state === 'done' ? 'Done' : d.state === 'late' ? 'Late: ask the plan' : d.state === 'waiting' ? 'Waiting' : 'Later'}</Tag>
-                    <span><strong>{d.label}</strong>{d.due && (d.state === 'waiting' || d.state === 'late') ? ` by ${formatDate(d.due)}` : ''}<br /><Typography.Text type="secondary">{d.note}</Typography.Text></span>
+                    <Tag color={d.state === 'done' ? 'green' : d.state === 'late' ? 'red' : d.state === 'waiting' ? 'gold' : 'default'} variant="filled">{d.state === 'done' ? 'Done' : d.state === 'late' ? 'Overdue' : d.state === 'waiting' ? 'Pending' : 'Upcoming'}</Tag>
+                    <span><strong>{d.label}</strong>{d.due && (d.state === 'waiting' || d.state === 'late') ? ` · due ${formatDate(d.due)}` : ''}<br /><Typography.Text type="secondary">{d.note}</Typography.Text></span>
                   </li>
                 ))}
               </ul>
             </section>
           )}
           {open && (guide.data?.unknown.length ?? 0) > 0 && (
-            <section aria-label="Still unknown">
-              <Typography.Title level={5} className="clc-section-title">Still unknown</Typography.Title>
+            <section aria-label="Unknown">
+              <Typography.Title level={5} className="clc-section-title">Unknown</Typography.Title>
               <ul className="clc-unknown">{guide.data!.unknown.map((u) => <li key={u}>{u}</li>)}</ul>
             </section>
           )}
           <Facts columns={2} items={[
             { label: 'Service', value: [label('referral_out_service', referral.service), referral.service_detail].filter(Boolean).join(': ') },
-            { label: 'Referred to', value: referral.organization_name as string },
-            { label: 'Contact there', value: [referral.contact_name, referral.contact_phone ? formatPhone(referral.contact_phone) : null].filter(Boolean).join(', ') },
+            { label: 'Organization', value: referral.organization_id ? <Link to={`/o/organization/${String(referral.organization_id)}`}>{String(referral.organization_name ?? referral._labels?.organization_id ?? 'Organization')}</Link> : (referral.organization_name as string) },
+            ...(referral.episode_id ? [{ label: 'Episode', value: <Link to={`/o/episode/${String(referral.episode_id)}`}>{referral._labels?.episode_id ?? 'Open episode'}</Link> }] : []),
+            { label: 'Contact', value: [referral.contact_name, referral.contact_phone ? formatPhone(referral.contact_phone) : null].filter(Boolean).join(' · ') },
             { label: 'Priority', value: <PickTag list="priority" value={referral.priority} /> },
-            { label: 'Sent', value: `${formatDate(referral.sent_on)}${referral.sent_by ? ` by ${personName(referral.sent_by)}` : ''}${referral.route ? `, ${label('share_route', referral.route)}` : ''}` },
-            { label: 'Basis for sharing', value: label('sharing_basis', referral.consent_basis) },
-            { label: 'Next follow-up', value: followUp ? <span className={late ? 'clc-late' : undefined}>{formatDate(followUp)}{late ? ' (overdue)' : ''}</span> : open ? 'Not set' : 'None, finished' },
+            { label: 'Date sent', value: `${formatDate(referral.sent_on)}${referral.sent_by ? ` · ${personName(referral.sent_by)}` : ''}${referral.route ? ` · ${label('share_route', referral.route)}` : ''}` },
+            { label: 'Sharing basis', value: label('sharing_basis', referral.consent_basis) },
+            { label: 'Next follow-up', value: followUp ? <span className={late ? 'clc-late' : undefined}>{formatDate(followUp)}{late ? ' (overdue)' : ''}</span> : '—' },
             { label: 'Follow-up owner', value: referral.follow_up_owner_id ? personName(referral.follow_up_owner_id) : null },
-            { label: 'Follow-ups made', value: String(referral.follow_up_count ?? 0) },
-            referral.first_service_on ? { label: 'First service received', value: formatDate(referral.first_service_on) } : null,
-            referral.outcome ? { label: 'Outcome', value: `${label('referral_out_outcome', referral.outcome)}, ${formatDate(referral.outcome_date)}` } : null,
-            referral.authorization_decision_on ? { label: 'Plan’s decision', value: `${formatDate(referral.authorization_decision_on)}${referral.plan_denied === true ? ' (denied)' : ''}` } : null,
-            referral.prior_referral_id ? { label: 'Earlier referral', value: <Button type="link" className="clc-ref-card-title" onClick={() => onOpenOther?.(String(referral.prior_referral_id))}>{referral._labels?.prior_referral_id ?? 'Open'}</Button> } : null,
+            { label: 'Follow-ups', value: String(referral.follow_up_count ?? 0) },
+            referral.first_service_on ? { label: 'First service date', value: formatDate(referral.first_service_on) } : null,
+            referral.outcome ? { label: 'Outcome', value: `${label('referral_out_outcome', referral.outcome)} · ${formatDate(referral.outcome_date)}` } : null,
+            referral.authorization_decision_on ? { label: 'Plan decision', value: `${formatDate(referral.authorization_decision_on)}${referral.plan_denied === true ? ' (denied)' : ''}` } : null,
+            referral.prior_referral_id ? { label: 'Prior referral', value: <Button type="link" className="clc-ref-card-title" onClick={() => onOpenOther?.(String(referral.prior_referral_id))}>{referral._labels?.prior_referral_id ?? 'Open'}</Button> } : null,
             referral.disclosure_id ? { label: 'Disclosure log entry', value: referral._labels?.disclosure_id ?? 'Logged' } : null,
           ]} />
-          {Boolean(referral.reason) && <div><Typography.Text type="secondary">Why the member needs it</Typography.Text><div className="cl-pre">{String(referral.reason)}</div></div>}
-          {Boolean(referral.what_was_sent) && <div><Typography.Text type="secondary">What was sent</Typography.Text><div className="cl-pre">{String(referral.what_was_sent)}</div></div>}
+          {Boolean(referral.reason) && <div><Typography.Text type="secondary">Reason for referral</Typography.Text><div className="cl-pre">{String(referral.reason)}</div></div>}
+          {Boolean(referral.what_was_sent) && <div><Typography.Text type="secondary">Documents sent</Typography.Text><div className="cl-pre">{String(referral.what_was_sent)}</div></div>}
           <div>
             <Typography.Title level={5} className="clc-section-title">Status history</Typography.Title>
-            {history.length === 0 ? <Typography.Text type="secondary">No status has been recorded yet.</Typography.Text> : (
+            {history.length === 0 ? <Typography.Text type="secondary">No status history</Typography.Text> : (
               <Timeline items={[...history].reverse().map((entry) => ({
                 content: (
                   <div>
-                    <strong>{label('referral_loop_status', entry.status)}</strong> on {formatDate(entry.on)}{entry.closure_reason ? `: ${label('referral_loop_closure', entry.closure_reason)}` : ''}
-                    <div className="cl-muted cl-small">Recorded by {entry.by_name}</div>
+                    <strong>{label('referral_loop_status', entry.status)}</strong> · {formatDate(entry.on)}{entry.closure_reason ? ` · ${label('referral_loop_closure', entry.closure_reason)}` : ''}
+                    <div className="cl-muted cl-small">{entry.by_name}</div>
                     {entry.note && <div className="clc-history-note">{entry.note}</div>}
                   </div>
                 ),
               }))} />
             )}
           </div>
-          {Boolean(referral.outcome_notes) && <div><Typography.Title level={5} className="clc-section-title">Follow-up and outcome notes</Typography.Title><div className="cl-pre">{String(referral.outcome_notes)}</div></div>}
+          {Boolean(referral.outcome_notes) && <div><Typography.Title level={5} className="clc-section-title">Outcome notes</Typography.Title><div className="cl-pre">{String(referral.outcome_notes)}</div></div>}
         </div>
       )}
       <StatusDialog referral={dialog === 'status' ? referral : null} preset={suggested?.status ?? statusPreset} presetReason={suggested?.reason} onClose={closeDialog} />

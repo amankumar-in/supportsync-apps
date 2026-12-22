@@ -24,7 +24,7 @@ function Palette({ onAdd, disabled, draggable }: { onAdd: (type: FormFieldType) 
   const match = FIELD_TYPES.filter((t) => !q || `${t.label} ${t.hint}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="clb-palette">
-      <Input allowClear size="small" placeholder="Find a kind of question" aria-label="Find a kind of question" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input allowClear size="small" placeholder="Search field types" aria-label="Search field types" value={q} onChange={(e) => setQ(e.target.value)} />
       {TYPE_GROUPS.map((group) => {
         const items = match.filter((t) => t.group === group);
         if (!items.length) return null;
@@ -35,7 +35,7 @@ function Palette({ onAdd, disabled, draggable }: { onAdd: (type: FormFieldType) 
           </div>
         );
       })}
-      {!match.length && <Typography.Text type="secondary">Nothing matches.</Typography.Text>}
+      {!match.length && <Typography.Text type="secondary">No field types</Typography.Text>}
     </div>
   );
 }
@@ -71,7 +71,7 @@ function FieldCard({ def, field, selected, overId, activeId, disabled, actions, 
       {!disabled && <button type="button" ref={setHandle} className="clb-handle" aria-label={`Drag to move: ${text(field.label) || field.key}`} {...sortListeners} {...sortAttributes}><HolderOutlined /></button>}
       <button type="button" className="clb-field-main" aria-pressed={selected} onClick={() => actions.select({ kind: 'field', key: field.key })}>
         <span className="clb-field-top"><span className="clb-field-kind">{typeLabel(field.type)}</span>{!isStatic && <span className="clb-field-key clb-mono">{field.key}</span>}</span>
-        <span className={`clb-field-label${field.type === 'heading' ? ' clb-field-heading' : ''}`}>{field.number ? `${field.number}. ` : ''}{text(field.label) || <em>No wording yet</em>}</span>
+        <span className={`clb-field-label${field.type === 'heading' ? ' clb-field-heading' : ''}`}>{field.number ? `${field.number}. ` : ''}{text(field.label) || <em>No label</em>}</span>
         <FieldSummary field={field} />
         {badges(def, field).length > 0 && <span className="clb-badges">{badges(def, field)}</span>}
       </button>
@@ -97,12 +97,12 @@ function SectionBlock({ def, page, section, selection, overId, activeId, disable
   const remove = () => {
     const run = () => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; for (const f of section.fields) forgetField(draft, f.key); p.sections = p.sections.filter((s) => s.key !== section.key); if (!p.sections.length) p.sections = [{ key: 's1', fields: [] }]; });
     if (!section.fields.length) run();
-    else modal.confirm({ title: 'Remove this section and its questions?', content: `${section.fields.length} question${section.fields.length === 1 ? '' : 's'} will be removed. You can undo this.`, okText: 'Remove', okButtonProps: { danger: true }, onOk: run });
+    else modal.confirm({ title: 'Remove section?', content: `${section.fields.length} question${section.fields.length === 1 ? '' : 's'} will be removed.`, okText: 'Remove', okButtonProps: { danger: true }, onOk: run });
   };
   return (
     <section className={`clb-section${selected ? ' clb-selected' : ''}`} aria-label={text(section.title) || 'Section'}>
       <div className="clb-section-head">
-        <Input variant="borderless" className="clb-section-title" disabled={disabled} placeholder="Section heading (optional)" aria-label="Section heading" value={text(section.title)} onChange={(e) => setSection((s) => { s.title = typeof s.title === 'object' && s.title ? { ...s.title, en: e.target.value } : e.target.value || undefined; })} />
+        <Input variant="borderless" className="clb-section-title" disabled={disabled} placeholder="Section heading" aria-label="Section heading" value={text(section.title)} onChange={(e) => setSection((s) => { s.title = typeof s.title === 'object' && s.title ? { ...s.title, en: e.target.value } : e.target.value || undefined; })} />
         {section.showIf && <Tag color="blue" variant="outlined">Has a rule</Tag>}
         {!disabled && (
           <span className="clb-field-tools">
@@ -201,7 +201,7 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
   const removePage = (page: FormPage) => {
     const count = page.sections.reduce((n, s) => n + s.fields.length, 0);
     const run = () => { mutate((draft) => { for (const s of page.sections) for (const f of s.fields) forgetField(draft, f.key); draft.pages = draft.pages.filter((p) => p.key !== page.key); draft.skips = draft.skips?.filter((s) => s.target !== page.key && s.fromPage !== page.key); }); setSelection(null); };
-    if (!count) run(); else modal.confirm({ title: 'Remove this page and its questions?', content: `${count} question${count === 1 ? '' : 's'} will be removed. You can undo this.`, okText: 'Remove', okButtonProps: { danger: true }, onOk: run });
+    if (!count) run(); else modal.confirm({ title: 'Remove page?', content: `${count} question${count === 1 ? '' : 's'} will be removed.`, okText: 'Remove', okButtonProps: { danger: true }, onOk: run });
   };
 
   const selectedField = selection?.kind === 'field' ? findField(def, selection.key) : null;
@@ -211,20 +211,20 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
   const panel = selectedField ? <FieldProperties def={def} fieldKey={selectedField.field.key} mutate={mutate} disabled={disabled} published={published} onRenamed={(key) => setSelection({ kind: 'field', key })} />
     : selectedSection && selectedPage ? <SectionProperties def={def} page={selectedPage} section={selectedSection} mutate={mutate} disabled={disabled} />
       : selection?.kind === 'page' && selectedPage ? <PageProperties def={def} page={selectedPage} mutate={mutate} disabled={disabled} />
-        : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Choose a question, section or page to change its settings." />;
+        : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Select a question, section, or page" />;
   const activeLabel = activeId ? (activeId.startsWith('new:') ? typeLabel(activeId.slice(4)) : text(findField(def, activeId)?.field.label) || activeId) : '';
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={(e) => setActiveId(String(e.active.id))} onDragOver={(e) => setOverId(e.over ? String(e.over.id) : null)} onDragCancel={() => { setActiveId(null); setOverId(null); }} onDragEnd={onDragEnd}>
       <div className={`clb-build${wide ? ' clb-build-wide' : ''}`}>
-        {wide && !disabled && <aside className="clb-pane clb-pane-palette" aria-label="Kinds of question"><Typography.Text strong>Add a question</Typography.Text><Palette onAdd={add} draggable /></aside>}
+        {wide && !disabled && <aside className="clb-pane clb-pane-palette" aria-label="Field types"><Typography.Text strong>Field types</Typography.Text><Palette onAdd={add} draggable /></aside>}
         <div className="clb-canvas" aria-label="Form">
-          {!wide && !disabled && <Button type="primary" icon={<PlusOutlined />} className="clb-add-floating" onClick={() => setPaletteOpen(true)}>Add a question</Button>}
+          {!wide && !disabled && <Button type="primary" icon={<PlusOutlined />} className="clb-add-floating" onClick={() => setPaletteOpen(true)}>Add question</Button>}
           {def.pages.map((page, index) => (
             <div key={page.key} className={`clb-page${selection?.kind === 'page' && selection.key === page.key ? ' clb-selected' : ''}`}>
               <div className="clb-page-head">
                 <Tag variant="outlined">Page {index + 1} of {def.pages.length}</Tag>
-                <Input variant="borderless" className="clb-page-title" disabled={disabled} placeholder="Page title (optional)" aria-label={`Title of page ${index + 1}`} value={text(page.title)} onChange={(e) => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.title = typeof p.title === 'object' && p.title ? { ...p.title, en: e.target.value } : e.target.value || undefined; })} />
+                <Input variant="borderless" className="clb-page-title" disabled={disabled} placeholder="Page title" aria-label={`Title of page ${index + 1}`} value={text(page.title)} onChange={(e) => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.title = typeof p.title === 'object' && p.title ? { ...p.title, en: e.target.value } : e.target.value || undefined; })} />
                 {page.showIf && <Tag color="blue" variant="outlined">Has a rule</Tag>}
                 {!disabled && (
                   <span className="clb-field-tools">
@@ -236,7 +236,7 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
                 )}
               </div>
               {page.sections.map((section) => <SectionBlock key={section.key} def={def} page={page} section={section} selection={selection} overId={overId} activeId={activeId} disabled={disabled} actions={actions} mutate={mutate} firstKey={order[0]} lastKey={order[order.length - 1]} />)}
-              {!disabled && <Button type="dashed" size="small" icon={<PlusOutlined />} onClick={() => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.sections.push({ key: uniqueKey(`s${p.sections.length + 1}`, p.sections.map((s) => s.key)), fields: [] }); })}>Add a section</Button>}
+              {!disabled && <Button type="dashed" size="small" icon={<PlusOutlined />} onClick={() => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.sections.push({ key: uniqueKey(`s${p.sections.length + 1}`, p.sections.map((s) => s.key)), fields: [] }); })}>Add section</Button>}
             </div>
           ))}
           {!disabled && <Button type="dashed" block icon={<PlusOutlined />} onClick={addPage}>Add a page</Button>}
@@ -246,7 +246,7 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
       <DragOverlay dropAnimation={null}>{activeId ? <div className="clb-drag-ghost">{activeLabel}</div> : null}</DragOverlay>
       {!wide && (
         <>
-          <Drawer title="Add a question" placement="left" size={320} open={paletteOpen} onClose={() => setPaletteOpen(false)}><Palette onAdd={add} disabled={disabled} draggable={false} /></Drawer>
+          <Drawer title="Add question" placement="left" size={320} open={paletteOpen} onClose={() => setPaletteOpen(false)}><Palette onAdd={add} disabled={disabled} draggable={false} /></Drawer>
           <Drawer title="Settings" placement="right" size={screens.md ? 480 : 'large'} className="clb-props-drawer" open={hasSelection} onClose={() => setSelection(null)} mask={!screens.md} destroyOnHidden>{panel}</Drawer>
         </>
       )}

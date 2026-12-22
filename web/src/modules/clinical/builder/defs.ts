@@ -4,28 +4,28 @@ import { allFields, conditionFields, tr, type Condition, type ConditionOp, type 
 
 export interface TypeInfo { type: FormFieldType; label: string; hint: string; group: 'Text and numbers' | 'Choices' | 'Dates' | 'Special' | 'Layout and results' }
 export const FIELD_TYPES: TypeInfo[] = [
-  { type: 'short_text', label: 'Short answer', hint: 'One line of text', group: 'Text and numbers' },
-  { type: 'long_text', label: 'Long answer', hint: 'A paragraph or more', group: 'Text and numbers' },
-  { type: 'number', label: 'Number', hint: 'A whole or decimal number', group: 'Text and numbers' },
-  { type: 'phone', label: 'Phone', hint: 'A 10-digit US phone number', group: 'Text and numbers' },
-  { type: 'email', label: 'Email', hint: 'An email address', group: 'Text and numbers' },
-  { type: 'address', label: 'Address', hint: 'Street, city, state and ZIP', group: 'Text and numbers' },
-  { type: 'single_choice', label: 'Choose one', hint: 'A list where one answer is picked', group: 'Choices' },
-  { type: 'multi_choice', label: 'Choose any', hint: 'A list where several can be picked', group: 'Choices' },
-  { type: 'dropdown', label: 'Dropdown', hint: 'A long list in a menu', group: 'Choices' },
-  { type: 'yes_no', label: 'Yes or no', hint: 'Two big buttons', group: 'Choices' },
-  { type: 'scale', label: 'Scale', hint: 'For example 0 to 10', group: 'Choices' },
-  { type: 'matrix', label: 'Grid of statements', hint: 'Several lines answered with the same choices', group: 'Choices' },
-  { type: 'date', label: 'Date', hint: 'A calendar date', group: 'Dates' },
+  { type: 'short_text', label: 'Short answer', hint: 'Single line', group: 'Text and numbers' },
+  { type: 'long_text', label: 'Long answer', hint: 'Multiple lines', group: 'Text and numbers' },
+  { type: 'number', label: 'Number', hint: 'Number', group: 'Text and numbers' },
+  { type: 'phone', label: 'Phone', hint: 'US phone', group: 'Text and numbers' },
+  { type: 'email', label: 'Email', hint: 'Email', group: 'Text and numbers' },
+  { type: 'address', label: 'Address', hint: 'Address', group: 'Text and numbers' },
+  { type: 'single_choice', label: 'Choose one', hint: 'Single choice', group: 'Choices' },
+  { type: 'multi_choice', label: 'Choose any', hint: 'Multiple choice', group: 'Choices' },
+  { type: 'dropdown', label: 'Dropdown', hint: 'Dropdown', group: 'Choices' },
+  { type: 'yes_no', label: 'Yes or no', hint: 'Yes or No', group: 'Choices' },
+  { type: 'scale', label: 'Scale', hint: 'Numeric scale', group: 'Choices' },
+  { type: 'matrix', label: 'Statement grid', hint: 'Rows with shared choices', group: 'Choices' },
+  { type: 'date', label: 'Date', hint: 'Date', group: 'Dates' },
   { type: 'time', label: 'Time', hint: 'A time of day', group: 'Dates' },
-  { type: 'table', label: 'Repeating group', hint: 'The person adds as many entries as needed', group: 'Special' },
-  { type: 'signature', label: 'Signature', hint: 'Drawn signature and typed name', group: 'Special' },
-  { type: 'file', label: 'File upload', hint: 'Attach files or photos', group: 'Special' },
-  { type: 'lookup', label: 'Record lookup', hint: 'Search members, organizations and more', group: 'Special' },
-  { type: 'heading', label: 'Heading', hint: 'A title inside the form', group: 'Layout and results' },
-  { type: 'instructions', label: 'Instructions', hint: 'Text the person reads', group: 'Layout and results' },
-  { type: 'calculated', label: 'Calculation', hint: 'Worked out from other answers', group: 'Layout and results' },
-  { type: 'score', label: 'Score display', hint: 'Shows a score and what it means', group: 'Layout and results' },
+  { type: 'table', label: 'Repeating group', hint: 'Multiple entries', group: 'Special' },
+  { type: 'signature', label: 'Signature', hint: 'Signature', group: 'Special' },
+  { type: 'file', label: 'File upload', hint: 'File upload', group: 'Special' },
+  { type: 'lookup', label: 'Record lookup', hint: 'Record search', group: 'Special' },
+  { type: 'heading', label: 'Heading', hint: 'Section title', group: 'Layout and results' },
+  { type: 'instructions', label: 'Instructions', hint: 'Instructions text', group: 'Layout and results' },
+  { type: 'calculated', label: 'Calculation', hint: 'Calculated value', group: 'Layout and results' },
+  { type: 'score', label: 'Score display', hint: 'Score display', group: 'Layout and results' },
 ];
 export const typeLabel = (type: string) => FIELD_TYPES.find((t) => t.type === type)?.label ?? type;
 export const TYPE_GROUPS = ['Text and numbers', 'Choices', 'Dates', 'Special', 'Layout and results'] as const;
@@ -173,7 +173,7 @@ export const OPERATORS: Array<{ value: ConditionOp; label: string; needsValue: b
   { value: 'in', label: 'is one of', needsValue: true, list: true }, { value: 'not_in', label: 'is none of', needsValue: true, list: true },
   { value: 'gt', label: 'is more than', needsValue: true }, { value: 'gte', label: 'is at least', needsValue: true },
   { value: 'lt', label: 'is less than', needsValue: true }, { value: 'lte', label: 'is at most', needsValue: true },
-  { value: 'contains', label: 'contains', needsValue: true }, { value: 'answered', label: 'is answered', needsValue: false }, { value: 'not_answered', label: 'is not answered', needsValue: false },
+  { value: 'contains', label: 'contains', needsValue: true }, { value: 'answered', label: 'is answered', needsValue: false }, { value: 'not_answered', label: 'is empty', needsValue: false },
 ];
 
 export interface Target { value: string; label: string; field?: FormField; kind: 'field' | 'row' | 'score' | 'fact' }

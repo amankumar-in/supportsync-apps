@@ -26,13 +26,13 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Somethin
 const t = visitStrings('en');
 const STATES = ['AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'PR', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY'];
 const LOG_WORDS: Record<string, string> = {
-  visit_opened: 'opened the visit', waiting: 'arrived in the waiting room', left_waiting_room: 'left the waiting room', admitted: 'was let in', joined: 'joined', rejoined: 'came back after a dropped connection', left: 'left',
+  visit_opened: 'opened the visit', waiting: 'arrived in the waiting room', left_waiting_room: 'left the waiting room', admitted: 'was let in', joined: 'joined', rejoined: 'reconnected', left: 'left',
   disconnected: 'lost the connection', removed: 'was removed from the visit', removed_from_waiting_room: 'was removed from the waiting room', message_to_waiting_room: 'sent a message to the waiting room',
-  audio_only: 'switched to sound only', video_restored: 'turned the picture back on', breakout_started: 'opened breakout rooms', breakout_ended: 'brought everyone back from the breakout rooms', whiteboard_opened: 'opened the whiteboard (what was drawn is not kept)', whiteboard_closed: 'closed the whiteboard', screen_share_started: 'started sharing a screen', screen_share_stopped: 'stopped sharing', renamed: 'was renamed', made_cohost: 'was made co-host',
-  locked: 'locked the visit', unlocked: 'unlocked the visit', passcode_set: 'set a passcode', passcode_removed: 'removed the passcode', guest_invited: 'made a guest link', invite_sent: 'sent the link', invite_refused: 'tried to send the link; the contact rules refused it',
-  staff_invited: 'invited a provider', note_started: 'started the visit note', recording_asked: 'asked to record the visit', recording_agreed: 'agreed to the recording', recording_declined: 'declined the recording', recording_started: 'started recording', recording_stopped: 'stopped recording', recording_saved: 'saved the recording', recording_deleted: 'deleted the recording', transcript_made: 'made the transcript',
-  identity_confirmed: 'confirmed who the member is', location_confirmed: 'confirmed where the member is', callback_confirmed: 'confirmed the callback number', consent_noted: 'noted how consent was handled',
-  modality_changed: 'changed the kind of visit', fallback: 'used the fallback', outcome_set: 'chose the outcome', outcome_changed: 'changed the outcome', ended_for_everyone: 'ended the visit for everyone', correction: 'added a correction',
+  audio_only: 'switched to sound only', video_restored: 'turned the picture back on', breakout_started: 'opened breakout rooms', breakout_ended: 'ended breakout rooms', whiteboard_opened: 'opened the whiteboard', whiteboard_closed: 'closed the whiteboard', screen_share_started: 'started sharing a screen', screen_share_stopped: 'stopped sharing', renamed: 'was renamed', made_cohost: 'was made co-host',
+  locked: 'locked the visit', unlocked: 'unlocked the visit', passcode_set: 'set a passcode', passcode_removed: 'removed the passcode', guest_invited: 'created a guest link', invite_sent: 'sent the link', invite_refused: 'could not send the link',
+  staff_invited: 'invited a provider', note_started: 'started the visit note', recording_asked: 'asked to record the visit', recording_agreed: 'agreed to the recording', recording_declined: 'declined the recording', recording_started: 'started recording', recording_stopped: 'stopped recording', recording_saved: 'saved the recording', recording_deleted: 'deleted the recording', transcript_made: 'created the transcript',
+  identity_confirmed: 'confirmed identity', location_confirmed: 'confirmed location', callback_confirmed: 'confirmed the callback number', consent_noted: 'noted consent',
+  modality_changed: 'changed the visit type', fallback: 'logged a fallback call', outcome_set: 'set the outcome', outcome_changed: 'changed the outcome', ended_for_everyone: 'ended the visit for everyone', correction: 'added a correction',
 };
 const detailText = (e: LogEntry): string => {
   const d = e.detail ?? {};
@@ -81,7 +81,7 @@ export function StaffVisitPage() {
   const start = async () => { const made = await run(() => takeSeat(id)); if (made) { setSeat(made); refresh(); } };
 
   if (q.isPending) return <div className="ss-page"><Skeleton active /></div>;
-  if (q.error || !v) return <div className="ss-page"><Result status="warning" title="This visit could not be opened" subTitle={errorText(q.error)} extra={<Button onClick={() => navigate('/visits')}>Back to video visits</Button>} /></div>;
+  if (q.error || !v) return <div className="ss-page"><Result status="warning" title="This visit could not be opened" subTitle={errorText(q.error)} extra={<Button onClick={() => navigate('/visits')}>Video visits</Button>} /></div>;
 
   const ended = v.status === 'ended';
   const tools = { v, set, refresh, run, busy };
@@ -99,8 +99,8 @@ export function StaffVisitPage() {
             </Space>
           </div>
           <Space wrap>
-            {v.member && <Button icon={<UserOutlined />} onClick={() => navigate(`/o/member/${v.member!.id}`)}>Open the chart</Button>}
-            {v.can.host && <Button onClick={() => setOutcomeOpen(true)}>{v.outcome ? 'Change the outcome' : 'Choose the outcome'}</Button>}
+            {v.member && <Button icon={<UserOutlined />} onClick={() => navigate(`/o/member/${v.member!.id}`)}>Open chart</Button>}
+            {v.can.host && <Button onClick={() => setOutcomeOpen(true)}>{v.outcome ? 'Change outcome' : 'Set outcome'}</Button>}
           </Space>
         </header>
       )}
@@ -109,9 +109,9 @@ export function StaffVisitPage() {
       {!seat && !ended && (
         <div className="vv-ready">
           <section className="vv-card vv-card-wide">
-            <Precall media={media} t={t} lang="en" iceServers={v.media.checkServers} action={<Button type="primary" size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void start()}>{v.status === 'open' ? 'Join the visit' : 'Start the visit'}</Button>}>
+            <Precall media={media} t={t} lang="en" iceServers={v.media.checkServers} action={<Button type="primary" size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void start()}>{v.status === 'open' ? 'Join visit' : 'Start visit'}</Button>}>
               {v.late && <LatePrompt {...tools} onOutcome={() => setOutcomeOpen(true)} />}
-              {v.seats.some((s) => s.state === 'waiting') && <Alert type="info" showIcon title={`${v.seats.filter((s) => s.state === 'waiting').map((s) => s.name).join(', ')} ${v.seats.filter((s) => s.state === 'waiting').length === 1 ? 'is' : 'are'} in the waiting room`} description="Start the visit to let them in." />}
+              {v.seats.some((s) => s.state === 'waiting') && <Alert type="info" showIcon title={`${v.seats.filter((s) => s.state === 'waiting').map((s) => s.name).join(', ')} ${v.seats.filter((s) => s.state === 'waiting').length === 1 ? 'is' : 'are'} in the waiting room`} />}
             </Precall>
           </section>
           <aside className="vv-ready-side">
@@ -168,7 +168,7 @@ function LiveVisit({ seat, media, v, set, refresh, run, busy, now, onDone }: Too
   const endsIn = Math.ceil((new Date(v.appointment.end).getTime() - now) / 60_000);
   const todo = [!v.checks.consent.onFile && !v.checks.consent.noted, v.checks.identity.required > 0 && !v.checks.identity.done, !v.checks.location, !v.checks.callback].filter(Boolean).length;
   const tabs: SideTab[] = [
-    { key: 'checks', label: 'Start-of-visit checks', icon: <SafetyOutlined />, badge: todo, content: <ChecksPanel {...tools} bare />, inBar: true },
+    { key: 'checks', label: 'Visit checks', icon: <SafetyOutlined />, badge: todo, content: <ChecksPanel {...tools} bare />, inBar: true },
     { key: 'notes', label: 'Notes', icon: <FileTextOutlined />, inBar: true, content: <NotesPanel {...tools} beside /> },
     { key: 'member', label: 'Member and safety', icon: <UserOutlined />, inBar: true, content: <MemberPanel {...tools} /> },
     { key: 'invite', label: 'Link, guests and lock', icon: <UserAddOutlined />, content: <LinkCard {...tools} bare onLocked={(on) => room.actions.tellLocked(on)} /> },
@@ -176,23 +176,23 @@ function LiveVisit({ seat, media, v, set, refresh, run, busy, now, onDone }: Too
     { key: 'log', label: 'Visit log', icon: <HistoryOutlined />, content: <VisitLog {...tools} /> },
   ];
   const unreachable = (p: RoomPeer) => (
-    <Alert type="error" showIcon title={`Your device could not connect to ${p.name}`} description={`Some networks block direct video. ${v.checks.callback ? `Call ${v.checks.callback.phone}, the number confirmed at the start.` : v.member?.callbackPhone ? `Call ${v.member.callbackPhone}, the number on file.` : 'Call the member.'} Then record what you did.`}
-      action={<Space orientation="vertical"><Button size="small" onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Recorded in the visit log')}>I called the number</Button><Button size="small" onClick={() => void run(() => setModality(v.id, 'audio_only').then(set), 'Changed to a phone visit')}>Change to a phone visit</Button></Space>} />
+    <Alert type="error" showIcon title={`Could not connect to ${p.name}`} description={v.checks.callback ? `Call ${v.checks.callback.phone} (confirmed at the start of the visit).` : v.member?.callbackPhone ? `Call ${v.member.callbackPhone} (on file).` : 'Call the member.'}
+      action={<Space orientation="vertical"><Button size="small" onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>Log a call</Button><Button size="small" onClick={() => void run(() => setModality(v.id, 'audio_only').then(set), 'Changed to phone visit')}>Change to phone visit</Button></Space>} />
   );
   if (room.status === 'connecting') return <Skeleton active />;
-  if (room.status === 'waiting') return <Result icon={<VideoCameraOutlined />} title="Waiting to be let in" subTitle="You are not on this appointment, so its staff let you in. You are shown to everyone by name and role once inside." />;
+  if (room.status === 'waiting') return <Result icon={<VideoCameraOutlined />} title="Waiting to be let in" subTitle="The staff on this appointment will let you in." />;
   if (room.status === 'removed' || room.status === 'invalid') return <Result status="warning" title="You are no longer in this visit" extra={<Button onClick={onDone}>Back</Button>} />;
   return (
     <RoomView room={room} media={media} t={t} features={v.settings.features} staff tabs={tabs} quickReplies={v.settings.quickReplies} unreachable={unreachable} onLeave={onDone}
-      header={<span className="vv-head-info"><strong>{v.member?.name ?? v.appointment.title}</strong><span>{minutes} min</span>{v.modality === 'audio_only' && <Tag color="blue">Phone visit</Tag>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Tag color={endsIn <= 0 ? 'red' : 'gold'}>{endsIn > 0 ? `${endsIn} min left` : 'Past the scheduled end'}</Tag>}</span>} />
+      header={<span className="vv-head-info"><strong>{v.member?.name ?? v.appointment.title}</strong><span>{minutes} min</span>{v.modality === 'audio_only' && <Tag color="blue">Phone visit</Tag>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Tag color={endsIn <= 0 ? 'red' : 'gold'}>{endsIn > 0 ? `${endsIn} min left` : 'Past scheduled end'}</Tag>}</span>} />
   );
 }
 
 /** The member has not arrived: staff choose what to do. The product never marks a no-show by itself. */
 function LatePrompt({ v, set, run, onOutcome }: Tools & { onOutcome: () => void }) {
   return (
-    <Alert type="warning" showIcon title={`The member has not arrived, ${v.settings.lateAfterMinutes} minutes or more after the start`} description={v.member?.callbackPhone ? `Call ${v.member.callbackPhone}, send the link again, or choose an outcome.` : 'Call the member, send the link again, or choose an outcome.'}
-      action={<Space orientation="vertical"><Button size="small" icon={<PhoneOutlined />} onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Recorded in the visit log')}>I called</Button><Button size="small" onClick={onOutcome}>Choose an outcome</Button></Space>} />
+    <Alert type="warning" showIcon title={`Member has not arrived · ${v.settings.lateAfterMinutes}+ minutes after start`}
+      action={<Space orientation="vertical"><Button size="small" icon={<PhoneOutlined />} onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>Log a call</Button><Button size="small" onClick={onOutcome}>Set outcome</Button></Space>} />
   );
 }
 
@@ -200,30 +200,30 @@ function LatePrompt({ v, set, run, onOutcome }: Tools & { onOutcome: () => void 
 function LinkCard({ v, refresh, run, busy, bare, onLocked }: Tools & { bare?: boolean; onLocked?: (on: boolean) => void }) {
   const { message, modal } = App.useApp();
   const [guest, setGuest] = useState<{ url: string; role: string } | null>(null);
-  const copy = (text: string, what: string) => { void navigator.clipboard.writeText(text).then(() => message.success(`${what} copied`), () => message.error('Could not copy. Select the link and copy it by hand.')); };
-  const send = (channel: 'sms' | 'email') => void run(() => sendInvite(v.id, channel)).then((r) => { if (r) { void message.success(r.heldUntil ? `Held until ${formatDateTime(r.heldUntil)}: ${r.reasons.join(' ')}` : `The link was sent by ${channel === 'sms' ? 'text' : 'email'}`); refresh(); } });
-  const askStaff = () => { let who: string | null = null; modal.confirm({ title: 'Add provider', icon: null, okText: 'Send invitation', content: <UserInput onChange={(u) => { who = (u as string | null) ?? null; }} />, onOk: async () => { if (!who) throw new Error('Select a user'); const r = await run(() => inviteStaff(v.id, who!)); if (r) { void message.success(`${r.invited} invited`); refresh(); } } }); };
-  const askGuest = () => { let role = 'Interpreter'; modal.confirm({ title: 'Invite a guest', icon: null, okText: 'Make the link', content: <div className="vv-stack"><Typography.Text>The link works once, for 24 hours. The guest is shown by this role, sees no chart content, and waits to be let in.</Typography.Text><Select defaultValue="Interpreter" onChange={(x) => { role = x; }} options={['Interpreter', 'Family member', 'Caregiver', 'Supervisor', 'Other provider'].map((x) => ({ value: x, label: x }))} aria-label="Who the guest is" /></div>, onOk: async () => { const made = await run(() => makeGuestLink(v.id, role)); if (made) { setGuest(made); refresh(); } } }); };
-  const askPasscode = () => { let code = ''; modal.confirm({ title: v.hasPasscode ? 'Change or remove the passcode' : 'Set a passcode', icon: null, okText: 'Save', content: <div className="vv-stack"><Typography.Text>Anyone joining from the link must enter it. Give it to the member by phone, not in the same message as the link. Leave empty to remove it.</Typography.Text><Input maxLength={12} onChange={(e) => { code = e.target.value; }} placeholder="4 to 12 letters or numbers" aria-label="Passcode" /></div>, onOk: async () => { const r = await run(() => setPasscode(v.id, code.trim() || null), code.trim() ? 'Passcode set' : 'Passcode removed'); if (r) refresh(); } }); };
+  const copy = (text: string, what: string) => { void navigator.clipboard.writeText(text).then(() => message.success(`${what} copied`), () => message.error('Could not copy. Select the link and copy it manually.')); };
+  const send = (channel: 'sms' | 'email') => void run(() => sendInvite(v.id, channel)).then((r) => { if (r) { void message.success(r.heldUntil ? `Held until ${formatDateTime(r.heldUntil)}: ${r.reasons.join(' ')}` : `Link sent by ${channel === 'sms' ? 'text' : 'email'}`); refresh(); } });
+  const askStaff = () => { let who: string | null = null; modal.confirm({ title: 'Add provider', icon: null, okText: 'Invite', content: <UserInput onChange={(u) => { who = (u as string | null) ?? null; }} />, onOk: async () => { if (!who) throw new Error('Select a provider.'); const r = await run(() => inviteStaff(v.id, who!)); if (r) { void message.success(`${r.invited} invited`); refresh(); } } }); };
+  const askGuest = () => { let role = 'Interpreter'; modal.confirm({ title: 'Invite guest', icon: null, okText: 'Create link', content: <div className="vv-stack"><Typography.Text>The link works once and expires in 24 hours. The guest sees no chart content.</Typography.Text><Select defaultValue="Interpreter" onChange={(x) => { role = x; }} options={['Interpreter', 'Family member', 'Caregiver', 'Supervisor', 'Other provider'].map((x) => ({ value: x, label: x }))} aria-label="Guest role" /></div>, onOk: async () => { const made = await run(() => makeGuestLink(v.id, role)); if (made) { setGuest(made); refresh(); } } }); };
+  const askPasscode = () => { let code = ''; modal.confirm({ title: v.hasPasscode ? 'Change passcode' : 'Set passcode', icon: null, okText: 'Save', content: <div className="vv-stack"><Typography.Text>Give the passcode to the member by phone, not with the link. Leave it empty to remove the passcode.</Typography.Text><Input maxLength={12} onChange={(e) => { code = e.target.value; }} placeholder="4 to 12 letters or numbers" aria-label="Passcode" /></div>, onOk: async () => { const r = await run(() => setPasscode(v.id, code.trim() || null), code.trim() ? 'Passcode set' : 'Passcode removed'); if (r) refresh(); } }); };
   const body = (
     <div className="vv-stack">
-      <div className="vv-link-row"><Input readOnly value={v.join.url} aria-label="The member’s join link" /><Button icon={<CopyOutlined />} onClick={() => copy(v.join.url, 'Link')}>Copy</Button></div>
-      <Typography.Text type="secondary">The link holds a random value only. It opens {formatDateTime(v.join.window.opensAt)} and stops working {formatDateTime(v.join.window.closesAt)}.</Typography.Text>
+      <div className="vv-link-row"><Input readOnly value={v.join.url} aria-label="Join link" /><Button icon={<CopyOutlined />} onClick={() => copy(v.join.url, 'Link')}>Copy</Button></div>
+      <Typography.Text type="secondary">Opens {formatDateTime(v.join.window.opensAt)} · Expires {formatDateTime(v.join.window.closesAt)}</Typography.Text>
       {v.can.host && (
         <Space wrap>
-          {v.member && <Button icon={<MessageOutlined />} disabled={busy} onClick={() => send('sms')}>Send by text</Button>}
-          {v.member && <Button icon={<MailOutlined />} disabled={busy} onClick={() => send('email')}>Send by email</Button>}
-          {v.settings.features.guests && <Button icon={<UserAddOutlined />} onClick={askGuest}>Invite a guest</Button>}
+          {v.member && <Button icon={<MessageOutlined />} disabled={busy} onClick={() => send('sms')}>Send text</Button>}
+          {v.member && <Button icon={<MailOutlined />} disabled={busy} onClick={() => send('email')}>Send email</Button>}
+          {v.settings.features.guests && <Button icon={<UserAddOutlined />} onClick={askGuest}>Invite guest</Button>}
           {v.can.host && <Button icon={<UserAddOutlined />} onClick={askStaff}>Add provider</Button>}
-          <Button onClick={askPasscode}>{v.hasPasscode ? 'Passcode is set' : 'Set a passcode'}</Button>
-          <Button icon={v.locked ? <UnlockOutlined /> : <LockOutlined />} onClick={() => void run(() => setLock(v.id, !v.locked), v.locked ? 'Unlocked' : 'Locked: nobody else can enter, even with a valid link').then((r) => { if (r) { onLocked?.(r.locked); refresh(); } })}>{v.locked ? 'Unlock the visit' : 'Lock the visit'}</Button>
+          <Button onClick={askPasscode}>{v.hasPasscode ? 'Change passcode' : 'Set passcode'}</Button>
+          <Button icon={v.locked ? <UnlockOutlined /> : <LockOutlined />} onClick={() => void run(() => setLock(v.id, !v.locked), v.locked ? 'Visit unlocked' : 'Visit locked. Nobody else can enter.').then((r) => { if (r) { onLocked?.(r.locked); refresh(); } })}>{v.locked ? 'Unlock visit' : 'Lock visit'}</Button>
         </Space>
       )}
-      {guest && <Alert type="success" showIcon title={`Guest link for: ${guest.role}`} description={<div className="vv-link-row"><Input readOnly value={guest.url} aria-label="Guest link" /><Button icon={<CopyOutlined />} onClick={() => copy(guest.url, 'Guest link')}>Copy</Button></div>} />}
-      <Typography.Text type="secondary">Sound and picture: {v.media.label.toLowerCase()}, encrypted, up to {v.media.maxParticipants} people at once. {v.media.relay ? 'A relay is set up for networks that block direct video.' : 'No relay is set up, so some networks cannot connect; the phone is the fallback.'}</Typography.Text>
+      {guest && <Alert type="success" showIcon title={`Guest link · ${guest.role}`} description={<div className="vv-link-row"><Input readOnly value={guest.url} aria-label="Guest link" /><Button icon={<CopyOutlined />} onClick={() => copy(guest.url, 'Guest link')}>Copy</Button></div>} />}
+      {!v.media.relay && <Typography.Text type="secondary">No relay is set up. Some networks can’t connect; use the phone.</Typography.Text>}
     </div>
   );
-  return bare ? body : <section className="vv-card"><Typography.Title level={5}>The member’s link</Typography.Title>{body}</section>;
+  return bare ? body : <section className="vv-card"><Typography.Title level={5}>Join link</Typography.Title>{body}</section>;
 }
 
 const Item = ({ ok, optional, title, children }: { ok: boolean; optional?: boolean; title: string; children: React.ReactNode }) => (
@@ -236,41 +236,41 @@ function ChecksPanel({ v, set, run, busy, bare, readOnly }: Tools & { bare?: boo
   const c = v.checks;
   const kind = v.modality === 'audio_only' ? 'phone' : 'video';
   const can = v.can.host && !readOnly;
-  const done = (s: { byName: string; at: string }) => <Typography.Text type="secondary">Confirmed by {s.byName}, {formatDateTime(s.at)}</Typography.Text>;
+  const done = (s: { byName: string; at: string }) => <Typography.Text type="secondary">Confirmed · {s.byName} · {formatDateTime(s.at)}</Typography.Text>;
   const save = (body: Record<string, unknown>, ok: string) => void run(() => saveChecks(v.id, body).then(set), ok).then(() => form.resetFields());
   const body = (
     <Form form={form} layout="vertical" requiredMark={false} className="vv-stack">
-      <Item ok={Boolean(c.consent.onFile || c.consent.noted)} title={`Telehealth consent for ${kind}`}>
+      <Item ok={Boolean(c.consent.onFile || c.consent.noted)} title={`Telehealth consent (${kind})`}>
         {c.consent.onFile
-          ? <Typography.Text type="secondary">On file{c.consent.onFile.signedOn ? ` since ${c.consent.onFile.signedOn}` : ''}{c.consent.onFile.method === 'verbal' ? ' (recorded spoken consent)' : ''}.</Typography.Text>
+          ? <Typography.Text type="secondary">On file{c.consent.onFile.signedOn ? ` · Signed ${c.consent.onFile.signedOn}` : ''}{c.consent.onFile.method === 'verbal' ? ' · Verbal' : ''}</Typography.Text>
           : <>
-            <Typography.Text type="warning">No consent for a {kind} visit is on file.</Typography.Text>
-            {v.member && <Typography.Text type="secondary">Record it on the chart (a signed form, or spoken consent where your agency accepts it): <a href={`/o/member/${v.member.id}?group=documents&tab=chart-consents`} target="_blank" rel="noreferrer">open consents</a>. Or note here how it was handled.</Typography.Text>}
-            {c.consent.noted ? <Typography.Text type="secondary">Noted by {c.consent.noted.byName}: {c.consent.noted.note}</Typography.Text> : can && <Space.Compact className="vv-wide"><Form.Item name="consentNote" noStyle><Input placeholder="For example: read the agency’s script; member agreed" maxLength={500} aria-label="How consent was handled" /></Form.Item><Button disabled={busy} onClick={() => { const note = String(form.getFieldValue('consentNote') ?? '').trim(); if (note) save({ consent: { note } }, 'Noted'); }}>Save</Button></Space.Compact>}
+            <Typography.Text type="warning">No {kind} consent on file.</Typography.Text>
+            {v.member && <a href={`/o/member/${v.member.id}?group=documents&tab=chart-consents`} target="_blank" rel="noreferrer">Open consents</a>}
+            {c.consent.noted ? <Typography.Text type="secondary">Noted · {c.consent.noted.byName} · {c.consent.noted.note}</Typography.Text> : can && <Space.Compact className="vv-wide"><Form.Item name="consentNote" noStyle><Input placeholder="Consent note" maxLength={500} aria-label="Consent note" /></Form.Item><Button disabled={busy} onClick={() => { const note = String(form.getFieldValue('consentNote') ?? '').trim(); if (note) save({ consent: { note } }, 'Consent noted'); }}>Save note</Button></Space.Compact>}
           </>}
-        {can && <Button size="small" type="link" className="vv-inline-link" onClick={() => void run(() => setModality(v.id, v.modality === 'video' ? 'audio_only' : 'video').then(set), `Changed to a ${v.modality === 'video' ? 'phone' : 'video'} visit. The consent for that kind of visit now applies.`)}>Change to a {v.modality === 'video' ? 'phone' : 'video'} visit</Button>}
+        {can && <Button size="small" type="link" className="vv-inline-link" onClick={() => void run(() => setModality(v.id, v.modality === 'video' ? 'audio_only' : 'video').then(set), `Changed to ${v.modality === 'video' ? 'phone' : 'video'} visit`)}>Change to {v.modality === 'video' ? 'phone' : 'video'} visit</Button>}
       </Item>
-      <Item ok={Boolean(c.identity.done)} optional={c.identity.required === 0} title={c.identity.required ? `Who the member is (${c.identity.required} ${c.identity.required === 1 ? 'check' : 'checks'} needed)` : 'Who the member is (optional for this agency)'}>
-        {c.identity.done ? <><Typography.Text>{c.identity.done.identifiers.join(', ')}</Typography.Text>{done(c.identity.done)}</> : can ? <><Form.Item name="identifiers" noStyle><Checkbox.Group className="vv-check-options" options={c.identity.options} /></Form.Item><Button size="small" disabled={busy} onClick={() => save({ identity: { identifiers: (form.getFieldValue('identifiers') as string[] | undefined) ?? [] } }, 'Identity confirmed')}>Confirm</Button></> : <Typography.Text type="secondary">Not confirmed.</Typography.Text>}
+      <Item ok={Boolean(c.identity.done)} optional={c.identity.required === 0} title={c.identity.required ? `Identity (${c.identity.required} required)` : 'Identity (optional)'}>
+        {c.identity.done ? <><Typography.Text>{c.identity.done.identifiers.join(', ')}</Typography.Text>{done(c.identity.done)}</> : can ? <><Form.Item name="identifiers" noStyle><Checkbox.Group className="vv-check-options" options={c.identity.options} /></Form.Item><Button size="small" disabled={busy} onClick={() => save({ identity: { identifiers: (form.getFieldValue('identifiers') as string[] | undefined) ?? [] } }, 'Identity confirmed')}>Confirm</Button></> : <Typography.Text type="secondary">Not confirmed</Typography.Text>}
       </Item>
-      <Item ok={Boolean(c.location)} title="Where the member is right now">
+      <Item ok={Boolean(c.location)} title="Member location">
         {c.location ? <>
           <Typography.Text>{c.location.description}, {c.location.state}{c.location.atHome ? ' · At home' : ''}</Typography.Text>{done(c.location)}
-          {c.location.state !== 'CA' && <Alert type="warning" showIcon title="The member is outside California" description="Your agency’s licensing rule may apply. This product does not decide whether the visit may go on." />}
+          {c.location.state !== 'CA' && <Alert type="warning" showIcon title="Member is outside California" description="Check your agency’s licensing rule before you continue." />}
         </> : can ? <>
-          {v.member?.lastKnownPlace && <Typography.Text type="secondary">On file: {v.member.lastKnownPlace}. Ask; do not assume.</Typography.Text>}
-          <Space.Compact className="vv-wide"><Form.Item name="place" noStyle><Input placeholder="Address or description" maxLength={300} aria-label="Where the member is" /></Form.Item><Form.Item name="state" noStyle initialValue="CA"><Select className="vv-state" showSearch options={STATES.map((s) => ({ value: s, label: s }))} aria-label="State" /></Form.Item><Button disabled={busy} onClick={() => save({ location: { description: String(form.getFieldValue('place') ?? ''), state: String(form.getFieldValue('state') ?? 'CA'), atHome: Boolean(form.getFieldValue('atHome')) } }, 'Location confirmed')}>Confirm</Button></Space.Compact>
+          {v.member?.lastKnownPlace && <Typography.Text type="secondary">On file: {v.member.lastKnownPlace} · Confirm with the member</Typography.Text>}
+          <Space.Compact className="vv-wide"><Form.Item name="place" noStyle><Input placeholder="Address or description" maxLength={300} aria-label="Member location" /></Form.Item><Form.Item name="state" noStyle initialValue="CA"><Select className="vv-state" showSearch options={STATES.map((s) => ({ value: s, label: s }))} aria-label="State" /></Form.Item><Button disabled={busy} onClick={() => save({ location: { description: String(form.getFieldValue('place') ?? ''), state: String(form.getFieldValue('state') ?? 'CA'), atHome: Boolean(form.getFieldValue('atHome')) } }, 'Location confirmed')}>Confirm</Button></Space.Compact>
           <Form.Item name="atHome" valuePropName="checked" noStyle><Checkbox>Member is at home</Checkbox></Form.Item>
-        </> : <Typography.Text type="secondary">Not confirmed.</Typography.Text>}
+        </> : <Typography.Text type="secondary">Not confirmed</Typography.Text>}
       </Item>
-      <Item ok={Boolean(c.callback)} title="Number to call if the visit drops">
+      <Item ok={Boolean(c.callback)} title="Callback number">
         {c.callback ? <><Typography.Text>{c.callback.phone}</Typography.Text>{done(c.callback)}</> : can
           ? <Space.Compact className="vv-wide"><Form.Item name="phone" noStyle initialValue={v.member?.callbackPhone ?? ''}><Input placeholder="Phone number" maxLength={40} aria-label="Callback number" /></Form.Item><Button disabled={busy} onClick={() => save({ callback: { phone: String(form.getFieldValue('phone') ?? ''), confirmed: true } }, 'Callback number confirmed')}>Confirm</Button></Space.Compact>
-          : <Typography.Text type="secondary">Not confirmed.</Typography.Text>}
+          : <Typography.Text type="secondary">Not confirmed</Typography.Text>}
       </Item>
     </Form>
   );
-  return bare ? body : <section className="vv-card"><Typography.Title level={5}>Start-of-visit checks</Typography.Title>{body}</section>;
+  return bare ? body : <section className="vv-card"><Typography.Title level={5}>Visit checks</Typography.Title>{body}</section>;
 }
 
 /** What staff may need in a hurry: who to call, the crisis lines, the safety hold. Never hidden behind a setting. */
@@ -280,20 +280,20 @@ function MemberPanel({ v }: Tools) {
   const language = m?.language ? picklist('language')?.options.find((o) => o.value === m.language)?.label ?? m.language : 'Not recorded';
   return (
     <div className="vv-stack">
-      <Alert type="error" showIcon title="In an emergency call 911" description={`Give the dispatcher the member’s location${v.checks.location ? `: ${v.checks.location.description}, ${v.checks.location.state}` : '. It has not been confirmed in this visit yet'}. For a mental health crisis call or text 988.`} />
-      {!m && <Typography.Text type="secondary">This appointment has no member, or you may not see this member’s chart.</Typography.Text>}
+      <Alert type="error" showIcon title="Emergency: call 911" description={`Member location: ${v.checks.location ? `${v.checks.location.description}, ${v.checks.location.state}` : 'not confirmed yet'} · Mental health crisis: call or text 988`} />
+      {!m && <Typography.Text type="secondary">No member on this appointment</Typography.Text>}
       {m && (
         <>
           <Descriptions size="small" column={1} items={[
             { key: 'name', label: 'Member', children: `${m.name} (${m.number})` },
-            { key: 'lang', label: 'Language', children: `${language}${m.interpreterNeeded ? ' · interpreter needed' : ''}` },
+            { key: 'lang', label: 'Language', children: `${language}${m.interpreterNeeded ? ' · Interpreter needed' : ''}` },
             { key: 'call', label: 'Callback number', children: v.checks.callback?.phone ?? m.callbackPhone ?? 'None on file' },
             { key: 'ec', label: 'Emergency contact', children: m.emergencyContacts.length ? <div className="vv-stack-tight">{m.emergencyContacts.map((c) => <span key={`${c.name}${c.phone}`}>{c.name}{c.relationship ? ` (${c.relationship})` : ''}{c.phone ? ` · ${c.phone}` : ''}</span>)}</div> : 'None on file' },
           ]} />
-          {m.safetyHold && <Alert type="warning" showIcon title="This member is on a safety hold" description="Contact is limited. Check the chart before calling or sending anything." />}
+          {m.safetyHold && <Alert type="warning" showIcon title="Safety hold" description="Check the chart before you contact this member." />}
           <Space wrap>
-            <Button icon={<UserOutlined />} href={`/o/member/${m.id}`} target="_blank" rel="noreferrer">Open the chart</Button>
-            <Button icon={<SafetyOutlined />} href={`/o/member/${m.id}?group=record`} target="_blank" rel="noreferrer">Safety hold</Button>
+            <Button icon={<UserOutlined />} href={`/o/member/${m.id}`} target="_blank" rel="noreferrer">Open chart</Button>
+            <Button icon={<SafetyOutlined />} href={`/o/member/${m.id}?group=record`} target="_blank" rel="noreferrer">View safety hold</Button>
           </Space>
         </>
       )}
@@ -304,8 +304,8 @@ function MemberPanel({ v }: Tools) {
 /** Who joined and left, how, and every host action. Entries are never changed; a correction is a new entry. */
 function VisitLog({ v, set, run }: Tools) {
   const { modal } = App.useApp();
-  const correct = (e: LogEntry) => { let correction = ''; let reason = ''; modal.confirm({ title: 'Add a correction', icon: null, okText: 'Add', content: <div className="vv-stack"><Typography.Text>The entry stays as it is. Your correction is added below it with your name.</Typography.Text><Input.TextArea rows={2} placeholder="What is correct" maxLength={1000} onChange={(x) => { correction = x.target.value; }} aria-label="What is correct" /><Input placeholder="Why it is being corrected" maxLength={500} onChange={(x) => { reason = x.target.value; }} aria-label="Reason" /></div>, onOk: async () => { await run(() => correctLog(v.id, Number(e.id), reason, correction).then(set), 'Correction added'); } }); };
-  if (!v.log.length) return <Typography.Text type="secondary">Nothing has happened in this visit yet.</Typography.Text>;
+  const correct = (e: LogEntry) => { let correction = ''; let reason = ''; modal.confirm({ title: 'Add correction', icon: null, okText: 'Add', content: <div className="vv-stack"><Typography.Text>The original entry stays. Your correction is added below it.</Typography.Text><Input.TextArea rows={2} placeholder="Correction" maxLength={1000} onChange={(x) => { correction = x.target.value; }} aria-label="Correction" /><Input placeholder="Reason" maxLength={500} onChange={(x) => { reason = x.target.value; }} aria-label="Reason" /></div>, onOk: async () => { await run(() => correctLog(v.id, Number(e.id), reason, correction).then(set), 'Correction added'); } }); };
+  if (!v.log.length) return <Typography.Text type="secondary">No log entries yet</Typography.Text>;
   return (
     <Timeline className="vv-log" items={v.log.map((e) => ({
       key: String(e.id), color: e.kind === 'correction' ? 'orange' : ['removed', 'removed_from_waiting_room', 'invite_refused', 'disconnected'].includes(e.kind) ? 'red' : 'blue',
@@ -319,16 +319,16 @@ function OutcomeDialog({ open, onClose, v, set, run, busy }: Tools & { open: boo
   const [form] = Form.useForm<{ outcome: string; note?: string }>();
   const chosen = Form.useWatch('outcome', form);
   return (
-    <Modal open={open} title={v.outcome ? 'Change the outcome' : 'What happened in this visit?'} okText="Save the outcome" confirmLoading={busy} onCancel={onClose} destroyOnHidden
+    <Modal open={open} title={v.outcome ? 'Change outcome' : 'Set outcome'} okText="Save outcome" confirmLoading={busy} onCancel={onClose} destroyOnHidden
       onOk={() => void form.validateFields().then((values) => run(() => setOutcome(v.id, values.outcome, values.note).then(set), 'Outcome saved')).then((r) => { if (r !== null) onClose(); })}>
-      <Typography.Paragraph type="secondary">Choosing an outcome closes the visit. It never creates a charge, and a no-show or a failed visit can never be billed from here.</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">Setting an outcome closes the visit.</Typography.Paragraph>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ outcome: v.outcome?.value }}>
-        <Form.Item name="outcome" rules={[{ required: true, message: 'Choose what happened.' }]}>
+        <Form.Item name="outcome" rules={[{ required: true, message: 'Outcome is required.' }]}>
           <Radio.Group className="vv-outcomes" options={OUTCOMES.map((o) => ({ value: o.value, label: <span><strong>{o.label}</strong><br /><Typography.Text type="secondary">{o.help}</Typography.Text></span> }))} />
         </Form.Item>
-        <Form.Item name="note" label={v.outcome ? 'Why it is being changed' : 'Note (optional)'} rules={v.outcome ? [{ required: true, whitespace: true, message: 'Say why the outcome is being changed.' }] : []}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+        <Form.Item name="note" label={v.outcome ? 'Reason for change' : 'Comments'} rules={v.outcome ? [{ required: true, whitespace: true, message: 'Reason for change is required.' }] : []}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
       </Form>
-      {chosen === 'completed' && <Alert type="info" showIcon title="Write and sign the note next" description="The signed note records the service, its times and how it was delivered." />}
+      {chosen === 'completed' && <Alert type="info" showIcon title="Next: write and sign the note" />}
     </Modal>
   );
 }
@@ -352,7 +352,7 @@ function NoteButton({ v, refresh, beside, primary }: Tools & { beside?: boolean;
   const open = async () => {
     if (v.note) { go(v.note.id); return; }
     setBusy(true);
-    try { const note = await startVisitNote(v.id); refresh(); go(note.id); } catch (e) { void message.error(e instanceof Error ? e.message : 'The note could not be started.'); } finally { setBusy(false); }
+    try { const note = await startVisitNote(v.id); refresh(); go(note.id); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not start the note.'); } finally { setBusy(false); }
   };
   return <Button type={primary ? 'primary' : 'default'} icon={<FileTextOutlined />} loading={busy} onClick={() => void open()}>{v.note ? 'Open note' : 'Write note'}</Button>;
 }

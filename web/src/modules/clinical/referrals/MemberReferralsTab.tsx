@@ -26,12 +26,12 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
   return (
     <div className="cl-stack">
       <div className="cl-row-between">
-        <Typography.Text type="secondary">{rows.length ? `${open} open, ${rows.length - open} finished.` : 'Referrals this agency made to other services for this member.'}</Typography.Text>
-        {can('referral_out.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral out</Button>}
+        <Typography.Text type="secondary">{rows.length ? `${open} open · ${rows.length - open} closed` : ''}</Typography.Text>
+        {can('referral_out.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>}
       </div>
-      {overdue > 0 && <Alert type="warning" showIcon title={overdue === 1 ? 'One follow-up is overdue' : `${overdue} follow-ups are overdue`} description="Open the referral to log what you found out, or record the outcome." />}
+      {overdue > 0 && <Alert type="warning" showIcon title={overdue === 1 ? '1 overdue follow-up' : `${overdue} overdue follow-ups`} />}
       {all.error ? <LoadError error={all.error} onRetry={() => void all.refetch()} /> : (
-        <ReferralTable rows={rows} loading={all.isLoading} onOpen={setOpenId} showMember={false} staleDays={worklist.data?.staleDays} empty="No referrals out for this member yet." />
+        <ReferralTable rows={rows} loading={all.isLoading} onOpen={setOpenId} showMember={false} staleDays={worklist.data?.staleDays} empty="No referrals" />
       )}
       <ReferralDrawer id={openId} onClose={() => setOpenId(null)} onOpenOther={setOpenId} />
       <NewReferralDrawer open={creating} onClose={() => setCreating(false)} member={{ id: member.id, name: String(member._name ?? '') }} onCreated={(r) => setOpenId(r.id)} />

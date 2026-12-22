@@ -31,24 +31,24 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
     } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} title={memberName ? `Start a form for ${memberName}` : 'Start a form'} okText="Start" onOk={() => void submit()} okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden width={520}>
+    <Modal open={open} title={memberName ? `Start form: ${memberName}` : 'Start form'} okText="Start form" onOk={() => void submit()} okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden width={520}>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ formId, episodeId, language: 'en', fillSource: 'staff', memberId }}>
-        {!memberId && <Form.Item name="memberId" label="Member" rules={[{ required: true, message: 'Choose the member.' }]}><RecordSelect object="member" placeholder="Name or record number" /></Form.Item>}
-        <Form.Item name="formId" label="Form" rules={[{ required: true, message: 'Choose a form.' }]}>
-          <Select showSearch={{ optionFilterProp: 'label' }} loading={forms.isLoading} placeholder="Choose a form"
+        {!memberId && <Form.Item name="memberId" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><RecordSelect object="member" placeholder="Search members" /></Form.Item>}
+        <Form.Item name="formId" label="Form" rules={[{ required: true, message: 'Form is required.' }]}>
+          <Select showSearch={{ optionFilterProp: 'label' }} loading={forms.isLoading} placeholder="Select form"
             options={Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([key, label]) => ({ label, options: startable.filter((f) => f.category === key).map((f) => ({ value: f.id, label: f.name, disabled: Boolean(f.wording_pending || (f.license_confirm_needed && !f.license_confirmed_at)) })) })).filter((g) => g.options.length)} />
         </Form.Item>
-        {chosen && (chosen.wording_pending || (chosen.license_confirm_needed && !chosen.license_confirmed_at)) && <Typography.Paragraph type="warning">An administrator must confirm this form's terms before it can be used.</Typography.Paragraph>}
+        {chosen && (chosen.wording_pending || (chosen.license_confirm_needed && !chosen.license_confirmed_at)) && <Typography.Paragraph type="warning">An administrator must confirm the form license before use.</Typography.Paragraph>}
         {chosen?.description && <Typography.Paragraph type="secondary">{chosen.description}</Typography.Paragraph>}
-        <Form.Item name="episodeId" label="Episode (optional)">
-          <Select allowClear placeholder="Not linked to an episode" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? e.number ?? 'Episode'}${e.stage ? ` · ${String(e.stage)}` : ''}` }))} />
+        <Form.Item name="episodeId" label="Episode">
+          <Select allowClear placeholder="No episode" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? e.number ?? 'Episode'}${e.stage ? ` · ${String(e.stage)}` : ''}` }))} />
         </Form.Item>
         {(chosen?.languages ?? ['en']).length > 1 && <Form.Item name="language" label="Language"><Radio.Group options={(chosen?.languages ?? ['en']).map((l) => ({ value: l, label: l === 'es' ? 'Spanish' : 'English' }))} optionType="button" /></Form.Item>}
-        <Form.Item name="fillSource" label="Who fills it">
+        <Form.Item name="fillSource" label="Completed by">
           <Radio.Group className="cl-stack-radio">
-            <Radio value="staff">Staff fill it</Radio>
-            <Radio value="staff_assisted">Staff fill it with the member</Radio>
-            {(chosen?.who_may_fill ?? ['staff', 'member']).includes('member') && <Radio value="member">Send the member a link to fill it themselves</Radio>}
+            <Radio value="staff">Staff</Radio>
+            <Radio value="staff_assisted">Staff with member</Radio>
+            {(chosen?.who_may_fill ?? ['staff', 'member']).includes('member') && <Radio value="member">Member (send link)</Radio>}
           </Radio.Group>
         </Form.Item>
       </Form>

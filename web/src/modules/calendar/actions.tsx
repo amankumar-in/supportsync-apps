@@ -105,9 +105,9 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
       try {
         const result = await spec.request(extra);
         toast(spec.done ?? 'Saved', result.undo_id);
-        if (result.warnings?.length && !extra.override_reason) notification.warning({ title: 'Saved with a note', description: result.warnings.map((w) => w.message).join(' ') });
-        if (result.skipped_holidays?.length) notification.info({ title: 'Holidays were skipped', description: `Left out: ${result.skipped_holidays.map((s) => `${shortDate(s.date)} (${s.holiday})`).join(', ')}.` });
-        if (result.follow_up_task_id) notification.info({ title: 'A follow-up task was created', description: 'It is in the task list for the staff member.' });
+        if (result.warnings?.length && !extra.override_reason) notification.warning({ title: 'Saved with warnings', description: result.warnings.map((w) => w.message).join(' ') });
+        if (result.skipped_holidays?.length) notification.info({ title: 'Holidays skipped', description: `Skipped: ${result.skipped_holidays.map((s) => `${shortDate(s.date)} (${s.holiday})`).join(', ')}.` });
+        if (result.follow_up_task_id) notification.info({ title: 'Follow-up task created' });
         refresh();
         spec.onSuccess?.(result);
         return result;
@@ -175,12 +175,12 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
 
   const setStatus = useCallback(async (event: CalEvent, action: string) => {
     if (action === 'no_show') { setReason({ event, mode: 'no_show', resolve: () => setReason(null) }); return; }
-    const labels: Record<string, [string, string]> = { approve: ['scheduled', 'Request approved'], confirm: ['confirmed', 'Marked confirmed'], check_in: ['checked_in', 'Checked in'], start: ['in_session', 'Session started'], complete: ['completed', 'Marked completed'], reopen: ['scheduled', 'Reopened'] };
+    const labels: Record<string, [string, string]> = { approve: ['scheduled', 'Approved'], confirm: ['confirmed', 'Confirmed'], check_in: ['checked_in', 'Checked in'], start: ['in_session', 'Session started'], complete: ['completed', 'Completed'], reopen: ['scheduled', 'Reopened'] };
     const [status, done] = labels[action] ?? [event.status, 'Status changed'];
     await run({ request: () => calendarApi.status(event.instance_id, action), optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status } : e)), done });
   }, [run]);
 
-  const duplicateEvent = useCallback((event: CalEvent, calendarId?: string) => run({ request: (extra) => calendarApi.duplicate(event.instance_id, { calendar_id: calendarId, override_reason: extra.override_reason ?? null }), done: calendarId ? 'Copied to the other calendar' : 'Duplicated' }), [run]);
+  const duplicateEvent = useCallback((event: CalEvent, calendarId?: string) => run({ request: (extra) => calendarApi.duplicate(event.instance_id, { calendar_id: calendarId, override_reason: extra.override_reason ?? null }), done: calendarId ? 'Copied to calendar' : 'Duplicated' }), [run]);
 
   const startNote = useCallback(async (event: CalEvent, memberId?: string) => {
     try {
@@ -191,7 +191,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
   }, [message, navigate, refresh]);
 
   const undoLast = useCallback(async () => {
-    if (!lastUndo.current) { void message.info('Nothing to undo.'); return; }
+    if (!lastUndo.current) { void message.info('Nothing to undo'); return; }
     message.destroy(`cal-undo-${lastUndo.current}`);
     await undo(lastUndo.current);
   }, [undo, message]);
@@ -224,11 +224,11 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
   const dayFromKey = (key: string) => `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
   return (
     <Modal
-      open centered title={<span><ExclamationCircleFilled className="cal-warn-icon" /> {new Set(state.warnings.map((w) => `${w.occurrence ?? ''}|${w.message}`)).size === 1 ? 'There is a scheduling conflict' : `There are ${new Set(state.warnings.map((w) => `${w.occurrence ?? ''}|${w.message}`)).size} scheduling conflicts`}</span>}
+      open centered title={<span><ExclamationCircleFilled className="cal-warn-icon" /> {new Set(state.warnings.map((w) => `${w.occurrence ?? ''}|${w.message}`)).size === 1 ? 'Scheduling conflict' : `${new Set(state.warnings.map((w) => `${w.occurrence ?? ''}|${w.message}`)).size} scheduling conflicts`}</span>}
       onCancel={() => state.resolve(null)} destroyOnHidden width={560}
       footer={[
-        <Button key="back" onClick={() => state.resolve(null)}>Go back</Button>,
-        state.canSkip ? <Button key="skip" onClick={() => state.resolve({ skip: [...new Set(dated.map((w) => w.occurrence!))] })}>Skip {new Set(dated.map((w) => w.occurrence)).size === 1 ? 'that date' : 'those dates'}</Button> : null,
+        <Button key="back" onClick={() => state.resolve(null)}>Back</Button>,
+        state.canSkip ? <Button key="skip" onClick={() => state.resolve({ skip: [...new Set(dated.map((w) => w.occurrence!))] })}>Skip {new Set(dated.map((w) => w.occurrence)).size === 1 ? 'date' : 'dates'}</Button> : null,
         state.canOverride && !refused ? <Button key="ok" type="primary" danger onClick={() => { setTried(true); if (text) state.resolve({ reason: text }); }}>Schedule anyway</Button> : null,
       ]}
     >
@@ -237,18 +237,18 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
         renderItem={(w) => <List.Item><span>{w.occurrence ? <strong>{shortDate(dayFromKey(w.occurrence))}: </strong> : null}{w.message}{w.blocking ? <Tag color="red" variant="filled" className="cal-inline-tag">Not allowed</Tag> : null}</span></List.Item>}
       />
       {refused ? (
-        <Alert className="ss-gap-top" type="error" showIcon title="Your agency’s rules do not allow this booking" description="A reason cannot override it. Pick another time, room or person. An administrator sets these rules under Calendar settings." />
+        <Alert className="ss-gap-top" type="error" showIcon title="Not allowed by agency rules" description="Select another time, room, or person." />
       ) : state.canOverride ? (
         <Form layout="vertical" className="ss-gap-top">
-          <Form.Item label="Reason for scheduling anyway" required validateStatus={tried && !text ? 'error' : undefined} help={tried && !text ? 'Choose or type a reason. It is kept with the entry and in the audit trail.' : 'Kept with the entry and in the audit trail.'}>
+          <Form.Item label="Override reason" required validateStatus={tried && !text ? 'error' : undefined} help={tried && !text ? 'Override reason is required.' : 'Kept with the entry and in the audit trail.'}>
             <Space orientation="vertical" className="ss-full">
-              {reasons.length > 0 && <Select aria-label="Reason" placeholder="Choose a reason" value={reason} onChange={setReason} options={reasons.map((o) => ({ value: o.label, label: o.label }))} className="ss-full" />}
-              <Input.TextArea aria-label="More detail" placeholder={reason === 'Other' || !reasons.length ? 'Type the reason' : 'More detail (optional)'} value={other} onChange={(e) => setOther(e.target.value)} maxLength={400} autoSize={{ minRows: 2, maxRows: 4 }} />
+              {reasons.length > 0 && <Select aria-label="Reason" placeholder="Select reason" value={reason} onChange={setReason} options={reasons.map((o) => ({ value: o.label, label: o.label }))} className="ss-full" />}
+              <Input.TextArea aria-label="Comments" placeholder={reason === 'Other' || !reasons.length ? 'Reason' : 'Comments'} value={other} onChange={(e) => setOther(e.target.value)} maxLength={400} autoSize={{ minRows: 2, maxRows: 4 }} />
             </Space>
           </Form.Item>
         </Form>
       ) : (
-        <Alert className="ss-gap-top" type="info" showIcon title="Your role cannot schedule over these warnings." description="Pick another time, or ask a supervisor to book it." />
+        <Alert className="ss-gap-top" type="info" showIcon title="You can’t schedule over these warnings" description="Select another time or ask a supervisor." />
       )}
       <Typography.Text type="secondary" className="ss-sr-only">Times are shown in {tz}.</Typography.Text>
     </Modal>
@@ -260,7 +260,7 @@ function ConfirmDialog({ state, tz, format }: { state: ConfirmState; tz: string;
   const [notify, setNotify] = useState(false);
   const noun = state.event.kind === 'appointment' ? 'appointment' : 'event';
   return (
-    <Modal open centered width={420} title={state.title} okText={state.what === 'delete' ? 'Delete' : 'OK'} okButtonProps={{ danger: state.what === 'delete' }} onOk={() => state.resolve({ scope: state.needsScope ? scope : undefined, notify })} onCancel={() => state.resolve(null)} destroyOnHidden>
+    <Modal open centered width={420} title={state.title} okText={state.what === 'delete' ? 'Delete' : 'Save'} okButtonProps={{ danger: state.what === 'delete' }} onOk={() => state.resolve({ scope: state.needsScope ? scope : undefined, notify })} onCancel={() => state.resolve(null)} destroyOnHidden>
       <Typography.Paragraph type="secondary" className="ss-tight">
         {state.event.title} · {state.event.all_day ? shortDate(state.event.start_date ?? dayOf(state.event.start_at, tz)) : `${shortDate(dayOf(state.event.start_at, tz))}, ${timeRange(state.event.start_at, state.event.end_at, tz, format)}`}
       </Typography.Paragraph>
@@ -272,8 +272,8 @@ function ConfirmDialog({ state, tz, format }: { state: ConfirmState; tz: string;
           <Radio value="all">All {noun}s</Radio>
         </Radio.Group>
       )}
-      {state.needsNotify && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)} className="ss-gap-top">Tell the member about this change</Checkbox>}
-      {state.needsNotify && <Typography.Paragraph type="secondary" className="cal-note">A notice goes out only if the member agreed to be contacted that way.</Typography.Paragraph>}
+      {state.needsNotify && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)} className="ss-gap-top">Notify member</Checkbox>}
+      {state.needsNotify && <Typography.Paragraph type="secondary" className="cal-note">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}
     </Modal>
   );
 }
@@ -291,7 +291,7 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
     setBusy(true);
     try {
       if (mode === 'no_show') {
-        await run({ request: () => calendarApi.status(event.instance_id, 'no_show', { reason: values.reason, note: values.note }), optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status: 'no_show' } : e)), done: 'Marked as a no-show' });
+        await run({ request: () => calendarApi.status(event.instance_id, 'no_show', { reason: values.reason, note: values.note }), optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status: 'no_show' } : e)), done: 'Marked no-show' });
       } else if (values.what === 'delete') {
         await calendarApi.update(event.instance_id, { cancel_note: `Deleted: ${reasons.find((r) => r.value === values.reason)?.label ?? values.reason}${values.note ? `. ${values.note}` : ''}` }, { scope: repeating ? values.scope : undefined }).catch(() => undefined);
         await run({ request: () => calendarApi.remove(event.instance_id, { scope: repeating ? values.scope : undefined, notify: values.notify }), optimistic: (events) => events.filter((e) => e.instance_id !== event.instance_id), done: 'Deleted' });
@@ -307,28 +307,28 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
     } finally { setBusy(false); }
   };
   return (
-    <Modal open centered width={480} title={mode === 'no_show' ? 'Mark as a no-show' : event.member_id ? 'Cancel or delete this appointment' : 'Cancel this entry'} okText={mode === 'no_show' ? 'Mark no-show' : what === 'delete' ? 'Delete' : 'Cancel appointment'} okButtonProps={{ danger: true, loading: busy }} cancelText="Keep it" onOk={() => void submit()} onCancel={state.resolve} destroyOnHidden>
+    <Modal open centered width={480} title={mode === 'no_show' ? 'Mark no-show' : event.member_id ? 'Cancel appointment' : 'Cancel entry'} okText={mode === 'no_show' ? 'Mark no-show' : what === 'delete' ? 'Delete' : 'Cancel appointment'} okButtonProps={{ danger: true, loading: busy }} cancelText="Keep" onOk={() => void submit()} onCancel={state.resolve} destroyOnHidden>
       <Typography.Paragraph type="secondary">{event.title}</Typography.Paragraph>
       <Form form={form} layout="vertical" initialValues={{ what: 'cancel', scope: 'this', notify: false }} requiredMark={false}>
         {mode === 'cancel' && (
-          <Form.Item name="what" label="What do you want to do?">
+          <Form.Item name="what" label="Action">
             <Radio.Group className="cal-scope">
-              <Radio value="cancel">Cancel it (it stays on the record as cancelled)</Radio>
-              <Radio value="delete">Delete it (it was entered by mistake)</Radio>
+              <Radio value="cancel">Cancel (kept on the record as cancelled)</Radio>
+              <Radio value="delete">Delete (entered by mistake)</Radio>
             </Radio.Group>
           </Form.Item>
         )}
-        <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Choose a reason.' }]}><Select options={reasons} placeholder="Choose a reason" showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
+        <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select options={reasons} placeholder="Select reason" showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {mode === 'cancel' && what === 'cancel' && (
-          <Form.Item name="cancelled_by" label="Who cancelled?" rules={[{ required: true, message: 'Choose who cancelled. It matters for reports.' }]}><Radio.Group options={[{ value: 'member', label: 'The member' }, { value: 'agency', label: 'The agency or staff' }]} /></Form.Item>
+          <Form.Item name="cancelled_by" label="Cancelled by" rules={[{ required: true, message: 'Cancelled by is required.' }]}><Radio.Group options={[{ value: 'member', label: 'Member' }, { value: 'agency', label: 'Agency or staff' }]} /></Form.Item>
         )}
-        <Form.Item name="note" label="Note"><Input.TextArea maxLength={800} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
+        <Form.Item name="note" label="Comments"><Input.TextArea maxLength={800} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
         {mode === 'cancel' && repeating && (
-          <Form.Item name="scope" label="Which appointments?">
+          <Form.Item name="scope" label="Appointments">
             <Radio.Group className="cal-scope"><Radio value="this">This appointment</Radio><Radio value="following">This and following appointments</Radio><Radio value="all">All appointments</Radio></Radio.Group>
           </Form.Item>
         )}
-        {mode === 'cancel' && event.member_id && <Form.Item name="notify" valuePropName="checked"><Checkbox>Tell the member</Checkbox></Form.Item>}
+        {mode === 'cancel' && event.member_id && <Form.Item name="notify" valuePropName="checked"><Checkbox>Notify member</Checkbox></Form.Item>}
       </Form>
     </Modal>
   );

@@ -2,7 +2,7 @@
 // (used for the locked view, the "what you are signing" dialog, the side panel and printing).
 import { Link } from 'react-router';
 import { ClockCircleOutlined, LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Tag, Tooltip, Typography } from 'antd';
+import { Tag, Typography } from 'antd';
 import { formatDate, formatDateTime, formatTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { FormRenderer } from '../FormRenderer';
@@ -16,10 +16,10 @@ export function NoteTags({ note, compact }: { note: TaggedNote; compact?: boolea
   return (
     <span className="cln-tags">
       <PickTag list="note_status" value={note.status} />
-      {note.status === 'pending_cosign' && !compact && <Tooltip title="Not final until a supervisor co-signs. It is left out of billing and reports until then."><Tag color="gold" variant="outlined">Not final</Tag></Tooltip>}
-      {note.status === 'draft' && note.returned_at && <Tag color="orange" variant="outlined">Returned for changes</Tag>}
-      {note.late_entry && <Tooltip title="Written later than the agency’s limit after the service. Both dates are kept."><Tag color="volcano" variant="outlined" icon={<ClockCircleOutlined />}>Late entry</Tag></Tooltip>}
-      {note.sensitive && <Tooltip title="Restricted: only people with access to sensitive records can open it."><Tag color="purple" variant="outlined" icon={<LockOutlined />}>Restricted</Tag></Tooltip>}
+      {note.status === 'pending_cosign' && !compact && <Tag color="gold" variant="outlined">Not final</Tag>}
+      {note.status === 'draft' && note.returned_at && <Tag color="orange" variant="outlined">Returned</Tag>}
+      {note.late_entry && <Tag color="volcano" variant="outlined" icon={<ClockCircleOutlined />}>Late entry</Tag>}
+      {note.sensitive && <Tag color="purple" variant="outlined" icon={<LockOutlined />}>Restricted</Tag>}
       {note.encounter_status && note.encounter_status !== 'completed' && <PickTag list="encounter_status" value={note.encounter_status} />}
     </span>
   );
@@ -35,7 +35,7 @@ export function AmendmentList({ amendments }: { amendments: Amendment[] | null |
   if (!amendments?.length) return null;
   return (
     <section className="cln-amendments" aria-label="Amendments">
-      <Typography.Title level={5} className="cln-doc-heading">Added after signing</Typography.Title>
+      <Typography.Title level={5} className="cln-doc-heading">Amendments and addenda</Typography.Title>
       {amendments.map((a) => (
         <div key={a.id} className="cln-amendment">
           <div className="cln-amendment-head">
@@ -65,7 +65,7 @@ export function SignatureBlock({ note }: { note: NoteRow }) {
       {note.status === 'pending_cosign' && (
         <div className="cln-signature cln-signature-waiting">
           <ClockCircleOutlined aria-hidden />
-          <div><div><strong>Waiting for co-signature{note.cosigner_name || note._labels?.cosigner_id ? ` by ${note.cosigner_name ?? note._labels?.cosigner_id}` : ''}</strong></div>{note.cosign_reason && <div className="cl-muted cl-small">{note.cosign_reason}</div>}</div>
+          <div><div><strong>Pending co-signature{note.cosigner_name || note._labels?.cosigner_id ? `: ${note.cosigner_name ?? note._labels?.cosigner_id}` : ''}</strong></div>{note.cosign_reason && <div className="cl-muted cl-small">{note.cosign_reason}</div>}</div>
         </div>
       )}
       {note.cosigned_at && (
@@ -97,25 +97,25 @@ export function NoteDocument({ note, template, goals, billing = true, signatures
           { label: 'Member', value: note._labels?.member_id },
           { label: 'Date of service', value: formatDate(note.service_date) },
           { label: 'Time', value: timeRange(note) },
-          { label: 'Type of note', value: label('note_type', note.type) },
-          { label: 'How', value: label('outreach_method', note.contact_method) },
+          { label: 'Note type', value: label('note_type', note.type) },
+          { label: 'Contact method', value: label('outreach_method', note.contact_method) },
           { label: 'Place of service', value: label('place_of_service', note.place_of_service) },
-          { label: 'Did the contact happen?', value: label('encounter_status', note.encounter_status ?? 'completed') },
-          { label: 'Who took part', value: note.participants },
+          { label: 'Encounter status', value: label('encounter_status', note.encounter_status ?? 'completed') },
+          { label: 'Participants', value: note.participants },
           { label: 'Episode', value: note._labels?.episode_id },
           { label: 'ECM core services', value: (note.core_services ?? []).map((v) => label('ecm_core_service', v)).join('; ') },
-          { label: 'Written by', value: note._labels?.author_id ?? personName(note.author_id) },
+          { label: 'Author', value: note._labels?.author_id ?? personName(note.author_id) },
           { label: 'Entered', value: formatDateTime(note.entered_at) },
         ]}
       />
       {note.late_entry && (
         <div className="cln-late">
-          <strong>Late entry.</strong> The service was on {formatDate(note.service_date)}; the note was entered on {formatDateTime(note.entered_at)}.{note.late_entry_reason ? ` Reason: ${note.late_entry_reason}` : ''}
+          <strong>Late entry</strong> · Date of service {formatDate(note.service_date)} · Entered {formatDateTime(note.entered_at)}{note.late_entry_reason ? ` · Reason: ${note.late_entry_reason}` : ''}
         </div>
       )}
       {note.shared_section && (
         <section>
-          <Typography.Title level={5} className="cln-doc-heading">What the group did</Typography.Title>
+          <Typography.Title level={5} className="cln-doc-heading">Shared group section</Typography.Title>
           <div className="cl-pre">{note.shared_section}</div>
         </section>
       )}
@@ -123,20 +123,20 @@ export function NoteDocument({ note, template, goals, billing = true, signatures
         ? <section><Typography.Title level={5} className="cln-doc-heading">{typeof template.title === 'string' ? template.title : template.title.en}</Typography.Title><FormRenderer def={template} answers={note.content ?? {}} readOnly idPrefix={idPrefix} /></section>
         : (
           <>
-            {note.narrative && <section><Typography.Title level={5} className="cln-doc-heading">What happened</Typography.Title><div className="cl-pre">{note.narrative}</div></section>}
+            {note.narrative && <section><Typography.Title level={5} className="cln-doc-heading">Narrative</Typography.Title><div className="cl-pre">{note.narrative}</div></section>}
           </>
         )}
-      {note.member_response && <section><Typography.Title level={5} className="cln-doc-heading">Member’s response</Typography.Title><div className="cl-pre">{note.member_response}</div></section>}
-      {note.plan && <section><Typography.Title level={5} className="cln-doc-heading">Plan and next steps</Typography.Title><div className="cl-pre">{note.plan}</div></section>}
+      {note.member_response && <section><Typography.Title level={5} className="cln-doc-heading">Member response</Typography.Title><div className="cl-pre">{note.member_response}</div></section>}
+      {note.plan && <section><Typography.Title level={5} className="cln-doc-heading">Plan</Typography.Title><div className="cl-pre">{note.plan}</div></section>}
       {links.length > 0 && (
         <section>
-          <Typography.Title level={5} className="cln-doc-heading">Care plan goals addressed</Typography.Title>
+          <Typography.Title level={5} className="cln-doc-heading">Care plan goals</Typography.Title>
           <ul className="cln-doc-goals">
             {links.map((link) => (
               <li key={link.goal_id}>
                 <div>{goalText(link.goal_id)}</div>
                 <div className="cl-muted cl-small">
-                  {[link.progress_pct !== null && link.progress_pct !== undefined ? `Progress ${link.progress_pct}%` : '', link.status ? label('goal_status', link.status) : '', link.intervention_ids?.length ? `${link.intervention_ids.length} action${link.intervention_ids.length === 1 ? '' : 's'} worked on` : ''].filter(Boolean).join(' · ')}
+                  {[link.progress_pct !== null && link.progress_pct !== undefined ? `Progress ${link.progress_pct}%` : '', link.status ? label('goal_status', link.status) : '', link.intervention_ids?.length ? `${link.intervention_ids.length} intervention${link.intervention_ids.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}
                 </div>
                 {link.progress_note && <div className="cl-pre">{link.progress_note}</div>}
               </li>
@@ -146,7 +146,7 @@ export function NoteDocument({ note, template, goals, billing = true, signatures
       )}
       {note.visit_id && (
         <section>
-          <Typography.Title level={5} className="cln-doc-heading">Video visit</Typography.Title>
+          <Typography.Title level={5} className="cln-doc-heading">Telehealth visit</Typography.Title>
           <Facts
             columns={4}
             items={[
@@ -175,7 +175,7 @@ export function NoteDocument({ note, template, goals, billing = true, signatures
           />
         </section>
       )}
-      {note.copied_fields?.from_number && <div className="cl-muted cl-small">Some parts were carried forward from note {note.copied_fields.from_number}{note.copied_fields.from_service_date ? ` (${formatDate(note.copied_fields.from_service_date)})` : ''} and reviewed by the author.</div>}
+      {note.copied_fields?.from_number && <div className="cl-muted cl-small">Copied from note {note.copied_fields.from_number}{note.copied_fields.from_service_date ? ` (${formatDate(note.copied_fields.from_service_date)})` : ''}</div>}
       {signatures && <SignatureBlock note={note} />}
       {signatures && <AmendmentList amendments={note.amendments} />}
     </div>

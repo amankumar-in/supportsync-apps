@@ -43,7 +43,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
   const run = async (key: string, work: () => Promise<void>) => { setBusy(key); try { await work(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
 
   if (q.isPending) return <Skeleton active paragraph={{ rows: 4 }} />;
-  if (q.error || !v) return <Alert type="error" showIcon title="The class plan did not load." description={errorText(q.error)} />;
+  if (q.error || !v) return <Alert type="error" showIcon title="Could not load the class plan" description={errorText(q.error)} />;
   const enrolled = v.roster.filter((r) => r.status === 'enrolled');
   const savePlan = () => run('plan', async () => { const values = await form.validateFields(); await done(await cal<ClassView>(`${base}/plan`, { method: 'PUT', json: values })); void message.success('Plan saved'); });
   const register = () => run('register', async () => {
@@ -55,7 +55,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
   const openPreview = () => run('preview', async () => { setPreview(await cal<Preview>(`${base}/reminders`)); });
   const send = () => run('send', async () => {
     const r = await cal<{ sent: number; not_sent: Array<{ name: string; reason: string | null }>; view: ClassView }>(`${base}/reminders`, { json: {} });
-    setPreview(null); await done(r.view); void message.success(`${r.sent} reminder${r.sent === 1 ? '' : 's'} queued${r.not_sent.length ? `; ${r.not_sent.length} not sent` : ''}`);
+    setPreview(null); await done(r.view); void message.success(`${r.sent} reminder${r.sent === 1 ? '' : 's'} queued${r.not_sent.length ? ` · ${r.not_sent.length} not sent` : ''}`);
   });
 
   return (
@@ -63,19 +63,19 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
       <section className="calc-block" aria-label="Plan for this session">
         <h3 className="calc-head">Plan for this session</h3>
         <Typography.Paragraph type="secondary" className="cal-note">
-          {formatDateTime(v.start_at)}{v.facilitator ? ` · facilitator ${v.facilitator}` : ''}{v.repeating ? '. Each session of the series has its own plan.' : ''}
+          {formatDateTime(v.start_at)}{v.facilitator ? ` · Facilitator ${v.facilitator}` : ''}{v.repeating ? ' · Plan applies to this session only' : ''}
         </Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false} disabled={!v.can_edit}>
-          <Form.Item name="topic" label="Topic" rules={[{ max: 200 }]}><Input maxLength={200} placeholder="What this session is about" /></Form.Item>
-          <Form.Item name="objectives" label="Objectives"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} placeholder="What each person should be able to do afterwards" /></Form.Item>
-          <Form.Item name="followups" label="Follow-ups from this session" extra="Written after the session: what to pick up next time, and anything owed to a member."><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
+          <Form.Item name="topic" label="Topic" rules={[{ max: 200 }]}><Input maxLength={200} /></Form.Item>
+          <Form.Item name="objectives" label="Objectives"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
+          <Form.Item name="followups" label="Follow-ups"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
         </Form>
         <Space wrap>
-          {v.can_edit && <Button type="primary" loading={busy === 'plan'} onClick={() => void savePlan()}>Save the plan</Button>}
+          {v.can_edit && <Button type="primary" loading={busy === 'plan'} onClick={() => void savePlan()}>Save plan</Button>}
           {v.plan.approved_at
-            ? <Typography.Text type="success"><CheckCircleFilled /> Approved by {v.plan.approved_by} on {formatDate(v.plan.approved_at)}</Typography.Text>
-            : v.plan.topic ? <Typography.Text type="secondary">Not approved yet{v.plan.written_by ? `. Written by ${v.plan.written_by}; a second person approves it.` : '.'}</Typography.Text> : null}
-          {v.can_approve && <Button loading={busy === 'approve'} onClick={() => void run('approve', async () => { await done(await cal<ClassView>(`${base}/approve`, { json: {} })); void message.success('Plan approved'); })}>Approve the plan</Button>}
+            ? <Typography.Text type="success"><CheckCircleFilled /> Approved · {v.plan.approved_by} · {formatDate(v.plan.approved_at)}</Typography.Text>
+            : v.plan.topic ? <Typography.Text type="secondary">Not approved{v.plan.written_by ? ` · Written by ${v.plan.written_by}` : ''}</Typography.Text> : null}
+          {v.can_approve && <Button loading={busy === 'approve'} onClick={() => void run('approve', async () => { await done(await cal<ClassView>(`${base}/approve`, { json: {} })); void message.success('Plan approved'); })}>Approve plan</Button>}
         </Space>
       </section>
 
@@ -86,7 +86,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
             {v.earlier.map((s) => (
               <li key={s.id}>
                 <span className="calc-earlier-when">{formatDate(s.start_at)}</span>
-                <span><strong>{s.topic ?? 'No topic recorded'}</strong>{s.held ? ` · held${s.attended ? `, ${s.attended} attended` : ''}` : ''}{s.followups ? <><br /><Typography.Text type="secondary">Follow-ups: {s.followups}</Typography.Text></> : null}</span>
+                <span><strong>{s.topic ?? 'No topic'}</strong>{s.held ? ` · Held${s.attended ? ` · ${s.attended} attended` : ''}` : ''}{s.followups ? <><br /><Typography.Text type="secondary">Follow-ups: {s.followups}</Typography.Text></> : null}</span>
               </li>
             ))}
           </ul>
@@ -95,23 +95,23 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
 
       <section className="calc-block" aria-label="Registration and invitations">
         <h3 className="calc-head">Registration and invitations <span className="calc-count">{enrolled.length} of {v.capacity}</span></h3>
-        <Typography.Paragraph type="secondary" className="cal-note">This class holds {v.capacity}{v.capacity_from === 'class' ? '' : ' (the agency’s setting, which is not confirmed against the contract)'}. A registration past that is refused and a review task is made.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="cal-note">Capacity {v.capacity}{v.capacity_from === 'class' ? '' : ' (agency setting, not confirmed against the contract)'}. Registrations over capacity are refused and create a review task.</Typography.Paragraph>
         {v.can_edit && (
           <Space.Compact className="ss-full ss-gap-bottom">
-            <RecordSelect object="member" value={adding} onChange={(id: never) => setAdding(id)} placeholder="Register a member" />
+            <RecordSelect object="member" value={adding} onChange={(id: never) => setAdding(id)} placeholder="Member" />
             <Button icon={<UserAddOutlined />} disabled={!adding} loading={busy === 'register'} onClick={() => void register()}>Register</Button>
           </Space.Compact>
         )}
-        {refusal && <Alert className="ss-gap-bottom" type="warning" showIcon closable onClose={() => setRefusal(null)} title={`Not registered: the class is full (${refusal.capacity})`} description={<>A review task was made for the facilitator to decide what to offer. {refusal.task && <Link to={`/o/task/${refusal.task}`}>Open the task</Link>}</>} />}
+        {refusal && <Alert className="ss-gap-bottom" type="warning" showIcon closable onClose={() => setRefusal(null)} title={`Class full (${refusal.capacity})`} description={<>A review task was created for the facilitator. {refusal.task && <Link to={`/o/task/${refusal.task}`}>Open task</Link>}</>} />}
         <Table
-          size="small" rowKey="member_id" pagination={false} dataSource={enrolled} locale={{ emptyText: 'Nobody is registered yet.' }} scroll={{ x: 'max-content' }}
+          size="small" rowKey="member_id" pagination={false} dataSource={enrolled} locale={{ emptyText: 'No registrations yet' }} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Member', render: (_, r) => <Link to={`/o/member/${r.member_id}`}>{r.name}</Link> },
-            { title: 'Authorized', render: (_, r) => (r.authorized === null ? <Typography.Text type="secondary">Not judged</Typography.Text> : r.authorized ? 'Yes' : <Typography.Text type="warning">No authorization for this day</Typography.Text>) },
-            { title: 'Invitation', render: (_, r) => (r.invite ? <Space size={4}><Tag color={INVITE[r.invite].color} variant="filled">{INVITE[r.invite].label}</Tag>{r.answered_how === 'staff' && <Typography.Text type="secondary">recorded by staff</Typography.Text>}</Space> : <Typography.Text type="secondary">Not invited</Typography.Text>) },
+            { title: 'Authorized', render: (_, r) => (r.authorized === null ? <Typography.Text type="secondary">Not checked</Typography.Text> : r.authorized ? 'Yes' : <Typography.Text type="warning">Not authorized for this day</Typography.Text>) },
+            { title: 'Invitation', render: (_, r) => (r.invite ? <Space size={4}><Tag color={INVITE[r.invite].color} variant="filled">{INVITE[r.invite].label}</Tag>{r.answered_how === 'staff' && <Typography.Text type="secondary">Recorded by staff</Typography.Text>}</Space> : <Typography.Text type="secondary">Not invited</Typography.Text>) },
             ...(v.can_edit ? [{ title: '', key: 'answer', render: (_: unknown, r: ClassView['roster'][number]) => (
-              <Dropdown trigger={['click']} menu={{ items: [{ key: 'accepted', label: 'They said they will come' }, { key: 'declined', label: 'They said they cannot come' }], onClick: ({ key }) => void run(`a-${r.member_id}`, async () => { await done(await cal<ClassView>(`${base}/answer`, { json: { member_id: r.member_id, answer: key } })); }) }}>
-                <Button size="small" loading={busy === `a-${r.member_id}`}>Record an answer</Button>
+              <Dropdown trigger={['click']} menu={{ items: [{ key: 'accepted', label: 'Accepted' }, { key: 'declined', label: 'Declined' }], onClick: ({ key }) => void run(`a-${r.member_id}`, async () => { await done(await cal<ClassView>(`${base}/answer`, { json: { member_id: r.member_id, answer: key } })); }) }}>
+                <Button size="small" loading={busy === `a-${r.member_id}`}>Record response</Button>
               </Dropdown>
             ) }] : []),
           ]}
@@ -120,19 +120,19 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
       </section>
 
       <Modal
-        open={Boolean(preview)} onCancel={() => setPreview(null)} width={860} title="Reminders: who gets what" destroyOnHidden
+        open={Boolean(preview)} onCancel={() => setPreview(null)} width={860} title="Reminder preview" destroyOnHidden
         footer={[<Button key="c" onClick={() => setPreview(null)}>Close</Button>, <Button key="s" type="primary" icon={<SendOutlined />} loading={busy === 'send'} disabled={!preview?.will_send} onClick={() => void send()}>Send {preview?.will_send ?? 0} reminder{preview?.will_send === 1 ? '' : 's'}</Button>]}
       >
         {preview && (
           <>
-            <Typography.Paragraph>{preview.title}, {preview.when}. Each message goes to one person and names nobody else. Nothing has been sent yet.</Typography.Paragraph>
-            {preview.will_not > 0 && <Alert className="ss-gap-bottom" type="warning" showIcon title={`${preview.will_not} ${preview.will_not === 1 ? 'person' : 'people'} will not get a message`} description="The reason is beside each name. Tell them another way." />}
+            <Typography.Paragraph>{preview.title} · {preview.when}</Typography.Paragraph>
+            {preview.will_not > 0 && <Alert className="ss-gap-bottom" type="warning" showIcon title={`${preview.will_not} ${preview.will_not === 1 ? 'person' : 'people'} will not get a message`} description="Contact them another way." />}
             <Table
               size="small" rowKey="member_id" pagination={false} dataSource={preview.recipients} scroll={{ x: 'max-content' }}
               expandable={{ rowExpandable: (r) => Boolean(r.text), expandedRowRender: (r) => <div className="calc-wording">{r.subject && <Typography.Paragraph strong>{r.subject}</Typography.Paragraph>}<pre>{r.text}</pre></div> }}
               columns={[
                 { title: 'To', dataIndex: 'name' },
-                { title: 'How', render: (_, r) => (r.channel === 'sms' ? `Text to ${r.to}` : r.channel === 'email' ? `Email to ${r.to}` : <Typography.Text type="warning">Not sent</Typography.Text>) },
+                { title: 'Channel', render: (_, r) => (r.channel === 'sms' ? `Text to ${r.to}` : r.channel === 'email' ? `Email to ${r.to}` : <Typography.Text type="warning">Not sent</Typography.Text>) },
                 { title: 'Language', render: (_, r) => (r.channel ? (r.language === 'es' ? 'Spanish' : 'English') : '') },
                 { title: 'Note', render: (_, r) => r.reason ?? (r.invite ? `Already ${INVITE[r.invite].label.toLowerCase()}` : '') },
               ]}

@@ -3,7 +3,7 @@ import type { App } from 'antd';
 /** Resolves true when the person confirms saving an appointment at a time that has passed. */
 export function confirmPast(modal: ReturnType<typeof App.useApp>['modal'], when: string): Promise<boolean> {
   return new Promise((resolve) => {
-    modal.confirm({ title: 'This appointment is in the past', content: `${when} has already passed. Save it as a past appointment (late entry)?`, okText: 'Save as past appointment', cancelText: 'Change the time', onOk: () => resolve(true), onCancel: () => resolve(false) });
+    modal.confirm({ title: 'Appointment is in the past', content: `${when} has passed. Save it as a late entry?`, okText: 'Save as late entry', cancelText: 'Change time', onOk: () => resolve(true), onCancel: () => resolve(false) });
   });
 }
 

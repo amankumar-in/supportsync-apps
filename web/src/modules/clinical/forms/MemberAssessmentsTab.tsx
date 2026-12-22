@@ -38,7 +38,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
     <div className="cl-member-forms">
       {planIsAssessment && source.data?.episodeId && (
         <div className="cl-plan-assessment">
-          <Alert type="info" showIcon title={`${source.data.planName}’s own form is this member’s comprehensive assessment`} description={source.data.done ? `Completed as ${source.data.done.number}. Extra questions your agency asks can be added below as their own form.` : 'Its questions are asked once, on the plan’s form: complete it, have a second person review it, then finalize it with the signed copy. Extra questions your agency asks can be added below as their own form.'} />
+          <Alert type="info" showIcon title={`${source.data.planName} comprehensive assessment`} description={source.data.done ? `Completed: ${source.data.done.number}` : undefined} />
           <PlanFormsCard subject={{ episodeId: source.data.episodeId }} kinds={['assessment']} title="Comprehensive assessment" />
         </div>
       )}
@@ -56,14 +56,14 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
       <Space wrap className="cl-toolbar">
         <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([value, label]) => ({ value, label }))]} />
         <span className="ss-toolbar-spacer" />
-        {can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart(true)}>Start a form</Button>}
+        {can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart(true)}>Start form</Button>}
       </Space>
       <Table
-        size="small" rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }} locale={{ emptyText: 'No forms yet.' }}
+        size="small" rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }} locale={{ emptyText: 'No forms' }}
         onRow={(r) => ({ onDoubleClick: () => navigate(`/forms/responses/${r.id}`) })}
         columns={[
           { title: 'Form', key: 'f', render: (_, r: ResponseRow) => <a onClick={() => navigate(`/forms/responses/${r.id}`)}>{r.form_name}</a> },
-          { title: 'Given', key: 'd', render: (_, r: ResponseRow) => formatDate(r.administered_on) },
+          { title: 'Date administered', key: 'd', render: (_, r: ResponseRow) => formatDate(r.administered_on) },
           { title: 'Result', key: 's', render: (_, r: ResponseRow) => (r.total_score !== null && r.total_score !== undefined ? <span><strong className="ss-num">{r.total_score}</strong> {r.score_band}</span> : r.outcome ?? '') },
           { title: 'Alerts', key: 'a', render: (_, r: ResponseRow) => (r.alerts?.length ? <Space size={4} wrap>{r.alerts.slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}</Space> : null) },
           { title: 'Status', key: 'st', render: (_, r: ResponseRow) => <Space size={4}><Tag>{({ draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' } as Record<string, string>)[r.status] ?? r.status}</Tag>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Tag color="orange">Member-reported</Tag>}</Space> },

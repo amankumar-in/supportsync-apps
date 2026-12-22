@@ -18,7 +18,7 @@ interface Board { date: string; time_zone: string; locations: BoardLocation[]; u
 
 const initials = (name: string) => name.split(/[\s,]+/).filter(Boolean).map((p) => p[0]!.toUpperCase()).slice(0, 3).join('');
 /** How long a member has been where they are: waiting, if they have not been seen yet. */
-const sinceText = (minutes: number, waiting: boolean) => (minutes < 1 ? 'just now' : `${waiting ? 'waiting ' : ''}${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}`);
+const sinceText = (minutes: number, waiting: boolean) => (minutes < 1 ? 'Just now' : `${waiting ? 'Waiting ' : ''}${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}`);
 const KIND: Record<string, string> = { waiting_area: 'Waiting area', location: 'Place' };
 
 export function RoomBoardPage() {
@@ -40,11 +40,11 @@ export function RoomBoardPage() {
   const clear = (member: BoardMember) => {
     let reason = '';
     modal.confirm({
-      title: `Take ${quiet ? initials(member.name) : member.name} off the board?`, okText: 'Take off the board',
+      title: `Remove ${quiet ? initials(member.name) : member.name} from the board?`, okText: 'Remove from board',
       content: (
         <div>
-          <Typography.Paragraph type="secondary">Use this when the member has left or was placed by mistake. The appointment itself does not change, and this is kept in its history.</Typography.Paragraph>
-          <Input maxLength={150} placeholder="Why (optional)" aria-label="Why" onChange={(e) => { reason = e.target.value; }} />
+          <Typography.Paragraph type="secondary">The appointment doesn’t change. The removal is kept in its history.</Typography.Paragraph>
+          <Input maxLength={150} placeholder="Reason" aria-label="Reason" onChange={(e) => { reason = e.target.value; }} />
         </div>
       ),
       onOk: async () => { try { await cal(`/api/calendar/board/${member.event_id}/clear`, { json: { reason: reason || null } }); await refresh(); } catch (e) { void message.error(errorText(e)); } },
@@ -72,10 +72,10 @@ export function RoomBoardPage() {
               menu={{ items: [
                 ...others.map((l) => ({ key: l.id, label: `${here ? 'Move to' : 'Place in'} ${l.name}`, onClick: () => void place(member, l) })),
                 ...(others.length ? [{ type: 'divider' as const }] : []),
-                { key: 'clear', label: 'Take off the board', danger: true, onClick: () => clear(member) },
+                { key: 'clear', label: 'Remove from board', danger: true, onClick: () => clear(member) },
               ] }}
             >
-              <Button type="text" size="small" icon={<MoreOutlined />} aria-label={`Move or take off ${quiet ? initials(member.name) : member.name}`} />
+              <Button type="text" size="small" icon={<MoreOutlined />} aria-label={`Move or remove ${quiet ? initials(member.name) : member.name}`} />
             </Dropdown>
           )}
         </div>
@@ -92,28 +92,26 @@ export function RoomBoardPage() {
   const here = (data?.locations ?? []).reduce((n, l) => n + l.members.length, 0) + (data?.unplaced.length ?? 0);
   return (
     <CalPage
-      title="Room board" subtitle={data ? `${longDate(data.date)} · ${here === 1 ? '1 member is here' : `${here} members are here`}` : undefined} wide
+      title="Room board" subtitle={data ? `${longDate(data.date)} · ${here} ${here === 1 ? 'member' : 'members'} here` : undefined} wide
       extra={<>
         {(boot?.sites.length ?? 0) > 1 && <Select allowClear className="calb-site" placeholder="Every site" aria-label="Site" value={site} onChange={setSite} options={(boot?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} />}
         <label className="calb-quiet"><Switch size="small" checked={quiet} onChange={setQuiet} aria-label="Show initials only" /> Initials only</label>
         <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => void refetch()} />
-        {data?.can_set_up && <Link to="/o/schedule_resource"><Button icon={<SettingOutlined />}>Rooms and places</Button></Link>}
+        {data?.can_set_up && <Link to="/o/schedule_resource"><Button icon={<SettingOutlined />}>Manage rooms</Button></Link>}
       </>}
     >
-      {error ? <Alert type="error" showIcon title="The room board did not load." description={errorText(error)} action={<Button onClick={() => void refetch()}>Try again</Button>} />
+      {error ? <Alert type="error" showIcon title="Could not load the room board" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} />
         : isPending ? <Skeleton active paragraph={{ rows: 6 }} />
         : data.locations.length === 0 ? (
           <Alert
-            type="info" showIcon title="No rooms or places are on the board yet"
-            description="The board has one box for each room, waiting area or other place the agency lists. An administrator adds them under Rooms and resources and can leave any of them off the board."
+            type="info" showIcon title="No rooms or places"
             action={data.can_set_up ? <Link to="/o/schedule_resource"><Button type="primary">Add rooms and places</Button></Link> : undefined}
           />
         ) : (
           <div className="calb-layout">
             {data.unplaced.length > 0 && (
-              <section className="calb-unplaced" aria-label="Arrived, not placed yet">
-                <h2 className="calb-box-name">Arrived, not placed yet <span className="calb-count">{data.unplaced.length}</span></h2>
-                <Typography.Paragraph type="secondary" className="calb-hint">{data.can_move ? 'Drag a member to a box, or use the menu on their line.' : 'These members have checked in and have no room yet.'}</Typography.Paragraph>
+              <section className="calb-unplaced" aria-label="Arrived, not placed">
+                <h2 className="calb-box-name">Arrived · Not placed <span className="calb-count">{data.unplaced.length}</span></h2>
                 <ul className="calb-list">{data.unplaced.map((m) => line(m, null))}</ul>
               </section>
             )}
@@ -129,8 +127,8 @@ export function RoomBoardPage() {
                       <h2 className="calb-box-name">{l.name} <span className={`calb-count${full ? ' is-full' : ''}`}>{l.members.length}{l.capacity ? ` of ${l.capacity}` : ''}</span></h2>
                       <span className="calb-box-sub">{KIND[l.type] && <Tag variant="filled">{KIND[l.type]}</Tag>}{l.site && <Typography.Text type="secondary">{l.site}</Typography.Text>}</span>
                     </header>
-                    {full && <Typography.Text type="warning" className="calb-hint">More people than this room holds.</Typography.Text>}
-                    {l.members.length ? <ul className="calb-list">{l.members.map((m) => line(m, l))}</ul> : <Typography.Text type="secondary" className="calb-empty">Nobody here</Typography.Text>}
+                    {full && <Typography.Text type="warning" className="calb-hint">Over capacity</Typography.Text>}
+                    {l.members.length ? <ul className="calb-list">{l.members.map((m) => line(m, l))}</ul> : <Typography.Text type="secondary" className="calb-empty">No one here</Typography.Text>}
                   </section>
                 );
               })}

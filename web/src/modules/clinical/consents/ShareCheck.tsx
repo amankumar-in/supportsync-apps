@@ -17,7 +17,7 @@ export function ShareDecisions({ check, compact }: { check: ShareCheck; compact?
       {!compact && (
         <div className={`clc-verdict ${check.allowed ? 'clc-verdict-yes' : 'clc-verdict-no'}`}>
           {check.allowed ? <CheckCircleFilled aria-hidden /> : <CloseCircleFilled aria-hidden />}
-          <span>{check.allowed ? 'Yes, this can be shared' : check.decisions.some((d) => d.allowed) ? 'Only part of this can be shared' : 'No, this cannot be shared'}</span>
+          <span>{check.allowed ? 'Disclosure allowed' : check.decisions.some((d) => d.allowed) ? 'Partially allowed' : 'Disclosure not allowed'}</span>
         </div>
       )}
       <ul className="clc-decision-list">
@@ -54,37 +54,36 @@ export function ShareCheckTool({ memberId, onLog }: { memberId: string; onLog?: 
   const clear = () => { setResult(null); setError(null); };
 
   const run = async () => {
-    if (!categories.length) { setError('Choose at least one kind of information.'); return; }
+    if (!categories.length) { setError('Information category is required.'); return; }
     setBusy(true); setError(null);
     try {
       setResult(await checkSharing({ memberId, categories, recipientName: recipientName.trim() || null, recipientOrganizationId: organizationId, purpose, on, outOfState }));
-      setAsked(`${recipientName.trim() || (organizationId ? 'the chosen organization' : 'any recipient')} on ${formatDate(on)}`);
+      setAsked(`${recipientName.trim() || (organizationId ? 'selected organization' : 'any recipient')} on ${formatDate(on)}`);
     } catch (e) { setResult(null); setError(errorText(e)); }
     finally { setBusy(false); }
   };
 
   return (
-    <Card className="cl-card" title={<span><SafetyCertificateOutlined /> Can we share this?</span>}>
-      <Typography.Paragraph type="secondary">Check before you send anything about this member outside the agency. The answer uses the consents on file and the date of sharing. Checking changes nothing.</Typography.Paragraph>
+    <Card className="cl-card" title={<span><SafetyCertificateOutlined /> Disclosure check</span>}>
       <Form layout="vertical" onFinish={() => void run()} className="clc-check-form">
         <div className="clc-form-grid">
-          <Form.Item label="Who would receive it" htmlFor="clc-check-recipient">
-            <Input id="clc-check-recipient" placeholder="Person or organization name" maxLength={250} value={recipientName} onChange={(e) => { setRecipientName(e.target.value); clear(); }} />
+          <Form.Item label="Recipient" htmlFor="clc-check-recipient">
+            <Input id="clc-check-recipient" maxLength={250} value={recipientName} onChange={(e) => { setRecipientName(e.target.value); clear(); }} />
           </Form.Item>
-          <Form.Item label="Organization on file (optional)" htmlFor="clc-check-org">
+          <Form.Item label="Organization" htmlFor="clc-check-org">
             <LookupInput id="clc-check-org" object="organization" value={organizationId ?? undefined} onChange={(v) => { setOrganizationId(v); clear(); }} />
           </Form.Item>
           <Form.Item label="Purpose" htmlFor="clc-check-purpose">
             <PicklistInput id="clc-check-purpose" picklist="disclosure_purpose" value={purpose} onChange={(v) => { setPurpose((v as string) ?? 'care_coordination'); clear(); }} />
           </Form.Item>
-          <Form.Item label="Date of sharing" htmlFor="clc-check-on">
+          <Form.Item label="Disclosure date" htmlFor="clc-check-on">
             <DateInput id="clc-check-on" value={on} onChange={(v) => { setOn(v ?? today); clear(); }} />
           </Form.Item>
         </div>
-        <Form.Item label="Kinds of information" required>
+        <Form.Item label="Information categories" required>
           <Checkbox.Group className="clc-category-grid" value={categories} onChange={(v) => { setCategories(v as string[]); clear(); }} options={options.map((o) => ({ value: o.value, label: o.label }))} />
         </Form.Item>
-        <Form.Item label="Where is the recipient?">
+        <Form.Item label="Recipient location">
           <Radio.Group value={outOfState} onChange={(e) => { setOutOfState(e.target.value); clear(); }} options={[{ value: false, label: 'In California' }, { value: true, label: 'Outside California' }]} />
         </Form.Item>
         <Button type="primary" htmlType="submit" loading={busy} icon={<SafetyCertificateOutlined />}>Check</Button>
@@ -92,11 +91,11 @@ export function ShareCheckTool({ memberId, onLog }: { memberId: string; onLog?: 
       {error && <Alert className="ss-gap-top" type="error" showIcon title={error} />}
       {result && (
         <div className="ss-gap-top">
-          <Typography.Text type="secondary">Sharing with {asked}:</Typography.Text>
+          <Typography.Text type="secondary">Recipient: {asked}</Typography.Text>
           <ShareDecisions check={result} />
           {onLog && can('disclosure.create') && result.decisions.some((d) => d.allowed) && (
             <Button className="ss-gap-top" onClick={() => onLog({ recipientName: recipientName.trim(), recipientOrganizationId: organizationId, categories: result.decisions.filter((d) => d.allowed).map((d) => d.category), purpose, outOfState })}>
-              Log a disclosure of what can be shared
+              Log disclosure
             </Button>
           )}
         </div>

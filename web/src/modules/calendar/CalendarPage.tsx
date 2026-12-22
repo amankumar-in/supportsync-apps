@@ -48,7 +48,7 @@ export function CalendarPage() {
 function CalendarScreen() {
   const { data: boot, isPending, isError, error, refetch } = useBootstrap();
   if (isPending) return <div className="cal-page cal-page-loading"><Skeleton active paragraph={{ rows: 12 }} /></div>;
-  if (isError || !boot) return <div className="ss-page"><Result status="warning" title="The calendar did not load" subTitle={errorText(error)} extra={<Button type="primary" onClick={() => void refetch()}>Try again</Button>} /></div>;
+  if (isError || !boot) return <div className="ss-page"><Result status="warning" title="Could not load the calendar" subTitle={errorText(error)} extra={<Button type="primary" onClick={() => void refetch()}>Retry</Button>} /></div>;
   return <Calendar />;
 }
 
@@ -227,7 +227,7 @@ function Calendar() {
   const [goError, setGoError] = useState<string | null>(null);
   const goToTyped = () => {
     const day = parseTypedDate(goText, tz);
-    if (!day) { setGoError('That date could not be read. Try 3/14/2027 or Mar 14.'); return; }
+    if (!day) { setGoError('Enter a valid date, for example 3/14/2027.'); return; }
     setGoOpen(false); setGoText(''); setGoError(null); go(view, day);
   };
 
@@ -266,7 +266,7 @@ function Calendar() {
           const wanted = { F: 'confirm', I: 'check_in', B: 'start', D: 'complete', N: 'no_show' }[k]!;
           const { primary, more } = entryActions(focused);
           const step = [primary, ...more].find((a) => a?.key === wanted);
-          if (step) { e.preventDefault(); step.onClick(); } else void message.info('That step is not available for this entry right now.');
+          if (step) { e.preventDefault(); step.onClick(); } else void message.info('That action isn’t available for this entry.');
           break;
         }
         case 'Delete': case 'Backspace': if (focused && focused.can_edit) { e.preventDefault(); void actions.deleteEvent(focused); } break;
@@ -316,9 +316,9 @@ function Calendar() {
 
   const grid = (() => {
     if (searchTerm.length >= 2) return <SearchResults results={searchResults.data?.events ?? []} total={searchResults.data?.total ?? 0} loading={searchResults.isFetching} error={searchResults.error} look={look} term={searchTerm} onOpen={(e) => { go('day', e.all_day ? e.start_date ?? dayOf(e.start_at, tz) : dayOf(e.start_at, tz)); openEvent(e); }} />;
-    if (mode === 'days' && visibleIds.length === 0) return <Empty className="cal-empty" description="No calendars are switched on. Switch one on in the side panel." />;
-    if (mode === 'staff' && columns.length === 0) return <Empty className="cal-empty" description="Choose the staff to show side by side."><Button type="primary" onClick={() => setColumnsOpen(true)}>Choose staff</Button></Empty>;
-    if (mode === 'rooms' && columns.length === 0) return <Empty className="cal-empty" description="No rooms or resources are set up yet."><Button onClick={() => navigate('/o/schedule_resource')}>Set up rooms</Button></Empty>;
+    if (mode === 'days' && visibleIds.length === 0) return <Empty className="cal-empty" description="No calendars selected" />;
+    if (mode === 'staff' && columns.length === 0) return <Empty className="cal-empty" description="No staff selected"><Button type="primary" onClick={() => setColumnsOpen(true)}>Select staff</Button></Empty>;
+    if (mode === 'rooms' && columns.length === 0) return <Empty className="cal-empty" description="No rooms"><Button onClick={() => navigate('/o/schedule_resource')}>Manage rooms</Button></Empty>;
     if (range.kind === 'month') return <MonthView days={range.days} month={view === 'month' ? date.slice(0, 7) : null} events={shownEvents} holidays={holidays} tasks={tasks} look={look} showWeekNumbers={settings.show_week_numbers} quickDay={quick?.anchor?.allDay ? quick.anchor.day : null} quickContent={quickBox} onQuickClose={closeQuick} onCreateDay={createDay} onOpen={openEvent} onHolidayOpen={setHoliday} onDayClick={(d) => go('day', d)} onMove={(e, change) => onMove(e, change, false)} />;
     if (range.kind === 'year') return <YearView year={Number(date.slice(0, 4))} weekStart={settings.week_start} events={shownEvents} holidays={holidays} look={look} onOpen={openEvent} onDayClick={(d) => go('day', d)} onCreateDay={createDay} />;
     if (range.kind === 'schedule') return <ScheduleView start={date} params={{ ...baseParams, include: baseParams.include?.filter((i) => i !== 'working_hours') }} look={look} showTasks={showTasks} hideDeclined={settings.show_declined === false} filter={filterEvents} onOpen={openEvent} onDayClick={(d) => go('day', d)} onCreateDay={createDay} />;
@@ -331,9 +331,8 @@ function Calendar() {
         onCreate={onCreate} onOpen={openEvent} onMove={onMove} onDayClick={(d) => go('day', d)} onHolidayOpen={setHoliday} onFocusEvent={setFocused}
         emptyHint={dayIsEmpty ? (
           <div className="cal-empty-hint" role="note">
-            <Typography.Text type="secondary">Nothing scheduled{mode === 'days' ? ` on ${shortDate(date)}` : ''}. Click a time to add an appointment</Typography.Text>
-            {hours.data?.working_hours?.[boot!.me.id] === null && <Typography.Text type="secondary">, or <a onClick={() => navigate('/calendar/availability')}>set your working hours</a></Typography.Text>}
-            <Typography.Text type="secondary">.</Typography.Text>
+            <Typography.Text type="secondary">No entries{mode === 'days' ? ` on ${shortDate(date)}` : ''}</Typography.Text>
+            {hours.data?.working_hours?.[boot!.me.id] === null && <Typography.Text type="secondary"> · <a onClick={() => navigate('/calendar/availability')}>Set working hours</a></Typography.Text>}
           </div>
         ) : null}
       />
@@ -382,7 +381,7 @@ function Calendar() {
           open={goOpen} onOpenChange={(o) => { setGoOpen(o); setGoError(null); }} trigger="click" placement="bottomLeft"
           content={(
             <div className="cal-goto">
-              <Input autoFocus aria-label="Go to date" placeholder="Type a date, for example 3/14/2027 or Mar 14" value={goText} onChange={(e) => { setGoText(e.target.value); setGoError(null); }} onPressEnter={goToTyped} status={goError ? 'error' : undefined} />
+              <Input autoFocus aria-label="Go to date" placeholder="Date (3/14/2027 or Mar 14)" value={goText} onChange={(e) => { setGoText(e.target.value); setGoError(null); }} onPressEnter={goToTyped} status={goError ? 'error' : undefined} />
               {goError && <Typography.Text type="danger" className="cal-note">{goError}</Typography.Text>}
               <AntCalendar fullscreen={false} value={dayjs(date)} onSelect={(d, info) => { if (info.source !== 'date') return; setGoOpen(false); go(view, d.format('YYYY-MM-DD')); }} className="cal-goto-cal" />
             </div>
@@ -394,13 +393,13 @@ function Calendar() {
         {(events.isFetching || hours.isFetching) && events.data && <span className="cal-syncing" aria-live="polite">Updating…</span>}
         {searchOpen ? (
           <Input.Search
-            autoFocus allowClear className="cal-search" placeholder="Search entries, members, staff, places" aria-label="Search the calendar" value={searchText}
+            autoFocus allowClear className="cal-search" placeholder="Search calendar" aria-label="Search calendar" value={searchText}
             onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }} onBlur={() => { if (!searchText && !searchTerm) setSearchOpen(false); }}
           />
         ) : <Tooltip title="Search (/)"><Button type="text" icon={<SearchOutlined />} aria-label="Search" onClick={() => setSearchOpen(true)} /></Tooltip>}
         {searchTerm && <Button onClick={closeSearch}>Close search</Button>}
         {!phone && (
-          <Popover trigger="click" placement="bottomRight" content={<Legend />} title="What the colors and icons mean">
+          <Popover trigger="click" placement="bottomRight" content={<Legend />} title="Legend">
             <Tooltip title="Legend"><Button type="text" icon={<BgColorsOutlined />} aria-label="Legend" /></Tooltip>
           </Popover>
         )}
@@ -428,7 +427,7 @@ function Calendar() {
             { key: 'density', icon: <AppstoreOutlined />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },
             { key: 'weekends', label: settings.show_weekends ? 'Hide weekends' : 'Show weekends' },
             { key: 'weeknums', label: settings.show_week_numbers ? 'Hide week numbers' : 'Show week numbers' },
-            { key: 'sidebyside', label: settings.side_by_side_day === false ? 'Day view: calendars side by side' : 'Day view: calendars in one column' },
+            { key: 'sidebyside', label: settings.side_by_side_day === false ? 'Show calendars side by side' : 'Show calendars in one column' },
             { type: 'divider' as const },
             { key: 'shortcuts', icon: <QuestionCircleOutlined />, label: 'Keyboard shortcuts' },
           ], onClick: ({ key }) => {
@@ -448,13 +447,13 @@ function Calendar() {
         </Dropdown>
       </header>
 
-      {!online && <Alert type="warning" showIcon icon={<DisconnectOutlined />} className="cal-banner-alert" title="You are offline. The calendar shows what was loaded last; changes cannot be saved until the connection is back." />}
-      {events.isError && <Alert type="error" showIcon className="cal-banner-alert" title="The calendar could not be updated." description={errorText(events.error)} action={<Button size="small" onClick={() => void events.refetch()}>Try again</Button>} />}
+      {!online && <Alert type="warning" showIcon icon={<DisconnectOutlined />} className="cal-banner-alert" title="You are offline. Changes can’t be saved until you reconnect." />}
+      {events.isError && <Alert type="error" showIcon className="cal-banner-alert" title="Could not update the calendar" description={errorText(events.error)} action={<Button size="small" onClick={() => void events.refetch()}>Retry</Button>} />}
       {settings.time_zone === null && !filters.tz_prompt_dismissed && boot!.time_zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
         <Alert
           type="info" showIcon closable className="cal-banner-alert" onClose={() => void saveFilters({ tz_prompt_dismissed: Intl.DateTimeFormat().resolvedOptions().timeZone })}
-          title={phone ? `Times in ${zoneLongName(tz)}` : `Your device is set to ${zoneLongName(Intl.DateTimeFormat().resolvedOptions().timeZone)}, but the calendar shows ${zoneLongName(tz)}.`}
-          action={<Button size="small" type="link" onClick={() => void saveSettings({ time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>{phone ? 'Use mine' : 'Use my device’s time zone'}</Button>}
+          title={phone ? `Times in ${zoneLongName(tz)}` : `Device time zone: ${zoneLongName(Intl.DateTimeFormat().resolvedOptions().timeZone)} · Calendar time zone: ${zoneLongName(tz)}`}
+          action={<Button size="small" type="link" onClick={() => void saveSettings({ time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>{phone ? 'Use device' : 'Use device time zone'}</Button>}
         />
       )}
 
@@ -481,7 +480,7 @@ function Calendar() {
       )}
 
       <Modal open={Boolean(holiday)} onCancel={() => setHoliday(null)} title={holiday?.title} footer={can('agency_holiday.edit') ? <Button onClick={() => navigate(`/o/agency_holiday/${holiday?.holiday_id}`)}>Open holiday</Button> : null} width={380} destroyOnHidden>
-        {holiday && <Typography.Paragraph>{holiday.start_date === holiday.end_date ? longDate(holiday.start_date) : `${shortDate(holiday.start_date)} – ${shortDate(holiday.end_date, true)}`}. {holiday.closed ? 'The agency is closed: these dates are skipped by repeating appointments that skip holidays, and online booking is not offered.' : 'The agency is open.'}</Typography.Paragraph>}
+        {holiday && <Typography.Paragraph>{holiday.start_date === holiday.end_date ? longDate(holiday.start_date) : `${shortDate(holiday.start_date)} – ${shortDate(holiday.end_date, true)}`} · {holiday.closed ? 'Agency closed · Online booking is off' : 'Agency open'}</Typography.Paragraph>}
       </Modal>
       {reschedule.dialog}
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} enabled={settings.keyboard_shortcuts} onToggle={(on) => void saveSettings({ keyboard_shortcuts: on })} />
@@ -493,13 +492,13 @@ function Calendar() {
 
 // ----- Search results -----
 function SearchResults({ results, total, loading, error, look, term, onOpen }: { results: CalEvent[]; total: number; loading: boolean; error: unknown; look: LookContext; term: string; onOpen: (event: CalEvent) => void }) {
-  if (error) return <Alert type="error" showIcon className="cal-search-results" title="Search did not work." description={errorText(error)} />;
+  if (error) return <Alert type="error" showIcon className="cal-search-results" title="Could not search" description={errorText(error)} />;
   if (loading && !results.length) return <div className="cal-search-results"><Skeleton active /></div>;
-  if (!results.length) return <Empty className="cal-empty" description={`Nothing matches "${term}". Search looks at titles, descriptions, places, staff, appointment types and members you may see.`} />;
+  if (!results.length) return <Empty className="cal-empty" description={`No entries match “${term}”`} />;
   const dayFor = (e: CalEvent) => (e.all_day ? e.start_date ?? dayOf(e.start_at, look.tz) : dayOf(e.start_at, look.tz));
   return (
     <div className="cal-search-results" role="list" aria-label={`Search results for ${term}`}>
-      <Typography.Text type="secondary" className="cal-search-count">{total === results.length ? `${total} ${total === 1 ? 'entry' : 'entries'}` : `Showing ${results.length} of ${total}`}. Upcoming first, then past.</Typography.Text>
+      <Typography.Text type="secondary" className="cal-search-count">{total === results.length ? `${total} ${total === 1 ? 'entry' : 'entries'}` : `Showing ${results.length} of ${total}`} · Upcoming first</Typography.Text>
       {results.map((e, i) => {
         const day = dayFor(e);
         const head = i === 0 || dayFor(results[i - 1]!) !== day ? <div className="cal-search-day" key={`d-${day}`}>{longDate(day)}</div> : null;
@@ -533,15 +532,15 @@ function Legend() {
       )}
       <Typography.Text strong>Statuses</Typography.Text>
       <ul className="cal-legend-list">{(picklist('appointment_status')?.options ?? []).filter((o) => o.active !== false).map((o) => <li key={o.value}><Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag></li>)}</ul>
-      <Typography.Text strong>How entries are drawn</Typography.Text>
+      <Typography.Text strong>Entry styles</Typography.Text>
       <ul className="cal-legend-list cal-legend-samples">
         <li><span className={cx('cal-legend-sample', cv.token('primary'))} /> Confirmed or accepted</li>
-        <li><span className={cx('cal-legend-sample is-unanswered', cv.token('primary'))} /> Invitation you have not answered</li>
-        <li><span className={cx('cal-legend-sample is-maybe', cv.token('primary'))} /> You said maybe</li>
-        <li><span className={cx('cal-legend-sample is-declined', cv.token('primary'))} /> You declined</li>
-        <li><span className={cx('cal-legend-sample is-pending', cv.token('primary'))} /> Waiting for approval</li>
+        <li><span className={cx('cal-legend-sample is-unanswered', cv.token('primary'))} /> Invitation not answered</li>
+        <li><span className={cx('cal-legend-sample is-maybe', cv.token('primary'))} /> Maybe</li>
+        <li><span className={cx('cal-legend-sample is-declined', cv.token('primary'))} /> Declined</li>
+        <li><span className={cx('cal-legend-sample is-pending', cv.token('primary'))} /> Pending approval</li>
         <li><span className={cx('cal-legend-sample is-cancelled', cv.token('primary'))} /> Cancelled or rescheduled</li>
-        <li><span className={cx('cal-legend-sample is-busy', cv.token('neutral'))} /> Busy (no details shared with you)</li>
+        <li><span className={cx('cal-legend-sample is-busy', cv.token('neutral'))} /> Busy (details hidden)</li>
       </ul>
     </div>
   );
@@ -550,17 +549,16 @@ function Legend() {
 // ----- Keyboard shortcuts -----
 const SHORTCUTS: Array<[string, string]> = [
   ['C', 'Create an entry'], ['E', 'Open the selected entry'], ['Delete', 'Delete the selected entry'], ['Right-click', 'Actions for an entry'],
-  ['Shift+F', 'Mark the selected appointment confirmed'], ['Shift+I', 'Check in'], ['Shift+B', 'Begin the session'], ['Shift+D', 'Complete (done)'], ['Shift+N', 'No-show'], ['Z', 'Undo the last change'],
-  ['T', 'Go to today'], ['J or N', 'Next period'], ['K or P', 'Previous period'], ['G', 'Go to a date'], ['/', 'Search'], ['S', 'Settings'], ['R', 'Refresh'],
+  ['Shift+F', 'Confirm appointment'], ['Shift+I', 'Check in'], ['Shift+B', 'Start'], ['Shift+D', 'Complete'], ['Shift+N', 'No-show'], ['Z', 'Undo'],
+  ['T', 'Go to today'], ['J or N', 'Next period'], ['K or P', 'Previous period'], ['G', 'Go to date'], ['/', 'Search'], ['S', 'Settings'], ['R', 'Refresh'],
   ['1 or D', 'Day view'], ['2 or W', 'Week view'], ['3 or M', 'Month view'], ['4 or X', 'Custom view'], ['5 or A', 'Schedule view'], ['6 or Y', 'Year view'],
-  ['?', 'This list'], ['Esc', 'Close a box or cancel a drag'], ['Ctrl+S or Cmd+S', 'Save in the editor'], ['Alt while dragging', 'Copy instead of move'],
+  ['?', 'Show shortcuts'], ['Esc', 'Close or cancel'], ['Ctrl+S or Cmd+S', 'Save in the editor'], ['Alt while dragging', 'Copy instead of move'],
 ];
 function ShortcutsDialog({ open, onClose, enabled, onToggle }: { open: boolean; onClose: () => void; enabled: boolean; onToggle: (on: boolean) => void }) {
   return (
-    <Modal open={open} onCancel={onClose} title="Keyboard shortcuts" footer={<Space><Button onClick={() => onToggle(!enabled)}>{enabled ? 'Turn single-key shortcuts off' : 'Turn shortcuts on'}</Button><Button type="primary" onClick={onClose}>Done</Button></Space>} width={520} destroyOnHidden>
-      {!enabled && <Alert type="info" showIcon className="ss-gap-bottom" title="Single-key shortcuts are off. Ctrl+S, Esc and Enter still work." />}
+    <Modal open={open} onCancel={onClose} title="Keyboard shortcuts" footer={<Space><Button onClick={() => onToggle(!enabled)}>{enabled ? 'Turn off shortcuts' : 'Turn on shortcuts'}</Button><Button type="primary" onClick={onClose}>Done</Button></Space>} width={520} destroyOnHidden>
+      {!enabled && <Alert type="info" showIcon className="ss-gap-bottom" title="Single-key shortcuts are off." />}
       <Table size="small" pagination={false} rowKey={(r) => r[0]} dataSource={SHORTCUTS} showHeader={false} columns={[{ dataIndex: 0, render: (k: string) => <kbd className="ss-kbd">{k}</kbd>, width: 170 }, { dataIndex: 1 }]} />
-      <Typography.Paragraph type="secondary" className="cal-note">Shortcuts never fire while you are typing in a box. On the grid, Tab moves between entries and Enter opens one.</Typography.Paragraph>
     </Modal>
   );
 }
@@ -573,7 +571,7 @@ function TrashDialog({ onClose, look }: { onClose: () => void; look: LookContext
   const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'trash'], queryFn: () => cal<{ events: Array<CalEvent & { deleted_at: string }> }>('/api/calendar/trash') });
   const restore = async (e: CalEvent) => { try { await cal(`/api/calendar/trash/${e.id}/restore`, { method: 'POST', json: {} }); void message.success('Restored'); refresh(); void refetch(); } catch (err) { void message.error(errorText(err)); } };
   const purge = (e: CalEvent) => modal.confirm({
-    title: 'Delete for good?', content: e.member_id ? 'This appointment has a member, so it stays in the record history. It is removed from the trash.' : 'This cannot be undone.', okText: 'Delete for good', okButtonProps: { danger: true },
+    title: 'Delete permanently?', content: e.member_id ? 'The appointment stays in the member’s record history.' : 'This can’t be undone.', okText: 'Delete permanently', okButtonProps: { danger: true },
     onOk: async () => { try { await cal(`/api/calendar/trash/${e.id}`, { method: 'DELETE' }); void refetch(); } catch (err) { void message.error(errorText(err)); } },
   });
   return (
@@ -581,10 +579,10 @@ function TrashDialog({ onClose, look }: { onClose: () => void; look: LookContext
       <Typography.Paragraph type="secondary">Deleted entries stay here for 30 days.</Typography.Paragraph>
       {error ? <Alert type="error" showIcon title={errorText(error)} /> : (
         <List
-          loading={isPending} dataSource={data?.events ?? []} locale={{ emptyText: 'The trash is empty.' }}
+          loading={isPending} dataSource={data?.events ?? []} locale={{ emptyText: 'No deleted entries' }}
           renderItem={(e) => (
-            <List.Item actions={[<Button key="r" size="small" onClick={() => void restore(e)}>Restore</Button>, boot?.permissions.calendar_event.delete ? <Button key="d" size="small" danger type="text" onClick={() => purge(e)}>Delete for good</Button> : null].filter(Boolean)}>
-              <List.Item.Meta title={e.title || '(No title)'} description={`${whenText(e, look.tz, look.format)} · deleted ${shortDate(dayOf(e.deleted_at, look.tz))}`} />
+            <List.Item actions={[<Button key="r" size="small" onClick={() => void restore(e)}>Restore</Button>, boot?.permissions.calendar_event.delete ? <Button key="d" size="small" danger type="text" onClick={() => purge(e)}>Delete permanently</Button> : null].filter(Boolean)}>
+              <List.Item.Meta title={e.title || '(No title)'} description={`${whenText(e, look.tz, look.format)} · Deleted ${shortDate(dayOf(e.deleted_at, look.tz))}`} />
             </List.Item>
           )}
         />
@@ -601,8 +599,8 @@ function ColumnsDialog({ mode, value, onClose, onSave }: { mode: 'staff' | 'room
   const move = (index: number, dir: -1 | 1) => { const next = [...ids]; const j = index + dir; if (j < 0 || j >= next.length) return; [next[index], next[j]] = [next[j]!, next[index]!]; setIds(next); };
   const byId = new Map(options.map((o) => [o.value, o.label]));
   return (
-    <Modal open onCancel={onClose} title={mode === 'staff' ? 'Staff side by side' : 'Rooms and resources side by side'} okText="Show" onOk={() => onSave(ids)} width={480} destroyOnHidden>
-      <Select mode="multiple" className="ss-full" value={ids} onChange={setIds} options={options} showSearch={{ optionFilterProp: 'label' }} placeholder={mode === 'staff' ? 'Choose staff' : 'Choose rooms'} aria-label="Columns" />
+    <Modal open onCancel={onClose} title={mode === 'staff' ? 'Staff columns' : 'Room columns'} okText="Show" onOk={() => onSave(ids)} width={480} destroyOnHidden>
+      <Select mode="multiple" className="ss-full" value={ids} onChange={setIds} options={options} showSearch={{ optionFilterProp: 'label' }} placeholder={mode === 'staff' ? 'Select staff' : 'Select rooms'} aria-label="Columns" />
       <List
         size="small" className="ss-gap-top" dataSource={ids}
         renderItem={(id, i) => {
@@ -614,8 +612,7 @@ function ColumnsDialog({ mode, value, onClose, onSave }: { mode: 'staff' | 'room
           );
         }}
       />
-      <Typography.Paragraph type="secondary" className="cal-note">The order here is the order of the columns. Save the choice as a schedule set from the side panel.</Typography.Paragraph>
-      <Segmented className="ss-gap-top" options={[{ value: 'all', label: 'Everyone' }, { value: 'none', label: 'Clear' }]} value={null as never} onChange={(v) => setIds(v === 'all' ? options.map((o) => o.value) : [])} />
+      <Segmented className="ss-gap-top" options={[{ value: 'all', label: 'All' }, { value: 'none', label: 'Clear' }]} value={null as never} onChange={(v) => setIds(v === 'all' ? options.map((o) => o.value) : [])} />
     </Modal>
   );
 }

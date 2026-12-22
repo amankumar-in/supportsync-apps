@@ -79,11 +79,11 @@ export function eventLabel(event: CalEvent, ctx: LookContext): string {
     if (event.is_recurring || event.occurrence) parts.push('Repeats');
     if (event.visibility === 'private') parts.push('Private');
     const response = myResponse(event, ctx.meId);
-    if (response === null) parts.push('You have not answered');
-    if (response === 'no') parts.push('You declined');
-    if (response === 'maybe') parts.push('You said maybe');
-    if (event.status === 'requested') parts.push('Waiting for approval');
-    if (event.approval_status === 'pending') parts.push('Time off waiting for approval');
+    if (response === null) parts.push('Not answered');
+    if (response === 'no') parts.push('Declined');
+    if (response === 'maybe') parts.push('Maybe');
+    if (event.status === 'requested') parts.push('Pending approval');
+    if (event.approval_status === 'pending') parts.push('Time off pending approval');
   }
   return parts.join('. ');
 }

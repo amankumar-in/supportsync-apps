@@ -88,7 +88,7 @@ export function VisitJoinPage() {
               {problem && <Alert type="error" showIcon title={problem} className="vv-gap" />}
               <Form form={form} layout="vertical" requiredMark={false} onFinish={(values) => { setDetails(values); setProblem(null); setStep('check'); }}>
                 <Form.Item name="name" label={t.yourName} extra={t.yourNameHelp} rules={[{ required: true, whitespace: true, message: t.nameNeeded }]}><Input size="large" maxLength={80} autoComplete="name" autoFocus /></Form.Item>
-                {info!.needsPasscode && <Form.Item name="passcode" label={t.passcode} extra={t.passcodeHelp} rules={[{ required: true, message: t.passcode }]}><Input size="large" maxLength={12} autoComplete="off" /></Form.Item>}
+                {info!.needsPasscode && <Form.Item name="passcode" label={t.passcode} extra={t.passcodeHelp} rules={[{ required: true, message: t.passcodeNeeded }]}><Input size="large" maxLength={12} autoComplete="off" /></Form.Item>}
                 {info!.consent && (
                   <section className="vv-consent" aria-label={t.consentTitle}>
                     <Typography.Title level={5}>{t.consentTitle}</Typography.Title>

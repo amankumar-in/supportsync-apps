@@ -134,7 +134,7 @@ export function PlanFormPage() {
   }), [byPage, checks, editable, flush, focus, needed, queue, v?.limits, version]);
 
   if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 14 }} /></div>;
-  if (q.error || !v) return <div className="ss-page"><Alert type="error" showIcon title="This form could not be opened." description={errorText(q.error)} action={<Button onClick={() => navigate(-1)}>Go back</Button>} /></div>;
+  if (q.error || !v) return <div className="ss-page"><Alert type="error" showIcon title="Form could not be opened" description={errorText(q.error)} action={<Button onClick={() => navigate(-1)}>Back</Button>} /></div>;
 
   const status = STATUS[v.status] ?? { label: v.status, color: 'default' };
   const back = v.referral && v.form.kind === 'referral' ? { to: `/referrals/${v.referral.id}`, label: `Referral ${v.referral.number}` } : v.member ? { to: `/o/member/${v.member.id}`, label: v.member.name } : { to: '/referrals', label: 'Referral inbox' };
@@ -174,8 +174,8 @@ export function PlanFormPage() {
     try {
       const r = await bringInCarePlan(id);
       set(r.form); setVersion((n) => n + 1);
-      if (r.left.length) setProblem(`${r.placed} ${r.placed === 1 ? 'goal was' : 'goals were'} placed. ${r.left.length === 1 ? 'One did' : `${r.left.length} did`} not fit: ${r.left.map((x) => `“${x.goal}” (${x.why})`).join(' ')}`);
-      else void message.success(r.placed ? `${r.placed} ${r.placed === 1 ? 'goal' : 'goals'} brought in from care plan ${r.plan?.number ?? ''}. Check each row.` : 'Every goal on the care plan is already on the form.');
+      if (r.left.length) setProblem(`${r.placed} ${r.placed === 1 ? 'goal' : 'goals'} imported. ${r.left.length === 1 ? '1 goal' : `${r.left.length} goals`} didn't fit: ${r.left.map((x) => `“${x.goal}” (${x.why})`).join(' ')}`);
+      else void message.success(r.placed ? `${r.placed} ${r.placed === 1 ? 'goal' : 'goals'} imported from care plan ${r.plan?.number ?? ''}.` : 'All care plan goals are already on the form.');
     } catch (e) { setProblem(errorText(e)); }
     finally { setBusy(false); }
   };
@@ -195,41 +195,41 @@ export function PlanFormPage() {
           </Space>
         </div>
         <Space wrap>
-          <Button icon={<PrinterOutlined />} onClick={() => void openCopy(false)}>{v.status === 'draft' ? 'Review or print' : 'Open the final copy'}</Button>
+          <Button icon={<PrinterOutlined />} onClick={() => void openCopy(false)}>{v.status === 'draft' ? 'Preview or print' : 'Open final copy'}</Button>
           <Button onClick={() => void openCopy(true)}>Download</Button>
-          {v.status === 'draft' && v.can.edit && v.form.kind === 'care_plan' && !/DII/.test(v.form.id) && <Button loading={busy} onClick={() => void bring()}>Bring in the care plan</Button>}
-          {v.status === 'draft' && v.can.review && <Button onClick={() => void open('return')}>Return for changes</Button>}
-          {v.status === 'draft' && v.can.review && <Button type="primary" icon={<CheckCircleFilled />} loading={busy} onClick={() => void run('Approved. The form can now be signed and finalized.', () => decideFormReview(id, 'approved').then(set))}>Approve</Button>}
+          {v.status === 'draft' && v.can.edit && v.form.kind === 'care_plan' && !/DII/.test(v.form.id) && <Button loading={busy} onClick={() => void bring()}>Import care plan goals</Button>}
+          {v.status === 'draft' && v.can.review && <Button onClick={() => void open('return')}>Return</Button>}
+          {v.status === 'draft' && v.can.review && <Button type="primary" icon={<CheckCircleFilled />} loading={busy} onClick={() => void run('Approved.', () => decideFormReview(id, 'approved').then(set))}>Approve</Button>}
           {v.status === 'draft' && v.can.edit && <Button danger onClick={() => void open('cancel')}>Cancel draft</Button>}
-          {v.status === 'draft' && v.can.edit && awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records disagree. Correct them first.' : '')}><Button type="primary" icon={<SendOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0} onClick={() => void open('review')}>{v.review?.status === 'returned' ? 'Send for review again' : 'Send for review'}</Button></Tooltip>}
-          {v.status === 'draft' && v.can.edit && !awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records disagree. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'item' : `${v.todo.length} items`} still needed first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
-          {v.status === 'finalized' && v.can.act && !onFile && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record sending</Button>}
-          {v.status === 'sent' && v.can.act && <Button type="primary" icon={<CheckCircleFilled />} onClick={() => void open('confirm')}>Record the plan’s confirmation</Button>}
-          {['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act && <Button onClick={() => void open('correct')}>Make a correction</Button>}
+          {v.status === 'draft' && v.can.edit && awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : '')}><Button type="primary" icon={<SendOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0} onClick={() => void open('review')}>{v.review?.status === 'returned' ? 'Resubmit for review' : 'Submit for review'}</Button></Tooltip>}
+          {v.status === 'draft' && v.can.edit && !awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'missing item' : `${v.todo.length} missing items`} first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
+          {v.status === 'finalized' && v.can.act && !onFile && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record submission</Button>}
+          {v.status === 'sent' && v.can.act && <Button type="primary" icon={<CheckCircleFilled />} onClick={() => void open('confirm')}>Record plan acknowledgment</Button>}
+          {['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act && <Button onClick={() => void open('correct')}>Correct form</Button>}
         </Space>
       </header>
 
       {problem && !dialog && <Alert className="pf-alert" type="error" showIcon closable onClose={() => setProblem(null)} title={problem} />}
-      {v.refusal && <Alert className="pf-alert" type="error" showIcon title="This form no longer fits the case" description={v.refusal} />}
-      {!v.plan.accepted && v.status === 'draft' && <Alert className="pf-alert" type="info" showIcon title={`${v.plan.name} has not confirmed that it accepts forms completed by software`} description={`${v.plan.acceptanceNote} How this form is delivered: ${v.form.channel}.`} />}
-      {v.status === 'draft' && v.review?.status === 'pending' && <Alert className="pf-alert" type="info" showIcon title={v.can.review ? 'This assessment is waiting for your review' : 'Waiting for the reviewer'} description={v.can.review ? `${v.review.requestedBy ?? 'A colleague'} sent it. Read every page, then approve it or return it with what needs to change.` : 'The form cannot be changed until the reviewer approves it or returns it.'} />}
-      {v.status === 'draft' && v.review?.status === 'returned' && <Alert className="pf-alert" type="warning" showIcon title={`Returned for changes${v.review.by ? ` by ${v.review.by}` : ''}`} description={v.review.comment} />}
-      {v.status === 'draft' && v.review?.status === 'approved' && <Alert className="pf-alert" type="success" showIcon title={`Approved${v.review.by ? ` by ${v.review.by}` : ''}${v.review.at ? ` on ${formatDateTime(v.review.at)}` : ''}`} description="Print it, have it signed where it asks, then finalize with the signed copy. Changing the form now sends it back for review." />}
+      {v.refusal && <Alert className="pf-alert" type="error" showIcon title="Form no longer matches the case" description={v.refusal} />}
+      {!v.plan.accepted && v.status === 'draft' && <Alert className="pf-alert" type="info" showIcon title={`${v.plan.name} has not confirmed it accepts software-completed forms`} description={`${v.plan.acceptanceNote} Submission method: ${v.form.channel}.`} />}
+      {v.status === 'draft' && v.review?.status === 'pending' && <Alert className="pf-alert" type="info" showIcon title={v.can.review ? 'Pending your review' : 'Pending review'} description={v.can.review ? `Submitted by ${v.review.requestedBy ?? 'a colleague'}.` : 'The form is locked until the reviewer approves or returns it.'} />}
+      {v.status === 'draft' && v.review?.status === 'returned' && <Alert className="pf-alert" type="warning" showIcon title={`Returned${v.review.by ? ` by ${v.review.by}` : ''}`} description={v.review.comment} />}
+      {v.status === 'draft' && v.review?.status === 'approved' && <Alert className="pf-alert" type="success" showIcon title={`Approved${v.review.by ? ` by ${v.review.by}` : ''}${v.review.at ? ` on ${formatDateTime(v.review.at)}` : ''}`} description="Changing the form now sends it back for review." />}
       {v.status === 'draft' && v.holds.map((h) => (
-        <Alert key={h.id} className="pf-alert" type="warning" showIcon title="This form is on hold" description={<>{h.reason} <strong>What will clear it:</strong> {h.clearsWhen} Only this form is held; notes, tasks, outreach and other forms carry on.</>}
-          action={v.can.act ? <Button size="small" onClick={() => { setProblem(null); setDialog({ hold: h.id }); }}>Clear the hold</Button> : undefined} />
+        <Alert key={h.id} className="pf-alert" type="warning" showIcon title="Form on hold" description={<>{h.reason} <strong>Clears when:</strong> {h.clearsWhen}</>}
+          action={v.can.act ? <Button size="small" onClick={() => { setProblem(null); setDialog({ hold: h.id }); }}>Clear hold</Button> : undefined} />
       ))}
-      {v.status === 'superseded' && <Alert className="pf-alert" type="warning" showIcon title="This version was replaced by a correction" description="It is kept as it was. Open the current version from the list beside the form." />}
-      {v.correction && <Alert className="pf-alert" type="info" showIcon title={`This version corrects version ${v.version - 1}`} description={v.correction.reason} action={<Button size="small" onClick={() => navigate(`/plan-forms/${v.correction!.of}`)}>Open that version</Button>} />}
+      {v.status === 'superseded' && <Alert className="pf-alert" type="warning" showIcon title="Superseded by a correction" />}
+      {v.correction && <Alert className="pf-alert" type="info" showIcon title={`Corrects version ${v.version - 1}`} description={v.correction.reason} action={<Button size="small" onClick={() => navigate(`/plan-forms/${v.correction!.of}`)}>Open previous version</Button>} />}
 
       <div className="pf-columns">
-        <section className="pf-doc" aria-label="The form">
+        <section className="pf-doc" aria-label="Form">
           <div className="pf-tools">
-            <Typography.Text type="secondary">{v.form.pages} pages · {v.status === 'draft' ? 'Shaded boxes are filled from records and change there. White boxes are yours to fill.' : 'The form as it was finalized. Open the final copy for the file itself.'}</Typography.Text>
+            <Typography.Text type="secondary">{v.form.pages} pages{v.status === 'draft' ? ' · Shaded boxes are filled from records and change there.' : ''}</Typography.Text>
             <Segmented size="small" value={zoom} onChange={(value) => setZoom(Number(value))} options={[{ label: '100%', value: 1 }, { label: '125%', value: 1.25 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" />
           </div>
           <div className="pf-scroll">
-            {blank.error ? <Alert type="error" showIcon title="The plan’s blank form could not be loaded." description={errorText(blank.error)} /> : <PdfPages data={blank.data ?? null} overlay={overlay} zoom={zoom} className="pf-pages" />}
+            {blank.error ? <Alert type="error" showIcon title="Blank form could not be loaded" description={errorText(blank.error)} /> : <PdfPages data={blank.data ?? null} overlay={overlay} zoom={zoom} className="pf-pages" />}
           </div>
         </section>
 
@@ -237,20 +237,20 @@ export function PlanFormPage() {
           <section className="pf-card">
             <Typography.Title level={5}>Steps</Typography.Title>
             <Steps orientation="vertical" size="small" current={(onFile ? Math.min(STEP[v.status], 1) : STEP[v.status]) + (!v.review ? 0 : v.status !== 'draft' ? 1 : v.review.status === 'approved' ? 2 : v.review.status === 'pending' ? 1 : 0)} status={v.sent?.late ? 'error' : undefined} items={[
-              { title: 'Draft', content: v.status === 'draft' ? (v.review ? 'Complete the form, then send it for review.' : 'Complete the form, then finalize it.') : undefined },
-              ...(v.review ? [{ title: 'Reviewed by a second person', content: v.review.status === 'approved' ? `Approved${v.review.by ? ` by ${v.review.by}` : ''}` : v.review.status === 'pending' ? 'Waiting for the reviewer.' : v.review.status === 'returned' ? 'Returned for changes.' : v.status === 'draft' ? 'Not sent yet.' : undefined }] : []),
-              { title: onFile ? 'Signed and recorded' : 'Final', content: v.final ? `${formatDateTime(v.final.at)}${v.final.by ? ` by ${v.final.by}` : ''}. ${v.final.signedHow ?? ''}` : v.form.hasSignature ? 'Needs the copy a person signed.' : 'A named person confirms it is true and complete.' },
-              ...(onFile ? [] : [{ title: 'Sent to the plan', content: v.sent ? `${formatDateTime(v.sent.at)}${v.sent.by ? ` by ${v.sent.by}` : ''}, ${ROUTES.find((r) => r.value === v.sent!.via)?.label ?? v.sent.via}${v.sent.reference ? `, ${v.sent.reference}` : ''}` : v.form.channel },
-              { title: 'Plan confirmed receipt', content: v.acknowledged ? `${formatDateTime(v.acknowledged.at)}${v.acknowledged.by ? `, recorded by ${v.acknowledged.by}` : ''}. ${v.acknowledged.reference ?? ''}` : v.sent ? (v.sent.acknowledgeBy ? `${v.sent.late ? 'Overdue: expected' : 'Expected'} by ${formatDate(v.sent.acknowledgeBy)}` : 'The plan’s confirmation time is not set on the payer, so lateness cannot be flagged.') : undefined }]),
+              { title: 'Draft' },
+              ...(v.review ? [{ title: 'Review', content: v.review.status === 'approved' ? `Approved${v.review.by ? ` by ${v.review.by}` : ''}` : v.review.status === 'pending' ? 'Pending review' : v.review.status === 'returned' ? 'Returned' : v.status === 'draft' ? 'Not submitted' : undefined }] : []),
+              { title: onFile ? 'Signed and recorded' : 'Final', content: v.final ? `${formatDateTime(v.final.at)}${v.final.by ? ` by ${v.final.by}` : ''}. ${v.final.signedHow ?? ''}` : v.form.hasSignature ? 'Signed copy required' : undefined },
+              ...(onFile ? [] : [{ title: 'Submitted to plan', content: v.sent ? `${formatDateTime(v.sent.at)}${v.sent.by ? ` by ${v.sent.by}` : ''}, ${ROUTES.find((r) => r.value === v.sent!.via)?.label ?? v.sent.via}${v.sent.reference ? `, ${v.sent.reference}` : ''}` : v.form.channel },
+              { title: 'Plan acknowledgment', content: v.acknowledged ? `${formatDateTime(v.acknowledged.at)}${v.acknowledged.by ? `, recorded by ${v.acknowledged.by}` : ''}. ${v.acknowledged.reference ?? ''}` : v.sent ? (v.sent.acknowledgeBy ? `${v.sent.late ? 'Overdue: expected' : 'Expected'} by ${formatDate(v.sent.acknowledgeBy)}` : 'No acknowledgment deadline set on the payer.') : undefined }]),
             ]} />
-            {v.final && <Typography.Paragraph type="secondary" className="pf-hash">Final copy fingerprint (SHA-256): <Typography.Text code copyable>{v.final.sha256}</Typography.Text></Typography.Paragraph>}
+            {v.final && <Typography.Paragraph type="secondary" className="pf-hash">Final copy SHA-256: <Typography.Text code copyable>{v.final.sha256}</Typography.Text></Typography.Paragraph>}
           </section>
 
           {v.status === 'draft' && (
             <section className="pf-card">
-              <Typography.Title level={5}>{v.todo.length ? `Still needed (${v.todo.length})` : 'Nothing is missing'}</Typography.Title>
-              {!v.identity.ok && <Alert type="warning" showIcon title="Identity not verified" description={<>{v.identity.why} Member details stay blank until it is. {v.identity.fix && <Link to={v.identity.fix.path}>{v.identity.fix.label}</Link>}</>} />}
-              {v.todo.length === 0 ? <Typography.Text type="secondary"><CheckCircleFilled className="pf-ok" /> Every required box has a value. Read each page before finalizing.</Typography.Text> : (
+              <Typography.Title level={5}>{v.todo.length ? `Missing (${v.todo.length})` : 'Nothing missing'}</Typography.Title>
+              {!v.identity.ok && <Alert type="warning" showIcon title="Identity not verified" description={<>{v.identity.why} {v.identity.fix && <Link to={v.identity.fix.path}>{v.identity.fix.label}</Link>}</>} />}
+              {v.todo.length === 0 ? <Typography.Text type="secondary"><CheckCircleFilled className="pf-ok" /> No missing items</Typography.Text> : (
                 <ul className="pf-todo">
                   {groups.map((g) => (
                     <li key={g.items[0]!.control} className={g.kind === 'conflict' ? 'is-conflict' : ''}>
@@ -269,7 +269,7 @@ export function PlanFormPage() {
 
           {Object.keys(v.attested).length > 0 && (
             <section className="pf-card">
-              <Typography.Title level={5}>Attested by a person</Typography.Title>
+              <Typography.Title level={5}>Attestations</Typography.Title>
               <ul className="pf-attested">
                 {Object.entries(v.attested).map(([name, a]) => <li key={name}><strong>{clean(v.controls.find((c) => c.name === name)?.label ?? name)}</strong><Typography.Text type="secondary">{a.name}, {formatDateTime(a.at)}</Typography.Text></li>)}
               </ul>
@@ -295,18 +295,18 @@ export function PlanFormPage() {
         </aside>
       </div>
 
-      <Modal open={dialog === 'finalize'} title="Finalize this form" okText="Finalize" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { statement: boolean; signedHow?: string; acceptMissing?: boolean; signedOn?: Dayjs; signers?: string[]; signerName?: string; signerRelationship?: string; legalRepAuthority?: boolean; byHand?: Record<string, string> }) => run(v.form.consent ? 'The form is final and the consent is recorded.' : 'The form is final.', async () => set(await finalizeForm(id, {
+      <Modal open={dialog === 'finalize'} title="Finalize form" okText="Finalize" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { statement: boolean; signedHow?: string; acceptMissing?: boolean; signedOn?: Dayjs; signers?: string[]; signerName?: string; signerRelationship?: string; legalRepAuthority?: boolean; byHand?: Record<string, string> }) => run(v.form.consent ? 'Form finalized and consent recorded.' : 'Form finalized.', async () => set(await finalizeForm(id, {
           statement: values.statement, signedDocumentId: signed?.id ?? null, signedHow: values.signedHow ?? null, acceptMissing: values.acceptMissing ?? (v.form.consent ? true : undefined),
           consent: v.form.consent ? { signedOn: values.signedOn!.format('YYYY-MM-DD'), signers: values.signers ?? [], signerName: (values.signerName ?? '').trim(), signerRelationship: values.signerRelationship ?? null, legalRepAuthority: values.legalRepAuthority === true, byHand: values.byHand } : undefined,
         }))))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
-        <Typography.Paragraph>A final form cannot be changed. A mistake found later is fixed by a correction, which makes a new version and keeps this one as it was.</Typography.Paragraph>
+        <Typography.Paragraph>A finalized form can't be edited. Later changes create a new version.</Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false}>
           {v.form.hasSignature && (
             <>
-              <Alert className="pf-alert" type="info" showIcon title="This form has a signature line" description="Print the form, have it signed, and attach the signed copy here. SupportSync never signs for anyone." />
-              <Form.Item label="Signed copy" required extra="A PDF or a scan (PNG, JPEG or TIFF). It is filed with the member’s documents and locked.">
+              <Alert className="pf-alert" type="info" showIcon title="Signature required" description="Print the form, collect the signature, and attach the signed copy." />
+              <Form.Item label="Signed copy" required extra="PDF, PNG, JPEG, or TIFF">
                 <Upload accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff" maxCount={1} showUploadList={false} customRequest={({ file, onSuccess, onError }) => {
                   uploadFile('/api/documents/upload', file as File, { object: 'plan_form', record_id: id, on_duplicate: 'keep_both' }, () => undefined).done.then((r) => {
                     const doc = (r.results ?? []).find((x) => x.document)?.document;
@@ -314,103 +314,101 @@ export function PlanFormPage() {
                     setSigned({ id: doc.id, name: doc.name }); setProblem(null); onSuccess?.(doc);
                   }).catch((e: unknown) => { setProblem(errorText(e)); onError?.(e as Error); });
                 }}>
-                  <Button icon={<UploadOutlined />}>{signed ? `Attached: ${signed.name}` : 'Attach the signed copy'}</Button>
+                  <Button icon={<UploadOutlined />}>{signed ? `Attached: ${signed.name}` : 'Attach signed copy'}</Button>
                 </Upload>
               </Form.Item>
-              <Form.Item name="signedHow" label="How it was signed" initialValue="Signed on paper; scanned copy attached" rules={[{ required: true, message: 'Say how it was signed.' }]}>
+              <Form.Item name="signedHow" label="Signature method" initialValue="Signed on paper; scanned copy attached" rules={[{ required: true, message: 'Signature method is required.' }]}>
                 <Select options={['Signed on paper; scanned copy attached', 'Signed electronically outside SupportSync; signed file attached'].map((value) => ({ value, label: value }))} />
               </Form.Item>
-              {v.todo.length > 0 && !v.form.consent && <Form.Item name="acceptMissing" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Complete the missing items, or confirm they were completed by hand.'))) }]}><Checkbox>The {v.todo.length} item{v.todo.length === 1 ? '' : 's'} still listed as needed {v.todo.length === 1 ? 'was' : 'were'} completed by hand on the signed copy.</Checkbox></Form.Item>}
+              {v.todo.length > 0 && !v.form.consent && <Form.Item name="acceptMissing" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Complete the missing items, or confirm they were completed by hand.'))) }]}><Checkbox>{v.todo.length} missing item{v.todo.length === 1 ? ' was' : 's were'} completed by hand on the signed copy.</Checkbox></Form.Item>}
             </>
           )}
           {v.form.consent && (
             <>
-              <Alert className="pf-alert" type="info" showIcon title="Finalizing records the consent" description="The member’s answers are taken from the boxes you marked on this form, which must match the signed copy. Nothing is assumed for a box left unmarked." />
-              <Form.Item name="signedOn" label="Date signed" rules={[{ required: true, message: 'Enter the date on the signed form.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
-              <Form.Item name="signers" label="Who signed" rules={[{ required: true, message: 'Say who signed.' }]}><Checkbox.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'A parent, guardian or legal representative' }]} /></Form.Item>
-              <Form.Item name="signerName" label="Name as signed" rules={[{ required: true, whitespace: true, message: 'Enter the name as signed.' }]}><Input maxLength={200} /></Form.Item>
+              <Alert className="pf-alert" type="info" showIcon title="Finalizing records the consent" description="The consent answers come from the boxes marked on this form. They must match the signed copy." />
+              <Form.Item name="signedOn" label="Date signed" rules={[{ required: true, message: 'Date signed is required.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+              <Form.Item name="signers" label="Signed by" rules={[{ required: true, message: 'Signed by is required.' }]}><Checkbox.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'Parent, guardian, or legal representative' }]} /></Form.Item>
+              <Form.Item name="signerName" label="Signer name" rules={[{ required: true, whitespace: true, message: 'Signer name is required.' }]}><Input maxLength={200} /></Form.Item>
               <Form.Item noStyle shouldUpdate={(a, b) => a.signers !== b.signers}>
                 {({ getFieldValue }) => ((getFieldValue('signers') as string[] | undefined)?.includes('representative') ? (
                   <>
-                    <Form.Item name="signerRelationship" label="Their relationship to the member" rules={[{ required: true, message: 'Choose the relationship.' }]}><Select options={relationships} /></Form.Item>
-                    <Form.Item name="legalRepAuthority" valuePropName="checked"><Checkbox>Their legal authority to sign for the member is on file.</Checkbox></Form.Item>
+                    <Form.Item name="signerRelationship" label="Relationship to member" rules={[{ required: true, message: 'Relationship to member is required.' }]}><Select options={relationships} /></Form.Item>
+                    <Form.Item name="legalRepAuthority" valuePropName="checked"><Checkbox>Legal authority to sign is on file</Checkbox></Form.Item>
                   </>
                 ) : null)}
               </Form.Item>
               {v.form.consent.tied.map((permission) => (
-                <Form.Item key={permission} name={['byHand', permission]} label={`As marked by hand on the signed form: ${TIED[permission] ?? permission}`} rules={[{ required: true, message: 'Record the answer marked on the signed form.' }]} extra="The state’s file cannot hold this answer, so it is marked by hand on paper and recorded here.">
+                <Form.Item key={permission} name={['byHand', permission]} label={`Marked by hand: ${TIED[permission] ?? permission}`} rules={[{ required: true, message: 'This answer is required.' }]}>
                   <Radio.Group options={[{ value: 'Yes', label: 'Yes' }, { value: 'No / Does not apply to me', label: 'No / Does not apply to me' }]} />
                 </Form.Item>
               ))}
             </>
           )}
-          <Form.Item name="statement" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Confirm the statement to finalize.'))) }]}>
+          <Form.Item name="statement" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Confirm the statement.'))) }]}>
             <Checkbox>{statement.data?.statement}</Checkbox>
           </Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog === 'send'} title="Record that the form was sent" okText="Record sending" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { via: string; reference?: string; sentAt?: Dayjs }) => run('Sending recorded.', async () => set(await sendForm(id, { via: values.via, reference: values.reference ?? null, sentAt: values.sentAt ? values.sentAt.toISOString() : null }))))}>
+      <Modal open={dialog === 'send'} title="Record submission" okText="Record submission" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { via: string; reference?: string; sentAt?: Dayjs }) => run('Submission recorded.', async () => set(await sendForm(id, { via: values.via, reference: values.reference ?? null, sentAt: values.sentAt ? values.sentAt.toISOString() : null }))))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
-        <Typography.Paragraph>SupportSync does not send this form for you. Send the final copy the way the plan asks ({v.form.channel}), then record it here. Each version is recorded as sent once.</Typography.Paragraph>
+        <Typography.Paragraph>SupportSync doesn't send this form. Send the final copy by {v.form.channel}, then record it here.</Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="via" label="Sent through" initialValue="portal" rules={[{ required: true }]}><Select options={ROUTES} /></Form.Item>
-          <Form.Item name="sentAt" label="When" initialValue={dayjs()} rules={[{ required: true, message: 'Enter when it was sent.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
-          <Form.Item name="reference" label="Confirmation or reference shown when sending" extra="For example the upload number the portal shows. Leave empty if there was none."><Input maxLength={200} /></Form.Item>
+          <Form.Item name="via" label="Submission method" initialValue="portal" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES} /></Form.Item>
+          <Form.Item name="sentAt" label="Date submitted" initialValue={dayjs()} rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+          <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog === 'confirm'} title="Record the plan’s confirmation" okText="Record confirmation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { reference: string; at?: Dayjs }) => run('Confirmation recorded.', async () => set(await acknowledgeForm(id, { reference: values.reference, at: values.at ? values.at.toISOString() : null }))))}>
+      <Modal open={dialog === 'confirm'} title="Record plan acknowledgment" okText="Record acknowledgment" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { reference: string; at?: Dayjs }) => run('Acknowledgment recorded.', async () => set(await acknowledgeForm(id, { reference: values.reference, at: values.at ? values.at.toISOString() : null }))))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="reference" label="The plan’s confirmation number, or how the plan confirmed it" rules={[{ required: true, whitespace: true, message: 'Enter the confirmation number, or how the plan confirmed it.' }]}><Input maxLength={200} /></Form.Item>
-          <Form.Item name="at" label="When the plan confirmed" initialValue={dayjs()} rules={[{ required: true, message: 'Enter when the plan confirmed.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+          <Form.Item name="reference" label="Confirmation number" rules={[{ required: true, whitespace: true, message: 'Confirmation number is required.' }]}><Input maxLength={200} /></Form.Item>
+          <Form.Item name="at" label="Acknowledgment date" initialValue={dayjs()} rules={[{ required: true, message: 'Acknowledgment date is required.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog === 'correct'} title="Make a correction" okText="Start the correction" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { reason: string }) => run('A new version is open.', () => correctForm(id, values.reason)).then((result) => { if (result) navigate(`/plan-forms/${(result as { id: string }).id}`); }))}>
+      <Modal open={dialog === 'correct'} title="Correct form" okText="Create correction" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { reason: string }) => run('Correction created.', () => correctForm(id, values.reason)).then((result) => { if (result) navigate(`/plan-forms/${(result as { id: string }).id}`); }))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
-        <Typography.Paragraph>This opens version {v.version + 1} as a draft with the same entries. Version {v.version} stays exactly as it is, and stays the current version until the correction is final.</Typography.Paragraph>
+        <Typography.Paragraph>Creates draft version {v.version + 1}. Version {v.version} stays current until the correction is finalized.</Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="reason" label="What is being corrected, and why" rules={[{ required: true, whitespace: true, message: 'Say what is being corrected and why.' }]}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
+          <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog === 'review'} title="Send for review" okText="Send for review" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { reviewerId?: string | null }) => run('Sent to the reviewer.', () => requestFormReview(id, values.reviewerId).then(set)))}>
+      <Modal open={dialog === 'review'} title="Submit for review" okText="Submit for review" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { reviewerId?: string | null }) => run('Submitted for review.', () => requestFormReview(id, values.reviewerId).then(set)))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
-        <Typography.Paragraph>A second person reads the assessment before it is signed. The form cannot be changed while it waits.</Typography.Paragraph>
-        {v.todo.length > 0 && <Typography.Paragraph type="warning">{v.todo.length === 1 ? 'One item is' : `${v.todo.length} items are`} still empty on the form. The reviewer will see them.</Typography.Paragraph>}
+                {v.todo.length > 0 && <Typography.Paragraph type="warning">{v.todo.length === 1 ? '1 item is' : `${v.todo.length} items are`} missing. The reviewer will see them.</Typography.Paragraph>}
         <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="reviewerId" label="Reviewer (optional)" extra="Leave empty to send it to your supervisor."><UserInput /></Form.Item>
+          <Form.Item name="reviewerId" label="Reviewer" extra="Defaults to your supervisor."><UserInput /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog === 'return'} title="Return for changes" okText="Return it" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { comment: string }) => run('Returned to the author with your comment.', () => decideFormReview(id, 'returned', values.comment).then(set)))}>
+      <Modal open={dialog === 'return'} title="Return form" okText="Return" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { comment: string }) => run('Returned to the author.', () => decideFormReview(id, 'returned', values.comment).then(set)))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="comment" label="What needs to change" rules={[{ required: true, whitespace: true, message: 'Say what needs to change.' }]}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
+          <Form.Item name="comment" label="Comments" rules={[{ required: true, whitespace: true, message: 'Comments are required.' }]}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={typeof dialog === 'object' && dialog !== null} title="Clear the hold" okText="Clear the hold" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { how: string }) => run('The hold is cleared.', () => clearFormHold((dialog as { hold: string }).hold, values.how).then(set)))}>
+      <Modal open={typeof dialog === 'object' && dialog !== null} title="Clear hold" okText="Clear hold" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { how: string }) => run('Hold cleared.', () => clearFormHold((dialog as { hold: string }).hold, values.how).then(set)))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
-        <Typography.Paragraph>Only a person clears a hold. It is recorded with your name and the time, and it is refused while the cause is still there.</Typography.Paragraph>
-        <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="how" label="How was the cause resolved?" rules={[{ required: true, whitespace: true, message: 'Say how the cause was resolved.' }]}><Input.TextArea rows={3} maxLength={1000} showCount /></Form.Item>
+                <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item name="how" label="Resolution" rules={[{ required: true, whitespace: true, message: 'Resolution is required.' }]}><Input.TextArea rows={3} maxLength={1000} showCount /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog === 'cancel'} title="Cancel this draft" okText="Cancel the draft" okButtonProps={{ danger: true }} cancelText="Keep it" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { reason: string }) => run('The draft was cancelled.', () => cancelForm(id, values.reason)).then((result) => { if (result) navigate(back.to); }))}>
+      <Modal open={dialog === 'cancel'} title="Cancel draft" okText="Cancel draft" okButtonProps={{ danger: true }} cancelText="Keep draft" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { reason: string }) => run('Draft cancelled.', () => cancelForm(id, values.reason)).then((result) => { if (result) navigate(back.to); }))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="reason" label="Why the draft is cancelled" rules={[{ required: true, whitespace: true, message: 'Say why the draft is cancelled.' }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+          <Form.Item name="reason" label="Cancellation reason" rules={[{ required: true, whitespace: true, message: 'Cancellation reason is required.' }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
         </Form>
       </Modal>
     </div>

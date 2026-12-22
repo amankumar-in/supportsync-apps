@@ -1,5 +1,5 @@
 // Documentation that is due: unsigned and aging notes, assessments due and care plan reviews due.
-import { Card, Segmented, Skeleton, Table, Tag, Typography } from 'antd';
+import { Card, Segmented, Skeleton, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
@@ -18,19 +18,19 @@ interface ReviewsDue { today: string; reviews: Array<{ id: string; number: strin
 
 const name = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
 const BUCKETS: Array<{ key: string; label: string; tone?: 'good' | 'warn' | 'bad' }> = [
-  { key: 'not_due', label: 'Not due yet' }, { key: 'due_soon', label: 'Due within a day', tone: 'warn' }, { key: 'overdue', label: 'Past due', tone: 'bad' },
-  { key: 'overdue_7_days', label: 'Past due 7 days or more', tone: 'bad' }, { key: 'overdue_30_days', label: 'Past due 30 days or more', tone: 'bad' },
-  { key: 'pending_cosign', label: 'Waiting for co-signature' }, { key: 'returned', label: 'Returned to the author', tone: 'warn' },
+  { key: 'not_due', label: 'Not due' }, { key: 'due_soon', label: 'Due within 24 hours', tone: 'warn' }, { key: 'overdue', label: 'Overdue', tone: 'bad' },
+  { key: 'overdue_7_days', label: 'Overdue 7+ days', tone: 'bad' }, { key: 'overdue_30_days', label: 'Overdue 30+ days', tone: 'bad' },
+  { key: 'pending_cosign', label: 'Pending co-signature' }, { key: 'returned', label: 'Returned', tone: 'warn' },
 ];
-const KIND: Record<string, string> = { initial: 'First assessment', reassessment: 'Reassessment', in_progress: 'Form in progress' };
+const KIND: Record<string, string> = { initial: 'Initial assessment', reassessment: 'Reassessment', in_progress: 'In progress' };
 
 function agingTag(note: UnsignedNote) {
-  if (note.status === 'pending_cosign') return <Tag color={note.days_waiting_for_cosign !== null && note.days_waiting_for_cosign >= 3 ? 'gold' : undefined} variant="outlined">Waiting for {note.cosigner_name ?? 'a co-signer'}{note.days_waiting_for_cosign ? `, ${note.days_waiting_for_cosign} days` : ''}</Tag>;
+  if (note.status === 'pending_cosign') return <Tag color={note.days_waiting_for_cosign !== null && note.days_waiting_for_cosign >= 3 ? 'gold' : undefined} variant="outlined">Pending co-signature: {note.cosigner_name ?? 'unassigned'}{note.days_waiting_for_cosign ? ` · ${note.days_waiting_for_cosign} days` : ''}</Tag>;
   const a = note.aging;
   if (!a) return null;
   if (a.bucket === 'not_due') return <Tag variant="outlined">Due in {Math.round(a.hoursLeft)} hours</Tag>;
   if (a.bucket === 'due_soon') return <Tag color="gold" variant="outlined">Due in {Math.max(1, Math.round(a.hoursLeft))} hours</Tag>;
-  return <Tag color="red" variant="outlined">{a.daysOverdue < 1 ? 'Past due' : `${a.daysOverdue} day${a.daysOverdue === 1 ? '' : 's'} past due`}</Tag>;
+  return <Tag color="red" variant="outlined">{a.daysOverdue < 1 ? 'Overdue' : `Overdue ${a.daysOverdue} day${a.daysOverdue === 1 ? '' : 's'}`}</Tag>;
 }
 
 export function Documentation() {
@@ -49,24 +49,23 @@ export function Documentation() {
     { title: 'Type', dataIndex: 'type', render: (v: string) => <PickTag list="note_type" value={v} /> },
     { title: 'Member', key: 'member', render: (_, n) => <MemberLink id={n.member_id} name={name(n)} /> },
     { title: 'Date of service', dataIndex: 'service_date', sorter: (a, b) => a.service_date.localeCompare(b.service_date), render: (v: string, n) => <span>{formatDate(v)}{n.late_entry ? <Tag className="cls-gap-tag" color="gold" variant="outlined">Late entry</Tag> : null}</span> },
-    { title: 'Written by', dataIndex: 'author_name' },
-    { title: 'Status', key: 'status', render: (_, n) => (n.returned_at && n.status === 'draft' ? <Tag color="orange" variant="outlined">Returned for changes</Tag> : <PickTag list="note_status" value={n.status} />) },
+    { title: 'Author', dataIndex: 'author_name' },
+    { title: 'Status', key: 'status', render: (_, n) => (n.returned_at && n.status === 'draft' ? <Tag color="orange" variant="outlined">Returned</Tag> : <PickTag list="note_status" value={n.status} />) },
     { title: 'Signature due', key: 'aging', sorter: (a, b) => (a.aging?.hoursLeft ?? 9e9) - (b.aging?.hoursLeft ?? 9e9), defaultSortOrder: 'ascend', render: (_, n) => agingTag(n) },
   ];
 
   return (
     <div className="cl-stack">
-      {supervisor && <div className="cl-toolbar"><Segmented<'mine' | 'team' | 'all'> value={scope} onChange={(v) => { setScope(v); setAuthor(null); }} aria-label="Whose documentation" options={[{ value: 'all', label: 'Everyone' }, { value: 'team', label: 'My team' }, { value: 'mine', label: 'Mine' }]} /></div>}
+      {supervisor && <div className="cl-toolbar"><Segmented<'mine' | 'team' | 'all'> value={scope} onChange={(v) => { setScope(v); setAuthor(null); }} aria-label="Scope" options={[{ value: 'all', label: 'Everyone' }, { value: 'team', label: 'My team' }, { value: 'mine', label: 'Mine' }]} /></div>}
       <Loadable query={unsigned}>
         {(data) => {
           const notes = data.notes.filter((n) => inBucket(n) && (!author || n.author_id === author));
           return (
             <div className="cl-stack">
               <Segmented<string>
-                aria-label="Which unsigned notes" value={bucket ?? 'all'} onChange={(v) => setBucket(v === 'all' ? null : v)}
+                aria-label="Aging" value={bucket ?? 'all'} onChange={(v) => setBucket(v === 'all' ? null : v)}
                 options={[{ value: 'all', label: 'All unsigned' }, ...BUCKETS.map((b) => ({ value: b.key, label: `${b.label}${data.counts[b.key] ? ` (${data.counts[b.key]})` : ''}` }))]}
               />
-              <Typography.Text type="secondary" className="cl-small">A note should be signed within {data.signDueHours} hours of the service. This is your agency’s setting, not a plan rule.</Typography.Text>
               {data.byAuthor.length > 1 && (
                 <Card size="small" title="By author" className="cl-card cl-card-flush">
                   <Table
@@ -75,29 +74,29 @@ export function Documentation() {
                     columns={[
                       { title: 'Author', dataIndex: 'author_name' },
                       { title: 'Unsigned drafts', dataIndex: 'drafts', align: 'right', sorter: (a, b) => a.drafts - b.drafts },
-                      { title: 'Past due', dataIndex: 'overdue', align: 'right', sorter: (a, b) => a.overdue - b.overdue, render: (v: number) => <span className={v ? 'cls-bad ss-num' : 'ss-num'}>{v}</span> },
-                      { title: 'Waiting for co-signature', dataIndex: 'pending_cosign', align: 'right', sorter: (a, b) => a.pending_cosign - b.pending_cosign },
+                      { title: 'Overdue', dataIndex: 'overdue', align: 'right', sorter: (a, b) => a.overdue - b.overdue, render: (v: number) => <span className={v ? 'cls-bad ss-num' : 'ss-num'}>{v}</span> },
+                      { title: 'Pending co-signature', dataIndex: 'pending_cosign', align: 'right', sorter: (a, b) => a.pending_cosign - b.pending_cosign },
                     ]}
                   />
                 </Card>
               )}
               <Card size="small" title={`Unsigned notes (${notes.length})`} className="cl-card cl-card-flush">
-                <Table<UnsignedNote> rowKey="id" size="small" columns={noteColumns} dataSource={notes} pagination={notes.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} showSorterTooltip={false} locale={{ emptyText: <Blank>{bucket || author ? 'No notes match.' : 'Every note is signed.'}</Blank> }} />
+                <Table<UnsignedNote> rowKey="id" size="small" columns={noteColumns} dataSource={notes} pagination={notes.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} showSorterTooltip={false} locale={{ emptyText: <Blank>No unsigned notes</Blank> }} />
               </Card>
             </div>
           );
         }}
       </Loadable>
       {can('form_response.view') && (
-        <Card size="small" title="Assessments due in the next 30 days" className="cl-card cl-card-flush">
+        <Card size="small" title="Assessments due (30 days)" className="cl-card cl-card-flush">
           <Loadable query={assessments} rows={2}>
             {(data) => (
               <Table<DueItem>
-                rowKey={(r) => `${r.episode_id}-${r.kind}-${r.response_id ?? ''}`} size="small" pagination={false} dataSource={data.items} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No assessments are due.</Blank> }}
+                rowKey={(r) => `${r.episode_id}-${r.kind}-${r.response_id ?? ''}`} size="small" pagination={false} dataSource={data.items} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No assessments due</Blank> }}
                 columns={[
                   { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={name(r)} /> },
                   { title: 'Episode', dataIndex: 'episode_number' },
-                  { title: 'What is due', dataIndex: 'kind', render: (v: string, r) => (r.response_id ? <Link to={`/forms/responses/${r.response_id}`}>{KIND[v] ?? v}</Link> : KIND[v] ?? v) },
+                  { title: 'Assessment', dataIndex: 'kind', render: (v: string, r) => (r.response_id ? <Link to={`/forms/responses/${r.response_id}`}>{KIND[v] ?? v}</Link> : KIND[v] ?? v) },
                   { title: 'Due', dataIndex: 'due_date', render: (v: string | null, r) => <span>{formatDate(v)} {r.overdue || (v && v.slice(0, 10) < data.today) ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> },
                 ]}
               />
@@ -106,19 +105,19 @@ export function Documentation() {
         </Card>
       )}
       {can('care_plan.view') && (
-        <Card size="small" title="Care plans due in the next 30 days" className="cl-card cl-card-flush">
+        <Card size="small" title="Care plans due (30 days)" className="cl-card cl-card-flush">
           <Loadable query={reviews} rows={2}>
             {(data) => {
               const rows = [
-                ...data.reviews.map((r) => ({ key: `r-${r.id}`, member_id: r.member_id, member: name(r), what: <Link to={`/care-plans/${r.id}`}>Review of {r.number} version {r.version}</Link>, due: r.review_due, overdue: r.overdue })),
-                ...data.plansDue.map((r) => ({ key: `p-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>First care plan for {r.episode_number}</span>, due: r.care_plan_due, overdue: r.overdue })),
+                ...data.reviews.map((r) => ({ key: `r-${r.id}`, member_id: r.member_id, member: name(r), what: <Link to={`/care-plans/${r.id}`}>Review: {r.number} v{r.version}</Link>, due: r.review_due, overdue: r.overdue })),
+                ...data.plansDue.map((r) => ({ key: `p-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>Initial care plan: {r.episode_number}</span>, due: r.care_plan_due, overdue: r.overdue })),
               ].sort((a, b) => a.due.localeCompare(b.due));
               return (
                 <Table
-                  rowKey="key" size="small" pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No care plans are due.</Blank> }}
+                  rowKey="key" size="small" pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No care plans due</Blank> }}
                   columns={[
                     { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> },
-                    { title: 'What is due', dataIndex: 'what' },
+                    { title: 'Care plan', dataIndex: 'what' },
                     { title: 'Due', dataIndex: 'due', render: (v: string, r) => <span>{formatDate(v)} {r.overdue ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> },
                   ]}
                 />
@@ -128,7 +127,7 @@ export function Documentation() {
         </Card>
       )}
       {can('calendar_event.view') && (
-        <Card size="small" title="Completed visits without a note" className="cl-card">
+        <Card size="small" title="Completed visits without notes" className="cl-card">
           <Suspense fallback={<Skeleton active />}><MissingNotes /></Suspense>
         </Card>
       )}

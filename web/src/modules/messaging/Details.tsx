@@ -33,7 +33,7 @@ export function ContactPermissions({ object, id, canEdit, onChanged }: { object:
   const [how, setHow] = useState('');
   const done = async () => { await refetch(); onChanged?.(); };
   const verify = async (channel: 'sms' | 'email', verified: boolean) => {
-    try { await api('/api/messaging/verify', { json: { object, id, channel, verified, how: how || null } }); setConfirming(null); setHow(''); message.success(verified ? 'Marked as confirmed' : 'Confirmation removed'); await done(); }
+    try { await api('/api/messaging/verify', { json: { object, id, channel, verified, how: how || null } }); setConfirming(null); setHow(''); message.success(verified ? 'Confirmed' : 'Confirmation cleared'); await done(); }
     catch (e) { message.error(errorText(e)); }
   };
   const optOut = async (channel: 'sms' | 'email', address: string, optedOut: boolean) => {
@@ -50,20 +50,20 @@ export function ContactPermissions({ object, id, canEdit, onChanged }: { object:
             <div className="msg-permission-head"><strong>{word}</strong> <span className="msg-quiet">{a.address ? (a.channel === 'sms' ? formatPhone(a.address) : a.address) : `No ${a.channel === 'sms' ? 'phone number' : 'email address'} on file`}</span></div>
             {a.address && (
               <ul className="msg-permission-list">
-                <li>{a.permission ? <Yes>Agreed to {word.toLowerCase()}</Yes> : <No>Has not agreed to {word.toLowerCase()} (change it on their record)</No>}</li>
-                <li>{a.verified ? <Yes>Confirmed as theirs</Yes> : <No>Not confirmed as theirs</No>}
-                  {canEdit && (a.verified ? <Button size="small" type="link" onClick={() => void verify(a.channel, false)}>Remove</Button> : <Button size="small" type="link" onClick={() => { setHow(''); setConfirming(a.channel); }}>Mark as confirmed</Button>)}</li>
-                <li>{a.optedOut ? <No>{a.channel === 'sms' ? 'Opted out (replied STOP)' : 'Unsubscribed'}</No> : <Yes>Has not opted out</Yes>}
-                  {canEdit && <Button size="small" type="link" onClick={() => void optOut(a.channel, a.address!, !a.optedOut)}>{a.optedOut ? 'Record that they opted back in' : 'Record an opt-out'}</Button>}</li>
-                {a.sharedWith > 0 && <li><Tag color="warning">This number is also on {a.sharedWith} other {a.sharedWith === 1 ? 'record' : 'records'}</Tag></li>}
+                <li>{a.permission ? <Yes>Agreed to {word.toLowerCase()}</Yes> : <No>Not agreed to {word.toLowerCase()}</No>}</li>
+                <li>{a.verified ? <Yes>Confirmed</Yes> : <No>Not confirmed</No>}
+                  {canEdit && (a.verified ? <Button size="small" type="link" onClick={() => void verify(a.channel, false)}>Clear confirmation</Button> : <Button size="small" type="link" onClick={() => { setHow(''); setConfirming(a.channel); }}>Confirm</Button>)}</li>
+                <li>{a.optedOut ? <No>{a.channel === 'sms' ? 'Opted out (replied STOP)' : 'Unsubscribed'}</No> : <Yes>Not opted out</Yes>}
+                  {canEdit && <Button size="small" type="link" onClick={() => void optOut(a.channel, a.address!, !a.optedOut)}>{a.optedOut ? 'Record opt-in' : 'Record opt-out'}</Button>}</li>
+                {a.sharedWith > 0 && <li><Tag color="warning">Shared with {a.sharedWith} other {a.sharedWith === 1 ? 'record' : 'records'}</Tag></li>}
               </ul>
             )}
           </div>
         );
       })}
-      <Modal title={`Confirm this ${confirming === 'sms' ? 'phone number' : 'email address'}`} open={Boolean(confirming)} onCancel={() => setConfirming(null)} okText="Mark as confirmed" onOk={() => confirming && void verify(confirming, true)} destroyOnHidden>
-        <Typography.Paragraph>Only confirm after the person told you, in person or on a call you placed, that this {confirming === 'sms' ? 'number' : 'address'} is theirs and that it is safe to reach them there.</Typography.Paragraph>
-        <Input value={how} onChange={(e) => setHow(e.target.value)} maxLength={200} placeholder="How did you confirm it? For example: in person at intake" aria-label="How it was confirmed" />
+      <Modal title={`Confirm this ${confirming === 'sms' ? 'phone number' : 'email address'}`} open={Boolean(confirming)} onCancel={() => setConfirming(null)} okText="Confirm" onOk={() => confirming && void verify(confirming, true)} destroyOnHidden>
+        <Typography.Paragraph>Confirm only after the person has told you this {confirming === 'sms' ? 'number' : 'address'} is theirs and safe to use.</Typography.Paragraph>
+        <Input value={how} onChange={(e) => setHow(e.target.value)} maxLength={200} placeholder="Confirmation method" aria-label="Confirmation method" />
       </Modal>
     </div>
   );
@@ -85,14 +85,14 @@ export function DetailsDrawer({ open, onClose, detail, boot, onChanged, onPatch 
           <Typography.Title level={5}>Conversation</Typography.Title>
           <Descriptions column={1} size="small" items={[
             { key: 'category', label: 'Category', children: canEdit ? <PicklistInput picklist="conversation_category" value={t.category ?? undefined} onChange={(v) => void onPatch({ category: (v as string) ?? null })} /> : t.category ?? 'None' },
-            { key: 'queue', label: 'Team inbox', children: detail.queue ? `${detail.queue.name}${detail.queue.first_response_minutes ? ` (reply target ${detail.queue.first_response_minutes} min)` : ''}` : 'None' },
+            { key: 'queue', label: 'Team inbox', children: detail.queue ? `${detail.queue.name}${detail.queue.first_response_minutes ? ` · Reply target ${detail.queue.first_response_minutes} min` : ''}` : 'None' },
             { key: 'created', label: 'Started', children: formatDateTime(t.created_at) },
             { key: 'count', label: 'Messages', children: t.message_count ?? 0 },
           ]} />
         </section>
         <section>
-          <Typography.Title level={5}>Who it is with</Typography.Title>
-          {outside.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nobody yet" /> : (
+          <Typography.Title level={5}>Participants</Typography.Title>
+          {outside.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No participants" /> : (
             <List size="small" dataSource={outside} renderItem={(p) => (
               <List.Item actions={canEdit && outside.length > 1 ? [<Button key="x" size="small" type="text" icon={<DeleteOutlined />} aria-label={`Remove ${p.name}`} onClick={() => void call(() => api(`/api/messaging/threads/${t.id}/participants/${p.id}`, { method: 'DELETE' }), 'Removed')} />] : undefined}>
                 <List.Item.Meta title={p.ref_object && p.ref_id ? <Link to={recordPath(p.ref_object, p.ref_id)}>{p.name}</Link> : p.name}
@@ -103,13 +103,13 @@ export function DetailsDrawer({ open, onClose, detail, boot, onChanged, onPatch 
           {detail.person && <ContactPermissions object={detail.person.object} id={detail.person.id} canEdit={canEdit} onChanged={onChanged} />}
         </section>
         <section>
-          <Typography.Title level={5}>Staff following</Typography.Title>
+          <Typography.Title level={5}>Followers</Typography.Title>
           <Space size={[4, 4]} wrap>{staff.map((p) => <Tag key={p.id} closable={canEdit && staff.length > 1} onClose={(e) => { e.preventDefault(); void call(() => api(`/api/messaging/threads/${t.id}/participants/${p.id}`, { method: 'DELETE' }), 'Removed'); }}>{p.name}</Tag>)}</Space>
-          {canEdit && <Space.Compact className="ss-full ss-gap-top"><UserInput value={follower} onChange={(v) => setFollower(v as string | undefined)} /><Button icon={<PlusOutlined />} disabled={!follower} onClick={() => void call(() => api(`/api/messaging/threads/${t.id}/participants`, { json: { userId: follower } }), 'Added').then(() => setFollower(undefined))}>Add</Button></Space.Compact>}
+          {canEdit && <Space.Compact className="ss-full ss-gap-top"><UserInput value={follower} onChange={(v) => setFollower(v as string | undefined)} /><Button icon={<PlusOutlined />} disabled={!follower} onClick={() => void call(() => api(`/api/messaging/threads/${t.id}/participants`, { json: { userId: follower } }), 'Added').then(() => setFollower(undefined))}>Add follower</Button></Space.Compact>}
         </section>
         <section>
           <Typography.Title level={5}>Linked records</Typography.Title>
-          {detail.links.length === 0 ? <Typography.Text type="secondary">Not linked to any record yet.</Typography.Text> : (
+          {detail.links.length === 0 ? <Typography.Text type="secondary">No linked records</Typography.Text> : (
             <List size="small" dataSource={detail.links} renderItem={(l) => (
               <List.Item actions={canEdit ? [<Button key="x" size="small" type="text" icon={<DeleteOutlined />} aria-label="Remove link" onClick={() => void call(() => api(`/api/messaging/threads/${t.id}/links/${l.object}/${l.record_id}`, { method: 'DELETE' }), 'Link removed')} />] : undefined}>
                 <Link to={l.object === 'task' ? `/o/task/${l.record_id}` : recordPath(l.object, l.record_id)}>{l.name ?? 'Record'}</Link> <Tag variant="filled">{objectDef(l.object)?.label ?? l.object}</Tag>

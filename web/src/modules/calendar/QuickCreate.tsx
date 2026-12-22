@@ -13,7 +13,7 @@ import { calendarApi, errorText, useCalContext } from './api';
 import { caseDefaults } from './caseDefaults';
 import { confirmPast, whenLabel } from './past';
 import { DayPicker, RecordSelect, StaffSelect, TimeSelect } from './shared';
-import { addDays, dayOf, instantAt, minuteOf, shortDate, type Day } from './time';
+import { addDays, dayOf, instantAt, minuteOf, type Day } from './time';
 import type { Draft } from './types';
 
 export type QuickKind = 'appointment' | 'event' | 'task' | 'out_of_office' | 'focus_time' | 'blocked';
@@ -80,9 +80,9 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
 
   const save = async () => {
     if (saving) return;
-    if (kind === 'event' && !title.trim()) { titleRef.current?.focus(); void message.warning('Add a title.'); return; }
-    if (kind === 'task' && !title.trim()) { titleRef.current?.focus(); void message.warning('Add a title for the task.'); return; }
-    if (kind === 'appointment' && !memberId) { setMemberMissing(true); void message.warning('Choose the member. For a meeting without a member, choose Event.'); return; }
+    if (kind === 'event' && !title.trim()) { titleRef.current?.focus(); void message.warning('Title is required.'); return; }
+    if (kind === 'task' && !title.trim()) { titleRef.current?.focus(); void message.warning('Task title is required.'); return; }
+    if (kind === 'appointment' && !memberId) { setMemberMissing(true); void message.warning('Member is required. Use Event for a meeting without a member.'); return; }
     if (kind === 'appointment' && !allDay) {
       const start = new Date(String(payload().start_at));
       if (start.getTime() < Date.now() && !(await confirmPast(modal, whenLabel(start, tz, format)))) return;
@@ -111,13 +111,13 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
     <div className="cal-quick" role="dialog" aria-label="New entry" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>
       <div className="cal-quick-head">
         <Input
-          ref={titleRef as never} variant="underlined" size="large" placeholder={kind === 'appointment' ? 'Add title (optional)' : 'Add title'} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200}
+          ref={titleRef as never} variant="underlined" size="large" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200}
           onPressEnter={() => void save()} aria-label="Title" className="cal-quick-title"
         />
         <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={onClose} />
       </div>
       <Segmented
-        size="small" className="cal-quick-kinds" value={kind} onChange={(v) => setKind(v as QuickKind)} aria-label="What kind of entry"
+        size="small" className="cal-quick-kinds" value={kind} onChange={(v) => setKind(v as QuickKind)} aria-label="Entry type"
         options={kinds.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
       />
       <div className="cal-quick-body">
@@ -127,7 +127,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
             <Space size={4} wrap>
               <TimeSelect label="Start time" format={format} day={day} tz={tz} value={startMin} onChange={(m) => { const len = endMin - startMin; setStartMin(m); setEndMin(m + len); }} />
               <span aria-hidden>–</span>
-              <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={setEndMin} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">ends the next day</Typography.Text>}
+              <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={setEndMin} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">Ends next day</Typography.Text>}
             </Space>
           ) : (
             <Space size={4}><span aria-hidden>to</span><DayPicker ariaLabel="End date" value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>
@@ -137,8 +137,8 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
         {kind === 'appointment' && (
           <>
             <div className={memberMissing && !memberId ? 'cal-field-error' : undefined}>
-              <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member (name or record number)" ariaLabel="Member" onChange={(v: never) => { setMemberId(v as string | null); setMemberMissing(false); if (v && staffId === me?.id) void caseDefaults(v as string, day).then((d) => { if (d.careManagerId && boot?.staff.some((p) => p.id === d.careManagerId)) setStaffId(d.careManagerId); }).catch(() => undefined); }} onLabel={(_, name) => setMemberName(name)} />
-              {memberMissing && !memberId && <Typography.Text type="danger" className="cal-note">Choose the member this appointment is for.</Typography.Text>}
+              <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member" ariaLabel="Member" onChange={(v: never) => { setMemberId(v as string | null); setMemberMissing(false); if (v && staffId === me?.id) void caseDefaults(v as string, day).then((d) => { if (d.careManagerId && boot?.staff.some((p) => p.id === d.careManagerId)) setStaffId(d.careManagerId); }).catch(() => undefined); }} onLabel={(_, name) => setMemberName(name)} />
+              {memberMissing && !memberId && <Typography.Text type="danger" className="cal-note">Member is required.</Typography.Text>}
             </div>
             <Select
               className="ss-full" allowClear placeholder="Appointment type" value={typeId ?? undefined} showSearch={{ optionFilterProp: 'label' }} aria-label="Appointment type"
@@ -148,16 +148,15 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
           </>
         )}
         {(kind === 'appointment' || kind === 'out_of_office' || kind === 'focus_time' || kind === 'blocked' || kind === 'task') && (boot?.me.is_scheduler || kind === 'task') && (
-          <StaffSelect value={staffId} onChange={(v: never) => setStaffId(v)} placeholder={kind === 'task' ? 'Assigned to' : 'Staff member'} allowClear={false} />
+          <StaffSelect value={staffId} onChange={(v: never) => setStaffId(v)} placeholder={kind === 'task' ? 'Assigned to' : 'Staff'} allowClear={false} />
         )}
-        {kind === 'task' && <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member (optional)" onChange={(v: never) => setMemberId(v as string | null)} onLabel={(_, name) => setMemberName(name)} />}
-        {kind === 'out_of_office' && <Typography.Text type="secondary" className="cal-note">New invitations during this time are declined for you. {boot?.agency_settings.time_off_needs_approval ? 'Your supervisor is asked to approve it.' : ''}</Typography.Text>}
+        {kind === 'task' && <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member" onChange={(v: never) => setMemberId(v as string | null)} onLabel={(_, name) => setMemberName(name)} />}
+        {kind === 'out_of_office' && <Typography.Text type="secondary" className="cal-note">New invitations are declined during this time.{boot?.agency_settings.time_off_needs_approval ? ' Requires supervisor approval.' : ''}</Typography.Text>}
         {warnings.length > 0 && (
           <div className="cal-quick-warn" role="status">
             <ExclamationCircleOutlined /> <span>{warnings.slice(0, 3).map((w) => w.message).join(' ')}</span>
           </div>
         )}
-        {kind === 'appointment' && memberId && <Typography.Text type="secondary" className="cal-note">{shortDate(day)} · Reminders follow the appointment type and the member's contact choices.</Typography.Text>}
       </div>
       <div className="cal-quick-foot">
         {kind !== 'task' && <Button type="link" onClick={more} className="cal-link-button">More options</Button>}

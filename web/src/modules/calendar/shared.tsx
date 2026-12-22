@@ -45,7 +45,7 @@ export function StatusTag({ status }: { status: string | null | undefined }) {
 }
 
 /** Pick people from the agency. */
-export function StaffSelect({ value, onChange, multiple, placeholder = 'Choose staff', allowClear = true, exclude, id, disabled, className, ariaLabel }: { value?: string | string[] | null; onChange?: (value: never) => void; multiple?: boolean; placeholder?: string; allowClear?: boolean; exclude?: string[]; id?: string; disabled?: boolean; className?: string; ariaLabel?: string }) {
+export function StaffSelect({ value, onChange, multiple, placeholder = 'Select staff', allowClear = true, exclude, id, disabled, className, ariaLabel }: { value?: string | string[] | null; onChange?: (value: never) => void; multiple?: boolean; placeholder?: string; allowClear?: boolean; exclude?: string[]; id?: string; disabled?: boolean; className?: string; ariaLabel?: string }) {
   const { data } = useBootstrap();
   const options = (data?.staff ?? []).filter((s) => !exclude?.includes(s.id)).map((s) => ({ value: s.id, label: s.name, person: s }));
   return (
@@ -75,9 +75,9 @@ export function RecordSelect({ object, value, onChange, label, placeholder, filt
   }, [data, value, label, labels, known]);
   return (
     <Select
-      id={id} aria-label={ariaLabel ?? placeholder ?? label ?? 'Search'} disabled={disabled} className="ss-full" mode={multiple ? 'multiple' : undefined} value={value ?? undefined} allowClear placeholder={placeholder ?? 'Type to search'}
+      id={id} aria-label={ariaLabel ?? placeholder ?? label ?? 'Search'} disabled={disabled} className="ss-full" mode={multiple ? 'multiple' : undefined} value={value ?? undefined} allowClear placeholder={placeholder ?? 'Search'}
       showSearch={{ filterOption: false, onSearch: setSearch }} loading={isFetching} options={options}
-      optionRender={(o) => <span className="cal-option"><span>{o.label}</span>{(o.data as { subtitle?: string | null }).subtitle && <Typography.Text type="secondary" className="cal-option-sub">{(o.data as { subtitle?: string | null }).subtitle}</Typography.Text>}</span>} notFoundContent={isFetching ? 'Searching…' : term ? 'No matches' : 'Type to search'}
+      optionRender={(o) => <span className="cal-option"><span>{o.label}</span>{(o.data as { subtitle?: string | null }).subtitle && <Typography.Text type="secondary" className="cal-option-sub">{(o.data as { subtitle?: string | null }).subtitle}</Typography.Text>}</span>} notFoundContent={isFetching ? 'Searching…' : term ? 'No results' : 'Search'}
       onChange={(v, picked) => {
         const list = (Array.isArray(picked) ? picked : picked ? [picked] : []) as Array<{ value: string; label: string }>;
         setKnown((k) => ({ ...k, ...Object.fromEntries(list.map((p) => [p.value, p.label])) }));
@@ -127,19 +127,19 @@ export function ZoneSelect({ value, onChange, allowClear, placeholder, id }: { v
 // ----- Reminders -----
 const UNITS = [{ value: 1, label: 'minutes' }, { value: 60, label: 'hours' }, { value: 1440, label: 'days' }, { value: 10080, label: 'weeks' }];
 const unitFor = (minutes: number) => [...UNITS].reverse().find((u) => minutes >= u.value && minutes % u.value === 0)?.value ?? 1;
-export const reminderText = (r: Reminder) => { const unit = unitFor(r.minutes); const count = r.minutes / unit; const name = UNITS.find((u) => u.value === unit)!.label; return `${count} ${count === 1 ? name.slice(0, -1) : name} before, ${r.channel === 'in_app' ? 'in the app' : r.channel === 'sms' ? 'by text' : 'by email'}`; };
+export const reminderText = (r: Reminder) => { const unit = unitFor(r.minutes); const count = r.minutes / unit; const name = UNITS.find((u) => u.value === unit)!.label; return `${count} ${count === 1 ? name.slice(0, -1) : name} before · ${r.channel === 'in_app' ? 'In app' : r.channel === 'sms' ? 'Text' : 'Email'}`; };
 export function RemindersEditor({ value, onChange, channels = ['in_app', 'email', 'sms'], max = 5 }: { value?: Reminder[] | null; onChange?: (value: Reminder[]) => void; channels?: Array<Reminder['channel']>; max?: number }) {
   const list = value ?? [];
   const set = (index: number, patch: Partial<Reminder>) => onChange?.(list.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  const names: Record<string, string> = { in_app: 'In the app', email: 'Email', sms: 'Text message' };
+  const names: Record<string, string> = { in_app: 'In app', email: 'Email', sms: 'Text message' };
   return (
     <div className="cal-reminders">
       {list.map((r, index) => {
         const unit = unitFor(r.minutes);
         return (
           <div key={index} className="cal-reminder-row">
-            <Select aria-label="How" value={r.channel} onChange={(channel) => set(index, { channel })} options={channels.map((c) => ({ value: c, label: names[c] }))} className="cal-reminder-how" />
-            <InputNumber aria-label="How long before" min={0} max={999} value={r.minutes / unit} onChange={(v) => set(index, { minutes: Math.max(0, Number(v ?? 0)) * unit })} className="cal-reminder-count" />
+            <Select aria-label="Channel" value={r.channel} onChange={(channel) => set(index, { channel })} options={channels.map((c) => ({ value: c, label: names[c] }))} className="cal-reminder-how" />
+            <InputNumber aria-label="Time before" min={0} max={999} value={r.minutes / unit} onChange={(v) => set(index, { minutes: Math.max(0, Number(v ?? 0)) * unit })} className="cal-reminder-count" />
             <Select aria-label="Unit" value={unit} onChange={(next) => set(index, { minutes: (r.minutes / unit) * next })} options={UNITS} className="cal-reminder-unit" />
             <span className="cal-reminder-before">before</span>
             <Button type="text" icon={<DeleteOutlined />} aria-label="Remove reminder" onClick={() => onChange?.(list.filter((_, i) => i !== index))} />
@@ -171,8 +171,8 @@ export function BlocksEditor({ blocks, onChange, format, extra }: { blocks: Hour
             <span aria-hidden>–</span>
             <TimeSelect label="To" format={format} value={toMinutes(block.end)} onChange={(m) => set(index, { end: toHhmm(m % 1440 || 1439) })} />
             {extra?.(block, (patch) => set(index, patch))}
-            <Button type="text" icon={<DeleteOutlined />} aria-label="Remove these hours" onClick={() => onChange(blocks.filter((_, i) => i !== index))} />
-            {(overlaps || backwards) && <Typography.Text type="danger" className="cal-block-problem">{backwards ? 'The end must be after the start.' : 'These hours overlap another block.'}</Typography.Text>}
+            <Button type="text" icon={<DeleteOutlined />} aria-label="Remove hours" onClick={() => onChange(blocks.filter((_, i) => i !== index))} />
+            {(overlaps || backwards) && <Typography.Text type="danger" className="cal-block-problem">{backwards ? 'End must be after start.' : 'Hours overlap another block.'}</Typography.Text>}
           </div>
         );
       })}
@@ -183,8 +183,8 @@ export const hoursProblem = (hours: WeekHours): string | null => {
   for (const key of WEEKDAY_KEYS) {
     const blocks = hours[key] ?? [];
     for (const [i, b] of blocks.entries()) {
-      if (toMinutes(b.end) <= toMinutes(b.start)) return `${WEEKDAY_LABELS[key]}: the end must be after the start.`;
-      if (blocks.some((o, j) => j !== i && toMinutes(o.start) < toMinutes(b.end) && toMinutes(b.start) < toMinutes(o.end))) return `${WEEKDAY_LABELS[key]}: two blocks overlap.`;
+      if (toMinutes(b.end) <= toMinutes(b.start)) return `${WEEKDAY_LABELS[key]}: end must be after start.`;
+      if (blocks.some((o, j) => j !== i && toMinutes(o.start) < toMinutes(b.end) && toMinutes(b.start) < toMinutes(o.end))) return `${WEEKDAY_LABELS[key]}: hours overlap.`;
     }
   }
   return null;

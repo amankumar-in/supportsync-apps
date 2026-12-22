@@ -62,7 +62,7 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom = 1 }: {
       setPdf(doc);
       setPages(list);
       loadedRef.current?.(list);
-    }).catch(() => { if (!cancelled) setProblem('This PDF could not be shown here. Download it to open it on your device.'); });
+    }).catch(() => { if (!cancelled) setProblem('PDF could not be displayed. Download it to open it.'); });
     return () => { cancelled = true; void task.destroy(); };
   }, [data]);
 

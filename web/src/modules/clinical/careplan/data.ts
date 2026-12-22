@@ -58,6 +58,6 @@ export const overdue = (day: string | null | undefined, today: string) => Boolea
 export const dayText = (value: unknown) => (value ? formatDate(value) : '');
 /** Who does an action, in words. */
 export function responsibleText(action: ActionRow, personName: (id: unknown) => string, typeLabel: (value: unknown) => string): string {
-  if (action.responsible_type === 'staff') return action.responsible_user_name ?? (action.responsible_user_id ? personName(action.responsible_user_id) : 'Staff (nobody named yet)');
+  if (action.responsible_type === 'staff') return action.responsible_user_name ?? (action.responsible_user_id ? personName(action.responsible_user_id) : 'Staff (unassigned)');
   return action.responsible_name ? `${action.responsible_name} (${typeLabel(action.responsible_type).toLowerCase()})` : typeLabel(action.responsible_type);
 }

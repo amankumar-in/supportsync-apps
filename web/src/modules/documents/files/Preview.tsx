@@ -42,7 +42,7 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
         if (needsReason(error)) {
           const answer = await ask(`“${doc.name}”`);
           if (answer) { setReason(answer); await load(answer); } else onClose();
-        } else setProblem(errorText(error, 'This file could not be opened.'));
+        } else setProblem(errorText(error, 'Document could not be opened.'));
       }
     };
     void load(reason);
@@ -89,7 +89,7 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
       return (
         <div className="dx-preview-none">
           <FileIcon doc={doc} size="large" />
-          <Typography.Title level={4}>No preview for this kind of file</Typography.Title>
+          <Typography.Title level={4}>Preview not available</Typography.Title>
           <Typography.Text>{fileTypeLabel(doc)} · {formatBytes(doc.size)}</Typography.Text>
           <Button type="primary" icon={<DownloadOutlined />} onClick={() => void download()}>Download</Button>
         </div>
@@ -130,9 +130,9 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
         </Space>
       </header>
       <div className="dx-preview-stage" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        {index > 0 && <Button shape="circle" size="large" className="dx-preview-nav dx-prev" aria-label="Previous file" icon={<LeftOutlined />} onClick={() => onIndex(index - 1)} />}
+        {index > 0 && <Button shape="circle" size="large" className="dx-preview-nav dx-prev" aria-label="Previous document" icon={<LeftOutlined />} onClick={() => onIndex(index - 1)} />}
         <div className="dx-preview-content">{body}</div>
-        {index < docs.length - 1 && <Button shape="circle" size="large" className="dx-preview-nav dx-next" aria-label="Next file" icon={<RightOutlined />} onClick={() => onIndex(index + 1)} />}
+        {index < docs.length - 1 && <Button shape="circle" size="large" className="dx-preview-nav dx-next" aria-label="Next document" icon={<RightOutlined />} onClick={() => onIndex(index + 1)} />}
       </div>
       <footer className="dx-preview-foot">{index + 1} of {docs.length}</footer>
       {reasonDialog}

@@ -70,7 +70,7 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
   }, [query]);
 
   if (query.isPending) return <div className="cal-sv"><Skeleton active paragraph={{ rows: 8 }} /></div>;
-  if (query.isError) return <div className="cal-sv"><Alert type="error" showIcon title="The schedule did not load." description={errorText(query.error)} action={<Button onClick={() => void query.refetch()}>Try again</Button>} /></div>;
+  if (query.isError) return <div className="cal-sv"><Alert type="error" showIcon title="Could not load the schedule" description={errorText(query.error)} action={<Button onClick={() => void query.refetch()}>Retry</Button>} /></div>;
 
   let lastMonth = '';
   return (
@@ -79,7 +79,7 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
         <div className="cal-sv-earlier"><Button onClick={() => void query.fetchPreviousPage()} loading={query.isFetchingPreviousPage}>Show earlier</Button></div>
       )}
       {groups.length === 0 && !query.hasNextPage && (
-        <Empty description="Nothing scheduled in this period." image={Empty.PRESENTED_IMAGE_SIMPLE}><Button type="primary" onClick={() => onCreateDay(start)}>Add an entry</Button></Empty>
+        <Empty description="No entries" image={Empty.PRESENTED_IMAGE_SIMPLE}><Button type="primary" onClick={() => onCreateDay(start)}>Add entry</Button></Empty>
       )}
       {groups.map(({ day, events, holidays }) => {
         const month = day.slice(0, 7);
@@ -113,7 +113,7 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
           </div>
         );
       })}
-      <div ref={sentinel} className="cal-sv-sentinel">{query.isFetchingNextPage && <Skeleton active paragraph={{ rows: 2 }} title={false} />}{!query.hasNextPage && groups.length > 0 && <Typography.Text type="secondary">End of the next two years.</Typography.Text>}</div>
+      <div ref={sentinel} className="cal-sv-sentinel">{query.isFetchingNextPage && <Skeleton active paragraph={{ rows: 2 }} title={false} />}{!query.hasNextPage && groups.length > 0 && <Typography.Text type="secondary">End of schedule</Typography.Text>}</div>
     </div>
   );
 }

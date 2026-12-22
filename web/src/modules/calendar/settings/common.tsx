@@ -142,17 +142,17 @@ export function SaveOnBlurNumber({ value, onSave, id, min, max, suffix, disabled
 
 export function Loading() { return <div className="cals-section cals-section-pad"><Skeleton active paragraph={{ rows: 5 }} className="ss-gap-top" /></div>; }
 export function Failed({ error, retry }: { error: unknown; retry?: () => void }) {
-  return <div className="cals-section"><Result status="warning" title="This could not be loaded" subTitle={errorText(error)} extra={retry && <Button onClick={retry}>Try again</Button>} /></div>;
+  return <div className="cals-section"><Result status="warning" title="Could not load this page" subTitle={errorText(error)} extra={retry && <Button onClick={retry}>Retry</Button>} /></div>;
 }
 export function Nothing({ text, children }: { text: ReactNode; children?: ReactNode }) {
   return <div className="cals-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={text}>{children}</Empty></div>;
 }
 
 // ----- Words -----
-export const LEVEL_LABELS: Record<Level, string> = { free_busy: 'See free or busy only', details: 'See all details', edit: 'Make changes', manage: 'Make changes and manage sharing' };
+export const LEVEL_LABELS: Record<Level, string> = { free_busy: 'Free/busy only', details: 'View all details', edit: 'Edit', manage: 'Edit and manage sharing' };
 export const AGENCY_ACCESS_OPTIONS = [
-  { value: 'none', label: 'Nothing (only people it is shared with)' }, { value: 'free_busy', label: 'See free or busy only' },
-  { value: 'details', label: 'See all details' }, { value: 'edit', label: 'Make changes' },
+  { value: 'none', label: 'None (shared people only)' }, { value: 'free_busy', label: 'Free/busy only' },
+  { value: 'details', label: 'View all details' }, { value: 'edit', label: 'Edit' },
 ];
 export const CALENDAR_TYPE_LABELS: Record<CalendarInfo['type'], string> = { personal: 'Personal', team: 'Shared or team', resource: 'Room or resource', holiday: 'Holidays', external: 'Subscribed' };
 

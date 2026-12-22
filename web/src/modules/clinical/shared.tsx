@@ -36,16 +36,16 @@ export const severityClass = (severity: string | null | undefined) => `cl-sev-${
 export function Loadable<T>({ query, children, rows = 6, isEmpty, empty }: { query: UseQueryResult<T>; children: (data: T) => ReactNode; rows?: number; isEmpty?: (data: T) => boolean; empty?: ReactNode }) {
   if (query.isLoading) return <Skeleton active paragraph={{ rows }} />;
   if (query.error || query.data === undefined) return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
-  if (isEmpty?.(query.data)) return <>{empty ?? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing here yet" />}</>;
+  if (isEmpty?.(query.data)) return <>{empty ?? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No records" />}</>;
   return <>{children(query.data)}</>;
 }
 export function LoadError({ error, onRetry, page }: { error: unknown; onRetry?: () => void; page?: boolean }) {
   const status = error instanceof ApiError ? error.status : 0;
-  const message = errorText(error, 'This could not be loaded.');
+  const message = errorText(error, 'Could not load this page.');
   if (page) {
-    return <Result status={status === 403 ? '403' : status === 404 ? '404' : 'warning'} title={status === 403 ? 'You do not have access to this' : status === 404 ? 'This was not found' : 'This could not be loaded'} subTitle={message} extra={onRetry && status !== 403 && status !== 404 ? <Button type="primary" onClick={onRetry}>Try again</Button> : undefined} />;
+    return <Result status={status === 403 ? '403' : status === 404 ? '404' : 'warning'} title={status === 403 ? 'Access denied' : status === 404 ? 'Not found' : 'Could not load'} subTitle={message} extra={onRetry && status !== 403 && status !== 404 ? <Button type="primary" onClick={onRetry}>Retry</Button> : undefined} />;
   }
-  return <Alert type={status === 403 ? 'warning' : 'error'} showIcon title={message} action={onRetry ? <Button size="small" onClick={onRetry}>Try again</Button> : undefined} />;
+  return <Alert type={status === 403 ? 'warning' : 'error'} showIcon title={message} action={onRetry ? <Button size="small" onClick={onRetry}>Retry</Button> : undefined} />;
 }
 export function Blank({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={children}>{action}</Empty>;
@@ -107,7 +107,7 @@ export function PrintPage({ title, sub, back, watermark, children }: { title: Re
     <div className="ss-page cl-print-page">
       <div className="cl-print-bar cl-no-print">
         {back && <Link to={back}><Button icon={<ArrowLeftOutlined />}>Back</Button></Link>}
-        <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>Print or save as PDF</Button>
+        <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
       </div>
       <article className="cl-print-sheet">
         {watermark && <div className="cl-watermark" aria-label={watermark}>{watermark}</div>}

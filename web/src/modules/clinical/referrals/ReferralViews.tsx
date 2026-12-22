@@ -13,13 +13,13 @@ function AgeText({ row, staleDays }: { row: RefRow; staleDays?: number }) {
   return (
     <span className="ss-num">
       {row.aging.ageDays} {row.aging.ageDays === 1 ? 'day' : 'days'}
-      {row.aging.stale && <Tooltip title={`No update for ${row.aging.daysSinceUpdate} days${staleDays ? ` (more than ${staleDays})` : ''}`}><Tag color="orange" variant="outlined" className="clc-tag-gap">No recent update</Tag></Tooltip>}
+      {row.aging.stale && <Tooltip title={`No update for ${row.aging.daysSinceUpdate} days${staleDays ? ` (limit ${staleDays})` : ''}`}><Tag color="orange" variant="outlined" className="clc-tag-gap">Stale</Tag></Tooltip>}
     </span>
   );
 }
 function FollowUpText({ row }: { row: RefRow }) {
-  if (!row.open) return <span className="ss-empty">Finished</span>;
-  if (!row.follow_up_date) return <span className="ss-empty">Not set</span>;
+  if (!row.open) return <span className="ss-empty">Closed</span>;
+  if (!row.follow_up_date) return <span className="ss-empty">—</span>;
   return <span className={row.follow_up_overdue ? 'clc-late' : undefined}>{row.follow_up_overdue && <ClockCircleOutlined aria-hidden />} <span className="ss-num">{formatDate(row.follow_up_date)}</span>{row.follow_up_overdue ? ' (overdue)' : ''}</span>;
 }
 
@@ -32,13 +32,13 @@ export function ReferralTable({ rows, loading, onOpen, showMember = true, staleD
         locale={{ emptyText: <Blank>{empty}</Blank> }}
         onRow={(row) => ({ onClick: () => onOpen(row.id), onKeyDown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(row.id); }, tabIndex: 0, className: 'clc-click-row' })}
         columns={[
-          { title: 'Referral', key: 'number', width: 190, render: (_, r) => <span><strong>{label('referral_out_service', r.service)}</strong><div className="cl-muted cl-small">{r.number}{r.service_detail ? `, ${r.service_detail}` : ''}</div></span> },
+          { title: 'Service', key: 'number', width: 190, render: (_, r) => <span><strong>{label('referral_out_service', r.service)}</strong><div className="cl-muted cl-small">{r.number}{r.service_detail ? ` · ${r.service_detail}` : ''}</div></span> },
           ...(showMember ? [{ title: 'Member', key: 'member', render: (_: unknown, r: RefRow) => <Link to={memberPath(r.member_id)} onClick={(e) => e.stopPropagation()}>{r.member_name || 'Open member'}</Link> }] : []),
-          { title: 'Referred to', dataIndex: 'organization_name' },
-          { title: 'Sent', dataIndex: 'sent_on', width: 120, render: (v: string | null) => <span className="ss-num">{formatDate(v)}</span>, sorter: (a, b) => String(a.sent_on).localeCompare(String(b.sent_on)) },
-          { title: 'Status', key: 'status', width: 190, render: (_, r) => <span><PickTag list="referral_loop_status" value={r.loop_status} />{r.outcome ? <PickTag list="referral_out_outcome" value={r.outcome} /> : null}{r.waiting_for_plan_decision && r.open ? <div className="cl-muted cl-small">Waiting for the plan’s decision</div> : null}</span> },
+          { title: 'Organization', dataIndex: 'organization_name' },
+          { title: 'Date sent', dataIndex: 'sent_on', width: 120, render: (v: string | null) => <span className="ss-num">{formatDate(v)}</span>, sorter: (a, b) => String(a.sent_on).localeCompare(String(b.sent_on)) },
+          { title: 'Status', key: 'status', width: 190, render: (_, r) => <span><PickTag list="referral_loop_status" value={r.loop_status} />{r.outcome ? <PickTag list="referral_out_outcome" value={r.outcome} /> : null}{r.waiting_for_plan_decision && r.open ? <div className="cl-muted cl-small">Pending plan decision</div> : null}</span> },
           { title: 'Age', key: 'age', width: 170, render: (_, r) => (r.open ? <AgeText row={r} staleDays={staleDays} /> : <span className="cl-muted">Closed {formatDate(r.closed_on)}</span>), sorter: (a, b) => (a.aging?.ageDays ?? 0) - (b.aging?.ageDays ?? 0) },
-          { title: 'Next follow-up', key: 'follow', width: 180, render: (_, r) => <FollowUpText row={r} />, sorter: (a, b) => String(a.follow_up_date ?? '9').localeCompare(String(b.follow_up_date ?? '9')) },
+          { title: 'Follow-up', key: 'follow', width: 180, render: (_, r) => <FollowUpText row={r} />, sorter: (a, b) => String(a.follow_up_date ?? '9').localeCompare(String(b.follow_up_date ?? '9')) },
           { title: 'Owner', dataIndex: 'follow_up_owner_name', width: 150 },
         ]}
       />
@@ -53,19 +53,19 @@ function BoardCard({ row, canEdit, onOpen, onMove }: { row: RefRow; canEdit: boo
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: row.id, disabled: !draggable });
   const options = (picklist('referral_loop_status')?.options ?? []).filter((o) => o.value !== row.loop_status && (LOOP_STATUSES as readonly string[]).includes(o.value));
   return (
-    <div ref={setNodeRef} className={`clc-ref-card${draggable ? ' clc-ref-card-drag' : ''}${isDragging ? ' clc-ref-card-dragging' : ''}${row.follow_up_overdue ? ' clc-ref-card-late' : ''}`} {...(draggable ? listeners : {})} {...(draggable ? attributes : {})} aria-roledescription={draggable ? 'Referral card. Drag to another column, or use the Move button.' : undefined}>
+    <div ref={setNodeRef} className={`clc-ref-card${draggable ? ' clc-ref-card-drag' : ''}${isDragging ? ' clc-ref-card-dragging' : ''}${row.follow_up_overdue ? ' clc-ref-card-late' : ''}`} {...(draggable ? listeners : {})} {...(draggable ? attributes : {})} aria-roledescription={draggable ? 'Referral card' : undefined}>
       <Button type="link" className="clc-ref-card-title" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onClick={() => onOpen(row.id)}>{label('referral_out_service', row.service)}</Button>
       <div>{row.member_name}</div>
       <div className="clc-ref-card-meta"><span>{row.organization_name}</span><span>{row.number}</span></div>
       <div className="clc-ref-card-meta">
-        {row.open ? <span>{row.aging ? `${row.aging.ageDays} days old` : `Sent ${formatDate(row.sent_on)}`}</span> : <span>Closed {formatDate(row.closed_on)}</span>}
-        {row.open && row.follow_up_date && <span className={row.follow_up_overdue ? 'clc-late' : undefined}>Follow up {formatDate(row.follow_up_date)}</span>}
+        {row.open ? <span>{row.aging ? `${row.aging.ageDays} days` : `Sent ${formatDate(row.sent_on)}`}</span> : <span>Closed {formatDate(row.closed_on)}</span>}
+        {row.open && row.follow_up_date && <span className={row.follow_up_overdue ? 'clc-late' : undefined}>Follow-up {formatDate(row.follow_up_date)}</span>}
       </div>
-      {row.open && (row.aging?.stale || row.waiting_for_plan_decision) && <div>{row.aging?.stale && <Tag color="orange" variant="outlined">No recent update</Tag>}{row.waiting_for_plan_decision && <Tag variant="outlined">Waiting for the plan</Tag>}</div>}
+      {row.open && (row.aging?.stale || row.waiting_for_plan_decision) && <div>{row.aging?.stale && <Tag color="orange" variant="outlined">Stale</Tag>}{row.waiting_for_plan_decision && <Tag variant="outlined">Pending plan decision</Tag>}</div>}
       {draggable && (
         <div className="clc-ref-card-foot">
           <Dropdown trigger={['click']} menu={{ items: options.map((o) => ({ key: o.value, label: o.label, onClick: () => onMove(row, o.value as LoopStatus) })) }}>
-            <Button size="small" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} aria-label={`Move ${row.number ?? 'referral'} to another status`}>Move <DownOutlined /></Button>
+            <Button size="small" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} aria-label={`Change status of ${row.number ?? 'referral'}`}>Status <DownOutlined /></Button>
           </Dropdown>
         </div>
       )}
@@ -78,7 +78,7 @@ function BoardColumn({ status, title, rows, canEdit, onOpen, onMove }: { status:
     <section ref={setNodeRef} className={`clc-column${isOver ? ' clc-column-over' : ''}`} aria-label={`${title}: ${rows.length}`}>
       <div className="clc-column-head"><span>{title}</span><Badge count={rows.length} showZero color="var(--ant-color-text-quaternary)" /></div>
       <div className="clc-column-cards">
-        {rows.length === 0 ? <div className="clc-column-empty">{status === 'loop_closed' ? 'No closed loops yet' : 'None'}</div> : rows.map((row) => <BoardCard key={row.id} row={row} canEdit={canEdit} onOpen={onOpen} onMove={onMove} />)}
+        {rows.length === 0 ? <div className="clc-column-empty">{status === 'loop_closed' ? 'None' : 'None'}</div> : rows.map((row) => <BoardCard key={row.id} row={row} canEdit={canEdit} onOpen={onOpen} onMove={onMove} />)}
       </div>
     </section>
   );

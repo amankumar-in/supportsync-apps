@@ -163,7 +163,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
           <span className="cal-mv-daylist-name">{dayName(day, true).toUpperCase()}</span>
           <button type="button" className={cx('cal-mv-daylist-num', day === today && 'is-today')} onClick={() => onDayClick(day)} aria-label={`Open ${longDate(day)} in Day view`}>{dayNumber(day)}</button>
         </div>
-        {list.length ? list.map((item, i) => chip(item, false, `l-${i}`, 'in-list')) : <Typography.Text type="secondary">Nothing scheduled.</Typography.Text>}
+        {list.length ? list.map((item, i) => chip(item, false, `l-${i}`, 'in-list')) : <Typography.Text type="secondary">No entries</Typography.Text>}
       </div>
     );
   };

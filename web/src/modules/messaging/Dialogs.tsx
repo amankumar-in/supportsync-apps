@@ -26,7 +26,7 @@ export function SnoozeDialog({ open, onClose, onPick, title = 'Snooze until' }: 
         <List.Item className="msg-snooze-item"><Button type="text" block className="msg-snooze-button" onClick={() => { void onPick(c.at.toISOString()); onClose(); }}><span>{c.label}</span><span className="msg-quiet">{c.at.format('ddd h:mm A')}</span></Button></List.Item>
       )} />
       <Space.Compact className="ss-full ss-gap-top">
-        <DatePicker showTime={{ format: 'h:mm A', minuteStep: 15 }} format="MMM D, YYYY h:mm A" value={custom} onChange={setCustom} className="ss-full" placeholder="Pick a date and time" disabledDate={(d) => d.isBefore(dayjs(), 'day')} aria-label="Pick a date and time" />
+        <DatePicker showTime={{ format: 'h:mm A', minuteStep: 15 }} format="MMM D, YYYY h:mm A" value={custom} onChange={setCustom} className="ss-full" placeholder="Date and time" disabledDate={(d) => d.isBefore(dayjs(), 'day')} aria-label="Date and time" />
         <Button type="primary" disabled={!custom || custom.isBefore(dayjs())} onClick={() => { if (custom) { void onPick(custom.toISOString()); onClose(); } }}>Snooze</Button>
       </Space.Compact>
     </Modal>
@@ -47,13 +47,13 @@ export function MergeDialog({ open, onClose, target, onDone }: { open: boolean; 
   };
   const rows = (data?.threads ?? []).filter((t) => t.id !== target.id);
   return (
-    <Modal title="Merge another conversation into this one" open={open} onCancel={onClose} okText={`Merge ${picked.length || ''}`.trim()} okButtonProps={{ disabled: !picked.length }} confirmLoading={busy} onOk={() => void merge()} destroyOnHidden>
-      <Alert type="info" showIcon className="ss-gap-bottom" title="Every message from the conversations you pick moves here. They close and point to this one. This cannot be undone." />
+    <Modal title="Merge conversations" open={open} onCancel={onClose} okText={`Merge ${picked.length || ''}`.trim()} okButtonProps={{ disabled: !picked.length }} confirmLoading={busy} onOk={() => void merge()} destroyOnHidden>
+      <Alert type="info" showIcon className="ss-gap-bottom" title="The selected conversations close and their messages move here. This can’t be undone." />
       <Input.Search placeholder="Search conversations" allowClear onSearch={setTerm} aria-label="Search conversations" className="ss-gap-bottom" />
-      <List size="small" loading={isLoading} dataSource={rows} locale={{ emptyText: 'No other conversations found' }} className="msg-pick-list" renderItem={(t) => (
+      <List size="small" loading={isLoading} dataSource={rows} locale={{ emptyText: 'No conversations' }} className="msg-pick-list" renderItem={(t) => (
         <List.Item className="msg-pick-item" onClick={() => setPicked((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : [...p, t.id]))}>
           <input type="checkbox" checked={picked.includes(t.id)} readOnly aria-label={`Merge ${t.subject}`} />
-          <span className="msg-pick-main"><Typography.Text strong ellipsis>{t.subject}</Typography.Text><Typography.Text type="secondary" ellipsis>{t.person_name ?? t.external_address ?? 'Nobody yet'} · {shortWhen(t.last_message_at ?? t.created_at)}</Typography.Text></span>
+          <span className="msg-pick-main"><Typography.Text strong ellipsis>{t.subject}</Typography.Text><Typography.Text type="secondary" ellipsis>{t.person_name ?? t.external_address ?? 'No contact'} · {shortWhen(t.last_message_at ?? t.created_at)}</Typography.Text></span>
         </List.Item>
       )} />
     </Modal>
@@ -78,8 +78,8 @@ export function LinkDialog({ open, onClose, threadId, onDone }: { open: boolean;
   return (
     <Modal title="Link to a record" open={open} onCancel={onClose} okText="Link" okButtonProps={{ disabled: !recordId }} confirmLoading={busy} onOk={() => void save()} destroyOnHidden>
       <Form layout="vertical">
-        <Form.Item label="Kind of record"><Select value={object} onChange={setObject} options={types.map((o) => ({ value: o.key, label: o.label }))} /></Form.Item>
-        <Form.Item label="Record" extra="The conversation shows on that record’s Messages tab."><LookupInput key={object} object={object} value={recordId} onChange={(v) => setRecordId(v ?? undefined)} /></Form.Item>
+        <Form.Item label="Record type"><Select value={object} onChange={setObject} options={types.map((o) => ({ value: o.key, label: o.label }))} /></Form.Item>
+        <Form.Item label="Record"><LookupInput key={object} object={object} value={recordId} onChange={(v) => setRecordId(v ?? undefined)} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -97,30 +97,28 @@ export function TaskDialog({ open, onClose, thread, messageId, onDone }: { open:
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal title={messageId ? 'Make a task from this message' : 'Make a task from this conversation'} open={open} onCancel={onClose} okText="Create task" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
+    <Modal title={messageId ? 'Create task from message' : 'Create task from conversation'} open={open} onCancel={onClose} okText="Create task" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
-        <Form.Item name="subject" label="Task" rules={[{ required: true, message: 'Say what needs doing.' }]}><Input maxLength={200} /></Form.Item>
+        <Form.Item name="subject" label="Task" rules={[{ required: true, message: 'Task is required.' }]}><Input maxLength={200} /></Form.Item>
         <Space size="middle" wrap className="msg-form-row">
           <Form.Item name="assigneeId" label="Assigned to"><UserInput /></Form.Item>
           <Form.Item name="dueDate" label="Due"><DateInput /></Form.Item>
           <Form.Item name="priority" label="Priority"><PicklistInput picklist="priority" /></Form.Item>
         </Space>
-        <Typography.Text type="secondary">The task links back to this conversation{thread.member_id ? ' and to the member' : ''}.</Typography.Text>
       </Form>
     </Modal>
   );
 }
 
 const SHORTCUTS: Array<[string, string]> = [
-  ['j / k', 'Next / previous conversation'], ['Enter or o', 'Open the conversation'], ['u', 'Back to the list'], ['r', 'Reply'], ['n', 'Write an internal note'], ['a', 'Assign'], ['e', 'Close the conversation'],
-  ['s', 'Snooze'], ['x', 'Select the conversation'], ['c', 'New conversation'], ['/', 'Search'], ['Shift + U', 'Mark as unread'], ['Ctrl or ⌘ + Enter', 'Send'], ['?', 'Show this list'],
+  ['j / k', 'Next / previous conversation'], ['Enter or o', 'Open conversation'], ['u', 'Back to the list'], ['r', 'Reply'], ['n', 'Write note'], ['a', 'Assign'], ['e', 'Close conversation'],
+  ['s', 'Snooze'], ['x', 'Select conversation'], ['c', 'New conversation'], ['/', 'Search'], ['Shift + U', 'Mark as unread'], ['Ctrl or ⌘ + Enter', 'Send'], ['?', 'Show this list'],
 ];
 
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Modal title="Keyboard shortcuts" open={open} onCancel={onClose} footer={null} width={460}>
       <dl className="msg-shortcuts">{SHORTCUTS.map(([keys, what]) => (<div key={keys} className="msg-shortcut-row"><dt><kbd className="ss-kbd">{keys}</kbd></dt><dd>{what}</dd></div>))}</dl>
-      <Typography.Text type="secondary">Shortcuts are off while you are typing.</Typography.Text>
     </Modal>
   );
 }

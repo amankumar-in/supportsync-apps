@@ -33,33 +33,32 @@ export function ReferralsOutPage() {
   const byAge = (r: RefRow) => age === 'any' || r.aging?.bucket === age;
   const rows = view === 'closed' ? closedRows.filter(matches) : view === 'overdue' ? openRows.filter((r) => r.follow_up_overdue && byAge(r) && matches(r)) : view === 'stale' ? openRows.filter((r) => Boolean(r.aging?.stale) && byAge(r) && matches(r)) : view === 'board' ? [...openRows, ...closedRows.filter((r) => r.loop_status === 'loop_closed')].filter(matches) : openRows.filter((r) => byAge(r) && matches(r));
 
-  if (!allowed) return <Result status="403" title="You do not have access to referrals out" />;
+  if (!allowed) return <Result status="403" title="Access denied" />;
   const counts = worklist.data?.counts;
   const n = (value: number | undefined) => (value === undefined ? '' : ` (${value})`);
   const services = (picklist('referral_out_service')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
 
   return (
     <div className="ss-page">
-      <PageHead title="Outgoing referrals" sub="Referrals to outside providers and community resources, tracked to closed loop."
-        extra={can('referral_out.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral out</Button> : undefined} />
+      <PageHead title="Outgoing referrals"
+        extra={can('referral_out.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button> : undefined} />
       {worklist.error ? <LoadError error={worklist.error} onRetry={() => void worklist.refetch()} /> : (
         <>
           <div className="cl-toolbar">
-            <Segmented<View> aria-label="View" value={view} onChange={setView} options={[{ value: 'open', label: `Open${n(counts?.open)}` }, { value: 'overdue', label: `Follow-up overdue${n(counts?.followUpOverdue)}` }, { value: 'stale', label: `No recent update${n(counts?.stale)}` }, { value: 'board', label: 'Board' }, { value: 'closed', label: 'Finished' }]} />
-            <Input className="cl-toolbar-search" allowClear prefix={<SearchOutlined />} placeholder="Search organization or member" aria-label="Search organization or member" value={search} onChange={(e) => setSearch(e.target.value)} />
-            <Select className="clc-filter" allowClear placeholder="All services" aria-label="Service" showSearch={{ optionFilterProp: 'label' }} value={service ?? undefined} onChange={(v) => setService(v ?? null)} options={services} />
-            {view !== 'closed' && view !== 'board' && <Select<Age> className="clc-filter" aria-label="How long the referral has been open" value={age} onChange={setAge} options={[{ value: 'any', label: 'Any age' }, { value: 'under_30', label: `${AGE_LABEL.under_30}${n(counts?.under30)}` }, { value: '30_to_59', label: `${AGE_LABEL['30_to_59']}${n(counts?.from30)}` }, { value: '60_to_89', label: `${AGE_LABEL['60_to_89']}${n(counts?.from60)}` }, { value: '90_plus', label: `${AGE_LABEL['90_plus']}${n(counts?.from90)}` }]} />}
-            <label className="cl-row"><Switch checked={mine} onChange={setMine} aria-label="Only mine" /> <span>Only mine</span></label>
+            <Segmented<View> aria-label="View" value={view} onChange={setView} options={[{ value: 'open', label: `Open${n(counts?.open)}` }, { value: 'overdue', label: `Follow-up overdue${n(counts?.followUpOverdue)}` }, { value: 'stale', label: `Stale${n(counts?.stale)}` }, { value: 'board', label: 'Board' }, { value: 'closed', label: 'Closed' }]} />
+            <Input className="cl-toolbar-search" allowClear prefix={<SearchOutlined />} placeholder="Search referrals" aria-label="Search referrals" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Select className="clc-filter" allowClear placeholder="Service" aria-label="Service" showSearch={{ optionFilterProp: 'label' }} value={service ?? undefined} onChange={(v) => setService(v ?? null)} options={services} />
+            {view !== 'closed' && view !== 'board' && <Select<Age> className="clc-filter" aria-label="Age" value={age} onChange={setAge} options={[{ value: 'any', label: 'All ages' }, { value: 'under_30', label: `${AGE_LABEL.under_30}${n(counts?.under30)}` }, { value: '30_to_59', label: `${AGE_LABEL['30_to_59']}${n(counts?.from30)}` }, { value: '60_to_89', label: `${AGE_LABEL['60_to_89']}${n(counts?.from60)}` }, { value: '90_plus', label: `${AGE_LABEL['90_plus']}${n(counts?.from90)}` }]} />}
+            <label className="cl-row"><Switch checked={mine} onChange={setMine} aria-label="My referrals" /> <span>My referrals</span></label>
           </div>
-          {view === 'stale' && worklist.data && <Typography.Paragraph type="secondary">Open referrals with no status entry for more than {worklist.data.staleDays} days.</Typography.Paragraph>}
+          {view === 'stale' && worklist.data && <Typography.Paragraph type="secondary">No status update for more than {worklist.data.staleDays} days.</Typography.Paragraph>}
           {view === 'closed' && closed.error ? <LoadError error={closed.error} onRetry={() => void closed.refetch()} /> : view === 'board' ? (
             <>
-              <Typography.Paragraph type="secondary">Drag a card to another column, or use its Move button, to record a new status. You confirm the date before it is saved.</Typography.Paragraph>
               <ReferralBoard rows={rows} canEdit={can('referral_out.edit')} onOpen={setOpenId} onMove={(row, status) => { setPreset(status); setOpenId(row.id); }} />
             </>
           ) : (
             <ReferralTable rows={rows} loading={view === 'closed' ? closed.isLoading : worklist.isLoading} onOpen={setOpenId} staleDays={worklist.data?.staleDays}
-              empty={view === 'closed' ? 'No finished referrals yet.' : view === 'overdue' ? 'No follow-ups are overdue.' : view === 'stale' ? 'Every open referral has a recent status.' : search || service || age !== 'any' || mine ? 'No open referrals match.' : 'No open referrals. Create one from here or from a member’s chart.'} />
+              empty={view === 'closed' ? 'No closed referrals' : view === 'overdue' ? 'No overdue follow-ups' : view === 'stale' ? 'No stale referrals' : 'No open referrals'} />
           )}
         </>
       )}

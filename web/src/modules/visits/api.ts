@@ -33,12 +33,12 @@ export interface VisitNote { id: string; number: string; status: string; signedA
 export interface Session { id: string; title: string; scheduled: string; started_at: string | null; ended_at: string | null; status: string; modality: string; outcome: string | null; outcome_label: string | null; member: { id: string; name: string; number: string } | null; staff: string | null; attendees: number; minutes: number; note: { id: string; number: string; status: string } | null }
 export interface QueueVisit { eventRef: string; visitId: string | null; title: string; start: string; end: string; mine: boolean; memberName: string | null; status: string; outcome: string | null; waiting: Array<{ id: string; name: string; role: string; since: string }>; inVisit: number; window: 'early' | 'open' | 'expired'; joinFrom: string }
 export const OUTCOMES: Array<{ value: string; label: string; help: string }> = [
-  { value: 'completed', label: 'Completed', help: 'The visit took place.' },
-  { value: 'interrupted', label: 'Interrupted', help: 'It started but could not be finished.' },
-  { value: 'cancelled', label: 'Cancelled', help: 'It was called off before it started.' },
-  { value: 'abandoned', label: 'Abandoned', help: 'The member left before being seen.' },
-  { value: 'no_show', label: 'No-show', help: 'The member did not arrive.' },
-  { value: 'technical_failure', label: 'Attempted, but failed for a technical reason', help: 'Sound or picture could not be made to work.' },
+  { value: 'completed', label: 'Completed', help: 'Visit took place' },
+  { value: 'interrupted', label: 'Interrupted', help: 'Started but not finished' },
+  { value: 'cancelled', label: 'Cancelled', help: 'Called off before it started' },
+  { value: 'abandoned', label: 'Abandoned', help: 'Member left before being seen' },
+  { value: 'no_show', label: 'No-show', help: 'Member did not arrive' },
+  { value: 'technical_failure', label: 'Technical failure', help: 'Audio or video did not work' },
 ];
 
 export const openVisitFor = (event: string) => api<{ id: string }>('/api/visits/for-event', { json: { event } });

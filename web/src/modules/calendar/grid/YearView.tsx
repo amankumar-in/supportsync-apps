@@ -55,7 +55,7 @@ export function YearView({ year, weekStart, events, holidays, look, onOpen, onDa
               </li>
             ))}
           </ul>
-        ) : <Typography.Paragraph type="secondary" className="ss-tight">Nothing scheduled.</Typography.Paragraph>}
+        ) : <Typography.Paragraph type="secondary" className="ss-tight">No entries</Typography.Paragraph>}
         <div className="cal-yv-pop-actions">
           {list.length > 12 && <Typography.Text type="secondary">{list.length - 12} more</Typography.Text>}
           <Button size="small" onClick={() => onCreateDay(day)}>Add</Button>

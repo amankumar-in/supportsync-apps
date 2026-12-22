@@ -43,13 +43,13 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
   const signable = (templates.data?.records ?? []).filter((t) => t.kind === 'signable' || t.kind === 'letter');
 
   const start = async () => {
-    if (!documentId && !template) { setProblem('Choose the template to sign.'); return; }
+    if (!documentId && !template) { setProblem('Template is required.'); return; }
     setBusy(true); setProblem(null);
     try {
       const signers = options.filter((s) => chosen.includes(keyOf(s)) && !s.blocked).map((s, index) => ({ kind: s.kind, name: s.name, email: s.email ?? null, phone: s.phone ?? null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship ?? null, language: s.language === 'es' ? 'es' : 'en', position: index + 1 }));
       const created = await api<{ id: string }>('/api/esign/requests', { json: { ...(documentId ? { document_id: documentId } : { template_id: template }), member_id: member, object: object ?? null, record_id: recordId ?? null, title: title.trim() || undefined, signers } });
       setOpen(false);
-      message.success('Draft request created. Check who signs and where, then send it.');
+      message.success('Draft created.');
       navigate(`/documents/signing/${created.id}`);
     } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
   };
@@ -57,22 +57,22 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
   return (
     <>
       <Button type={type} size={size} block={block} icon={<SignatureOutlined />} onClick={() => setOpen(true)}>{children ?? 'Send for signature'}</Button>
-      <Modal open={open} title={documentId ? 'Send this document for signature' : 'New signature request'} onCancel={() => setOpen(false)} destroyOnHidden okText="Continue" confirmLoading={busy} onOk={() => void start()}>
+      <Modal open={open} title={documentId ? 'Send for signature' : 'Request signature'} onCancel={() => setOpen(false)} destroyOnHidden okText="Continue" confirmLoading={busy} onOk={() => void start()}>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form layout="vertical">
           {!documentId && (
-            <Form.Item label="Template" required extra="Documents to sign and letters that are in use. To sign a file you already have, open it in Documents and choose “Send for signature”.">
-              <Select showSearch={{ optionFilterProp: 'label' }} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Choose a template"
-                notFoundContent={templates.isLoading ? <Spin size="small" /> : 'No templates are in use yet. Add one under Documents, Templates.'}
+            <Form.Item label="Template" required>
+              <Select showSearch={{ optionFilterProp: 'label' }} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template"
+                notFoundContent={templates.isLoading ? <Spin size="small" /> : 'No templates'}
                 options={signable.map((t) => ({ value: t.id, label: String(t.name) }))} />
             </Form.Item>
           )}
-          {!documentId && <Form.Item label="Member" extra="Their details are merged into the document, and the signed copy is filed with them."><LookupInput object="member" value={member ?? undefined} onChange={(v) => { setMember(v); setPicked(null); }} /></Form.Item>}
-          <Form.Item label="Title" extra="Leave empty to use the name of the document."><Input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} /></Form.Item>
-          <Form.Item label="Who signs" extra={documentId ? 'You can change this on the next screen.' : 'A signature line is drawn at the end of the document for each person you tick. You can add an outside party on the next screen.'}>
+          {!documentId && <Form.Item label="Member"><LookupInput object="member" value={member ?? undefined} onChange={(v) => { setMember(v); setPicked(null); }} /></Form.Item>}
+          <Form.Item label="Title"><Input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} /></Form.Item>
+          <Form.Item label="Signers">
             {suggestions.isLoading ? <Spin size="small" /> : (
               <>
-                {suggestions.data?.safetyHold && <Alert type="warning" showIcon title="This member has a safety hold. Only the member may sign." className="ss-gap-bottom" />}
+                {suggestions.data?.safetyHold && <Alert type="warning" showIcon title="Safety hold: only the member may sign." className="ss-gap-bottom" />}
                 <Checkbox.Group className="ss-sig-suggest" value={chosen} onChange={(v) => setPicked(v as string[])}>
                   {options.map((s) => (
                     <Checkbox key={keyOf(s)} value={keyOf(s)} disabled={Boolean(s.blocked)}>

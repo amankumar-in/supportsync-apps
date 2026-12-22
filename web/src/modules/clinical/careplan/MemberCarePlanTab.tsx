@@ -37,28 +37,28 @@ function StartPlan({ open, onClose, memberId, episodeId, onStarted }: { open: bo
     setSaving(true); setRefused(null);
     try {
       const view = await cPost<PlanView>('/care-plans', { episodeId, assessmentId: values.assessmentId ?? null, ...(values.startDate ? { startDate: values.startDate } : {}), ...(values.reviewCycleMonths ? { reviewCycleMonths: values.reviewCycleMonths } : {}) });
-      message.success(`Care plan ${view.plan.number} started`); onStarted(view.plan.id); onClose();
+      message.success(`Care plan ${view.plan.number} created`); onStarted(view.plan.id); onClose();
     } catch (e) { setRefused(errorText(e)); } finally { setSaving(false); }
   };
   const blocked = needs && (planForm ? source.isSuccess && !planDone : assessments.isSuccess && source.isSuccess && !usable.length);
   return (
-    <Modal open={open} onCancel={onClose} title="Start a care plan" okText="Start the plan" confirmLoading={saving} okButtonProps={{ disabled: blocked }} onOk={() => void start()} destroyOnHidden>
-      {refused && <Alert className="ss-gap-bottom" type="error" showIcon title={refused} action={<Link to={`/forms?member=${memberId}`}><Button size="small">Start the assessment</Button></Link>} />}
-      {blocked && !planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title="A care plan needs a signed assessment first" description="Complete and sign the member’s assessment, then come back to start the plan." action={<Link to={`/forms?member=${memberId}`}><Button size="small" type="primary">Start the assessment</Button></Link>} />}
-      {blocked && planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title={`A care plan needs ${source.data?.planName ?? 'the plan'}’s assessment form first`} description="Complete the plan’s own assessment form, have it reviewed and finalize it with the signed copy. Then come back to start the care plan." action={<Link to={`/plan-forms/for?episode=${episodeId}&kind=assessment`}><Button size="small" type="primary">Open the form</Button></Link>} />}
+    <Modal open={open} onCancel={onClose} title="Create care plan" okText="Create care plan" confirmLoading={saving} okButtonProps={{ disabled: blocked }} onOk={() => void start()} destroyOnHidden>
+      {refused && <Alert className="ss-gap-bottom" type="error" showIcon title={refused} action={<Link to={`/forms?member=${memberId}`}><Button size="small">Start assessment</Button></Link>} />}
+      {blocked && !planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title="Signed assessment required" action={<Link to={`/forms?member=${memberId}`}><Button size="small" type="primary">Start assessment</Button></Link>} />}
+      {blocked && planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Final ${source.data?.planName ?? 'plan'} assessment form required`} action={<Link to={`/plan-forms/for?episode=${episodeId}&kind=assessment`}><Button size="small" type="primary">Open form</Button></Link>} />}
       <Form form={form} layout="vertical" requiredMark="optional">
         {planForm ? (
-          <Form.Item label="Based on this assessment" required>
-            {planDone ? <Typography.Text>{source.data?.planName ?? 'The plan'}’s assessment form, <Link to={`/plan-forms/${planDone.id}`}>{planDone.number}</Link> (final)</Typography.Text> : <Typography.Text type="secondary">Not final yet</Typography.Text>}
+          <Form.Item label="Assessment" required>
+            {planDone ? <Typography.Text>{source.data?.planName ?? 'Plan'} assessment form <Link to={`/plan-forms/${planDone.id}`}>{planDone.number}</Link> (final)</Typography.Text> : <Typography.Text type="secondary">Not final</Typography.Text>}
           </Form.Item>
         ) : (
-          <Form.Item name="assessmentId" label="Based on this signed assessment" rules={needs ? [{ required: true, message: 'Choose the assessment.' }] : []} extra={needs ? undefined : 'Your agency does not require an assessment before a plan.'}>
-          <Select allowClear loading={assessments.isLoading} placeholder={usable.length ? 'Choose' : 'No signed assessment yet'} options={usable.map((a) => ({ value: a.id, label: `${String(a._name ?? 'Assessment')} · signed ${formatDate(a.signed_at)}` }))} />
+          <Form.Item name="assessmentId" label="Assessment" rules={needs ? [{ required: true, message: 'Assessment is required.' }] : []}>
+          <Select allowClear loading={assessments.isLoading} placeholder={usable.length ? 'Select' : 'No signed assessments'} options={usable.map((a) => ({ value: a.id, label: `${String(a._name ?? 'Assessment')} · signed ${formatDate(a.signed_at)}` }))} />
         </Form.Item>
         )}
         <div className="clp-form-grid">
-          <Form.Item name="startDate" label="Plan start" extra="Empty means today."><DateInput /></Form.Item>
-          <Form.Item name="reviewCycleMonths" label="Review every (months)" extra={settings.data && !settings.data.info.carePlanReviewMonths?.confirmed ? 'Your agency’s own choice, not a confirmed plan rule.' : undefined}><InputNumber min={1} max={36} className="ss-full" /></Form.Item>
+          <Form.Item name="startDate" label="Plan start"><DateInput /></Form.Item>
+          <Form.Item name="reviewCycleMonths" label="Review cycle (months)"><InputNumber min={1} max={36} className="ss-full" /></Form.Item>
         </div>
       </Form>
     </Modal>
@@ -82,28 +82,28 @@ export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
   const canStart = can('care_plan.create') && plans.data && !plans.data.draft && !plans.data.current;
 
   if (!memberId) return null;
-  if (!can('care_plan.view')) return <Alert type="info" showIcon title="Your role does not include care plans." />;
+  if (!can('care_plan.view')) return <Alert type="info" showIcon title="You don’t have access to care plans." />;
   if (episodes.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
   if (episodes.error) return <LoadError error={episodes.error} onRetry={() => void episodes.refetch()} />;
-  if (!list.length) return <Blank>This member has no episode yet. A care plan belongs to an episode of care.</Blank>;
+  if (!list.length) return <Blank>No episodes</Blank>;
   return (
     <div className="cl-stack">
       <div className="cl-row-between">
         <div className="cl-row">
           <label htmlFor="clp-episode">Episode</label>
           <Select id="clp-episode" className="clp-episode-select" value={episodeId} onChange={(v) => { setEpisodeChoice(v); setPlanChoice(undefined); }} options={list.map((e) => ({ value: e.id, label: `${String(e._name ?? e.number ?? 'Episode')} · ${e._labels?.program_id ?? 'Program'} · ${label('episode_stage', e.stage)}` }))} />
-          {all.length > 1 && <Select aria-label="Plan version" className="clp-version-select" value={planId} onChange={setPlanChoice} options={all.map((p) => ({ value: p.id, label: `Version ${p.version} (${label('care_plan_status', p.status)})` }))} />}
+          {all.length > 1 && <Select aria-label="Version" className="clp-version-select" value={planId} onChange={setPlanChoice} options={all.map((p) => ({ value: p.id, label: `v${p.version} (${label('care_plan_status', p.status)})` }))} />}
         </div>
-        {canStart && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>Start a care plan</Button>}
+        {canStart && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>Create care plan</Button>}
       </div>
       {plans.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : plans.error ? <LoadError error={plans.error} onRetry={() => void plans.refetch()} /> : !planId ? (
-        <Blank action={canStart ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>Start a care plan</Button> : undefined}>
-          <Typography.Text>No care plan for this episode yet.</Typography.Text>
+        <Blank action={canStart ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>Create care plan</Button> : undefined}>
+          <Typography.Text>No care plan</Typography.Text>
         </Blank>
       ) : (
         <>
-          {plans.data?.draft && plans.data.current && planId === plans.data.current.id && <Alert type="info" showIcon title="A newer version is being written" action={<Button size="small" onClick={() => setPlanChoice(plans.data!.draft!.id)}>Open it</Button>} />}
-          {all.find((p) => p.id === planId)?.status === 'superseded' && plans.data?.current && <Alert type="warning" showIcon title="You are looking at an earlier version" action={<Button size="small" onClick={() => setPlanChoice(plans.data!.current!.id)}>Open the current version</Button>} />}
+          {plans.data?.draft && plans.data.current && planId === plans.data.current.id && <Alert type="info" showIcon title="Newer draft version exists" action={<Button size="small" onClick={() => setPlanChoice(plans.data!.draft!.id)}>Open draft</Button>} />}
+          {all.find((p) => p.id === planId)?.status === 'superseded' && plans.data?.current && <Alert type="warning" showIcon title="Earlier version" action={<Button size="small" onClick={() => setPlanChoice(plans.data!.current!.id)}>Open current version</Button>} />}
           <CarePlanView key={planId} planId={planId} embedded onOpenPlan={(id) => { setPlanChoice(id || undefined); void plans.refetch(); }} />
         </>
       )}

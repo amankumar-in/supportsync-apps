@@ -27,7 +27,7 @@ export function MemberBanner({ member }: { member: RecordRow }) {
     m.care_manager_id ? `Care manager: ${personName(m.care_manager_id)}` : null,
   ].filter(Boolean);
   return (
-    <div className="cl-banner" role="region" aria-label="Member at a glance">
+    <div className="cl-banner" role="region" aria-label="Member summary">
       <Typography.Text className="cl-banner-facts">{facts.join(' · ')}</Typography.Text>
       <Space size={[6, 6]} wrap className="cl-banner-tags">
         <MemberTodos memberId={String(member.id)} memberName={String(m.first_name ?? member._name ?? 'this member')} />
@@ -38,7 +38,7 @@ export function MemberBanner({ member }: { member: RecordRow }) {
           ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><Tag color="red" icon={<MedicineBoxOutlined />}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` +${allergies.list.length - 3}` : ''}</Tag></Tooltip>
           : allergies.noKnownAllergies ? <Tag color="green">No known allergies</Tag> : <Tag>Allergies not recorded</Tag>)}
         {(chart.data?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><Tag color={f.severity === 'critical' ? 'red' : 'orange'} icon={<AlertOutlined />}>{f.label ?? f.flag ?? f.key}</Tag></Tooltip>)}
-        {recentStay && <Tag color="gold">Hospital follow-up due{recentStay.follow_up_due ? ` by ${formatDate(recentStay.follow_up_due)}` : ''}</Tag>}
+        {recentStay && <Tag color="gold">Hospital follow-up due{recentStay.follow_up_due ? ` ${formatDate(recentStay.follow_up_due)}` : ''}</Tag>}
         {chart.data?.problems.primary && <Tag>{String(chart.data.problems.primary.code ?? '')} {String(chart.data.problems.primary.description ?? '')}</Tag>}
       </Space>
     </div>

@@ -50,7 +50,7 @@ export function PersonPicker({ value, onChange, placeholder, id, autoFocus }: { 
   return (
     <Select id={id} autoFocus={autoFocus} className="ss-full" showSearch={{ filterOption: false, onSearch: setTerm }} allowClear placeholder={placeholder ?? 'Search by name'}
       value={value ? { value: `${value.object}:${value.id}`, label: `${value.name} (${OBJECT_WORD[value.object] ?? 'Person'})` } : undefined} labelInValue options={options}
-      notFoundContent={isFetching ? <Spin size="small" /> : 'Nobody found'}
+      notFoundContent={isFetching ? <Spin size="small" /> : 'No results'}
       onChange={(next: { value: string; label: ReactNode } | undefined) => {
         if (!next) return onChange?.(null);
         const [object, recordId] = next.value.split(':') as [string, string];

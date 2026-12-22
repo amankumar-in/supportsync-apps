@@ -20,7 +20,7 @@ export function NotePrintPage() {
     <PrintPage
       back={`/notes/${note.id}`} watermark={watermark}
       title={`${label('note_type', note.type) || 'Note'} note`}
-      sub={<><span>{note._labels?.member_id}</span><span>Note {note.number}</span><span>Service date {formatDate(note.service_date)}</span>{note.status === 'amended' && <span>Amended: see the end of the note</span>}{note.sensitive && <span>Restricted record</span>}</>}
+      sub={<><span>{note._labels?.member_id}</span><span>Note {note.number}</span><span>Service date {formatDate(note.service_date)}</span>{note.status === 'amended' && <span>Amended</span>}{note.sensitive && <span>Restricted record</span>}</>}
     >
       <NoteDocument note={note} template={template?.definition} goals={goals} billing={can('service_line.view') || can('notes.sign')} idPrefix="print" />
     </PrintPage>

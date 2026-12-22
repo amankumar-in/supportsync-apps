@@ -72,7 +72,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
     urgentReason: urgent ? urgentReason : undefined, attachments: files, promptBy: channel === 'secure' ? promptBy : null, ...extra,
   });
   const send = async (thenStatus?: 'open' | 'pending' | 'closed') => {
-    if (!body.trim() && !neutral) { message.warning(channel === 'note' ? 'Write the note first.' : 'Write a message or pick a template first.'); return; }
+    if (!body.trim() && !neutral) { message.warning(channel === 'note' ? 'Write a note.' : 'Write a message or select a template.'); return; }
     setBusy(true);
     try {
       const r = await api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload(thenStatus ? { thenStatus } : {}) });
@@ -80,8 +80,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         notification.error({ title: 'Not sent', description: <ul className="msg-reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
       } else {
         if (r.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.sendAt ? `This will go at ${dayjs(r.sendAt).format('h:mm A [on] ddd, MMM D')} (your time). ${r.reasons[0] ?? ''}` : r.reasons[0] });
-        else message.success(channel === 'note' ? 'Note added' : r.simulated ? 'Simulated: nothing left this computer' : 'Sent');
-        if (r.prompt?.outcome === 'blocked') notification.warning({ title: 'The secure message was saved, but the notice was not sent', description: <ul className="msg-reasons">{r.prompt.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
+        else message.success(channel === 'note' ? 'Note added' : r.simulated ? 'Simulated · Nothing sent' : 'Sent');
+        if (r.prompt?.outcome === 'blocked') notification.warning({ title: 'Secure message saved. Notice not sent', description: <ul className="msg-reasons">{r.prompt.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
         setBody(''); setSubject(''); setTemplate(null); setFiles([]); setUrgent(false); setUrgentReason(''); setPreview(null);
       }
       onTyping(false);
@@ -98,8 +98,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
     catch (e) { message.error(errorText(e, 'Could not attach the file.')); }
   };
 
-  if (!canSend) return <Alert type="info" showIcon className="msg-composer-off" title="Your role can read conversations but not reply." />;
-  if (detail.thread.merged_into_id) return <Alert type="info" showIcon className="msg-composer-off" title="This conversation was merged into another one. Reply there." />;
+  if (!canSend) return <Alert type="info" showIcon className="msg-composer-off" title="You can read conversations but not reply." />;
+  if (detail.thread.merged_into_id) return <Alert type="info" showIcon className="msg-composer-off" title="Merged into another conversation. Reply there." />;
 
   const previewBlocked = Boolean(preview && (preview.checks.some((c) => !c.passed && c.effect === 'block') || preview.reasons.length > preview.checks.filter((c) => !c.passed).length));
   const onKey = (e: React.KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } };
@@ -110,7 +110,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       <div className="msg-composer-top">
         <Segmented<Channel> size="small" value={channel} onChange={pick} className="msg-channel-picker" aria-label="Channel"
           options={detail.channels.map((o) => ({ value: o.channel, disabled: !o.available, label: <Tooltip title={o.available ? o.address ?? undefined : o.reasons[0]}><span className="msg-channel-option">{channelIcon(o.channel)} <span className="msg-channel-word">{o.label}</span></span></Tooltip> }))} />
-        {unavailable.length > 0 && <Button type="link" size="small" icon={<InfoCircleOutlined />} onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : `Why ${unavailable.length === 1 ? `no ${unavailable[0]!.label.toLowerCase()}` : 'some are greyed out'}?`}</Button>}
+        {unavailable.length > 0 && <Button type="link" size="small" icon={<InfoCircleOutlined />} onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>}
       </div>
       {showWhy && unavailable.length > 0 && (
         <ul className="msg-channel-why">
@@ -119,19 +119,19 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       )}
       {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
         <div className="msg-composer-hints">
-          {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected yet. This will be simulated and will not reach anyone.</span></div>}
+          {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
           {option?.note && option.holdUntil && (
             <div className="msg-hint msg-hint-info">
               <ClockCircleOutlined />
-              <span>{option.note} <Checkbox checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="msg-urgent-check">It is urgent, send now</Checkbox></span>
+              <span>{option.note} <Checkbox checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="msg-urgent-check">Urgent: send now</Checkbox></span>
             </div>
           )}
-          {urgent && <Input size="small" value={urgentReason} onChange={(e) => setUrgentReason(e.target.value)} maxLength={300} placeholder="Why can it not wait? (kept in the record)" aria-label="Reason for sending during quiet hours" />}
+          {urgent && <Input size="small" value={urgentReason} onChange={(e) => setUrgentReason(e.target.value)} maxLength={300} placeholder="Reason for urgent send" aria-label="Reason for sending during quiet hours" />}
         </div>
       )}
       <div className="msg-composer-tools">
-        <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Pick a template (texts use approved wording)' : 'Insert a template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
-          onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates for this channel" />
+        <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
+          onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
         {outside && (
           <Select<Purpose> size="small" value={purpose} onChange={(p) => { setPurpose(p); setPreview(null); }} className="msg-purpose-select" aria-label="Purpose" disabled={Boolean(detail.thread.sensitive)}
             options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />
@@ -143,24 +143,24 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       </div>
       {template && (template.usedFallback || !template.approved || template.missing.length > 0) && (
         <div className="msg-template-notes">
-          {template.usedFallback && <Tag color="warning">No version in this person’s language ({detail.person?.language?.replace(/_/g, ' ') ?? 'not set'}). Using {template.language ?? 'English'}.</Tag>}
-          {!template.approved && outside && <Tag color="error">This version is not approved for {channel === 'sms' ? 'texts' : 'email'} yet</Tag>}
-          {template.missing.length > 0 && <Tag color="error">Missing for this person: {template.missing.join(', ')}</Tag>}
+          {template.usedFallback && <Tag color="warning">No version in the recipient’s language ({detail.person?.language?.replace(/_/g, ' ') ?? 'not set'}) · Using {template.language ?? 'English'}</Tag>}
+          {!template.approved && outside && <Tag color="error">Not approved for {channel === 'sms' ? 'texts' : 'email'}</Tag>}
+          {template.missing.length > 0 && <Tag color="error">Missing: {template.missing.join(', ')}</Tag>}
         </div>
       )}
       {channel === 'email' && !neutral && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" maxLength={200} className="msg-subject" aria-label="Subject" />}
       {neutral
         ? <Alert type="info" className="msg-composer-alert" title={purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} description={PURPOSE_HELP[purpose]} />
         : channel === 'note'
-          ? <Mentions {...textProps} onChange={setBody} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Write a note for your team. Type @ to mention someone. The person outside never sees notes." options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
+          ? <Mentions {...textProps} onChange={setBody} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
           : <Input.TextArea {...textProps} onChange={(e) => { setBody(e.target.value); setPreview(null); }} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"
-              placeholder={lockedToTemplate ? 'Pick a template above. Its approved wording appears here.' : channel === 'secure' ? 'Write a secure message. The person reads it after signing in.' : channel === 'sms' ? 'Write a text. Your agency name and opt-out wording are added for you.' : 'Write an email. No health details: use a secure message for those.'} />}
+              placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : channel === 'sms' ? 'Write a text' : 'Write an email. No health details.'} />}
       {files.length > 0 && <div className="msg-file-chips">{files.map((f) => <Tag key={f.id} closable onClose={() => setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<PaperClipOutlined />}>{f.name} {fileSize(f.size)}</Tag>)}</div>}
       <div className="msg-composer-foot">
         <Space size={4} wrap>
-          {(channel === 'secure' || channel === 'note' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Button size="small" type="text" icon={<PaperClipOutlined />} aria-label="Attach a file">Attach</Button></Upload>}
-          {outside && <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => void runPreview()} loading={busy && !preview}>Preview what will be sent</Button>}
-          {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} characters{count.segments > 1 ? `, sent as ${count.segments} parts` : ''}</Typography.Text>}
+          {(channel === 'secure' || channel === 'note' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Button size="small" type="text" icon={<PaperClipOutlined />} aria-label="Attach file">Attach</Button></Upload>}
+          {outside && <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => void runPreview()} loading={busy && !preview}>Preview</Button>}
+          {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} characters{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
         </Space>
         <Space.Compact>
           <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={channel !== 'note' && option?.available === false}>{channel === 'note' ? 'Add note' : option?.holdUntil && !urgent && outside ? 'Send when allowed' : 'Send'}</Button>
@@ -169,17 +169,17 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
           </Dropdown>
         </Space.Compact>
       </div>
-      <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title="What will be sent" width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
+      <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title="Preview" width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
         {preview && (
           <Space orientation="vertical" size="middle" className="ss-full">
             {preview.outside && (
               <div>
-                <Typography.Text type="secondary">Exactly what {detail.person?.name ?? 'the person'} will get{option?.address ? ` at ${option.address}` : ''}:</Typography.Text>
+                <Typography.Text type="secondary">To {detail.person?.name ?? 'recipient'}{option?.address ? ` · ${option.address}` : ''}</Typography.Text>
                 <div className="msg-outside-preview">{preview.outside.subject ? <strong className="msg-outside-subject">{preview.outside.subject}</strong> : null}{preview.outside.body}</div>
               </div>
             )}
-            {preview.simulated && <Alert type="warning" showIcon title="Not connected yet: this would be simulated and would not reach anyone." />}
-            {preview.reasons.length > 0 && <Alert type={previewBlocked ? 'error' : 'info'} showIcon title={previewBlocked ? 'This cannot be sent' : 'This will wait'} description={<ul className="msg-reasons">{preview.reasons.map((r) => <li key={r}>{r}</li>)}</ul>} />}
+            {preview.simulated && <Alert type="warning" showIcon title="Not connected. Messages are simulated and reach no one." />}
+            {preview.reasons.length > 0 && <Alert type={previewBlocked ? 'error' : 'info'} showIcon title={previewBlocked ? 'Cannot be sent' : 'Held'} description={<ul className="msg-reasons">{preview.reasons.map((r) => <li key={r}>{r}</li>)}</ul>} />}
             <div><Typography.Text strong>Rules checked</Typography.Text><ChecksList checks={preview.checks} /></div>
           </Space>
         )}

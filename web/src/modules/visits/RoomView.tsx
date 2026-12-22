@@ -108,11 +108,11 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
   const leave = useCallback(() => {
     if (host) {
       const ask = modal.confirm({
-        title: t.leaveSure, content: 'Leave and let the others carry on, or end the visit for everyone.', closable: true, maskClosable: true,
+        title: t.leaveSure, closable: true, maskClosable: true,
         footer: (
           <div className="vv-leave-actions">
             <Button onClick={() => ask.destroy()}>Stay</Button>
-            <Button onClick={() => { ask.destroy(); actions.leave(); onLeave(); }}>Just leave</Button>
+            <Button onClick={() => { ask.destroy(); actions.leave(); onLeave(); }}>Leave</Button>
             <Button danger type="primary" onClick={() => { ask.destroy(); actions.end(); onLeave(); }}>End for everyone</Button>
           </div>
         ),
@@ -134,12 +134,12 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
         { key: 'spot', icon: <EyeOutlined />, label: room.spotlight === p.id ? 'Stop showing to everyone' : 'Show to everyone', onClick: () => actions.spotlight(room.spotlight === p.id ? null : p.id) },
         { type: 'divider' as const },
         { key: 'mute', icon: <AudioMutedOutlined />, label: 'Mute', disabled: !p.mic, onClick: () => actions.hostMute(p.id) },
-        { key: 'stop', icon: <VideoCameraAddOutlined />, label: 'Turn off their camera', disabled: !p.cam, onClick: () => actions.hostStopVideo(p.id) },
-        ...(p.hand !== null ? [{ key: 'hand', label: 'Lower their hand', onClick: () => actions.lowerHand(p.id) }] : []),
-        { key: 'rename', label: 'Change the name shown', onClick: () => { let name = p.name; modal.confirm({ title: 'Change the name shown', icon: null, content: <Input defaultValue={p.name} maxLength={80} onChange={(e) => { name = e.target.value; }} aria-label="Name shown" />, okText: 'Save', onOk: () => { if (name.trim()) actions.rename(p.id, name.trim()); } }); } },
+        { key: 'stop', icon: <VideoCameraAddOutlined />, label: 'Turn off camera', disabled: !p.cam, onClick: () => actions.hostStopVideo(p.id) },
+        ...(p.hand !== null ? [{ key: 'hand', label: 'Lower hand', onClick: () => actions.lowerHand(p.id) }] : []),
+        { key: 'rename', label: 'Rename', onClick: () => { let name = p.name; modal.confirm({ title: 'Rename', icon: null, content: <Input defaultValue={p.name} maxLength={80} onChange={(e) => { name = e.target.value; }} aria-label="Name" />, okText: 'Save', onOk: () => { if (name.trim()) actions.rename(p.id, name.trim()); } }); } },
         ...(p.role === 'staff' ? [{ key: 'cohost', label: 'Make co-host', onClick: () => actions.cohost(p.id) }] : []),
         { type: 'divider' as const },
-        { key: 'remove', danger: true, label: 'Remove from the visit', onClick: () => modal.confirm({ title: `Remove ${p.name} from the visit?`, content: 'They cannot come back on the same link seat. This is written to the visit log.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => actions.remove(p.id) }) },
+        { key: 'remove', danger: true, label: 'Remove from visit', onClick: () => modal.confirm({ title: `Remove ${p.name} from the visit?`, content: 'They can’t rejoin with the same link.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => actions.remove(p.id) }) },
       ] : []),
     ],
   });
@@ -189,17 +189,17 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
       {host && (
         <section>
           <div className="vv-panel-head"><Typography.Text strong>Waiting room ({room.waiting.length})</Typography.Text>{room.waiting.length > 1 && <Button size="small" type="primary" onClick={() => actions.admitAll()}>Let everyone in</Button>}</div>
-          {room.waiting.length === 0 && <Typography.Text type="secondary">Nobody is waiting.</Typography.Text>}
+          {room.waiting.length === 0 && <Typography.Text type="secondary">No one waiting</Typography.Text>}
           {room.waiting.map((w) => (
             <div key={w.id} className="vv-person vv-waiting-person">
-              <div className="vv-person-main"><Typography.Text strong>{w.name}</Typography.Text><Typography.Text type="secondary">{w.role === 'member' ? 'Member' : w.role === 'staff' ? 'Staff' : w.role} · waiting since {formatClock(w.since)}</Typography.Text>
-                {w.consent?.askedForStaff && <Tag color="orange">Asked to speak to staff about consent first</Tag>}
-                {w.consent?.accepted && <Tag color="green">Accepted the consent wording on the join page</Tag>}
+              <div className="vv-person-main"><Typography.Text strong>{w.name}</Typography.Text><Typography.Text type="secondary">{w.role === 'member' ? 'Member' : w.role === 'staff' ? 'Staff' : w.role} · Waiting since {formatClock(w.since)}</Typography.Text>
+                {w.consent?.askedForStaff && <Tag color="orange">Consent: wants to speak to staff first</Tag>}
+                {w.consent?.accepted && <Tag color="green">Consent: accepted</Tag>}
               </div>
               <Space wrap>
                 <Button size="small" type="primary" onClick={() => actions.admit(w.id)}>Let in</Button>
-                <Dropdown trigger={['click']} menu={{ items: [...quickReplies.map((q) => ({ key: q, label: q, onClick: () => { actions.messageWaiting(w.id, q); void message.success(`Sent to ${w.name}`); } })), { type: 'divider' as const }, { key: 'own', label: 'Write a message…', onClick: () => { let text = ''; modal.confirm({ title: `Message to ${w.name}`, icon: null, content: <Input.TextArea rows={3} maxLength={300} onChange={(e) => { text = e.target.value; }} aria-label="Message" />, okText: 'Send', onOk: () => { if (text.trim()) actions.messageWaiting(w.id, text.trim()); } }); } }] }}><Button size="small">Message</Button></Dropdown>
-                <Button size="small" danger onClick={() => modal.confirm({ title: `Remove ${w.name} from the waiting room?`, content: 'They see a neutral message. This is written to the visit log.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => actions.remove(w.id) })}>Remove</Button>
+                <Dropdown trigger={['click']} menu={{ items: [...quickReplies.map((q) => ({ key: q, label: q, onClick: () => { actions.messageWaiting(w.id, q); void message.success(`Sent to ${w.name}`); } })), { type: 'divider' as const }, { key: 'own', label: 'Write message', onClick: () => { let text = ''; modal.confirm({ title: `Message to ${w.name}`, icon: null, content: <Input.TextArea rows={3} maxLength={300} onChange={(e) => { text = e.target.value; }} aria-label="Message" />, okText: 'Send', onOk: () => { if (text.trim()) actions.messageWaiting(w.id, text.trim()); } }); } }] }}><Button size="small">Message</Button></Dropdown>
+                <Button size="small" danger onClick={() => modal.confirm({ title: `Remove ${w.name} from the waiting room?`, content: 'They will see a neutral message.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => actions.remove(w.id) })}>Remove</Button>
               </Space>
             </div>
           ))}
@@ -214,7 +214,7 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
             <Space>{p.hand !== null && <Tag color="gold">{t.raiseHand}</Tag>}{p.mic ? <AudioOutlined /> : <AudioMutedOutlined />}{p.cam ? <VideoCameraOutlined /> : <VideoCameraAddOutlined />}<Dropdown menu={hostMenu(p)} trigger={['click']}><Button size="small" type="text" icon={<EllipsisOutlined />} aria-label={`Options for ${p.name}`} /></Dropdown></Space>
           </div>
         ))}
-        {hands.length > 0 && host && <Typography.Paragraph type="secondary" className="vv-hands">Hands raised, in order: {hands.map((p) => p.name).join(', ')}</Typography.Paragraph>}
+        {hands.length > 0 && host && <Typography.Paragraph type="secondary" className="vv-hands">Hands raised: {hands.map((p) => p.name).join(', ')}</Typography.Paragraph>}
       </section>
     </div>
   );
@@ -251,7 +251,7 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
           {room.link === 'reconnecting' && <Alert type="warning" showIcon title={t.reconnecting} />}
           {room.audioOnly && <Alert type="warning" showIcon title={t.audioOnly} description={t.audioOnlyWhy} action={<Button size="small" onClick={() => media.setCam(true)}>{t.startVideo}</Button>} />}
           {room.breakout.active && !host && <Alert type="info" showIcon title={`${t.inRoom} ${room.breakout.mine?.name ?? ''}`} description={t.inRoomWhy} action={<Button size="small" onClick={() => { actions.breakoutHelp(); void message.success(t.askedHost); }}>{t.askHost}</Button>} />}
-          {room.breakout.active && host && <Alert type="info" showIcon title={`Breakout rooms are open. You are in ${room.breakout.mine?.name ?? 'the main room'}.`} action={<Button size="small" onClick={() => setPanel('breakout')}>Manage rooms</Button>} />}
+          {room.breakout.active && host && <Alert type="info" showIcon title={`Breakout rooms open · You are in ${room.breakout.mine?.name ?? 'the main room'}`} action={<Button size="small" onClick={() => setPanel('breakout')}>Manage rooms</Button>} />}
           {room.recording.state === 'on' && <Alert type="error" showIcon title={t.recOn} action={<Button size="small" onClick={() => actions.recordingStop()}>{host ? t.recStop : t.recWithdraw}</Button>} />}
           {room.recording.state === 'asking' && (answered
             ? <Alert type="info" showIcon title={t.recWaiting(room.recording.waitingFor.join(', '))} action={host ? <Button size="small" onClick={() => actions.recordingStop()}>{t.recStop}</Button> : undefined} />
@@ -291,9 +291,9 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
           <Dropdown trigger={['click']} placement="topRight" menu={{ items: [
             ...allTabs.filter((tab) => !tab.inBar).map((tab) => ({ key: `tab:${tab.key}`, icon: tab.icon, label: tab.label, onClick: () => setPanel(tab.key) })),
             ...(allTabs.some((tab) => !tab.inBar) ? [{ type: 'divider' as const }] : []),
-            ...(host && features.recording ? [{ key: 'record', icon: <AudioOutlined />, label: room.recording.state === 'off' ? 'Record for the note' : 'Stop recording', onClick: () => (room.recording.state === 'off' ? actions.recordingAsk() : actions.recordingStop()) }] : []),
+            ...(host && features.recording ? [{ key: 'record', icon: <AudioOutlined />, label: room.recording.state === 'off' ? 'Start recording' : 'Stop recording', onClick: () => (room.recording.state === 'off' ? actions.recordingAsk() : actions.recordingStop()) }] : []),
             ...(host && features.captions ? [{ key: 'captions', icon: <FontSizeOutlined />, label: room.captions.on ? 'Turn off captions' : 'Turn on captions', onClick: () => actions.captions(!room.captions.on) }] : []),
-            ...(host && features.whiteboard !== false ? [{ key: 'board', icon: <EditOutlined />, label: room.board.open ? 'Close the whiteboard' : 'Open a whiteboard', onClick: () => actions.boardOpen(!room.board.open, false) }] : []),
+            ...(host && features.whiteboard !== false ? [{ key: 'board', icon: <EditOutlined />, label: room.board.open ? 'Close whiteboard' : 'Open whiteboard', onClick: () => actions.boardOpen(!room.board.open, false) }] : []),
             { key: 'self', icon: hideSelf ? <EyeOutlined /> : <EyeInvisibleOutlined />, label: hideSelf ? t.showSelf : t.hideSelf, onClick: () => setHideSelf(!hideSelf) },
             ...(document.pictureInPictureEnabled ? [{ key: 'pip', icon: <SwitcherOutlined />, label: t.pip, onClick: () => void pip() }] : []),
             { key: 'full', icon: full ? <CompressOutlined /> : <ExpandOutlined />, label: full ? t.exitFullScreen : t.fullScreen, onClick: fullScreen },

@@ -27,17 +27,17 @@ export function BlockLimits({ block, onChange }: { block: HoursBlock; onChange: 
   );
   return (
     <Popover
-      trigger="click" placement="bottomLeft" title="Keep these hours for"
+      trigger="click" placement="bottomLeft" title="Reserved for"
       content={(
         <div className="calk">
           {field('Appointment types', block.appointment_type_ids, (boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name })), 'appointment_type_ids', 'Any type')}
           {field('Programs', block.program_ids, programs.data, 'program_ids', 'Any program')}
-          {field('Members of these health plans', block.payer_ids, payers.data, 'payer_ids', 'Any plan')}
-          <Typography.Paragraph type="secondary" className="calk-note">Leave all three empty for hours open to anyone. A booking of another kind in these hours shows a warning and needs a reason.</Typography.Paragraph>
+          {field('Health plans', block.payer_ids, payers.data, 'payer_ids', 'Any plan')}
+          <Typography.Paragraph type="secondary" className="calk-note">A booking of another kind in these hours shows a warning and needs a reason.</Typography.Paragraph>
         </div>
       )}
     >
-      <Button size="small" type={count ? 'default' : 'text'} icon={<FilterOutlined />} aria-label="What these hours are kept for">{count ? `Kept for ${count} ${count === 1 ? 'limit' : 'limits'}` : 'Anyone'}</Button>
+      <Button size="small" type={count ? 'default' : 'text'} icon={<FilterOutlined />} aria-label="Reserved for">{count ? `${count} ${count === 1 ? 'limit' : 'limits'}` : 'Anyone'}</Button>
     </Popover>
   );
 }

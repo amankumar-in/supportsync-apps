@@ -17,7 +17,7 @@ interface CaseDiscussed { member_id?: string | null; member_name?: string | null
 interface ActionItem { what?: string; who?: string | null; due?: string | null; done?: boolean }
 interface LogView { superviseeId: string; sessions: Array<{ id: string; number: string; session_date: string; duration_minutes: number | null; format: string | null; topics: string[] | null; supervisor_name: string | null; signed_at: string | null; acknowledged_at: string | null; counts_toward_hours: boolean | null }>; signedSessions: number; hoursCounted: number }
 
-const NOT_A_BOARD_FORM = 'These notes are your agency’s own record of supervision. They are not a licensing board form and do not replace one.';
+const NOT_A_BOARD_FORM = 'Agency supervision record. It does not replace a licensing board form.';
 
 function SessionDrawer({ session, creating, onClose }: { session: RecordRow | null; creating: boolean; onClose: () => void }) {
   const { meta, can, personName } = useMeta();
@@ -60,13 +60,13 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
       message.success('Supervision note saved');
       refresh();
       return saved;
-    } catch (e) { message.error(errorText(e, 'The note could not be saved.')); return null; }
+    } catch (e) { message.error(errorText(e, 'Could not save the supervision note.')); return null; }
     finally { setSaving(false); }
   };
   const sign = (id: string) => modal.confirm({
-    title: 'Sign this supervision note?', okText: 'Sign', content: `It will be signed as ${meta.user.name}${meta.membership.credentials ? `, ${meta.membership.credentials}` : ''} and locked. The staff member is asked to read and acknowledge it.`,
+    title: 'Sign supervision note?', okText: 'Sign note', content: `Signing as ${meta.user.name}${meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}. The note is locked after signing.`,
     onOk: async () => {
-      try { await cPost(`/supervision-sessions/${id}/sign`); message.success('Signed and locked'); refresh(); onClose(); }
+      try { await cPost(`/supervision-sessions/${id}/sign`); message.success('Note signed'); refresh(); onClose(); }
       catch (e) { message.error(errorText(e)); }
     },
   });
@@ -91,8 +91,8 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
             </>
           ) : session ? (
             <>
-              {!signed && session.supervisor_id === meta.user.id && <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={() => sign(session.id)}>Sign and lock</Button>}
-              {signed && !session.acknowledged_at && session.supervisee_id === meta.user.id && <Button type="primary" icon={<CheckOutlined />} onClick={() => void acknowledge(session.id)}>I have read this</Button>}
+              {!signed && session.supervisor_id === meta.user.id && <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={() => sign(session.id)}>Sign note</Button>}
+              {signed && !session.acknowledged_at && session.supervisee_id === meta.user.id && <Button type="primary" icon={<CheckOutlined />} onClick={() => void acknowledge(session.id)}>Acknowledge</Button>}
               <Button onClick={onClose}>Close</Button>
             </>
           ) : null}
@@ -104,49 +104,49 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
         <div className="cl-stack">
           <Facts columns={3} items={[
             { label: 'Supervisor', value: personName(session.supervisor_id) },
-            { label: 'Staff member', value: personName(session.supervisee_id) },
-            { label: 'Others present', value: session.other_attendees as string },
+            { label: 'Supervisee', value: personName(session.supervisee_id) },
+            { label: 'Other attendees', value: session.other_attendees as string },
             { label: 'Date', value: formatDate(session.session_date) },
-            { label: 'Start', value: session.start_time ? formatTime(String(session.start_time).slice(0, 5)) : null },
-            { label: 'Minutes', value: session.duration_minutes as number },
+            { label: 'Start time', value: session.start_time ? formatTime(String(session.start_time).slice(0, 5)) : null },
+            { label: 'Duration (minutes)', value: session.duration_minutes as number },
             { label: 'Format', value: <PickTag list="supervision_format" value={session.format} /> },
-            { label: 'Counts toward required hours', value: session.counts_toward_hours ? 'Yes' : 'No' },
+            { label: 'Counts toward hours', value: session.counts_toward_hours ? 'Yes' : 'No' },
             { label: 'Next session', value: formatDate(session.next_session_on) },
           ]} />
           {Array.isArray(session.topics) && session.topics.length > 0 && <div className="cls-chips">{(session.topics as string[]).map((t) => <Tag key={t} variant="outlined">{t}</Tag>)}</div>}
-          <section><Typography.Title level={5} className="cls-sub">Notes</Typography.Title><p className="cl-pre">{String(session.notes ?? '') || <span className="ss-empty">Nothing written yet.</span>}</p></section>
+          <section><Typography.Title level={5} className="cls-sub">Notes</Typography.Title><p className="cl-pre">{String(session.notes ?? '') || <span className="ss-empty">No notes</span>}</p></section>
           {cases.length > 0 && (
             <section>
               <Typography.Title level={5} className="cls-sub">Cases discussed</Typography.Title>
-              <ul className="cls-cases">{cases.map((c, i) => <li key={i}><div>{c.member_id ? <MemberLink id={c.member_id} name={c.member_name} /> : <span className="cl-muted">No member named</span>}</div>{c.discussed && <div><Typography.Text type="secondary">Discussed: </Typography.Text>{c.discussed}</div>}{c.decided && <div><Typography.Text type="secondary">Decided: </Typography.Text>{c.decided}</div>}</li>)}</ul>
+              <ul className="cls-cases">{cases.map((c, i) => <li key={i}><div>{c.member_id ? <MemberLink id={c.member_id} name={c.member_name} /> : <span className="cl-muted">No member</span>}</div>{c.discussed && <div><Typography.Text type="secondary">Discussion: </Typography.Text>{c.discussed}</div>}{c.decided && <div><Typography.Text type="secondary">Decision: </Typography.Text>{c.decided}</div>}</li>)}</ul>
             </section>
           )}
-          {session.feedback ? <section><Typography.Title level={5} className="cls-sub">Feedback given</Typography.Title><p className="cl-pre">{String(session.feedback)}</p></section> : null}
+          {session.feedback ? <section><Typography.Title level={5} className="cls-sub">Feedback</Typography.Title><p className="cl-pre">{String(session.feedback)}</p></section> : null}
           {actions.length > 0 && (
             <section>
               <Typography.Title level={5} className="cls-sub">Action items</Typography.Title>
-              <ul className="cls-cases">{actions.map((a, i) => <li key={i}><Checkbox checked={Boolean(a.done)} disabled aria-label={a.done ? 'Done' : 'Not done'} /> {a.what}{a.who ? `, ${personName(a.who)}` : ''}{a.due ? `, due ${formatDate(a.due)}` : ''}</li>)}</ul>
+              <ul className="cls-cases">{actions.map((a, i) => <li key={i}><Checkbox checked={Boolean(a.done)} disabled aria-label={a.done ? 'Done' : 'Not done'} /> {a.what}{a.who ? ` · ${personName(a.who)}` : ''}{a.due ? ` · due ${formatDate(a.due)}` : ''}</li>)}</ul>
             </section>
           )}
           {session.training_needs ? <section><Typography.Title level={5} className="cls-sub">Training needs</Typography.Title><p className="cl-pre">{String(session.training_needs)}</p></section> : null}
           <Facts columns={2} items={[
-            { label: 'Supervisor’s signature', value: signed ? `${String(session.signer_name ?? '')}, ${formatDateTime(session.signed_at)}` : <Tag color="gold" variant="outlined">Not signed yet</Tag> },
-            { label: 'Staff member’s acknowledgment', value: session.acknowledged_at ? `${String(session.acknowledged_name ?? '')}, ${formatDateTime(session.acknowledged_at)}` : <Tag variant="outlined">{signed ? 'Waiting' : 'After the supervisor signs'}</Tag> },
+            { label: 'Supervisor signature', value: signed ? `${String(session.signer_name ?? '')} · ${formatDateTime(session.signed_at)}` : <Tag color="gold" variant="outlined">Not signed</Tag> },
+            { label: 'Supervisee acknowledgment', value: session.acknowledged_at ? `${String(session.acknowledged_name ?? '')} · ${formatDateTime(session.acknowledged_at)}` : <Tag variant="outlined">{signed ? 'Pending' : 'Not signed'}</Tag> },
           ]} />
         </div>
       ) : (
         <Form form={form} layout="vertical" requiredMark="optional" disabled={saving}>
           <div className="cls-form-grid">
-            <Form.Item name="supervisor_id" label="Supervisor" rules={[{ required: true, message: 'Choose the supervisor.' }]}><UserInput /></Form.Item>
-            <Form.Item name="supervisee_id" label="Staff member" rules={[{ required: true, message: 'Choose the staff member.' }]}><UserInput /></Form.Item>
-            <Form.Item name="session_date" label="Date" rules={[{ required: true, message: 'Enter the date.' }]}><DateInput /></Form.Item>
-            <Form.Item name="start_time" label="Start"><TimeInput /></Form.Item>
-            <Form.Item name="duration_minutes" label="Minutes"><InputNumber min={0} max={600} className="ss-full" inputMode="numeric" /></Form.Item>
+            <Form.Item name="supervisor_id" label="Supervisor" rules={[{ required: true, message: 'Supervisor is required.' }]}><UserInput /></Form.Item>
+            <Form.Item name="supervisee_id" label="Supervisee" rules={[{ required: true, message: 'Supervisee is required.' }]}><UserInput /></Form.Item>
+            <Form.Item name="session_date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>
+            <Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item>
+            <Form.Item name="duration_minutes" label="Duration (minutes)"><InputNumber min={0} max={600} className="ss-full" inputMode="numeric" /></Form.Item>
             <Form.Item name="format" label="Format"><PicklistInput picklist="supervision_format" /></Form.Item>
-            <Form.Item name="other_attendees" label="Others present" className="cls-form-wide"><Input maxLength={300} /></Form.Item>
-            <Form.Item name="topics" label="Topics" className="cls-form-wide" extra="Type a topic and press Enter."><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} /></Form.Item>
+            <Form.Item name="other_attendees" label="Other attendees" className="cls-form-wide"><Input maxLength={300} /></Form.Item>
+            <Form.Item name="topics" label="Topics" className="cls-form-wide"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} /></Form.Item>
           </div>
-          <Form.Item name="notes" label="Notes" extra="Needed before the note can be signed."><Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
+          <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
           <Typography.Title level={5} className="cls-sub">Cases discussed</Typography.Title>
           <Form.List name="cases_discussed">
             {(fields, { add, remove }) => (
@@ -154,37 +154,37 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
                 {fields.map((field) => (
                   <div key={field.key} className="cls-list-card">
                     <Form.Item name={[field.name, 'member_id']} label="Member"><LookupInput object="member" initialLabel={memberLabels[form.getFieldValue(['cases_discussed', field.name, 'member_id']) as string]} /></Form.Item>
-                    <Form.Item name={[field.name, 'discussed']} label="What was discussed"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
-                    <Form.Item name={[field.name, 'decided']} label="What was decided"><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} /></Form.Item>
-                    <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove this case</Button>
+                    <Form.Item name={[field.name, 'discussed']} label="Discussion"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+                    <Form.Item name={[field.name, 'decided']} label="Decision"><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} /></Form.Item>
+                    <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove case</Button>
                   </div>
                 ))}
-                <Button icon={<PlusOutlined />} onClick={() => add({})}>Add a case</Button>
+                <Button icon={<PlusOutlined />} onClick={() => add({})}>Add case</Button>
               </div>
             )}
           </Form.List>
-          <Form.Item name="feedback" label="Feedback given" className="ss-gap-top"><Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} /></Form.Item>
+          <Form.Item name="feedback" label="Feedback" className="ss-gap-top"><Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} /></Form.Item>
           <Typography.Title level={5} className="cls-sub">Action items</Typography.Title>
           <Form.List name="action_items">
             {(fields, { add, remove }) => (
               <div className="cls-list">
                 {fields.map((field) => (
                   <div key={field.key} className="cls-list-card cls-action-card">
-                    <Form.Item name={[field.name, 'what']} label="What" className="cls-form-wide" rules={[{ required: true, message: 'Say what will be done, or remove this line.' }]}><Input /></Form.Item>
-                    <Form.Item name={[field.name, 'who']} label="Who"><UserInput /></Form.Item>
+                    <Form.Item name={[field.name, 'what']} label="Action" className="cls-form-wide" rules={[{ required: true, message: 'Action is required.' }]}><Input /></Form.Item>
+                    <Form.Item name={[field.name, 'who']} label="Owner"><UserInput /></Form.Item>
                     <Form.Item name={[field.name, 'due']} label="Due" getValueProps={(v: string | null) => ({ value: v ? dayjs(v) : null })} normalize={(v: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : null)}><DatePicker className="ss-full" format="MM/DD/YYYY" /></Form.Item>
                     <Form.Item name={[field.name, 'done']} valuePropName="checked" label="Done"><Checkbox aria-label="Done" /></Form.Item>
-                    <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove this action item" onClick={() => remove(field.name)} />
+                    <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove action item" onClick={() => remove(field.name)} />
                   </div>
                 ))}
-                <Button icon={<PlusOutlined />} onClick={() => add({ done: false })}>Add an action item</Button>
+                <Button icon={<PlusOutlined />} onClick={() => add({ done: false })}>Add action item</Button>
               </div>
             )}
           </Form.List>
           <Form.Item name="training_needs" label="Training needs" className="ss-gap-top"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
           <div className="cls-form-grid">
             <Form.Item name="next_session_on" label="Next session"><DateInput /></Form.Item>
-            <Form.Item name="counts_toward_hours" label="Counts toward required supervision hours" valuePropName="checked"><Switch /></Form.Item>
+            <Form.Item name="counts_toward_hours" label="Counts toward hours" valuePropName="checked"><Switch /></Form.Item>
           </div>
         </Form>
       )}
@@ -207,10 +207,10 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
     { title: 'Date', dataIndex: 'session_date', render: (v: string) => formatDate(v) },
     { title: 'Supervisor', dataIndex: 'supervisor_name' },
     { title: 'Format', dataIndex: 'format', render: (v: string | null) => <PickTag list="supervision_format" value={v} /> },
-    { title: 'Minutes', dataIndex: 'duration_minutes', align: 'right' },
+    { title: 'Duration (minutes)', dataIndex: 'duration_minutes', align: 'right' },
     { title: 'Counts toward hours', dataIndex: 'counts_toward_hours', render: (v: boolean | null) => (v ? 'Yes' : 'No') },
     { title: 'Signed', dataIndex: 'signed_at', render: (v: string | null) => (v ? formatDate(v) : <Tag color="gold" variant="outlined">Not signed</Tag>) },
-    { title: 'Acknowledged', dataIndex: 'acknowledged_at', render: (v: string | null, s) => (v ? formatDate(v) : s.signed_at && userId === meta.user.id ? <Button size="small" type="primary" onClick={() => void acknowledge(s.id)}>I have read this</Button> : <span className="ss-empty">—</span>) },
+    { title: 'Acknowledged', dataIndex: 'acknowledged_at', render: (v: string | null, s) => (v ? formatDate(v) : s.signed_at && userId === meta.user.id ? <Button size="small" type="primary" onClick={() => void acknowledge(s.id)}>Acknowledge</Button> : <span className="ss-empty">—</span>) },
   ];
   return (
     <div className="cl-stack">
@@ -220,8 +220,8 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
       <Loadable query={query} rows={3}>
         {(data) => (
           <>
-            <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'hours counted', value: data.hoursCounted, hint: 'Signed sessions marked as counting toward required hours' }]} />
-            <div className="cl-table"><Table rowKey="id" size="small" columns={columns} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions in this period.</Blank> }} /></div>
+            <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'hours counted', value: data.hoursCounted }]} />
+            <div className="cl-table"><Table rowKey="id" size="small" columns={columns} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions</Blank> }} /></div>
           </>
         )}
       </Loadable>
@@ -241,11 +241,11 @@ export function Sessions() {
   const open = list.data?.records.find((r) => r.id === openId) ?? null;
 
   if (!canList || !supervisor) {
-    // Staff see the supervision they received. The list of everyone's sessions is for supervisors.
+    // Staff see the supervision they received.
     return (
       <div className="cl-stack">
         <Alert type="info" showIcon title={NOT_A_BOARD_FORM} />
-        <Card size="small" title="Supervision I received" className="cl-card"><PersonLog userId={meta.user.id} /></Card>
+        <Card size="small" title="My supervision" className="cl-card"><PersonLog userId={meta.user.id} /></Card>
       </div>
     );
   }
@@ -253,17 +253,16 @@ export function Sessions() {
     { title: 'Session', dataIndex: 'number', render: (v: string, r) => <Button type="link" className="cls-name" onClick={() => setOpenId(r.id)}>{v}</Button> },
     { title: 'Date', dataIndex: 'session_date', render: (v: string) => formatDate(v) },
     { title: 'Supervisor', dataIndex: 'supervisor_id', render: (v: string) => personName(v) },
-    { title: 'Staff member', dataIndex: 'supervisee_id', render: (v: string) => personName(v) },
+    { title: 'Supervisee', dataIndex: 'supervisee_id', render: (v: string) => personName(v) },
     { title: 'Format', dataIndex: 'format', render: (v: string) => <PickTag list="supervision_format" value={v} /> },
-    { title: 'Minutes', dataIndex: 'duration_minutes', align: 'right' },
-    { title: 'Status', key: 'status', render: (_, r) => (r.acknowledged_at ? <Tag color="green" variant="outlined">Signed and acknowledged</Tag> : r.signed_at ? <Tag color="blue" variant="outlined">Signed, waiting for acknowledgment</Tag> : <Tag color="gold" variant="outlined">Draft, not signed</Tag>) },
+    { title: 'Duration (minutes)', dataIndex: 'duration_minutes', align: 'right' },
+    { title: 'Status', key: 'status', render: (_, r) => (r.acknowledged_at ? <Tag color="green" variant="outlined">Acknowledged</Tag> : r.signed_at ? <Tag color="blue" variant="outlined">Signed</Tag> : <Tag color="gold" variant="outlined">Draft</Tag>) },
   ];
   return (
     <div className="cl-stack">
       <Alert type="info" showIcon title={NOT_A_BOARD_FORM} />
       <div className="cl-toolbar">
         <div className="cls-person"><UserInput value={person ?? undefined} onChange={(v) => { setPerson((v as string) ?? null); setPage(1); }} /></div>
-        <Typography.Text type="secondary" className="cl-small">Choose a staff member to see their supervision log and hours.</Typography.Text>
         <span className="ss-toolbar-spacer" />
         {can('supervision_session.create') && supervisor && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New session</Button>}
       </div>
@@ -273,7 +272,7 @@ export function Sessions() {
           <Table<RecordRow>
             rowKey="id" size="middle" loading={list.isLoading} columns={columns} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }}
             pagination={(list.data?.total ?? 0) > 25 ? { current: page, pageSize: 25, total: list.data?.total, onChange: setPage, showSizeChanger: false } : false}
-            locale={{ emptyText: <Blank>No supervision sessions yet.</Blank> }}
+            locale={{ emptyText: <Blank>No supervision sessions</Blank> }}
           />
         </div>
       )}

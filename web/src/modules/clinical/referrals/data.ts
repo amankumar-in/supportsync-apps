@@ -60,7 +60,7 @@ export function useMemberReferrals(memberId: string | undefined) {
 export function useReferral(id: string | null) {
   return useQuery({ queryKey: ['clinical', 'referrals-out', 'one', id], enabled: Boolean(id), retry: false, queryFn: () => api<RecordRow>(`/api/o/referral_out/${id}`) });
 }
-export const AGE_LABEL: Record<Aging['bucket'], string> = { under_30: 'Under 30 days', '30_to_59': '30 to 59 days', '60_to_89': '60 to 89 days', '90_plus': '90 days or more' };
+export const AGE_LABEL: Record<Aging['bucket'], string> = { under_30: 'Under 30 days', '30_to_59': '30 to 59 days', '60_to_89': '60 to 89 days', '90_plus': '90+ days' };
 
 /** What to expect from the plan, the status the recorded work points to, and what nobody has recorded yet. */
 export interface ReferralGuide {

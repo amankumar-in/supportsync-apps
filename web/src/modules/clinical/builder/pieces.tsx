@@ -26,7 +26,7 @@ export function TextField({ label, value, onChange, spanish, multiline, help, id
       {spanish && (
         <div className="clb-es">
           <Tag className="clb-es-tag">Spanish</Tag>
-          <Box aria-label={`${typeof label === 'string' ? label : 'Text'} in Spanish`} lang="es" disabled={disabled} placeholder="Spanish wording" value={esText(value)} onChange={(e) => onChange(setLText(value, 'es', e.target.value, spanish))} {...extra} />
+          <Box aria-label={`${typeof label === 'string' ? label : 'Text'} in Spanish`} lang="es" disabled={disabled} placeholder="Spanish text" value={esText(value)} onChange={(e) => onChange(setLText(value, 'es', e.target.value, spanish))} {...extra} />
         </div>
       )}
     </Row>
@@ -48,7 +48,7 @@ function ValueInput({ target, op, value, onChange, disabled }: { target: Target 
   if (field?.options?.length && target?.kind !== 'score' && op !== 'contains' || (field?.type === 'multi_choice' && field.options?.length)) {
     return <Select aria-label={label} disabled={disabled} className="clb-rule-value" placeholder="Choose" mode={list ? 'multiple' : undefined} value={(list ? (Array.isArray(value) ? value : value === undefined ? [] : [value]) : value) as never} onChange={onChange} options={(field!.options ?? []).map((o) => ({ value: o.value, label: text(o.label) }))} />;
   }
-  if (list) return <Select aria-label={label} disabled={disabled} className="clb-rule-value" mode="tags" placeholder="Type a value and press Enter" value={(Array.isArray(value) ? value : []) as string[]} onChange={onChange} />;
+  if (list) return <Select aria-label={label} disabled={disabled} className="clb-rule-value" mode="tags" placeholder="Enter values" value={(Array.isArray(value) ? value : []) as string[]} onChange={onChange} />;
   const numeric = ['gt', 'gte', 'lt', 'lte'].includes(op) && field?.type !== 'date' || field?.type === 'number' || field?.type === 'scale' || field?.type === 'calculated' || (target?.kind === 'score' && !/\.(band|result)$/.test(target.value)) || CONTEXT_FACTS.find((f) => f.value === target?.value)?.kind === 'number';
   if (numeric) return <InputNumber aria-label={label} disabled={disabled} className="clb-rule-value" placeholder="Number" value={typeof value === 'number' ? value : value === undefined || value === null || value === '' ? null : Number(value)} onChange={(v) => onChange(v ?? undefined)} />;
   return <Input aria-label={label} disabled={disabled} className="clb-rule-value" placeholder={field?.type === 'date' ? 'YYYY-MM-DD' : 'Value'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
@@ -61,14 +61,14 @@ function GroupEditor({ group, onChange, targets, depth, disabled, avoid }: { gro
     <div className={`clb-rule-group${depth ? ' clb-rule-nested' : ''}`}>
       {group.items.length > 1 && (
         <div className="clb-rule-mode">
-          <Select aria-label="How the lines combine" disabled={disabled} size="small" value={group.mode} onChange={(mode) => onChange({ ...group, mode })} options={[{ value: 'all', label: 'All of these are true' }, { value: 'any', label: 'Any of these is true' }]} />
+          <Select aria-label="Match" disabled={disabled} size="small" value={group.mode} onChange={(mode) => onChange({ ...group, mode })} options={[{ value: 'all', label: 'All conditions' }, { value: 'any', label: 'Any condition' }]} />
         </div>
       )}
       {group.items.map((raw, index) => {
         const negated = 'not' in raw;
         const item = negated ? raw.not : raw;
         const put = (next: Condition) => setItem(index, negated ? { not: next } : next);
-        const remove = <Tooltip title="Remove this line"><Button type="text" size="small" danger disabled={disabled} icon={<DeleteOutlined />} aria-label="Remove this line" onClick={() => setItem(index, null)} /></Tooltip>;
+        const remove = <Tooltip title="Remove condition"><Button type="text" size="small" danger disabled={disabled} icon={<DeleteOutlined />} aria-label="Remove condition" onClick={() => setItem(index, null)} /></Tooltip>;
         const not = <Checkbox disabled={disabled} checked={negated} onChange={(e) => setItem(index, e.target.checked ? { not: item } : item)}>Not</Checkbox>;
         if (isGroup(item)) {
           return (
@@ -83,7 +83,7 @@ function GroupEditor({ group, onChange, targets, depth, disabled, avoid }: { gro
         const op = OPERATORS.find((o) => o.value === item.op) ?? OPERATORS[0]!;
         return (
           <div key={index} className="clb-rule-line">
-            <Select aria-label="Question, score or fact" disabled={disabled} className="clb-rule-field" showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a question" value={item.field || undefined} options={target || !item.field ? options : [...options, { value: item.field, label: `${item.field} (not in the form)` }]} onChange={(field) => put({ field, op: item.op, value: undefined })} />
+            <Select aria-label="Field" disabled={disabled} className="clb-rule-field" showSearch={{ optionFilterProp: 'label' }} placeholder="Select field" value={item.field || undefined} options={target || !item.field ? options : [...options, { value: item.field, label: `${item.field} (not in the form)` }]} onChange={(field) => put({ field, op: item.op, value: undefined })} />
             <Select aria-label="Comparison" disabled={disabled} className="clb-rule-op" value={item.op} options={OPERATORS.map((o) => ({ value: o.value, label: o.label }))} onChange={(next: ConditionOp) => { const info = OPERATORS.find((o) => o.value === next)!; put({ field: item.field, op: next, ...(info.needsValue ? { value: info.list ? (Array.isArray(item.value) ? item.value : item.value === undefined ? [] : [item.value]) : Array.isArray(item.value) ? item.value[0] : item.value } : {}) }); }} />
             {op.needsValue && <ValueInput target={target} op={item.op} value={item.value} disabled={disabled} onChange={(value) => put({ ...item, value })} />}
             <div className="clb-rule-tools">{not}{remove}</div>
@@ -92,8 +92,8 @@ function GroupEditor({ group, onChange, targets, depth, disabled, avoid }: { gro
       })}
       {!disabled && (
         <div className="clb-rule-add">
-          <Button size="small" icon={<PlusOutlined />} disabled={!targets.length} onClick={() => onChange({ ...group, items: [...group.items, blankLeaf(targets, avoid)] })}>Add a condition</Button>
-          {depth < 2 && group.items.length > 0 && <Button size="small" type="text" onClick={() => onChange({ ...group, items: [...group.items, { any: [blankLeaf(targets, avoid)] }] })}>Add a group</Button>}
+          <Button size="small" icon={<PlusOutlined />} disabled={!targets.length} onClick={() => onChange({ ...group, items: [...group.items, blankLeaf(targets, avoid)] })}>Add condition</Button>
+          {depth < 2 && group.items.length > 0 && <Button size="small" type="text" onClick={() => onChange({ ...group, items: [...group.items, { any: [blankLeaf(targets, avoid)] }] })}>Add group</Button>}
         </div>
       )}
     </div>
