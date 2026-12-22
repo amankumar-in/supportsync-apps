@@ -54,6 +54,7 @@ defineObject({
     ref('organization_id', 'Organization', 'organization'),
     text('payer_id', 'Payer ID (claims)', { help: 'The ID clearinghouses use for this payer on electronic claims.' }), text('eligibility_payer_id', 'Payer ID (eligibility)'),
     text('edi_receiver_id', 'Receiver ID (ISA08)'), text('dhcs_plan_code', 'Plan code'),
+    pick('incident_to_reporting', 'Incident-to reporting', 'incident_to_reporting'),
     pick('eligibility_transport', 'How eligibility is checked', 'eligibility_transport', { default: 'default', help: 'The system default is set by SupportSync for your agency. Choose “By hand” when staff look members up on the payer’s portal.' }),
     text('eligibility_endpoint', 'Eligibility web address', { help: 'Only for a direct connection to the payer. Sign-in details are kept on the server, never here.' }),
     text('eligibility_credential_key', 'Eligibility sign-in name', { help: 'The short name SupportSync gave this connection, for example CENCAL. Not a password.' }),

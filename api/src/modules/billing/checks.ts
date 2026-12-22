@@ -133,6 +133,10 @@ export interface LineFacts {
   staff?: { source: string | null; problem: string | null; classification: string | null; trainee?: boolean } | null;
   /** Present only for a charge in a Community Supports program. */
   cs?: CommunitySupportsFacts | null;
+  /** Present only for a Medicare Part B charge. */
+  medicare?: import('./medicare.js').MedicareFacts | null;
+  /** The member has Medicare Part B on the date, this charge goes to Medi-Cal, and Medicare has not been billed for it. */
+  medicareFirst?: string | null;
 }
 
 export interface LineCheckResult {
@@ -147,7 +151,7 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
+export const overridableCodes = ['bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
 
 export function checkLine(f: LineFacts): LineCheckResult {
   const out: Finding[] = [];
@@ -172,6 +176,28 @@ export function checkLine(f: LineFacts): LineCheckResult {
     if (cs.variation === 'unconfirmed') add('plan_variation_unconfirmed', 'hold', 'plan_variation_unconfirmed', `${L.service_code} ${L.modifiers.join(' ')} is not a combination in the DHCS table. It can be billed only as one plan’s own variation, with that plan’s written confirmation on file. Record the plan and where its confirmation is kept under Service codes.`.replace('  ', ' '), 'Agency administrator');
     if (cs.variation === 'other_payer') add('plan_variation_other_payer', 'refuse', 'other', `${L.service_code} ${L.modifiers.join(' ')} is a variation confirmed for a different plan. Use the DHCS table’s code for this plan.`.replace('  ', ' '), 'Billing specialist');
   }
+  const mc = f.medicare ?? null;
+  if (mc) {
+    if (mc.mbi === 'missing') add('mbi_missing', 'hold', 'medicare_id', 'The member’s Medicare coverage has no Medicare Beneficiary Identifier (MBI). Enter the 11-character MBI from the member’s Medicare card on the coverage.', 'Intake coordinator');
+    else if (mc.mbi === 'looks_like_ssn') add('mbi_is_ssn', 'hold', 'medicare_id', 'The Member ID on the Medicare coverage looks like a Social Security number or an old Medicare number. A claim never carries one. Enter the 11-character MBI from the member’s Medicare card.', 'Intake coordinator');
+    else if (mc.mbi === 'bad_format') add('mbi_format', 'hold', 'medicare_id', 'The Member ID on the Medicare coverage is not a valid MBI (11 characters, for example 1EG4-TE5-MK73). Check it against the member’s Medicare card.', 'Intake coordinator');
+    if (!mc.agencyEnrolled) add('medicare_agency_enrollment', 'hold', 'medicare_enrollment', `No Medicare enrollment for the billing provider covers ${L.service_date}. Add it in Billing setup, under Medicare.`, 'Agency administrator');
+    if (mc.billing.who === 'none') add('supervisor_missing', 'hold', 'supervising_provider', 'The staff member who gave this service is not enrolled in Medicare, and no supervising provider is on the charge. Add the supervising provider.', 'Supervisor');
+    else if (!mc.billing.enrolled) add('supervisor_not_enrolled', 'hold', 'supervising_provider', `${mc.billing.name ?? 'The supervising provider'} has no Medicare enrollment covering ${L.service_date}. Add the enrollment in Billing setup, under Medicare, or choose another supervising provider.`, 'Agency administrator');
+    else if (!mc.billing.typeAllowed) add('medicare_type_not_allowed', 'hold', 'medicare_enrollment', `${mc.billing.name ?? 'The billing practitioner'}’s practitioner type may not bill Medicare directly on ${L.service_date}. Check Medicare billing practitioner types in Billing setup.`, 'Agency administrator');
+    if (mc.incidentTo && mc.billing.who === 'supervisor' && !mc.reportingRuleSet) add('incident_to_rule_missing', 'hold', 'payer_rule_missing', 'This payer has no Incident-to reporting rule, so the claim cannot name the practitioners. Set Incident-to reporting on the payer.', 'Agency administrator');
+    const missingIncident = mc.incidentTo ? mc.incidentRuleModifiers.filter((m) => !L.modifiers.includes(m)) : [];
+    if (missingIncident.length) add('incident_to_modifier', 'hold', 'payer_rule_missing', `This payer’s incident-to rule requires modifier ${missingIncident.join(', ')} on the charge.`, 'Billing specialist');
+    if (mc.telehealth && !mc.telehealth.rule) add('telehealth_rule_missing', 'hold', 'payer_rule_missing', `This payer has no telehealth coding rule in force on ${L.service_date}. Add the place of service and modifiers from the payer’s current guidance in Billing setup, under Medicare.`, 'Agency administrator');
+    else if (mc.telehealth) {
+      const missing = mc.telehealth.modifiers.filter((m) => !L.modifiers.includes(m));
+      if (mc.telehealth.pos && f.placeOfService && f.placeOfService !== mc.telehealth.pos) add('telehealth_pos', 'hold', 'place_of_service_unmapped', `This payer’s telehealth rule requires place of service ${mc.telehealth.pos}; the charge has ${f.placeOfService}.`, 'Billing specialist');
+      if (missing.length) add('telehealth_modifier', 'hold', 'payer_rule_missing', `This payer’s telehealth rule requires modifier ${missing.join(', ')} on the charge.`, 'Billing specialist');
+    }
+    if (mc.abn.onFile && !mc.abn.modifierOnLine) add('abn_modifier_missing', 'hold', 'abn', `A signed Advance Beneficiary Notice covers this service. Add modifier ${mc.abn.modifier} to the charge.`, 'Billing specialist');
+    if (!mc.abn.onFile && mc.abn.modifierOnLine) add('abn_missing', 'hold', 'abn', `The charge carries modifier ${mc.abn.modifier}, but no signed Advance Beneficiary Notice covering ${L.service_date} is on file for the member.`, 'Billing specialist');
+  }
+  if (f.medicareFirst) add('bill_medicare_first', 'hold', 'bill_medicare_first', `The member has Medicare Part B (${f.medicareFirst}) on ${L.service_date}. Bill Medicare first; Medi-Cal is billed second. If Medicare does not cover this service, accept this check with the reason.`, 'Billing specialist');
   if (L.has_note && !['signed', 'amended'].includes(f.noteStatus ?? '')) add('note_not_signed', 'hold', 'note_not_signed', 'The note for this service is not signed yet.', 'Staff member who wrote the note');
   if (f.chargeSource === 'fee_schedule_missing') add('fee_schedule_missing', 'warning', 'other', `The agency bills its own fee schedule, but it has no charge for ${L.service_code ?? 'this code'} on ${L.service_date}. The contract’s charge was used. Add the code to the fee schedule in Billing setup.`, 'Billing specialist');
   // A trainee's service waits until a billing specialist applies the agency's approved trainee rule, recorded as an override with its reason.

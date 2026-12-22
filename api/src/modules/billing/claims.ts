@@ -1,5 +1,6 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
 import { query } from '../../db/client.js';
@@ -79,6 +80,19 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     return staffCache.get(key) ?? null;
   };
 
+  // A Medicare service by staff who are not enrolled is billed under the supervising provider, named as the payer's rule says.
+  const named = (name: string, npi: string): RenderingProvider => { const parts = name.trim().split(/\s+/); return { lastName: parts.length > 1 ? parts[parts.length - 1]! : parts[0] ?? 'PROVIDER', firstName: parts.length > 1 ? parts.slice(0, -1).join(' ') : null, npi }; };
+  const providersOf = async (l: Row): Promise<{ rendering: RenderingProvider | null; supervising: RenderingProvider | null }> => {
+    const own = await renderingOf(l);
+    if (!isMedicareB(payer) || !l.supervising_user_id) return { rendering: own, supervising: null };
+    const date = String(l.service_date);
+    if (await practitionerEnrollment(ctx, l.rendering_user_id, date)) return { rendering: own, supervising: null };
+    const enrolled = await practitionerEnrollment(ctx, l.supervising_user_id, date);
+    const staff = await staffFacts(ctx, l.supervising_user_id);
+    if (!enrolled?.npi || !staff) return { rendering: own, supervising: null };
+    const supervisor = named(String(staff.name), String(enrolled.npi));
+    return payer?.incident_to_reporting === 'rendering_plus_supervisor' ? { rendering: own, supervising: supervisor } : { rendering: supervisor, supervising: null };
+  };
   const prior = (claim.prior_payments ?? null) as Row | null;
   const lineDocs: ClaimLineDoc[] = [];
   for (const [i, l] of lines.entries()) {
@@ -87,7 +101,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     lineDocs.push({
       lineNumber: i + 1, controlNumber: String(l.number), serviceLineId: l.id, serviceDate: String(l.service_date), code: String(l.service_code ?? ''), modifiers: modifiersOf(l), description: null,
       charge: n(l.charge), units: n(l.units), minutes: l.minutes ?? null, placeOfService: l.place_of_service ?? null, pointers: own.length ? own.slice(0, 4) : diagnoses.length ? [1] : [],
-      authorizationNumber: await authNumber(l.authorization_id), rendering: await renderingOf(l),
+      authorizationNumber: await authNumber(l.authorization_id), ...(await providersOf(l)),
       ...(priorLine ? { adjudication: [{ payerId: String(prior!.payerId ?? ''), paid: n(priorLine.paid), paidDate: priorLine.paidDate ?? prior!.paidDate ?? null, units: priorLine.units ?? null, adjustments: (priorLine.adjustments ?? []) as Adjustment[] }] } : {}),
     });
   }
@@ -118,7 +132,8 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     },
     payer: { name: String(payer?.name ?? ''), payerId: String(payer?.payer_id ?? ''), filingIndicator: String(contract?.claim_filing_indicator || filingIndicatorFor(payer?.type)), responsibility: n(claim.payer_rank) >= 3 ? 'T' : n(claim.payer_rank) === 2 ? 'S' : 'P', address: payer?.claims_address ?? null },
     placeOfService: pos, diagnoses, authorizationNumber: claimAuth, totalCharge: round2(lineDocs.reduce((sum, l) => sum + l.charge, 0)), serviceFrom: dates[0] ?? '', serviceTo: dates[dates.length - 1] ?? '',
-    delayReason: claim.delay_reason ?? null, note: null, rendering: renderings.length === 1 && renderings[0] ? lineDocs[0]!.rendering ?? null : null, otherPayers, lines: lineDocs,
+    delayReason: claim.delay_reason ?? null, note: null, rendering: renderings.length === 1 && renderings[0] ? lineDocs[0]!.rendering ?? null : null,
+    supervising: new Set(lineDocs.map((l) => l.supervising?.npi ?? '')).size === 1 && lineDocs[0]?.supervising?.npi ? lineDocs[0].supervising : null, otherPayers, lines: lineDocs,
   };
 }
 
@@ -304,7 +319,7 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
   const line = await get(ctx, 'service_line', lineId);
   const claim = line.claim_id ? await get(ctx, 'claim', String(line.claim_id)) : null;
   if (claim && claim.status !== 'draft') throw badRequest('This charge is on a claim that has been approved or sent. Start a replacement claim to correct it.');
-  const allowed = ['service_date', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'charge', 'place_of_service', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'authorization_id', 'rendering_npi'];
+  const allowed = ['service_date', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'charge', 'place_of_service', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'authorization_id', 'supervising_user_id', 'rendering_npi'];
   const clean: Row = {};
   for (const key of allowed) if (patch[key] !== undefined) clean[key] = patch[key];
   if (!Object.keys(clean).length) throw badRequest('Nothing to change.');
@@ -421,7 +436,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   for (const c of claims) {
     const file = files.find((f) => f.sets.some((s) => s.claimNumber === c.number))!;
     await create(ctx, 'claim_submission', {
-      claim_id: c.id, payer_id: payer.id, route: 'edi_837p', transport, status: 'drafted', batch_id: batch.number, batch_record_id: batch.id, interchange_control: file.interchange, group_control: file.group,
+      x12_version: '005010X222A1', claim_id: c.id, payer_id: payer.id, route: 'edi_837p', transport, status: 'drafted', batch_id: batch.number, batch_record_id: batch.id, interchange_control: file.interchange, group_control: file.group,
       set_control: file.sets.find((s) => s.claimNumber === c.number)!.setControl, file_name: file.name, file_sha256: file.hash, file_content: file.text, idempotency_key: file.hash,
     });
     await update(ctx, 'claim', c.id, { batch_id: batch.number });
@@ -636,12 +651,14 @@ export async function voidClaim(ctx: Ctx, claimId: string, reason: string): Prom
 }
 
 /** After the first payer has decided, builds the claim to the member's next payer, carrying the first payer's decision. */
-export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string): Promise<RecordRow | null> {
+export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, options: { /** Bill the next payer although the first forwarded the claim (no remittance came). */ afterCrossover?: boolean } = {}): Promise<RecordRow | null> {
   const primary = await get(ctx, 'claim', primaryClaimId);
   if (primary.primary_claim_id || primary.frequency === '8') return null;
   if (!['adjudicated', 'closed'].includes(String(primary.status))) throw badRequest('The first payer has not decided this claim yet.');
   const existing = await rows(ctx, 'claim', `t.primary_claim_id = $2 and t.status not in ('voided', 'superseded')`, [primaryClaimId], 'limit 1');
   if (existing[0]) return get(ctx, 'claim', existing[0].id);
+  // The first payer sent the claim on itself (a Medicare crossover): the next payer already has it, so it is not billed again.
+  if (primary.crossover_forwarded_on && !options.afterCrossover) throw badRequest(`The first payer forwarded this claim to the next payer on ${primary.crossover_forwarded_on}. Wait for that payer’s remittance. Bill it again only if none arrives.`);
   const date = String(primary.service_from ?? '');
   const primaryCoverage = await raw(ctx, 'coverage', primary.coverage_id);
   const next = (await rows(ctx, 'coverage', `t.member_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_date <= $3 and (t.end_date is null or t.end_date >= $3) and t.payer_id <> $4 and coalesce(t.rank, 1) > $5`, [primary.member_id, date, primary.payer_id, n(primaryCoverage?.rank) || 1], 'order by coalesce(t.rank, 1) asc limit 1'))[0];

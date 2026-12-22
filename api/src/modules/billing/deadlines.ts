@@ -10,7 +10,7 @@ export interface ReductionTier {
 }
 
 export interface FilingTerms {
-  rule: 'days_from_service' | 'months_after_service_month' | null;
+  rule: 'days_from_service' | 'months_after_service_month' | 'months_from_service' | null;
   days?: number | null;
   months?: number | null;
   tiers?: ReductionTier[] | null;
@@ -34,6 +34,8 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 export const addDays = (date: string, days: number) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return iso(d); };
 /** Last day of the month that is `months` after the month of `date`. */
 export const endOfMonthAfter = (date: string, months: number) => { const d = new Date(`${date}T00:00:00Z`); return iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months + 1, 0))); };
+/** The same day of the month `months` later (the last day of that month when it is shorter). */
+export const monthsAfter = (date: string, months: number) => { const d = new Date(`${date}T00:00:00Z`); const day = d.getUTCDate(); const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months + 1, 0)).getUTCDate(); return iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, Math.min(day, last)))); };
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 
 export function parseTiers(value: unknown): ReductionTier[] {
@@ -48,6 +50,7 @@ export function parseTiers(value: unknown): ReductionTier[] {
 export function filingTerms(contract: Record<string, unknown> | null, payer: Record<string, unknown> | null): FilingTerms {
   const tiers = parseTiers(contract?.reduction_tiers);
   if (contract?.filing_rule === 'months_after_service_month' && Number(contract.filing_months) > 0) return { rule: 'months_after_service_month', months: Number(contract.filing_months), tiers, source: 'contract' };
+  if (contract?.filing_rule === 'months_from_service' && Number(contract.filing_months) > 0) return { rule: 'months_from_service', months: Number(contract.filing_months), tiers, source: 'contract' };
   if (Number(contract?.timely_filing_days) > 0) return { rule: 'days_from_service', days: Number(contract!.timely_filing_days), tiers, source: 'contract' };
   if (Number(payer?.timely_filing_days) > 0) return { rule: 'days_from_service', days: Number(payer!.timely_filing_days), tiers: [], source: 'payer' };
   return { rule: null, source: 'none' };
@@ -55,8 +58,8 @@ export function filingTerms(contract: Record<string, unknown> | null, payer: Rec
 
 export function filingStatus(serviceDate: string, terms: FilingTerms, today: string, warnDays = 30): FilingStatus {
   if (!terms.rule) return { deadline: null, finalDeadline: null, daysLeft: null, reducePercent: 0, state: 'no_rule', message: 'No filing deadline is entered on the contract or the payer.' };
-  const at = (n: number) => (terms.rule === 'months_after_service_month' ? endOfMonthAfter(serviceDate, n) : addDays(serviceDate, n));
-  const deadline = at(terms.rule === 'months_after_service_month' ? terms.months! : terms.days!);
+  const at = (n: number) => (terms.rule === 'months_after_service_month' ? endOfMonthAfter(serviceDate, n) : terms.rule === 'months_from_service' ? monthsAfter(serviceDate, n) : addDays(serviceDate, n));
+  const deadline = at(terms.rule === 'days_from_service' ? terms.days! : terms.months!);
   const tiers = (terms.tiers ?? []).map((t) => ({ until: at(t.through), percent: t.reduce_percent })).filter((t) => t.until > deadline);
   const finalDeadline = tiers.length ? tiers[tiers.length - 1]!.until : deadline;
   const daysLeft = daysBetween(today, deadline);

@@ -1402,6 +1402,96 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await portal.portalBilling(view)).toEqual({ available: false });
   });
 
+  it('Medicare Part B: the Medicare ID, enrollment, supervising provider, telehealth rule, ABN, filing limit and crossover', async () => {
+    const mc = await import('../../src/modules/billing/medicare.js');
+    // The Medicare ID: 11 characters in CMS's pattern; a Social Security number is never accepted.
+    expect(mc.mbiProblem('1EG4-TE5-MK73')).toBeNull();
+    expect(mc.mbiProblem('1eg4te5mk73')).toBeNull();
+    expect(mc.mbiProblem('')).toBe('missing');
+    expect(mc.mbiProblem('123-45-6789')).toBe('looks_like_ssn');
+    expect(mc.mbiProblem('123456789A')).toBe('looks_like_ssn');
+    expect(mc.mbiProblem('0EG4TE5MK73')).toBe('bad_format');
+    expect(mc.mbiProblem('1SG4TE5MK73')).toBe('bad_format');
+
+    const medicare = await make('payer', { name: 'ZZTEST Medicare Part B', type: 'medicare_b', status: 'active', payer_id: 'ZZMAC', claim_route: 'edi_837p' });
+    const partB = await make('program', { name: `ZZTEST Counseling B ${serial++}`, code: `MB${serial}${Date.now() % 10000}`, type: 'other', status: 'active' });
+    const mcContract = await make('payer_contract', { name: 'ZZTEST Medicare contract', payer_id: medicare.id, program_id: partB.id, billing_provider_id: provider.id, effective_from: '2026-01-01', unit_rule: 'per_15_any', auth_required: false, claim_form: '837p', terms_confirmed: true, claim_grouping: 'member_month', status: 'active' });
+    // A new Medicare contract starts with 12 calendar months from the date of service.
+    expect(mcContract).toMatchObject({ filing_rule: 'months_from_service', filing_months: 12 });
+    const { filingStatus, filingTerms } = await import('../../src/modules/billing/deadlines.js');
+    expect(filingStatus('2026-02-28', filingTerms(mcContract, medicare), '2026-03-01').deadline).toBe('2027-02-28');
+    await make('rate', { contract_id: mcContract.id, service_code: 'G9012', modifier_1: 'U2', staff_classification: 'non_clinical', payment_basis: 'per_unit', amount: 30, effective_from: '2026-01-01', contract_clause: 'Fictional rate for tests' });
+
+    serial += 1;
+    const m = await make('member', { first_name: 'Dolores', last_name: `Zztest${serial}`, date_of_birth: '1950-02-03', sex_at_birth: 'F', status: 'active', street: '9 Sample St', city: 'Santa Maria', state: 'CA', zip: '93454' });
+    const cov = await make('coverage', { member_id: m.id, payer_id: medicare.id, member_number_text: '123456789A', effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'Active' });
+    const visit = async (over: Record<string, unknown> = {}) => (await signedNote(m.id, { program_id: partB.id, service_date: '2026-11-23', service_code: 'G9012', modifiers: 'U2', author_id: chwId, signed_by: chwId, ...over })).line!;
+    const line = await visit();
+    // Nothing is set up: the old-style ID, no agency enrollment, and a community health worker with no supervising provider.
+    expect(findings(line)).toEqual(expect.arrayContaining(['mbi_is_ssn', 'medicare_agency_enrollment', 'supervisor_missing']));
+    await engine.updateRecord(ctx, 'coverage', cov.id, { member_number_text: '1EG4TE5MK73' }, { system: true });
+    await make('medicare_enrollment', { scope: 'agency', billing_provider_id: provider.id, npi: '1234567893', ptan: 'ZZ1234', mac_name: 'ZZTEST MAC', effective_from: '2026-01-01' });
+    let now2 = await lines.recheckLine(ctx, line.id);
+    expect(findings(now2)).not.toEqual(expect.arrayContaining(['mbi_is_ssn', 'medicare_agency_enrollment']));
+    // A supervising provider who is not enrolled; then enrolled as a type that may not bill; then as one that may.
+    await claims.correctLine(ctx, line.id, { supervising_user_id: clinicianId }, 'ZZTEST supervising provider');
+    expect(findings(await read('service_line', line.id))).toContain('supervisor_not_enrolled');
+    const enrollment = await make('medicare_enrollment', { scope: 'practitioner', user_id: clinicianId, practitioner_type: 'other', npi: '1234567893', ptan: 'ZZ5678', mac_name: 'ZZTEST MAC', effective_from: '2026-01-01' });
+    expect(findings(await lines.recheckLine(ctx, line.id))).toContain('medicare_type_not_allowed');
+    await engine.updateRecord(ctx, 'medicare_enrollment', enrollment.id, { practitioner_type: 'marriage_family_therapist' }, { system: true });
+    now2 = await lines.recheckLine(ctx, line.id);
+    expect(findings(now2)).not.toContain('medicare_type_not_allowed');
+    // Marriage and family therapists may bill from 1 January 2024, not before.
+    expect(await mc.mayBillDirectly(ctx, 'marriage_family_therapist', '2023-12-31')).toBe(false);
+    expect(await mc.mayBillDirectly(ctx, 'marriage_family_therapist', '2024-01-01')).toBe(true);
+    // The payer has not said how a supervised service is reported: held until it is set on the payer.
+    expect(findings(now2)).toContain('incident_to_rule_missing');
+    await engine.updateRecord(ctx, 'payer', medicare.id, { incident_to_reporting: 'rendering_plus_supervisor' }, { system: true });
+    now2 = await lines.recheckLine(ctx, line.id);
+    expect(now2.status).toBe('ready');
+    // The claim names the supervising provider (NM1*DQ) with the enrolled NPI.
+    await useRoute(medicare.id, 'direct_edi');
+    const built = await claims.buildClaims(ctx, { lineIds: [line.id] });
+    const doc = await claims.buildClaimDoc(ctx, built.claims[0]!);
+    expect(doc.supervising).toMatchObject({ npi: '1234567893', lastName: 'Clinician' });
+    expect(doc.subscriber.memberId).toBe('1EG4TE5MK73');
+    const { claimSegments } = await import('../../src/modules/billing/edi837.js');
+    expect(claimSegments(doc, { senderId: 'ZZ', receiverId: 'ZZ', submitterName: 'ZZ', submitterId: 'ZZ', date: '2026-12-01', time: '0900' } as never, '0001').join('~')).toMatch(/NM1\*DQ\*1\*CLINICIAN\*RILEY\*+XX\*1234567893/);
+
+    // Telehealth: no rule for the payer holds the charge; with a rule the place of service and modifier are applied from it.
+    const tele = await visit({ service_date: '2026-11-24', contact_method: 'video', place_of_service: '02' });
+    await claims.correctLine(ctx, tele.id, { supervising_user_id: clinicianId }, 'ZZTEST');
+    expect(findings(await read('service_line', tele.id))).toContain('telehealth_rule_missing');
+    await make('payer_coding_rule', { payer_id: medicare.id, kind: 'telehealth_video', place_of_service: '10', modifiers: '95', effective_from: '2026-01-01', source: 'ZZTEST payer bulletin, 2026-01-02' });
+    const coded = await lines.recheckLine(ctx, tele.id);
+    expect(findings(coded)).not.toContain('telehealth_rule_missing');
+    expect(coded).toMatchObject({ place_of_service: '10' });
+    expect([coded.modifier_1, coded.modifier_2]).toContain('95');
+
+    // ABN: the modifier without a notice holds; a signed notice without the modifier holds; both together pass.
+    const abnLine = await visit({ service_date: '2026-11-25' });
+    await claims.correctLine(ctx, abnLine.id, { supervising_user_id: clinicianId, modifier_2: 'GA' }, 'ZZTEST');
+    expect(findings(await read('service_line', abnLine.id))).toContain('abn_missing');
+    await expect(make('abn_notice', { member_id: m.id, service_description: 'ZZTEST service', reason: 'ZZTEST frequency limit', option_chosen: '1', given_on: '2026-11-20', signed_on: '2026-11-19', signed_by: 'Member' })).rejects.toThrow(/before it was given/);
+    await make('abn_notice', { member_id: m.id, service_code: 'G9012', service_description: 'ZZTEST service', reason: 'ZZTEST frequency limit', option_chosen: '1', given_on: '2026-11-20', signed_on: '2026-11-20', signed_by: 'Member', valid_until: '2026-12-31' });
+    expect(findings(await lines.recheckLine(ctx, abnLine.id))).not.toContain('abn_missing');
+    const other = await visit({ service_date: '2026-11-26' });
+    await claims.correctLine(ctx, other.id, { supervising_user_id: clinicianId }, 'ZZTEST');
+    expect(findings(await read('service_line', other.id))).toContain('abn_modifier_missing');
+
+    // Medicare before Medi-Cal: a Medi-Cal charge for a member with Part B waits, unless a person records why Medicare is not billed.
+    await make('coverage', { member_id: m.id, payer_id: payer.id, member_number_text: `9${String(serial).padStart(7, '0')}B`, effective_date: '2026-01-01', rank: 2, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'Active' });
+    const general = await make('program', { name: `ZZTEST General ${serial++}`, code: `GN${serial}${Date.now() % 10000}`, type: 'other', status: 'active' });
+    const mediLine = await lines.createCharge(ctx, { member_id: m.id, service_date: '2026-11-27', service_code: 'G9012', modifiers: ['U2'], payer_id: payer.id, program_id: general.id, place_of_service: '12', diagnoses: ['Z59.00'], charge: 25, rendering_user_id: chwId });
+    expect(findings(mediLine)).toContain('bill_medicare_first');
+    expect(findings(await lines.overrideCheck(approver, mediLine.id, 'bill_medicare_first', 'ZZTEST Medicare does not cover this service'))).not.toContain('bill_medicare_first');
+
+    // Crossover: Medicare's remittance says it forwarded the claim, so the next payer is not billed again.
+    const claim = built.claims[0]!;
+    await sql(`update o_claim set status = 'adjudicated', crossover_forwarded_on = '2026-12-01' where id = $1`, [claim.id]);
+    await expect(claims.createSecondaryClaim(ctx, claim.id)).rejects.toThrow(/forwarded this claim to the next payer/);
+  });
+
   it('code tables by edition: a new release takes effect on its date, earlier editions never change, and a licensed set needs its license', async () => {
     const sets = await import('../../src/modules/billing/code-sets.js');
     const builtIn = (await sets.searchCodes(ctx, 'carc', '45', '2026-12-01')).codes.find((c) => c.code === '45')!;

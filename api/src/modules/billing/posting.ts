@@ -153,6 +153,9 @@ async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClai
   patch.paid_on = isoDate(remit.payment_date);
   await update(ctx, 'claim', claimId, patch);
   const saved = await recomputeClaim(ctx, claimId);
+  // Claim status 19, 20 or 21 on the remittance: the payer forwarded the claim to the next payer. Wait for that payer's remittance.
+  const forwarded = await rows(ctx, 'remittance_line', `t.claim_id = $2 and t.remittance_id = $3 and t.claim_status_code in ('19', '20', '21')`, [claimId, remit.id], 'limit 1');
+  if (forwarded[0] && !saved.primary_claim_id) { await update(ctx, 'claim', claimId, { crossover_forwarded_on: isoDate(remit.payment_date) ?? today(ctx), crossover_note: 'Forwarded to the next payer by the first payer. Waiting for that payer’s remittance.' }); return; }
   if (billingSettings(ctx).autoSecondary && !saved.primary_claim_id && n(saved.balance) > 0.005) {
     try { await createSecondaryClaim(ctx, claimId); } catch (error) { console.error('Billing: could not build the claim to the next payer', error); }
   }

@@ -10,6 +10,7 @@ import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
+import { medicareCoverageOn, medicareFacts } from './medicare.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type Row } from './store.js';
 import { computeUnits, isUnitRule, priceLine, ruleNeedsMinutes, type PaymentBasis, type UnitRule } from './units.js';
@@ -326,10 +327,25 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
       variation: !line.service_code || isStandard ? 'none' : codeRow?.variation_confirmed ? (codeRow.variation_payer_id === line.payer_id ? 'none' : 'other_payer') : 'unconfirmed',
     };
   }
+  // Medicare Part B, and Medicare before Medi-Cal for a member who has both.
+  let coding = modifiers;
+  let medicare = await medicareFacts(ctx, { line, payer, coverage, contract, modifiers, date });
+  if (medicare?.telehealth?.rule && !overrides.includes('manual_coding')) {
+    // The payer's dated telehealth rule supplies the place of service and modifiers.
+    const add = medicare.telehealth.modifiers.filter((m) => !coding.includes(m));
+    if (add.length && coding.length + add.length <= 4) { coding = [...coding, ...add]; coding.forEach((m, i) => { patch[`modifier_${i + 1}`] = m; }); }
+    if (medicare.telehealth.pos && line.place_of_service !== medicare.telehealth.pos) { patch.place_of_service = medicare.telehealth.pos; line = { ...line, place_of_service: medicare.telehealth.pos }; }
+    if (add.length) medicare = await medicareFacts(ctx, { line, payer, coverage, contract, modifiers: coding, date });
+  }
+  let medicareFirst: string | null = null;
+  if (payer && ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(payer.type)) && !['ecm', 'cs'].includes(String(program?.type ?? ''))) {
+    const partB = await medicareCoverageOn(ctx, line.member_id, date);
+    if (partB) medicareFirst = String(partB.payer_name);
+  }
   const facts: LineFacts = {
-    cs,
+    cs, medicare, medicareFirst,
     placeOfService: (line.place_of_service as string) ?? null,
-    line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) ?? null, modifiers, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
+    line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) ?? null, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },
     code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : 'unknown_code',
     noteStatus: note ? String(note.status) : null,

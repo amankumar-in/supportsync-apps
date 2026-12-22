@@ -7,7 +7,7 @@ import { guardSetup } from './setup-guard.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 const o = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
-definePicklist('filing_rule', 'How the filing deadline is counted', [o('days_from_service', 'A number of days after the date of service'), o('months_after_service_month', 'The end of a number of months after the month of service')], true);
+definePicklist('filing_rule', 'How the filing deadline is counted', [o('days_from_service', 'A number of days after the date of service'), o('months_after_service_month', 'The end of a number of months after the month of service'), o('months_from_service', 'Months from date of service')], true);
 definePicklist('claim_grouping', 'How charges are grouped into claims', [o('member_month', 'One claim per member per month'), o('member_day', 'One claim per member per day'), o('member_authorization', 'One claim per member, authorization and month'), o('per_line', 'One claim per charge')], true);
 definePicklist('billing_batch_status', 'Batch status', [o('prepared', 'Prepared', 'default'), o('transmitted', 'Sent', 'blue'), o('acknowledged', 'Acknowledged', 'green', true), o('rejected', 'Rejected', 'red'), o('failed', 'Could not be sent', 'red'), o('test_sent', 'Test file sent', 'gold', true)], true);
 definePicklist('billing_transport', 'How the file travels', [o('partner', 'The payer’s trading partner connection (direct, or the clearinghouse set up for this payer)'), o('download', 'Download and upload by hand'), o('stedi', 'Stedi clearinghouse'), o('sftp', 'Secure file transfer (SFTP)'), o('manual', 'Entered or mailed by a person')], true);
@@ -96,7 +96,15 @@ defineObject({
   ],
   listColumns: ['name', 'payer_id', 'program_id', 'effective_from', 'effective_to', 'unit_rule', 'terms_confirmed', 'status'],
   related: [{ object: 'rate', field: 'contract_id', label: 'Rates' }],
-  hooks: { beforeSave: guardSetup('payer_contract', { allowCreate: true }) },
+  hooks: { beforeSave: async (ctx, next, existing) => {
+    // A new Medicare Part B contract starts with Medicare's filing limit: 12 months from the date of service. It can be changed.
+    if (!existing && next.payer_id && !next.filing_rule && !next.timely_filing_days) {
+      const { query } = await import('../db/client.js');
+      const [payer] = await query<{ type: string }>(`select type from o_payer where id = $1`, [next.payer_id]);
+      if (payer?.type === 'medicare_b') { next.filing_rule = 'months_from_service'; next.filing_months = 12; }
+    }
+    return guardSetup('payer_contract', { allowCreate: true })(ctx, next, existing);
+  } },
 });
 
 defineObject({
@@ -127,6 +135,7 @@ defineObject({
     num('units', 'Units', { required: true, min: 0 }), text('unit_rule_used', 'Unit rule used', { readOnly: true }), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('diagnosis_1', 'Diagnosis 1', { format: 'icd10' }), text('diagnosis_2', 'Diagnosis 2', { format: 'icd10' }), text('diagnosis_3', 'Diagnosis 3', { format: 'icd10' }), text('diagnosis_4', 'Diagnosis 4', { format: 'icd10' }),
     user('rendering_user_id', 'Rendering staff'), pick('staff_classification', 'Staff classification', 'staff_classification'), text('rendering_npi', 'Rendering NPI', { format: 'npi' }),
+    user('supervising_user_id', 'Supervising provider'),
     bool('self_pay', 'Billed to the member, no claim', { readOnly: true }), pick('financial_class', 'Financial class', 'financial_class', { readOnly: true }), money('copay_due', 'Copay', { readOnly: true }),
     money('charge', 'Charge'), pick('charge_source', 'Charge from', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
@@ -165,6 +174,7 @@ defineObject({
   description: 'A bill to a payer. Each sent version is kept exactly as it left.',
   nameField: 'number',
   fields: [
+    date('crossover_forwarded_on', 'Crossover date', { readOnly: true }), text('crossover_note', 'Crossover', { readOnly: true, maxLength: 300 }),
     ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'), ref('billing_provider_id', 'Billing provider', 'billing_provider'), ref('contract_id', 'Contract', 'payer_contract'),
     pick('form', 'Claim form', 'claim_form', { default: '837p' }), pick('frequency', 'Claim type', 'claim_frequency', { default: '1' }), ref('original_claim_id', 'Replaces claim', 'claim'), text('payer_claim_number', 'Payer’s claim number', { searchable: true }), pick('send_by', 'Send this claim by', 'claim_route', { help: 'Leave empty to use the payer’s usual route. Set it when this one claim goes another way, for example a corrected claim on paper.' }),
     pick('status', 'Status', 'claim_status', { default: 'draft', required: true }), date('service_from', 'Service from'), date('service_to', 'Service to'),
@@ -202,6 +212,7 @@ defineObject({
   description: 'Each time a claim left the agency: the exact file, how it went and what the payer acknowledged.',
   nameField: 'number',
   fields: [
+    text('x12_version', 'X12 version used', { maxLength: 20, readOnly: true }),
     ref('claim_id', 'Claim', 'claim', { required: true }), ref('payer_id', 'Payer', 'payer'), pick('route', 'Sent by', 'claim_route'), pick('status', 'Status', 'submission_status', { default: 'drafted' }),
     text('batch_id', 'Batch'), text('interchange_control', 'Interchange control number'), text('group_control', 'Group control number'), text('file_name', 'File name'), text('file_sha256', 'File fingerprint'),
     area('file_content', 'File sent', { readOnly: true, maxLength: 5000000 }), datetime('sent_at', 'Sent'), user('sent_by', 'Sent by'),
@@ -517,6 +528,7 @@ defineObject({
   description: 'One entry per payer and kind of transaction: how it travels, who owns it, and the evidence that the route is set up.',
   nameField: 'number',
   fields: [
+    text('x12_version', 'X12 version', { maxLength: 12, default: '005010' }), text('x12_guide', 'Implementation guide', { maxLength: 20 }),
     ref('payer_id', 'Payer', 'payer', { required: true }), pick('transaction', 'Transaction', 'route_transaction', { required: true }), pick('route_type', 'How it travels', 'route_type', { required: true }),
     pick('status', 'Status', 'route_status', { default: 'draft', required: true, readOnly: true }), user('owner_user_id', 'Owner'), user('backup_user_id', 'Backup'),
     text('clearinghouse_name', 'Clearinghouse', { maxLength: 120 }), json('portal_users', 'People who use the payer’s website', { help: 'Names only. No sign-in name and no password is stored here or anywhere in SupportSync.' }),
@@ -640,4 +652,83 @@ defineObject({
   sections: [{ key: 'main', label: 'Payment plan', columns: 3, fields: ['number', 'member_id', 'method_id', 'total', 'installment', 'frequency', 'start_date', 'next_due', 'paid', 'failed_tries', 'retry_on', 'status', 'consent_at', 'consent_text', 'recorded_by', 'end_reason'] }],
   listColumns: ['number', 'member_id', 'total', 'paid', 'installment', 'frequency', 'next_due', 'status'],
   hooks: { beforeSave: engineOwned('Payment plans are made and changed from Member accounts in Billing') },
+});
+
+// ----- Medicare Part B -----
+definePicklist('medicare_scope', 'Enrollment type', [o('agency', 'Group (billing provider)'), o('practitioner', 'Individual practitioner')], true);
+definePicklist('medicare_practitioner_type', 'Practitioner type', [o('physician', 'Physician'), o('nurse_practitioner', 'Nurse practitioner'), o('physician_assistant', 'Physician assistant'), o('clinical_nurse_specialist', 'Clinical nurse specialist'), o('nurse_midwife', 'Certified nurse-midwife'),
+  o('clinical_psychologist', 'Clinical psychologist'), o('clinical_social_worker', 'Clinical social worker'), o('marriage_family_therapist', 'Marriage and family therapist'), o('mental_health_counselor', 'Mental health counselor'), o('other', 'Other')]);
+definePicklist('payer_rule_kind', 'Rule type', [o('telehealth_video', 'Telehealth, video'), o('telehealth_audio', 'Telehealth, audio only'), o('incident_to', 'Incident-to service'), o('abn', 'ABN on file')], true);
+definePicklist('abn_option', 'Option selected', [o('1', 'Option 1: receive the service, bill Medicare'), o('2', 'Option 2: receive the service, do not bill Medicare'), o('3', 'Option 3: decline the service')], true);
+
+defineObject({
+  key: 'medicare_enrollment', label: 'Medicare enrollment', plural: 'Medicare enrollments', group: 'billing', icon: 'idcard', hidden: true, dateField: 'effective_from',
+  description: 'The agency’s and each practitioner’s enrollment with Medicare: the NPI, the provider transaction access number (PTAN), the dates, and the contractor that processes Part B claims (the MAC).',
+  nameTemplate: '{ptan} {mac_name}',
+  fields: [
+    pick('scope', 'Enrollment type', 'medicare_scope', { required: true }), user('user_id', 'Practitioner', { visibleWhen: { field: 'scope', in: ['practitioner'] } }), ref('billing_provider_id', 'Billing provider', 'billing_provider', { visibleWhen: { field: 'scope', in: ['agency'] } }),
+    pick('practitioner_type', 'Practitioner type', 'medicare_practitioner_type', { visibleWhen: { field: 'scope', in: ['practitioner'] } }), text('npi', 'Medicare-enrolled NPI', { format: 'npi', required: true }), text('ptan', 'PTAN', { required: true, maxLength: 20 }),
+    text('mac_name', 'MAC', { required: true, maxLength: 120 }), text('mac_jurisdiction', 'MAC jurisdiction', { maxLength: 40 }),
+    date('effective_from', 'Effective date', { required: true }), date('effective_to', 'End date'), text('evidence', 'Approval letter reference', { maxLength: 300 }), pick('status', 'Status', 'active_status', { default: 'active' }), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Medicare enrollment', columns: 3, fields: ['scope', 'user_id', 'billing_provider_id', 'practitioner_type', 'npi', 'ptan', 'mac_name', 'mac_jurisdiction', 'effective_from', 'effective_to', 'evidence', 'status', 'notes'] }],
+  listColumns: ['scope', 'user_id', 'billing_provider_id', 'practitioner_type', 'npi', 'ptan', 'mac_name', 'effective_from', 'effective_to', 'status'],
+  hooks: { beforeSave: (_ctx, next, existing) => {
+    const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
+    if (v('scope') === 'practitioner' && !v('user_id')) throw badRequest('Choose the practitioner.');
+    if (v('scope') === 'practitioner' && !v('practitioner_type')) throw badRequest('Choose the practitioner’s type; it decides whether they may bill Medicare directly.');
+    if (v('effective_to') && String(v('effective_to')) < String(v('effective_from'))) throw badRequest('The last day of enrollment is before the first.');
+  } },
+});
+
+defineObject({
+  key: 'medicare_billing_type', label: 'Medicare billing practitioner type', plural: 'Medicare billing practitioner types', group: 'billing', icon: 'solution', hidden: true, dateField: 'may_bill_from',
+  description: 'Practitioner types that may bill Medicare Part B under their own name, with the dates. Kept as dated reference data so a change in the law is entered here, not in the product.',
+  nameField: 'practitioner_type',
+  fields: [
+    pick('practitioner_type', 'Practitioner type', 'medicare_practitioner_type', { required: true }), date('may_bill_from', 'Effective date'), date('may_bill_until', 'End date'),
+    text('source', 'Source', { maxLength: 300 }), bool('confirmed', 'Verified'), bool('standard', 'Standard', { readOnly: true }), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Practitioner type', columns: 3, fields: ['practitioner_type', 'may_bill_from', 'may_bill_until', 'source', 'confirmed', 'standard', 'notes'] }],
+  listColumns: ['practitioner_type', 'may_bill_from', 'may_bill_until', 'source', 'confirmed'],
+});
+
+defineObject({
+  key: 'payer_coding_rule', label: 'Payer coding rule', plural: 'Payer coding rules', group: 'billing', icon: 'profile', hidden: true, dateField: 'effective_from',
+  description: 'What one payer wants on a claim for telehealth, for a service by supervised auxiliary staff, or when an Advance Beneficiary Notice was signed: the place of service and the modifiers, with their dates and source. Nothing is assumed: a payer with no rule here holds the charge.',
+  nameTemplate: '{kind}',
+  fields: [
+    ref('payer_id', 'Payer', 'payer', { required: true }), pick('kind', 'Rule type', 'payer_rule_kind', { required: true }), pick('place_of_service', 'Place of service', 'place_of_service'), text('modifiers', 'Modifiers', { maxLength: 20 }),
+    date('effective_from', 'Effective date', { required: true }), date('effective_to', 'End date'), text('source', 'Source', { required: true, maxLength: 300 }), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Payer coding rule', columns: 3, fields: ['payer_id', 'kind', 'place_of_service', 'modifiers', 'effective_from', 'effective_to', 'source', 'notes'] }],
+  listColumns: ['payer_id', 'kind', 'place_of_service', 'modifiers', 'effective_from', 'effective_to', 'source'],
+  hooks: { beforeSave: (_ctx, next, existing) => {
+    const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
+    if (v('modifiers') && !/^([A-Z0-9]{2})( [A-Z0-9]{2}){0,3}$/.test(String(v('modifiers')).trim().toUpperCase())) throw badRequest('Modifiers are two characters each, separated by spaces (at most four).');
+    if (typeof next.modifiers === 'string') next.modifiers = next.modifiers.trim().toUpperCase();
+    if (String(v('kind')).startsWith('telehealth') && !v('place_of_service') && !v('modifiers')) throw badRequest('A telehealth rule needs a place of service, modifiers, or both.');
+    if (v('effective_to') && String(v('effective_to')) < String(v('effective_from'))) throw badRequest('The last day is before the first.');
+  } },
+});
+
+defineObject({
+  key: 'abn_notice', label: 'Advance Beneficiary Notice', plural: 'Advance Beneficiary Notices', group: 'billing', icon: 'file-protect', numberPrefix: 'ABN', hidden: true, phi: true, dateField: 'signed_on',
+  description: 'The Medicare form (ABN) a member signs before a service Medicare may not pay for. Without it on file the member cannot be billed for that service.',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('service_description', 'Service description', { required: true, maxLength: 300 }),
+    text('reason', 'Reason Medicare may not pay', { required: true, maxLength: 300 }), money('estimated_cost', 'Estimated cost'), pick('option_chosen', 'Option selected', 'abn_option', { required: true }),
+    date('given_on', 'Date issued', { required: true }), date('signed_on', 'Date signed'), text('signed_by', 'Signed by', { maxLength: 120 }), date('valid_until', 'Valid through'),
+    ref('document_id', 'Signed form', 'document'), user('recorded_by', 'Recorded by', { readOnly: true }), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Advance Beneficiary Notice', columns: 3, fields: ['number', 'member_id', 'service_code', 'service_description', 'reason', 'estimated_cost', 'option_chosen', 'given_on', 'signed_on', 'signed_by', 'valid_until', 'document_id', 'recorded_by', 'notes'] }],
+  listColumns: ['number', 'member_id', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until'],
+  hooks: { beforeSave: (ctx, next, existing) => {
+    const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
+    if (v('signed_on') && String(v('signed_on')) < String(v('given_on'))) throw badRequest('The notice cannot be signed before it was given.');
+    if (v('signed_on') && !v('signed_by')) throw badRequest('Say who signed: the member, or their representative’s name.');
+    if (v('valid_until') && v('given_on')) { const limit = new Date(`${v('given_on')}T00:00:00Z`); limit.setUTCFullYear(limit.getUTCFullYear() + 1); if (String(v('valid_until')) > limit.toISOString().slice(0, 10)) throw badRequest('A notice covers at most one year from the day it was given.'); }
+    if (!existing && !next.recorded_by) next.recorded_by = ctx.userId;
+  } },
 });

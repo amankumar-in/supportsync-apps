@@ -194,6 +194,7 @@ function ChargeFacts({ charge }: { charge: Charge }) {
         <Descriptions.Item label="Diagnoses">{dx.length ? dx.map((d, i) => <Tag key={d} className="bl-code">{String.fromCharCode(65 + i)}. {d}</Tag>) : <Typography.Text type="warning">None</Typography.Text>}</Descriptions.Item>
         <Descriptions.Item label="Place of service"><PickTag list="place_of_service" value={charge.place_of_service} /></Descriptions.Item>
         <Descriptions.Item label="How it happened">{[charge.telehealth ? 'By phone or telehealth' : 'In person', charge.is_outreach ? 'Outreach attempt' : null, charge.encounter_only ? 'Reported only (case rate)' : null].filter(Boolean).join(' · ')}</Descriptions.Item>
+        {charge.supervising_user_id && <Descriptions.Item label="Supervising provider">{label(charge, 'supervising_user_id')}</Descriptions.Item>}
         <Descriptions.Item label="Rendering staff">{label(charge, 'rendering_user_id')}{charge.staff_classification ? <span className="bl-hint"> · <PickTag list="staff_classification" value={charge.staff_classification} /></span> : null}</Descriptions.Item>
       </Descriptions>
       <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered title="Payer, authorization and source">
@@ -244,7 +245,7 @@ const NON_BILLABLE = ['Mass communication (not outreach)', 'Entered in error', '
 // ----- Correct a charge -----
 interface CorrectValues {
   service_date: string; service_code: string; modifier_1?: string | null; modifier_2?: string | null; modifier_3?: string | null; modifier_4?: string | null; units: number; minutes?: number | null; charge?: number | null;
-  place_of_service?: string | null; diagnosis_1?: string | null; diagnosis_2?: string | null; diagnosis_3?: string | null; diagnosis_4?: string | null; authorization_id?: string | null; reason: string;
+  place_of_service?: string | null; diagnosis_1?: string | null; diagnosis_2?: string | null; diagnosis_3?: string | null; diagnosis_4?: string | null; supervising_user_id?: string | null; authorization_id?: string | null; reason: string;
 }
 const MOD = /^[A-Za-z0-9]{2}$/;
 const DX = /^[A-TV-Za-tv-z][0-9][0-9A-Za-z](\.?[0-9A-Za-z]{1,4})?$/;
@@ -261,7 +262,7 @@ export function CorrectChargeModal({ charge, onClose }: { charge: Charge | null;
     form.setFieldsValue({
       service_date: charge.service_date?.slice(0, 10), service_code: charge.service_code, modifier_1: charge.modifier_1, modifier_2: charge.modifier_2, modifier_3: charge.modifier_3, modifier_4: charge.modifier_4,
       units: Number(charge.units ?? 0), minutes: charge.minutes, charge: charge.charge, place_of_service: charge.place_of_service, diagnosis_1: charge.diagnosis_1, diagnosis_2: charge.diagnosis_2, diagnosis_3: charge.diagnosis_3, diagnosis_4: charge.diagnosis_4,
-      authorization_id: charge.authorization_id, reason: '',
+      authorization_id: charge.authorization_id, supervising_user_id: charge.supervising_user_id ?? null, reason: '',
     });
     setError(null);
   }, [charge, form]);
@@ -272,7 +273,8 @@ export function CorrectChargeModal({ charge, onClose }: { charge: Charge | null;
     const before = charge as unknown as Record<string, unknown>;
     for (const [key, value] of Object.entries(values)) {
       if (key === 'reason') continue;
-      const next = typeof value === 'string' ? (value.trim() ? value.trim().toUpperCase() : null) : value ?? null;
+      // Codes are upper-cased; a person's or record's id is sent exactly as it is.
+      const next = typeof value === 'string' ? (value.trim() ? (key.endsWith('_id') ? value.trim() : value.trim().toUpperCase()) : null) : value ?? null;
       const was = before[key] ?? null;
       if (String(next ?? '') !== String(key === 'service_date' && was ? String(was).slice(0, 10) : was ?? '')) patch[key] = key === 'service_date' && typeof next === 'string' ? next.slice(0, 10) : next;
     }
@@ -303,6 +305,7 @@ export function CorrectChargeModal({ charge, onClose }: { charge: Charge | null;
         </Row>
         <Row gutter={12}>
           <Col xs={24} sm={8}><Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item></Col>
+          <Col xs={24} sm={8}><Form.Item name="supervising_user_id" label="Supervising provider"><UserInput /></Form.Item></Col>
           <Col xs={24} sm={8}><Form.Item name="charge" label="Billed charge" help="Leave as is to keep the contract’s price."><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>
           <Col xs={24} sm={8}><Form.Item name="authorization_id" label="Authorization"><LookupInput object="authorization" initialLabel={charge ? label(charge, 'authorization_id', undefined) : undefined} filters={charge ? [{ field: 'member_id', op: 'eq', value: charge.member_id }] : undefined} placeholder="Search this member’s authorizations" /></Form.Item></Col>
         </Row>

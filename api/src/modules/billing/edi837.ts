@@ -40,6 +40,8 @@ export interface ClaimLineDoc {
   pointers: number[];
   authorizationNumber?: string | null;
   rendering?: RenderingProvider | null;
+  /** 2420D: the supervising provider, where the payer's rule asks for one. */
+  supervising?: RenderingProvider | null;
   note?: string | null;
   /** What an earlier payer decided on this line (secondary claims). */
   adjudication?: Array<{ payerId: string; paid: number; paidDate: string | null; units?: number | null; adjustments: Adjustment[] }>;
@@ -84,6 +86,8 @@ export interface ClaimDoc {
   delayReason?: string | null;
   note?: string | null;
   rendering?: RenderingProvider | null;
+  /** 2310D: the supervising provider when every line has the same one. */
+  supervising?: RenderingProvider | null;
   otherPayers?: OtherPayerDoc[];
   lines: ClaimLineDoc[];
 }
@@ -140,6 +144,8 @@ function renderingSegments(r: RenderingProvider): string[] {
   return out;
 }
 
+const supervisingSegments = (r: RenderingProvider): string[] => [seg('NM1', 'DQ', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi))];
+
 /** The segments of one claim's transaction set, from ST to SE. */
 export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setControl: string): string[] {
   const s: string[] = [];
@@ -181,6 +187,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
   if (doc.note) s.push(seg('NTE', 'ADD', clean(doc.note, 80)));
   s.push(seg('HI', ...doc.diagnoses.slice(0, 12).map((code, i) => composite(i === 0 ? 'ABK' : 'ABF', noDot(code)))));
   if (doc.rendering?.npi) s.push(...renderingSegments(doc.rendering));
+  if (doc.supervising?.npi) s.push(...supervisingSegments(doc.supervising));
   const lineLevelCob = doc.lines.some((l) => l.adjudication?.length);
   for (const other of doc.otherPayers ?? []) {
     s.push(seg('SBR', other.responsibility, '18', clean(other.groupNumber, 50), '', '', '', '', '', clean(other.filingIndicator, 2)));
@@ -201,6 +208,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
     s.push(seg('REF', '6R', clean(line.controlNumber, 50)));
     if (line.note) s.push(seg('NTE', 'ADD', clean(line.note, 80)));
     if (line.rendering?.npi && !doc.rendering?.npi) s.push(...renderingSegments(line.rendering));
+    if (line.supervising?.npi && !doc.supervising?.npi) s.push(...supervisingSegments(line.supervising));
     for (const adj of line.adjudication ?? []) {
       s.push(seg('SVD', clean(adj.payerId, 80), amount(adj.paid), composite('HC', clean(line.code, 5), ...line.modifiers.slice(0, 4).map((m) => clean(m, 2))), '', amount(adj.units ?? line.units)));
       s.push(...casSegments(adj.adjustments));

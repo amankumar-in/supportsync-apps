@@ -433,7 +433,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/secondary', async (request) => {
     const ctx = await member(request, 'claim.create');
-    const claim = await claims.createSecondaryClaim(ctx, params(request));
+    const claim = await claims.createSecondaryClaim(ctx, params(request), { afterCrossover: z.object({ after_crossover: z.boolean().optional() }).parse(request.body ?? {}).after_crossover });
     return { claim, message: claim ? null : 'The member has no later payer on record for these dates, or the first payer left nothing to pass on.' };
   });
 

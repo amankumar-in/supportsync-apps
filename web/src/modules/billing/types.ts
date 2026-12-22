@@ -6,7 +6,7 @@ export interface FilingState { state?: string; deadline?: string | null; final_d
 export interface CheckResults { verdict?: string; findings?: Finding[]; checked_at?: string; filing?: FilingState }
 
 export interface Charge extends RecordRow {
-  self_pay?: boolean | null; financial_class?: string | null; copay_due?: number | null;
+  self_pay?: boolean | null; financial_class?: string | null; copay_due?: number | null; supervising_user_id?: string | null;
   number: string; member_id: string; note_id: string | null; payer_id: string | null; coverage_id: string | null; contract_id: string | null; rate_id: string | null; authorization_id: string | null; program_id: string | null;
   service_date: string; minutes: number | null; service_code: string; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; units: number; unit_rule_used: string | null;
   place_of_service: string | null; diagnosis_1: string | null; diagnosis_2: string | null; diagnosis_3: string | null; diagnosis_4: string | null; rendering_user_id: string | null; staff_classification: string | null;

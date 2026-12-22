@@ -158,6 +158,10 @@ export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialCl
   if (!['ready', 'held', 'encounter_only'].includes(String(line.status))) throw badRequest('Only a charge that has not been billed can be billed to the member.');
   if (!input.reason.trim()) throw badRequest('Say why this service is billed to the member (for example: no coverage on the date, the member chose to pay).');
   await assertLineBillable(ctx, { ...line, self_pay: true }, input.financialClass);
+  // A Medicare member is billed for a service only with a signed Advance Beneficiary Notice on file for it.
+  const { abnOnFile, medicareCoverageOn } = await import('./medicare.js');
+  const day = String(isoDate(line.service_date));
+  if ((await medicareCoverageOn(ctx, line.member_id, day)) && !(await abnOnFile(ctx, line.member_id, (line.service_code as string) ?? null, day))) throw badRequest('The member has Medicare Part B on the date of service. Billing the member needs a signed Advance Beneficiary Notice (ABN) on file for this service. Add the ABN on the member’s billing tab.');
   const amount = input.amount ?? n(line.charge);
   if (!(amount > 0)) throw badRequest(input.financialClass === 'sliding_fee' ? 'Enter the sliding-fee amount the member is charged.' : 'The charge has no amount. Enter what the member is charged.');
   if (input.financialClass === 'sliding_fee' && line.charge !== null && amount > n(line.charge) + 0.005) throw badRequest('A sliding fee cannot be more than the full charge.');

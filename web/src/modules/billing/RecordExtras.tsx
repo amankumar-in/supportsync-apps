@@ -1,5 +1,6 @@
 // What billing adds to other record pages: a Billing tab on a member, the charge status on a note,
 // units and charges on an authorization, and contracts and rates on a payer.
+import { RecordsCard } from './RecordsCard';
 import { CheckCircleFilled, DollarOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Skeleton, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -78,6 +79,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
         ...(balance.data ? [{ label: 'Owed by the member', value: <Money value={balance.data.balance} />, hint: balance.data.paid ? <>Member has paid <Money value={balance.data.paid} /></> : undefined }] : []),
       ]} />
       {balance.data?.notice && <Alert type="info" showIcon title={balance.data.notice} />}
+      <RecordsCard object="abn_notice" title="Advance Beneficiary Notices (ABN)" addText="Add ABN" empty="No ABNs" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until']} />
 
       {can('coverage.view') && (
         <section>
