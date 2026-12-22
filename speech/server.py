@@ -47,7 +47,7 @@ MAX_FINAL_SECONDS = int(os.environ.get("SPEECH_MAX_FINAL_SECONDS", str(3 * 3600)
 MAX_BODY = int(os.environ.get("SPEECH_MAX_BODY_BYTES", str(600 * 1024 * 1024)))
 # Where the app is, when this machine cannot be reached from it: the service then collects its work from the app.
 API_URL = os.environ.get("SPEECH_API_URL", "").rstrip("/")
-PIECE_SECONDS = int(os.environ.get("SPEECH_PIECE_SECONDS", "30"))
+PIECE_SECONDS = int(os.environ.get("SPEECH_PIECE_SECONDS", "12"))
 # The languages spoken in visits. With no language given, each stretch of speech is taken as the likeliest of these, so
 # a quiet or short stretch is not mistaken for some other language. Empty means any language.
 LANGUAGES = [code.strip() for code in os.environ.get("SPEECH_LANGUAGES", "en,es").split(",") if code.strip()]
@@ -101,9 +101,13 @@ class Engine:
                     _, _, scores = model.detect_language(audio[: 30 * RATE])
                     allowed = [(code, score) for code, score in scores if code in LANGUAGES]
                     language = max(allowed, key=lambda item: item[1])[0] if allowed else None
+                # A recording arrives already cut into stretches of speech (see pieces), so each is short. The model
+                # may retry a stretch it is unsure of once, not five times: on a small GPU the retries of one unclear
+                # stretch (two people talking at once) would hold up live captions for a minute.
                 segments, info = model.transcribe(
-                    audio, language=language, beam_size=1 if kind == "live" else 5, vad_filter=True,
-                    vad_parameters={"min_silence_duration_ms": 400}, condition_on_previous_text=kind != "live",
+                    audio, language=language, beam_size=1 if kind == "live" else 5, vad_filter=kind == "live",
+                    vad_parameters={"min_silence_duration_ms": 400} if kind == "live" else None,
+                    condition_on_previous_text=False, temperature=(0.0, 0.4),
                     initial_prompt=prompt or None, without_timestamps=kind == "live")
                 out = [{"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()} for s in segments if s.text.strip()]
                 if device == "cpu" and DEVICE != "cpu":
@@ -277,6 +281,7 @@ async def collect(kinds: str) -> None:
                     await asyncio.sleep(15 if answer.status_code in (401, 403, 404) else 5)
                     continue
                 job, kind = answer.headers["x-job-id"], answer.headers.get("x-job-kind", "live")
+                began = time.monotonic()
                 language = answer.headers.get("x-job-language", "auto")
                 try:
                     audio = await asyncio.to_thread(decode, answer.content, answer.headers.get("x-job-mime", "").lower())
@@ -288,8 +293,12 @@ async def collect(kinds: str) -> None:
                     result = {"error": "busy" if exc.status_code == 429 else str(exc.detail)}
                 except Exception as exc:  # the sound could not be read, or no model could run
                     result = {"error": f"{type(exc).__name__}: {exc}"[:300]}
-                await client.post(f"{API_URL}/api/speech/worker/result/{job}", json=result)
-            except Exception:
+                posted = await client.post(f"{API_URL}/api/speech/worker/result/{job}", json=result)
+                if kind == "final" or "error" in result or posted.status_code != 200:
+                    # No words are logged, only what happened to the piece of work.
+                    print(f"job {job[:8]} {kind} {len(answer.content)} bytes: {result.get('error') or 'done'} in {time.monotonic() - began:.1f}s, posted {posted.status_code}", flush=True)
+            except Exception as exc:
+                print(f"collector {kinds}: {type(exc).__name__}: {str(exc)[:200]}", flush=True)
                 await asyncio.sleep(5)
 
 

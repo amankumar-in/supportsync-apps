@@ -119,7 +119,9 @@ await s.getByRole('button', { name: 'Stop recording' }).first().click(); await s
 const saved = (await call(`/api/visits/${made.visit}/live-transcript`)).body?.lines ?? [];
 console.log('live transcript lines saved while recording:', saved.length); for (const l of saved.slice(0, 8)) console.log('   ', `${l.speaker}: ${l.text}`);
 
-// The post-call transcript of the recording, made in the background by the larger model.
+// The visit ends, so captions stop. The post-call transcript of the recording is then made in the background by the larger model.
+await s.getByRole('button', { name: 'Leave or end' }).click().catch(() => undefined); await s.getByRole('menuitem', { name: 'End for everyone' }).click().catch(() => undefined);
+await s.waitForTimeout(3000);
 const recs = (await call(`/api/visits/${made.visit}/recordings`)).body;
 const rec = recs?.recordings?.[0];
 console.log('recording saved:', rec ? `${rec.seconds}s, speech service ${recs.speech.label}` : 'NONE');
@@ -127,13 +129,11 @@ if (rec) {
   const started = Date.now();
   await call(`/api/visits/${made.visit}/recordings/${rec.id}/transcribe`, {});
   let done = null;
-  for (let i = 0; i < 60 && !done; i++) { await s.waitForTimeout(3000); const r = (await call(`/api/visits/${made.visit}/recordings`)).body.recordings.find((x) => x.id === rec.id); if (r.transcript || r.transcript_status === 'failed') done = r; }
+  for (let i = 0; i < 80 && !done; i++) { await s.waitForTimeout(3000); const r = (await call(`/api/visits/${made.visit}/recordings`)).body.recordings.find((x) => x.id === rec.id); if (r.transcript || r.transcript_status === 'failed') done = r; }
   console.log('post-call transcript:', done?.transcript ? `ready after ${((Date.now() - started) / 1000).toFixed(0)}s from ${done.transcript_source}` : `FAILED ${done?.transcript_error ?? 'timed out'}`);
   for (const l of (done?.transcript ?? []).slice(0, 8)) console.log('   ', `[${l.at}s] ${l.text}`);
   const note = await call(`/api/visits/${made.visit}/live-transcript/to-note`, {});
   console.log('live transcript added to the visit note:', note.status === 200 ? note.body?.number ?? 'yes' : JSON.stringify(note.body).slice(0, 160));
 }
-await s.getByRole('button', { name: 'Leave or end' }).click().catch(() => undefined); await s.getByRole('menuitem', { name: 'End for everyone' }).click().catch(() => undefined);
-await s.waitForTimeout(2000);
 console.log('errors:', errs);
 await b.close();
