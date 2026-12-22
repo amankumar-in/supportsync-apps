@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import * as mb from '../modules/billing/member-billing.js';
 import { listCodeSets, loadEdition, searchCodes } from '../modules/billing/code-sets.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -66,6 +67,56 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/code-options', async (request) => {
     const q = z.object({ program_id: z.string().uuid().optional(), episode_id: z.string().uuid().optional(), payer_id: z.string().uuid().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.query);
     return lines.codeOptions(await requireMember(request), { programId: q.program_id, episodeId: q.episode_id, payerId: q.payer_id, date: q.date });
+  });
+
+  // ----- Member billing: settings, accounts, charge actions, receipts and the till -----
+  app.get('/api/billing/member-billing/settings', async (request) => { const ctx = await requireMember(request); return { settings: mb.memberBillingSettings(ctx), classes: mb.FINANCIAL_CLASSES, buckets: mb.AGING_BUCKETS, can_edit: ctx.can('setup.agency') || ctx.can('payer_contract.edit') }; });
+  app.put('/api/billing/member-billing/settings', async (request) => {
+    const body = z.object({ on: z.boolean().optional(), classes: z.array(z.enum(mb.FINANCIAL_CLASSES)).optional(), statementCycleDays: z.number().int().optional(), minimumBalance: z.number().optional(),
+      messages: z.record(z.enum(mb.AGING_BUCKETS), z.string().max(600)).optional(), defaultMessage: z.string().max(600).optional(), paymentOptions: z.string().max(600).optional() }).parse(request.body);
+    return { settings: await mb.saveMemberBillingSettings(await requireMember(request), body as Partial<mb.MemberBillingSettings>) };
+  });
+  app.get('/api/billing/member-accounts', async (request) => mb.memberAccounts(await requireMember(request)));
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id', async (request) => mb.memberAccount(await requireMember(request), params(request)));
+  app.post<{ Params: { id: string } }>('/api/billing/member-accounts/:id/apply-credit', async (request) => {
+    const body = z.object({ line_id: id, amount: z.number().positive() }).parse(request.body);
+    return mb.applyCredit(await requireMember(request), params(request), body.line_id, body.amount);
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/charges/:id/self-pay', async (request) => {
+    const body = z.object({ financial_class: z.enum(['self_pay', 'sliding_fee']), amount: z.number().positive().nullish(), reason: z.string().max(300) }).parse(request.body);
+    return mb.markSelfPay(await requireMember(request), params(request), { financialClass: body.financial_class, amount: body.amount, reason: body.reason });
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/charges/:id/self-pay/undo', async (request) => mb.undoSelfPay(await requireMember(request), params(request), z.object({ reason: z.string().max(300) }).parse(request.body).reason));
+  app.post<{ Params: { id: string } }>('/api/billing/charges/:id/copay', async (request) => mb.setCopay(await requireMember(request), params(request), z.object({ amount: z.number().min(0) }).parse(request.body).amount));
+  app.post<{ Params: { id: string } }>('/api/billing/charges/:id/detach-payment', async (request) => {
+    const body = z.object({ amount: z.number().positive(), reason: z.string().max(300) }).parse(request.body);
+    return mb.detachPayment(await requireMember(request), params(request), body.amount, body.reason);
+  });
+  const receiptBody = z.object({ amount: z.number().positive(), method: z.enum(['cash', 'check', 'money_order', 'card', 'bank', 'other']), received_on: date.nullish(), reference: z.string().max(60).nullish(), payment_for: z.enum(['copay', 'balance', 'self_pay', 'prepayment']).nullish(),
+    site_id: id.nullish(), provider_id: z.string().max(80).nullish(), event_id: id.nullish(), comment: z.string().max(1000).nullish(), apply: z.array(z.object({ line_id: id, amount: z.number().min(0) })).nullish() });
+  const receiptInput = (b: Partial<z.infer<typeof receiptBody>>) => ({ amount: b.amount, method: b.method, receivedOn: b.received_on, reference: b.reference, paymentFor: b.payment_for, siteId: b.site_id, providerId: b.provider_id, eventId: b.event_id, comment: b.comment, apply: b.apply === undefined ? undefined : b.apply?.map((a) => ({ lineId: a.line_id, amount: a.amount })) ?? null });
+  app.get('/api/billing/receipts', async (request) => {
+    const q = z.object({ member_id: id.optional(), from: date.optional(), to: date.optional(), status: z.enum(['open', 'issued', 'voided']).optional(), method: z.string().max(20).optional(), q: z.string().max(80).optional(), mine: z.enum(['1']).optional() }).parse(request.query);
+    return mb.listReceipts(await requireMember(request), { memberId: q.member_id, from: q.from, to: q.to, status: q.status, method: q.method, q: q.q, mine: q.mine === '1' });
+  });
+  app.post('/api/billing/receipts', async (request, reply) => {
+    const body = receiptBody.extend({ member_id: id }).parse(request.body);
+    reply.code(201);
+    return mb.createReceipt(await requireMember(request), { memberId: body.member_id, ...receiptInput(body) } as mb.ReceiptInput);
+  });
+  app.patch<{ Params: { id: string } }>('/api/billing/receipts/:id', async (request) => mb.updateReceipt(await requireMember(request), params(request), Object.fromEntries(Object.entries(receiptInput(receiptBody.partial().parse(request.body))).filter(([, v]) => v !== undefined))));
+  app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/issue', async (request) => mb.issueReceipt(await requireMember(request), params(request), z.object({ how: z.enum(['print', 'email', 'text']) }).parse(request.body).how));
+  app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/void', async (request) => mb.voidReceipt(await requireMember(request), params(request), z.object({ comment: z.string().max(300) }).parse(request.body).comment));
+  app.get<{ Params: { id: string } }>('/api/billing/receipts/:id/text', async (request) => { const ctx = await requireMember(request); const { getRecord } = await import('../platform/engine.js'); const r = await getRecord(ctx, 'member_receipt', params(request)); return { print: mb.receiptText(ctx, r, 'print'), text: mb.receiptText(ctx, r, 'text') }; });
+  app.get('/api/billing/till', async (request) => {
+    const q = z.object({ user_id: z.string().max(80).optional(), day: date.optional() }).parse(request.query);
+    return mb.tillFor(await requireMember(request), { userId: q.user_id, day: q.day });
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/till/:id/reopen', async (request) => mb.reopenTill(await requireMember(request), params(request), z.object({ reason: z.string().max(300) }).parse(request.body).reason));
+  app.post('/api/billing/till/close', async (request, reply) => {
+    const body = z.object({ day: date.nullish(), counted: z.object({ cash: z.number().min(0), check: z.number().min(0), money_order: z.number().min(0) }), explanation: z.string().max(1000).nullish(), site_id: id.nullish() }).parse(request.body);
+    reply.code(201);
+    return mb.closeTill(await requireMember(request), { day: body.day, counted: body.counted, explanation: body.explanation, siteId: body.site_id });
   });
 
   // ----- National code tables, kept by edition -----

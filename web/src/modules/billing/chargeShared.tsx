@@ -3,7 +3,7 @@ import { EditOutlined, ExportOutlined, FileAddOutlined, ReloadOutlined, StopOutl
 import { Alert, App, Button, Checkbox, Col, Descriptions, Divider, Drawer, Form, Input, InputNumber, Modal, Row, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { formatDate, formatDateTime, formatTime, agencyToday } from '../../lib/format';
+import { formatDate, formatDateTime, formatMoney, formatTime, agencyToday } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -91,6 +91,10 @@ function ChargeDetail({ charge, onBuild, onClose }: { charge: Charge; onBuild?: 
   const [busy, setBusy] = useState<string | null>(null);
   const [reason, setReason] = useState<ReasonRequest | null>(null);
   const [correcting, setCorrecting] = useState(false);
+  const [toMember, setToMember] = useState(false);
+  const [copay, setCopay] = useState(false);
+  const { meta } = useMeta();
+  const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const open = OPEN_STATUSES.includes(charge.status) && !charge.claim_id;
   const canEdit = can('service_line.edit');
   const run = async (key: string, action: () => Promise<unknown>, done: string) => {
@@ -133,7 +137,14 @@ function ChargeDetail({ charge, onBuild, onClose }: { charge: Charge; onBuild?: 
         {open && canEdit && <Button icon={<StopOutlined />} onClick={nonBillable}>Not billable</Button>}
         {charge.status === 'non_billable' && !charge.voided_at && canEdit && <Button icon={<UndoOutlined />} loading={busy === 'restore'} onClick={() => void run('restore', () => billingPost(`/charges/${charge.id}/restore`), 'Put back. The checks ran again.')}>Make billable again</Button>}
         {charge.note_id && <Button onClick={() => navigate(paths.record('note', charge.note_id!))}>Open the note</Button>}
+        {memberBilling && open && canEdit && !charge.self_pay && <Button onClick={() => setToMember(true)}>Bill the member</Button>}
+        {memberBilling && canEdit && !charge.self_pay && charge.status !== 'non_billable' && <Button onClick={() => setCopay(true)}>{charge.copay_due ? 'Change the copay' : 'Record a copay'}</Button>}
+        {charge.self_pay && canEdit && !Number(charge.paid) && <Button onClick={() => setReason({ title: 'Stop billing the member for this charge?', okText: 'Put it back with payer charges', about: 'The charge goes back to the payer’s checks. This is possible only while the member has paid nothing on it.', onSubmit: async (why) => { await billingPost(`/charges/${charge.id}/self-pay/undo`, { reason: why }); message.success('Put back. The checks ran again.'); refresh(); } })}>Bill a payer instead</Button>}
       </Space>
+      {charge.self_pay && <Alert type="info" showIcon title="Billed to the member" description={<>No claim is made for this charge. What the member owes and has paid is under <Link to={`/billing/member-accounts?tab=accounts&member=${charge.member_id}`}>Member accounts</Link>.</>} />}
+      {!charge.self_pay && Number(charge.copay_due) > 0 && <Alert type="info" showIcon title={`Copay recorded: ${formatMoney(charge.copay_due)}`} description="It is the member’s share until the payer’s decision says otherwise." />}
+      <BillMemberModal charge={toMember ? charge : null} onClose={() => setToMember(false)} />
+      <CopayModal charge={copay ? charge : null} onClose={() => setCopay(false)} />
 
       <Tabs
         activeKey={tab} onChange={(k) => setTab(k as DrawerTab)}
@@ -427,5 +438,56 @@ export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: 
       </Form>
       {phone && <Typography.Paragraph type="secondary" className="ss-gap-top">Charge entry is quicker on a larger screen.</Typography.Paragraph>}
     </Drawer>
+  );
+}
+
+// ----- Billing the member (only where member billing is on, and never for Medi-Cal) -----
+function BillMemberModal({ charge, onClose }: { charge: Charge | null; onClose: () => void }) {
+  const { message } = App.useApp();
+  const refresh = useBillingRefresh();
+  const [form] = Form.useForm();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const kind = Form.useWatch('financial_class', form) as string | undefined;
+  const submit = async () => {
+    if (!charge) return;
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
+    setBusy(true); setError(null);
+    try { await billingPost(`/charges/${charge.id}/self-pay`, { financial_class: v.financial_class, amount: v.amount ?? null, reason: v.reason }); message.success('Billed to the member. No claim will be made for this charge.'); refresh(); onClose(); }
+    catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open={Boolean(charge)} onCancel={onClose} destroyOnHidden title="Bill the member for this charge" okText="Bill the member" okButtonProps={{ loading: busy }} onOk={() => void submit()} afterOpenChange={(o) => { if (o && charge) { setError(null); form.setFieldsValue({ financial_class: 'self_pay', amount: charge.charge ?? undefined, reason: '' }); } }}>
+      <Typography.Paragraph type="secondary">The whole charge becomes the member’s and no claim is made. SupportSync refuses this for a member who had Medi-Cal on the date of service and for any Medi-Cal program.</Typography.Paragraph>
+      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+      <Form form={form} layout="vertical" requiredMark={false}>
+        <Form.Item name="financial_class" label="Billed as" rules={[{ required: true }]}><Select options={[{ value: 'self_pay', label: 'Self-pay' }, { value: 'sliding_fee', label: 'Sliding fee' }]} /></Form.Item>
+        <Form.Item name="amount" label={kind === 'sliding_fee' ? 'Sliding-fee amount the member is charged' : 'Amount the member is charged'} rules={[{ required: true, message: 'Enter the amount' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item>
+        <Form.Item name="reason" label="Why? (kept in the history)" rules={[{ required: true, whitespace: true, min: 3, message: 'Say why, in a few words.' }]}><Input.TextArea rows={2} maxLength={300} placeholder="For example: no coverage on the date of service; the member chose to pay" /></Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
+function CopayModal({ charge, onClose }: { charge: Charge | null; onClose: () => void }) {
+  const { message } = App.useApp();
+  const refresh = useBillingRefresh();
+  const [amount, setAmount] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    if (!charge) return;
+    setBusy(true); setError(null);
+    try { await billingPost(`/charges/${charge.id}/copay`, { amount: amount ?? 0 }); message.success(amount ? 'Copay recorded' : 'Copay removed'); refresh(); onClose(); }
+    catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open={Boolean(charge)} onCancel={onClose} destroyOnHidden title="Copay on this charge" okText="Save" okButtonProps={{ loading: busy }} onOk={() => void submit()} afterOpenChange={(o) => { if (o && charge) { setError(null); setAmount(charge.copay_due ? Number(charge.copay_due) : null); } }}>
+      <Typography.Paragraph type="secondary">The copay is what the member owes on this charge until the payer’s decision arrives. Enter 0 to remove it. Refused for a Medi-Cal member.</Typography.Paragraph>
+      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+      <label htmlFor="bl-copay">Copay</label>
+      <InputNumber id="bl-copay" className="ss-full" prefix="$" min={0} precision={2} value={amount} onChange={(v) => setAmount(v === null ? null : Number(v))} />
+    </Modal>
   );
 }

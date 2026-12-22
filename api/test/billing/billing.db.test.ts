@@ -1154,6 +1154,109 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await sql(`select count(*)::int as n from o_service_line where member_id = $1`, [m4.member.id]))[0]!.n).toBe(before);
   });
 
+  it('member billing: never for Medi-Cal, off until switched on, self-pay and copay, receipts with credit, void, and the till', async () => {
+    const mb = await import('../../src/modules/billing/member-billing.js');
+    // A Medi-Cal member: refused whatever the settings say, before and after member billing is on.
+    const medi = await member({ auth: false });
+    const mediLine = (await signedNote(medi.member.id, { service_date: '2026-11-18' })).line!;
+    await expect(mb.markSelfPay(ctx, mediLine.id, { financialClass: 'self_pay', reason: 'ZZTEST' })).rejects.toThrow(/Medi-Cal/);
+    await expect(mb.setCopay(ctx, mediLine.id, 10)).rejects.toThrow(/Medi-Cal/);
+    await expect(mb.saveMemberBillingSettings(ctx, { on: true, classes: [] })).rejects.toThrow(/at least one kind/);
+    await expect(mb.saveMemberBillingSettings(ctx, { statementCycleDays: 121 })).rejects.toThrow(/1 to 120/);
+
+    // A member with a commercial plan and no Medi-Cal.
+    serial += 1;
+    const m = await make('member', { first_name: 'Bruno', last_name: `Zztest${serial}`, date_of_birth: '1970-05-02', sex_at_birth: 'M', status: 'active', street: '5 Sample Rd', city: 'Santa Maria', state: 'CA', zip: '93454', phone: '8055550142', ok_text: true });
+    await make('coverage', { member_id: m.id, payer_id: payer2.id, member_number_text: `ZZ${serial}`, effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'Active' });
+    const other = await make('program', { name: `ZZTEST Counseling ${serial}`, code: `CN${serial}${Date.now() % 10000}`, type: 'other', status: 'active' });
+    const visit = async (dateOf: string) => (await signedNote(m.id, { program_id: other.id, service_date: dateOf, service_code: 'G9012', modifiers: 'U2', author_id: chwId, signed_by: chwId })).line!;
+    const a = await visit('2026-11-16');
+    // Off: nothing can be billed to the member and no payment taken.
+    await expect(mb.markSelfPay(ctx, a.id, { financialClass: 'self_pay', amount: 80, reason: 'ZZTEST no coverage for this service' })).rejects.toThrow(/Member billing is off/);
+    await expect(mb.createReceipt(ctx, { memberId: m.id, amount: 20, method: 'cash' })).rejects.toThrow(/Member billing is off/);
+    expect((await mb.memberAccounts(ctx)).on).toBe(false);
+    // On for self-pay only: sliding fee and commercial cost sharing are still refused.
+    await mb.saveMemberBillingSettings(ctx, { on: true, classes: ['self_pay'] });
+    await expect(mb.markSelfPay(ctx, a.id, { financialClass: 'sliding_fee', amount: 30, reason: 'ZZTEST' })).rejects.toThrow(/does not bill members for sliding fee/);
+    await expect(mb.setCopay(ctx, a.id, 15)).rejects.toThrow(/commercial plan cost sharing/);
+    await expect(mb.markSelfPay(ctx, mediLine.id, { financialClass: 'self_pay', reason: 'ZZTEST' })).rejects.toThrow(/Medi-Cal/);
+    const selfPay = await mb.markSelfPay(ctx, a.id, { financialClass: 'self_pay', amount: 80, reason: 'ZZTEST the plan does not cover this service' });
+    expect(selfPay).toMatchObject({ status: 'member_bill', self_pay: true });
+    expect(n2(selfPay.charge)).toBe(80);
+    // A self-pay charge never reaches a claim.
+    expect((await claims.buildClaims(ctx, { lineIds: [a.id] })).claims).toHaveLength(0);
+
+    await mb.saveMemberBillingSettings(ctx, { classes: ['self_pay', 'sliding_fee', 'commercial_cost_sharing'] });
+    const b = await visit('2026-11-17');
+    expect(n2((await mb.setCopay(ctx, b.id, 15)).copay_due)).toBe(15);
+    let account = await mb.memberAccount(ctx, m.id);
+    expect(account).toMatchObject({ owes: 95, unapplied_credit: 0, balance: 95 });
+
+    // $100 in cash with no charges named: oldest first ($80 then $15), and $5 is held as credit.
+    await expect(mb.createReceipt(ctx, { memberId: m.id, amount: 20, method: 'check' })).rejects.toThrow(/check number/);
+    const receipt = await mb.createReceipt(ctx, { memberId: m.id, amount: 100, method: 'cash', receivedOn: '2026-11-18' });
+    expect(receipt).toMatchObject({ status: 'open', number: expect.stringMatching(/^RCT-/) });
+    expect((receipt.applied as any[]).map((x) => x.amount)).toEqual([80, 15]);
+    expect(n2(receipt.unapplied)).toBe(5);
+    account = await mb.memberAccount(ctx, m.id);
+    expect(account).toMatchObject({ owes: 0, unapplied_credit: 5, balance: -5 });
+    expect((await read('service_line', a.id)).status).toBe('paid');
+
+    // Changed before it is given out: $90 instead, $80 to the first charge and $10 to the copay.
+    const changed = await mb.updateReceipt(ctx, receipt.id, { amount: 90, apply: [{ lineId: a.id, amount: 80 }, { lineId: b.id, amount: 10 }] });
+    expect(n2(changed.amount)).toBe(90);
+    account = await mb.memberAccount(ctx, m.id);
+    expect(account).toMatchObject({ owes: 5, unapplied_credit: 0 });
+    await expect(mb.updateReceipt(ctx, receipt.id, { apply: [{ lineId: b.id, amount: 40 }] })).rejects.toThrow(/more than that/);
+    // The text receipt carries an amount, a date and a number, and nothing about the service.
+    const text = mb.receiptText(ctx, changed, 'text');
+    expect(text).toMatch(/\$90\.00/);
+    expect(text).not.toMatch(/G9012|Counseling|visit|service/i);
+    const issued = await mb.issueReceipt(ctx, receipt.id, 'text');
+    expect(issued.status).toBe('issued');
+    expect((await sql(`select body, channel from outbox_message where kind = 'payment_receipt' and member_id = $1`, [m.id]))[0]).toMatchObject({ channel: 'sms', body: text });
+    await expect(mb.updateReceipt(ctx, receipt.id, { comment: 'late change' })).rejects.toThrow(/can no longer be changed/);
+
+    // The payer covers the copay after all: the $10 moves to credit, then goes to the next charge.
+    expect((await mb.detachPayment(ctx, b.id, 10, 'ZZTEST the plan paid in full')).credit).toBe(10);
+    await mb.setCopay(ctx, b.id, 0);
+    const c = await visit('2026-11-19');
+    await mb.markSelfPay(ctx, c.id, { financialClass: 'sliding_fee', amount: 25, reason: 'ZZTEST sliding fee, income on file' });
+    await expect(mb.applyCredit(ctx, m.id, c.id, 30)).rejects.toThrow(/of credit/);
+    expect((await mb.applyCredit(ctx, m.id, c.id, 10)).credit).toBe(0);
+    expect(await mb.memberAccount(ctx, m.id)).toMatchObject({ owes: 15, unapplied_credit: 0 });
+
+    // The till: today's cash and checks against the count; a difference must be explained.
+    const day = (await mb.tillFor(ctx, {})).day;
+    await mb.createReceipt(ctx, { memberId: m.id, amount: 10, method: 'cash', receivedOn: day });
+    const check = await mb.createReceipt(ctx, { memberId: m.id, amount: 5, method: 'check', reference: 'ZZ1042', receivedOn: day });
+    const till = await mb.tillFor(ctx, {});
+    expect(till.expected).toMatchObject({ cash: 10, check: 5, money_order: 0 });
+    await expect(mb.closeTill(ctx, { counted: { cash: 8, check: 5, money_order: 0 } })).rejects.toThrow(/2\.00 short/);
+    // A voided receipt keeps its number, reverses its entries and leaves the till.
+    const voided = await mb.voidReceipt(ctx, check.id, 'ZZTEST the check was returned to the member unsigned');
+    expect(voided).toMatchObject({ status: 'voided', number: check.number });
+    expect((await mb.tillFor(ctx, {})).expected.check).toBe(0);
+    expect(await mb.memberAccount(ctx, m.id)).toMatchObject({ owes: 5, unapplied_credit: 0 });
+    const closed = await mb.closeTill(ctx, { counted: { cash: 8, check: 0, money_order: 0 }, explanation: 'ZZTEST two dollars given as change in error' });
+    expect(closed).toMatchObject({ status: 'closed' });
+    expect(n2(closed.difference)).toBe(-2);
+    await expect(mb.closeTill(ctx, { counted: { cash: 10, check: 0, money_order: 0 } })).rejects.toThrow(/already closed/);
+    // A closed till takes no more cash for that day; a card payment is not in the till and still goes through. A second person reopens it.
+    await expect(mb.createReceipt(ctx, { memberId: m.id, amount: 5, method: 'cash', receivedOn: day })).rejects.toThrow(/counted and closed/);
+    await expect(mb.reopenTill(ctx, closed.id, 'ZZTEST')).rejects.toThrow(/someone else must reopen/);
+    expect((await mb.reopenTill({ ...approver, can: () => true } as Ctx, closed.id, 'ZZTEST a late cash payment came in')).status).toBe('open');
+    const late = await mb.createReceipt(ctx, { memberId: m.id, amount: 5, method: 'cash', receivedOn: day });
+    await mb.voidReceipt(ctx, late.id, 'ZZTEST entered twice');
+    expect((await mb.closeTill(ctx, { counted: { cash: 10, check: 0, money_order: 0 } })).status).toBe('closed');
+    // The ledger still balances: what the receipts took in equals what was posted to charges plus credit.
+    const [sum] = await sql(`select coalesce(sum(amount), 0)::float as total from o_billing_transaction where member_id = $1 and status = 'posted' and type in ('patient_payment', 'member_credit')`, [m.id]);
+    expect(sum!.total).toBe(100);
+    const list = await mb.listReceipts(ctx, { memberId: m.id });
+    expect(list).toMatchObject({ count: 2, total: 100 });
+    await mb.saveMemberBillingSettings(ctx, { on: false });
+  });
+
   it('code tables by edition: a new release takes effect on its date, earlier editions never change, and a licensed set needs its license', async () => {
     const sets = await import('../../src/modules/billing/code-sets.js');
     const builtIn = (await sets.searchCodes(ctx, 'carc', '45', '2026-12-01')).codes.find((c) => c.code === '45')!;

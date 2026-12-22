@@ -101,7 +101,8 @@ function LoadEdition({ set, onClose }: { set: SetRow; onClose: () => void }) {
   const [check, setCheck] = useState<LoadResult | null>(null);
   const [busy, setBusy] = useState(false);
   const send = async (preview: boolean) => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     setBusy(true);
     try {
       const result = await billingPost<LoadResult>('/code-sets', { set: set.key, edition: v.edition, effective_from: v.effective_from, source: v.source || null, license_reference: v.license_reference || null, text: v.text, preview });

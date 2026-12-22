@@ -36,6 +36,7 @@ registerModule({
     { path: '/billing/follow-up', element: page(() => import('./FollowUpPage'), 'FollowUpPage') },
     { path: '/billing/follow-up/:id/packet', element: page(() => import('./FollowUpPacket'), 'FollowUpPacketPage') },
     { path: '/billing/reports', element: page(() => import('./BillingReportsPage'), 'BillingReportsPage') },
+    { path: '/billing/member-accounts', element: page(() => import('./MemberAccountsPage'), 'MemberAccountsPage') },
     { path: '/billing/setup', element: page(() => import('./BillingSetupPage'), 'BillingSetupPage') },
   ],
   nav: [

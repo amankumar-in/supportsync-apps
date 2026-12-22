@@ -1,0 +1,30 @@
+// Types and calls for member billing: accounts, receipts, the till and its settings.
+import { billingPatch, billingPost } from './data';
+
+export const BUCKETS = ['current', 'd31', 'd61', 'd91', 'd121'] as const;
+export type Bucket = (typeof BUCKETS)[number];
+export const BUCKET_LABEL: Record<Bucket, string> = { current: '0 to 30 days', d31: '31 to 60 days', d61: '61 to 90 days', d91: '91 to 120 days', d121: 'Over 120 days' };
+export const CLASS_LABEL: Record<string, string> = { medicare_cost_sharing: 'Medicare cost sharing', commercial_cost_sharing: 'Commercial plan cost sharing (copay, coinsurance, deductible)', self_pay: 'Self-pay', sliding_fee: 'Sliding fee' };
+
+export interface MemberBillingSettings { on: boolean; classes: string[]; statementCycleDays: number; minimumBalance: number; messages: Record<Bucket, string>; defaultMessage: string; paymentOptions: string }
+export interface SettingsView { settings: MemberBillingSettings; classes: string[]; buckets: Bucket[]; can_edit: boolean }
+export interface AccountRow { member_id: string; number: string; name: string; owes: number; unapplied_credit: number; balance: number; oldest_days: number; bucket: Bucket; charges: number; statement_hold: boolean }
+export interface Accounts { on: boolean; can_take: boolean; can_set_up: boolean; accounts: AccountRow[]; totals: { owes: number; unapplied: number } }
+export interface OwedLine { id: string; number: string; service_date: string; code: string | null; charge: number; share: number; paid_by_member: number; owes: number; self_pay: boolean; financial_class: string | null; age_days: number; bucket: Bucket; blocked: string | null }
+export interface Account {
+  member: { id: string; number: string; name: string; statement_hold: boolean; statement_hold_reason: string | null }; settings: { on: boolean }; owes: number; unapplied_credit: number; balance: number; aging: Record<Bucket, number>;
+  lines: OwedLine[]; not_billable: Array<{ id: string; number: string; service_date: string; amount: number; why: string }>; can_take: boolean;
+}
+export interface Receipt {
+  id: string; number: string; member_id: string; member_name: string; member_number: string; received_on: string; amount: number; method: string; reference: string | null; payment_for: string | null; status: 'open' | 'issued' | 'voided';
+  applied: Array<{ line_id: string; number: string; amount: number }> | null; unapplied: number; comment: string | null; received_by: string | null; provider_id: string | null; site_id: string | null; issued_at: string | null; voided_at: string | null; void_reason: string | null;
+  deliveries: Array<{ how: string; at: string; by_name?: string }> | null;
+}
+export interface Receipts { receipts: Receipt[]; total: number; count: number }
+export interface Till { reopened: Array<{ number: string; explanation: string | null }>; can_reopen: boolean; user_id: string; day: string; expected: { cash: number; check: number; money_order: number }; expected_total: number; receipts: Array<{ id: string; number: string; method: string; amount: number; reference: string | null }>; count: null | { id: string; number: string; status: string; counted_cash: number; counted_check: number; counted_money_order: number; difference: number; explanation: string | null; closed_at: string } }
+
+export interface ReceiptBody { member_id?: string; amount?: number; method?: string; received_on?: string | null; reference?: string | null; payment_for?: string | null; provider_id?: string | null; site_id?: string | null; comment?: string | null; apply?: Array<{ line_id: string; amount: number }> | null }
+export const takePayment = (body: ReceiptBody) => billingPost<Receipt>('/receipts', body);
+export const changeReceipt = (id: string, body: ReceiptBody) => billingPatch<Receipt>(`/receipts/${id}`, body);
+export const giveReceipt = (id: string, how: 'print' | 'email' | 'text') => billingPost<Receipt>(`/receipts/${id}/issue`, { how });
+export const voidReceipt = (id: string, comment: string) => billingPost<Receipt>(`/receipts/${id}/void`, { comment });

@@ -11,7 +11,12 @@ definePicklist('filing_rule', 'How the filing deadline is counted', [o('days_fro
 definePicklist('claim_grouping', 'How charges are grouped into claims', [o('member_month', 'One claim per member per month'), o('member_day', 'One claim per member per day'), o('member_authorization', 'One claim per member, authorization and month'), o('per_line', 'One claim per charge')], true);
 definePicklist('billing_batch_status', 'Batch status', [o('prepared', 'Prepared', 'default'), o('transmitted', 'Sent', 'blue'), o('acknowledged', 'Acknowledged', 'green', true), o('rejected', 'Rejected', 'red'), o('failed', 'Could not be sent', 'red'), o('test_sent', 'Test file sent', 'gold', true)], true);
 definePicklist('billing_transport', 'How the file travels', [o('partner', 'The payer’s trading partner connection (direct, or the clearinghouse set up for this payer)'), o('download', 'Download and upload by hand'), o('stedi', 'Stedi clearinghouse'), o('sftp', 'Secure file transfer (SFTP)'), o('manual', 'Entered or mailed by a person')], true);
-definePicklist('billing_tx_type', 'Transaction type', [o('payment', 'Payer payment', 'green'), o('adjustment', 'Contractual adjustment'), o('other_adjustment', 'Other adjustment'), o('patient_responsibility', 'Moved to member responsibility'), o('denial', 'Denied amount (still owed)', 'red'), o('write_off', 'Write-off'), o('patient_payment', 'Member payment', 'green'), o('refund', 'Refund'), o('interest', 'Interest from payer'), o('provider_adjustment', 'Provider-level adjustment'), o('recoupment', 'Recoupment by payer', 'red')], true);
+definePicklist('billing_tx_type', 'Transaction type', [o('payment', 'Payer payment', 'green'), o('adjustment', 'Contractual adjustment'), o('other_adjustment', 'Other adjustment'), o('patient_responsibility', 'Moved to member responsibility'), o('denial', 'Denied amount (still owed)', 'red'), o('write_off', 'Write-off'), o('patient_payment', 'Member payment', 'green'), o('refund', 'Refund'), o('member_credit', 'Member credit not yet applied'), o('interest', 'Interest from payer'), o('provider_adjustment', 'Provider-level adjustment'), o('recoupment', 'Recoupment by payer', 'red')], true);
+definePicklist('financial_class', 'Financial class', [o('medicare_cost_sharing', 'Medicare cost sharing'), o('commercial_cost_sharing', 'Commercial plan cost sharing'), o('self_pay', 'Self-pay'), o('sliding_fee', 'Sliding fee')], true);
+definePicklist('receipt_method', 'Paid by', [o('cash', 'Cash'), o('check', 'Check'), o('money_order', 'Money order'), o('card', 'Card'), o('bank', 'Bank transfer'), o('other', 'Other')], true);
+definePicklist('receipt_status', 'Receipt status', [o('open', 'Not yet given to the member', 'gold'), o('issued', 'Given to the member', 'green'), o('voided', 'Voided', 'default', true)], true);
+definePicklist('receipt_for', 'Payment for', [o('copay', 'Copay'), o('balance', 'Balance owed'), o('self_pay', 'Self-pay service'), o('prepayment', 'Payment ahead of a service')], true);
+definePicklist('till_status', 'Till status', [o('open', 'Open', 'gold'), o('closed', 'Closed', 'green', true)], true);
 definePicklist('billing_tx_status', 'Transaction status', [o('posted', 'Posted', 'green'), o('pending_approval', 'Waiting for approval', 'gold'), o('rejected', 'Not approved', 'default'), o('reversed', 'Reversed', 'default')], true);
 definePicklist('write_off_reason', 'Write-off reason', ['Timely filing', 'Small balance', 'Denial upheld', 'Authorization not obtained', 'Not covered', 'Duplicate', 'Payer contract', 'Charity or hardship', 'Bad debt', 'Other']);
 // How a follow-up item ended. A denial or underpayment closes only as paid, partly paid, upheld with an approved write-off, or withdrawn with a reason.
@@ -118,6 +123,7 @@ defineObject({
     num('units', 'Units', { required: true, min: 0 }), text('unit_rule_used', 'Unit rule used', { readOnly: true }), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('diagnosis_1', 'Diagnosis 1', { format: 'icd10' }), text('diagnosis_2', 'Diagnosis 2', { format: 'icd10' }), text('diagnosis_3', 'Diagnosis 3', { format: 'icd10' }), text('diagnosis_4', 'Diagnosis 4', { format: 'icd10' }),
     user('rendering_user_id', 'Rendering staff'), pick('staff_classification', 'Staff classification', 'staff_classification'), text('rendering_npi', 'Rendering NPI', { format: 'npi' }),
+    bool('self_pay', 'Billed to the member, no claim', { readOnly: true }), pick('financial_class', 'Financial class', 'financial_class', { readOnly: true }), money('copay_due', 'Copay', { readOnly: true }),
     money('charge', 'Charge'), pick('charge_source', 'Charge from', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
     json('check_results', 'Checks', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }), date('filing_deadline', 'File by', { readOnly: true }),
@@ -533,4 +539,39 @@ defineObject({
   listColumns: ['period', 'status', 'closed_by', 'closed_at'],
   defaultSort: { field: 'period', dir: 'desc' },
   hooks: { beforeSave: engineOwned('Billing periods', ['accepted_exceptions']) },
+});
+
+// ----- Member billing (off unless the agency switches it on; never for a Medi-Cal covered service) -----
+
+defineObject({
+  key: 'member_receipt', label: 'Payment receipt', plural: 'Payment receipts', group: 'billing', icon: 'file-text', numberPrefix: 'RCT', hidden: true, phi: true, stageField: 'status', dateField: 'received_on',
+  description: 'Money a member paid: who took it, how, and which charges it went to. A receipt can be changed until it is given to the member; after that it is voided, never edited.',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), date('received_on', 'Date received', { required: true }), money('amount', 'Amount', { required: true }), pick('method', 'Paid by', 'receipt_method', { required: true }),
+    text('reference', 'Check or money order number', { maxLength: 60 }), pick('payment_for', 'Payment for', 'receipt_for'), ref('site_id', 'Site', 'site'), user('provider_id', 'Provider'), ref('event_id', 'Appointment', 'calendar_event'),
+    user('received_by', 'Taken by', { readOnly: true }), pick('status', 'Status', 'receipt_status', { default: 'open', required: true }), json('applied', 'Applied to', { readOnly: true }), money('unapplied', 'Not applied to a charge', { readOnly: true }),
+    datetime('issued_at', 'Given to the member', { readOnly: true }), json('deliveries', 'How it was given', { readOnly: true }), datetime('voided_at', 'Voided', { readOnly: true }), user('voided_by', 'Voided by', { readOnly: true }), text('void_reason', 'Why it was voided', { maxLength: 300 }),
+    text('processor_reference', 'Card processor reference', { maxLength: 80, readOnly: true }), area('comment', 'Comment'),
+  ],
+  sections: [{ key: 'main', label: 'Receipt', columns: 3, fields: ['number', 'member_id', 'received_on', 'amount', 'method', 'reference', 'payment_for', 'site_id', 'provider_id', 'event_id', 'received_by', 'status', 'unapplied', 'issued_at', 'voided_at', 'voided_by', 'void_reason', 'comment'] }],
+  listColumns: ['number', 'received_on', 'member_id', 'amount', 'method', 'reference', 'status', 'received_by'],
+  defaultSort: { field: 'received_on', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Receipts are made, changed and voided from Member accounts in Billing') },
+});
+
+defineObject({
+  key: 'till_count', label: 'Till count', plural: 'Till counts', group: 'billing', icon: 'calculator', numberPrefix: 'TILL', hidden: true, stageField: 'status', dateField: 'day',
+  description: 'The end-of-day count of cash, checks and money orders one person took, against what their receipts say.',
+  nameTemplate: '{number}',
+  fields: [
+    user('user_id', 'Person', { required: true }), date('day', 'Day', { required: true }), ref('site_id', 'Site', 'site'), pick('status', 'Status', 'till_status', { default: 'closed', required: true }),
+    money('expected_cash', 'Cash expected'), money('expected_check', 'Checks expected'), money('expected_money_order', 'Money orders expected'),
+    money('counted_cash', 'Cash counted'), money('counted_check', 'Checks counted'), money('counted_money_order', 'Money orders counted'),
+    money('difference', 'Difference'), area('explanation', 'Explanation of the difference'), num('receipt_count', 'Receipts'), user('closed_by', 'Closed by', { readOnly: true }), datetime('closed_at', 'Closed', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Till count', columns: 3, fields: ['number', 'user_id', 'day', 'site_id', 'status', 'expected_cash', 'counted_cash', 'expected_check', 'counted_check', 'expected_money_order', 'counted_money_order', 'difference', 'explanation', 'receipt_count', 'closed_by', 'closed_at'] }],
+  listColumns: ['number', 'day', 'user_id', 'expected_cash', 'counted_cash', 'difference', 'status'],
+  defaultSort: { field: 'day', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Till counts are made from Member accounts in Billing') },
 });

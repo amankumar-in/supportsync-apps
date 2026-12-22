@@ -47,7 +47,8 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
         const payerName = (id: string) => data.payers.find((p) => p.id === id)?.name ?? '';
         const openRoute = (r: Route) => { setOpenId(r.id); form.setFieldsValue({ route_type: r.route_type, owner_user_id: r.owner_user_id, backup_user_id: r.backup_user_id, clearinghouse_name: r.clearinghouse_name ?? '', portal_users: (r.portal_users ?? []).join('\n'), enrollment_evidence: r.enrollment_evidence ?? '', agreement_reference: r.agreement_reference ?? '', test_evidence: r.test_evidence ?? '', payer_identifiers: r.payer_identifiers ?? '', notes: r.notes ?? '' }); };
         const save = () => run('save', async () => {
-          const v = await form.validateFields();
+          const v = await form.validateFields().catch(() => null);
+    if (!v) return;
           await call(`/routes/${open!.id}`, 'PATCH', { ...v, portal_users: String(v.portal_users ?? '').split('\n').map((s: string) => s.trim()).filter(Boolean) });
         }, 'Route saved');
         const step = (s: Step, done: boolean) => {

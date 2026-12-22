@@ -42,6 +42,8 @@ export async function recomputeLine(ctx: Ctx, lineId: string, result?: string | 
   const patch: Row = { paid, adjusted, written_off: writtenOff, patient_responsibility: sum('patient_responsibility'), balance, result: outcome ?? null };
   if (!['non_billable', 'ready', 'held', 'encounter_only'].includes(String(line.status)) || line.claim_id) {
     if (line.voided_at) patch.status = 'non_billable';
+    // A charge billed to the member never goes on a claim: it is "billed to the member" until the member has paid it.
+    else if (line.self_pay && !line.claim_id) patch.status = writtenOff > 0 && balance <= 0.005 ? 'written_off' : balance <= 0.005 && tx.length > 0 ? 'paid' : 'member_bill';
     else if (writtenOff > 0 && balance <= 0.005) patch.status = 'written_off';
     else if (outcome === 'denied' && paid === 0) patch.status = 'denied';
     else if (balance <= 0.005 && (tx.length > 0 || outcome === 'zero_pay_encounter')) patch.status = 'paid';

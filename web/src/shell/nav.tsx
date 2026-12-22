@@ -47,7 +47,7 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, pages: [
     { label: 'Billing home', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches and payer files', path: '/billing/batches' },
-    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Grants', object: 'grant' },
+    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Member accounts', path: '/billing/member-accounts', permission: 'feature.member_billing' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Grants', object: 'grant' },
     { label: 'Billing reports', path: '/billing/reports' },
   ] },
   { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Files', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent', object: 'document_send' }] },

@@ -96,7 +96,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [drawer, setDrawer] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
-  const areas = useMemo(() => buildAreas(meta.objects, can), [meta.objects, can]);
+  // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
+  const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
+  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p))), [meta.objects, can, memberBilling]);
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
   const where = locate(location.pathname, areas, adminGroups, admin);
