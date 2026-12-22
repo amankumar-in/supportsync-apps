@@ -20,8 +20,8 @@ export interface ConditionEditorProps {
 
 const LIST_OPS = new Set<string>(['eq', 'ne', 'contains', 'not_contains', 'starts_with', 'in', 'not_in', 'gt', 'gte', 'lt', 'lte', 'between', 'is_empty', 'is_not_empty', 'relative']);
 export const OP_WORDS: Record<ConditionOp, string> = {
-  eq: 'is', ne: 'is not', contains: 'contains', not_contains: 'does not contain', starts_with: 'starts with', in: 'is any of', not_in: 'is none of', gt: 'is more than', gte: 'is at least',
-  lt: 'is less than', lte: 'is at most', between: 'is between', is_empty: 'is empty', is_not_empty: 'is filled in', relative: 'is in', changed: 'has just changed', changed_to: 'has just changed to', changed_from: 'has just changed from',
+  eq: 'equals', ne: 'does not equal', contains: 'contains', not_contains: 'does not contain', starts_with: 'starts with', in: 'is any of', not_in: 'is none of', gt: 'is greater than', gte: 'is greater than or equal to',
+  lt: 'is less than', lte: 'is less than or equal to', between: 'is between', is_empty: 'is empty', is_not_empty: 'is not empty', relative: 'is in', changed: 'changed', changed_to: 'changed to', changed_from: 'changed from',
 };
 const NO_VALUE = new Set<string>(['is_empty', 'is_not_empty', 'changed']);
 
@@ -57,13 +57,13 @@ function SpecialRow({ condition, onChange, onRemove, fieldOptions, allowChanged 
       <AutoComplete
         className="au-cond-field" value={condition.field} options={fieldOptions} aria-label="Field"
         showSearch={{ filterOption: (input, option) => `${option?.value ?? ''} ${option?.label ?? ''}`.toLowerCase().includes(input.toLowerCase()) }}
-        onChange={(field) => onChange({ ...condition, field })} placeholder="Field, for example referral.origin"
+        onChange={(field) => onChange({ ...condition, field })} placeholder="Field"
       />
       <Select className="au-cond-op" value={condition.op} aria-label="Condition" options={ops.map((op) => ({ value: op, label: OP_WORDS[op] }))} onChange={(op) => onChange({ ...condition, op, value: NO_VALUE.has(op) ? undefined : condition.value })} />
       {!NO_VALUE.has(condition.op) && (
         condition.op === 'relative'
-          ? <Select className="au-cond-value" value={condition.value as string} aria-label="Period" options={RELATIVE_DATES.map(([value, label]) => ({ value, label }))} onChange={(value) => onChange({ ...condition, value })} placeholder="Choose a period" />
-          : <Input className="au-cond-value" aria-label="Value" value={showValue(condition.value)} onChange={(e) => onChange({ ...condition, value: readValue(e.target.value, condition.op) })} placeholder={['in', 'not_in'].includes(condition.op) ? 'Values, separated by commas' : condition.op === 'between' ? 'From, to' : 'Value (use $today or $me if needed)'} allowClear />
+          ? <Select className="au-cond-value" value={condition.value as string} aria-label="Period" options={RELATIVE_DATES.map(([value, label]) => ({ value, label }))} onChange={(value) => onChange({ ...condition, value })} placeholder="Select period" />
+          : <Input className="au-cond-value" aria-label="Value" value={showValue(condition.value)} onChange={(e) => onChange({ ...condition, value: readValue(e.target.value, condition.op) })} placeholder={['in', 'not_in'].includes(condition.op) ? 'Values separated by commas' : condition.op === 'between' ? 'From, to' : 'Value ($today, $me)'} allowClear />
       )}
       <Button type="text" icon={<DeleteOutlined />} aria-label="Remove condition" onClick={onRemove} />
     </div>
@@ -105,11 +105,11 @@ export function ConditionEditor({ object, value, onChange, emptyText, allowChang
     <div className={depth ? 'au-cond au-cond-nested' : 'au-cond'}>
       {total > 1 && (
         <div className="au-cond-match">
-          <Typography.Text type="secondary">Continue when</Typography.Text>
-          <Segmented size="small" value={group.match} onChange={(match) => emit({ ...group, match: match as 'all' | 'any' })} options={[{ value: 'all', label: 'all of these are true' }, { value: 'any', label: 'any of these is true' }]} />
+          <Typography.Text type="secondary">Match</Typography.Text>
+          <Segmented size="small" value={group.match} onChange={(match) => emit({ ...group, match: match as 'all' | 'any' })} options={[{ value: 'all', label: 'All conditions' }, { value: 'any', label: 'Any condition' }]} />
         </div>
       )}
-      {total === 0 && <Typography.Text type="secondary">{emptyText ?? 'No conditions: this always applies.'}</Typography.Text>}
+      {total === 0 && <Typography.Text type="secondary">{emptyText ?? 'No conditions'}</Typography.Text>}
       {def && simple.length > 0 && (
         <FilterBuilder
           object={object} filters={simple as Filter[]} match={group.match === 'any' ? 'or' : 'and'}
@@ -122,10 +122,10 @@ export function ConditionEditor({ object, value, onChange, emptyText, allowChang
       {groups.map(({ index, group: inner }) => (
         <div className="au-cond-group" key={index}>
           <div className="au-cond-group-head">
-            <Typography.Text type="secondary">{group.match === 'all' ? 'and' : 'or'} this group</Typography.Text>
+            <Typography.Text type="secondary">{group.match === 'all' ? 'And' : 'Or'} group</Typography.Text>
             <Button type="text" size="small" icon={<DeleteOutlined />} aria-label="Remove group" onClick={() => replaceAt(index, null)}>Remove group</Button>
           </div>
-          <ConditionEditor object={object} value={inner} depth={depth + 1} allowChanged={allowChanged} extraFields={extraFields} emptyText="Empty group. Add a condition to it." onChange={(next) => replaceAt(index, next ?? { match: 'all', conditions: [] })} />
+          <ConditionEditor object={object} value={inner} depth={depth + 1} allowChanged={allowChanged} extraFields={extraFields} emptyText="Empty group" onChange={(next) => replaceAt(index, next ?? { match: 'all', conditions: [] })} />
         </div>
       ))}
       <div className="au-cond-actions">
@@ -133,16 +133,16 @@ export function ConditionEditor({ object, value, onChange, emptyText, allowChang
           trigger={['click']}
           menu={{
             items: [
-              ...(def ? [{ key: 'field', label: `A field on the ${def.label.toLowerCase()}`, onClick: () => rebuild([...simple, { field: firstField, op: firstOp }]) }] : []),
-              { key: 'related', label: 'A field on a linked record (for example the member or referral)', onClick: () => add({ field: related[0]?.value ?? '', op: 'eq' }) },
-              ...(allowChanged ? [{ key: 'changed', label: 'A field that has just changed', onClick: () => add({ field: def?.stageField ?? firstField, op: 'changed' }) }] : []),
-              ...(depth < 2 ? [{ type: 'divider' as const }, { key: 'group', label: 'A group of conditions (for “either / or”)', onClick: () => add({ match: group.match === 'all' ? 'any' : 'all', conditions: [] }) }] : []),
+              ...(def ? [{ key: 'field', label: `${def.label} field`, onClick: () => rebuild([...simple, { field: firstField, op: firstOp }]) }] : []),
+              { key: 'related', label: 'Related record field', onClick: () => add({ field: related[0]?.value ?? '', op: 'eq' }) },
+              ...(allowChanged ? [{ key: 'changed', label: 'Field changed', onClick: () => add({ field: def?.stageField ?? firstField, op: 'changed' }) }] : []),
+              ...(depth < 2 ? [{ type: 'divider' as const }, { key: 'group', label: 'Condition group', onClick: () => add({ match: group.match === 'all' ? 'any' : 'all', conditions: [] }) }] : []),
             ],
           }}
         >
           <Button icon={<PlusOutlined />} size={depth ? 'small' : 'middle'}>Add condition</Button>
         </Dropdown>
-        {total > 0 && depth === 0 && <Button type="link" onClick={() => onChange(undefined)}>Clear all</Button>}
+        {total > 0 && depth === 0 && <Button type="link" onClick={() => onChange(undefined)}>Clear conditions</Button>}
       </div>
     </div>
   );

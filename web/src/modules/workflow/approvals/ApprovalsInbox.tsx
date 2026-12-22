@@ -27,22 +27,22 @@ function RequestDrawer({ id, onClose, onDecide, onRecall }: { id: string | null;
     <Drawer open={Boolean(id)} onClose={onClose} size="large" destroyOnHidden title={data ? `${data.process.name}: ${request?.record_label ?? ''}` : 'Approval request'}
       footer={request && request.status === 'pending' && (data?.canDecide || request.submitted_by === meta.user.id) ? (
         <div className="ss-drawer-footer">
-          {request.submitted_by === meta.user.id && <Button onClick={() => onRecall(request)}>Take back</Button>}
+          {request.submitted_by === meta.user.id && <Button onClick={() => onRecall(request)}>Recall</Button>}
           {data?.canDecide && <Button danger onClick={() => onDecide({ ...request, process_name: data.process.name }, 'reject')}>Reject</Button>}
           {data?.canDecide && <Button type="primary" onClick={() => onDecide({ ...request, process_name: data.process.name }, 'approve')}>Approve</Button>}
         </div>
       ) : null}
     >
-      {isLoading ? <Skeleton active /> : error || !request ? <Result status="warning" title="Could not load this request" subTitle={error instanceof Error ? error.message : undefined} extra={<Button onClick={() => void refetch()}>Try again</Button>} /> : (
+      {isLoading ? <Skeleton active /> : error || !request ? <Result status="warning" title="Could not load request" subTitle={error instanceof Error ? error.message : undefined} extra={<Button onClick={() => void refetch()}>Retry</Button>} /> : (
         <>
           <Facts
             items={[
               { key: 'status', label: 'Status', children: <RequestStatusTag status={request.status} /> },
               { key: 'record', label: getObject(request.object)?.label ?? 'Record', children: <Link to={recordPath(request.object, request.record_id)}>{request.record_label ?? 'Open record'}</Link> },
-              { key: 'by', label: 'Sent by', children: request.submitted_by_name },
-              { key: 'at', label: 'Sent', children: formatDateTime(request.submitted_at) },
-              ...(request.completed_at ? [{ key: 'done', label: 'Finished', children: formatDateTime(request.completed_at) }] : []),
-              ...(request.lock_fields.length ? [{ key: 'lock', label: 'Locked while it waits', children: request.lock_fields.includes('*') ? 'The whole record' : request.lock_fields.map((key) => field(request.object, key)?.label ?? key).join(', ') }] : []),
+              { key: 'by', label: 'Submitted by', children: request.submitted_by_name },
+              { key: 'at', label: 'Submitted', children: formatDateTime(request.submitted_at) },
+              ...(request.completed_at ? [{ key: 'done', label: 'Completed', children: formatDateTime(request.completed_at) }] : []),
+              ...(request.lock_fields.length ? [{ key: 'lock', label: 'Locked fields', children: request.lock_fields.includes('*') ? 'Entire record' : request.lock_fields.map((key) => field(request.object, key)?.label ?? key).join(', ') }] : []),
             ]}
           />
           <Typography.Title level={5} className="wf-drawer-heading">Approval steps</Typography.Title>
@@ -74,37 +74,37 @@ export function ApprovalsInbox() {
     setUrlParams(next, { replace: true });
   };
   const recall = (request: ApprovalRequest) => modal.confirm({
-    title: 'Take this request back?', content: 'The approver is no longer asked, and the record can be changed again.', okText: 'Take back',
+    title: 'Recall request?', content: 'Approvers are no longer asked, and the record can be edited again.', okText: 'Recall',
     onOk: async () => {
-      try { await api(`/api/approvals/requests/${request.id}/recall`, { json: {} }); message.success('Request taken back'); refresh(); }
-      catch (error) { message.error(error instanceof Error ? error.message : 'Could not take the request back.'); }
+      try { await api(`/api/approvals/requests/${request.id}/recall`, { json: {} }); message.success('Request recalled'); refresh(); }
+      catch (error) { message.error(error instanceof Error ? error.message : 'Could not recall request.'); }
     },
   });
 
   const query = tab === 'to_me' ? toMe : tab === 'mine' ? mine : admin ? all : mine;
   const rows = (query.data ?? []).filter((r) => (tab === 'mine' ? r.status === 'pending' : tab === 'history' ? r.status !== 'pending' : true));
-  const emptyText = tab === 'to_me' ? 'No items pending your approval.' : tab === 'mine' ? 'You have no pending submissions.' : 'No completed requests.';
-  const waitingOn = (r: ApprovalRequest) => { const step = currentStep(r); return r.status === 'pending' && step ? step.approverIds.map((id) => meta.people.find((p) => p.id === id)?.name ?? 'Someone').join(', ') : ''; };
+  const emptyText = tab === 'to_me' ? 'No pending approvals' : tab === 'mine' ? 'No pending requests' : 'No completed requests';
+  const waitingOn = (r: ApprovalRequest) => { const step = currentStep(r); return r.status === 'pending' && step ? step.approverIds.map((id) => meta.people.find((p) => p.id === id)?.name ?? 'Unknown').join(', ') : ''; };
   const actions = (r: ApprovalRequest) => (
     <Space wrap size={6}>
       {iCanDecide(r, meta.user.id) && <Button size="small" type="primary" onClick={() => setDeciding({ request: r, decision: 'approve' })}>Approve</Button>}
       {iCanDecide(r, meta.user.id) && <Button size="small" danger onClick={() => setDeciding({ request: r, decision: 'reject' })}>Reject</Button>}
-      {r.status === 'pending' && r.submitted_by === meta.user.id && <Button size="small" onClick={() => recall(r)}>Take back</Button>}
+      {r.status === 'pending' && r.submitted_by === meta.user.id && <Button size="small" onClick={() => recall(r)}>Recall</Button>}
       <Button size="small" type="link" onClick={() => set({ request: r.id })}>Details</Button>
     </Space>
   );
   const lastDecision = (r: ApprovalRequest) => r.steps.flatMap((s) => s.decisions).at(-1);
 
   const body = query.isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : query.error ? (
-    <Empty description={query.error instanceof Error ? query.error.message : 'Could not load approvals.'}><Button onClick={() => void query.refetch()}>Try again</Button></Empty>
+    <Empty description={query.error instanceof Error ? query.error.message : 'Could not load approvals.'}><Button onClick={() => void query.refetch()}>Retry</Button></Empty>
   ) : rows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} /> : screens.md ? (
     <Table<ApprovalRequest>
       rowKey="id" dataSource={rows} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true }}
       columns={[
         { title: 'Record', key: 'record', width: 200, render: (_, r) => <><Link to={recordPath(r.object, r.record_id)}>{r.record_label ?? 'Open record'}</Link><div><Typography.Text type="secondary">{getObject(r.object)?.label ?? r.object}</Typography.Text></div></> },
         { title: 'Approval', key: 'process', width: 220, render: (_, r) => <>{r.process_name}{r.steps.length > 1 && r.status === 'pending' && <div><Typography.Text type="secondary">Step {r.current_step + 1} of {r.steps.length}: {currentStep(r)?.label}</Typography.Text></div>}</> },
-        { title: 'Sent by', key: 'by', width: 190, render: (_, r) => <>{r.submitted_by_name}<div><Tooltip title={formatDateTime(r.submitted_at)}><Typography.Text type="secondary" tabIndex={0}>{fromNow(r.submitted_at)}</Typography.Text></Tooltip></div></> },
-        { title: 'Status', key: 'status', width: 220, render: (_, r) => { const d = lastDecision(r); return <><RequestStatusTag status={r.status} />{r.status === 'pending' ? <div><Typography.Text type="secondary">Asked: {waitingOn(r)}</Typography.Text></div> : d ? <div><Typography.Text type="secondary">{d.byName}{d.comment ? `: ${d.comment}` : ''}</Typography.Text></div> : null}</>; } },
+        { title: 'Submitted by', key: 'by', width: 190, render: (_, r) => <>{r.submitted_by_name}<div><Tooltip title={formatDateTime(r.submitted_at)}><Typography.Text type="secondary" tabIndex={0}>{fromNow(r.submitted_at)}</Typography.Text></Tooltip></div></> },
+        { title: 'Status', key: 'status', width: 220, render: (_, r) => { const d = lastDecision(r); return <><RequestStatusTag status={r.status} />{r.status === 'pending' ? <div><Typography.Text type="secondary">Approvers: {waitingOn(r)}</Typography.Text></div> : d ? <div><Typography.Text type="secondary">{d.byName}{d.comment ? `: ${d.comment}` : ''}</Typography.Text></div> : null}</>; } },
         { title: <span className="ss-sr-only">Actions</span>, key: 'actions', render: (_, r) => actions(r) },
       ]}
     />
@@ -116,8 +116,8 @@ export function ApprovalsInbox() {
           <Typography.Text strong>{r.process_name}</Typography.Text>
           <dl className="wf-step-facts">
             <div><dt>{getObject(r.object)?.label ?? 'Record'}</dt><dd><Link to={recordPath(r.object, r.record_id)}>{r.record_label ?? 'Open record'}</Link></dd></div>
-            <div><dt>Sent by</dt><dd>{r.submitted_by_name}</dd></div>
-            {r.status === 'pending' && <div><dt>Asked</dt><dd>{waitingOn(r)}</dd></div>}
+            <div><dt>Submitted by</dt><dd>{r.submitted_by_name}</dd></div>
+            {r.status === 'pending' && <div><dt>Approvers</dt><dd>{waitingOn(r)}</dd></div>}
           </dl>
           {actions(r)}
         </article>
@@ -130,11 +130,10 @@ export function ApprovalsInbox() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">Approvals</Typography.Title>
-          <Typography.Text type="secondary">Pending approvals for records, scheduling requests and report releases.</Typography.Text>
         </div>
         <Space>
           {admin && <Link to="/setup/approvals"><Button>Approval processes</Button></Link>}
-          <Tooltip title="Reload"><Button icon={<ReloadOutlined />} aria-label="Reload" onClick={refresh} /></Tooltip>
+          <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={refresh} /></Tooltip>
         </Space>
       </header>
       <Tabs
@@ -147,8 +146,7 @@ export function ApprovalsInbox() {
           ...(allowed.includes('releases') ? [{ key: 'releases', label: 'Report releases' }] : []),
         ]}
       />
-      {tab === 'history' && <Typography.Paragraph type="secondary">{admin ? 'All completed requests in the agency.' : 'Completed requests you submitted.'}</Typography.Paragraph>}
-      {tab === 'scheduling' ? <Suspense fallback={<Skeleton active />}><SchedulingRequests /></Suspense>
+            {tab === 'scheduling' ? <Suspense fallback={<Skeleton active />}><SchedulingRequests /></Suspense>
         : tab === 'releases' ? <Suspense fallback={<Skeleton active />}><ReportReleases /></Suspense>
         : body}
       <RequestDrawer id={openId} onClose={() => set({ request: undefined })} onDecide={(request, decision) => setDeciding({ request, decision })} onRecall={recall} />

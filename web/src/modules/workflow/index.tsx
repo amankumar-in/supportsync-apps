@@ -20,7 +20,7 @@ registerModule({
   nav: [
     { key: 'approvals', label: 'Approvals', path: '/approvals', group: 'work', order: 3 },
     { key: 'setup-workflows', label: 'Workflows', path: '/setup/workflows', group: 'setup', permission: 'setup.customize', order: 6 },
-    { key: 'setup-automation', label: 'Automation', path: '/setup/automation', group: 'setup', permission: 'setup.customize', order: 7 },
-    { key: 'setup-approvals', label: 'Approval rules', path: '/setup/approvals', group: 'setup', permission: 'setup.customize', order: 8 },
+    { key: 'setup-automation', label: 'Automation rules', path: '/setup/automation', group: 'setup', permission: 'setup.customize', order: 7 },
+    { key: 'setup-approvals', label: 'Approval processes', path: '/setup/approvals', group: 'setup', permission: 'setup.customize', order: 8 },
   ],
 });

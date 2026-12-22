@@ -16,10 +16,10 @@ type Change = (patch: Partial<ReportDefinition>) => void;
 export interface PanelProps { definition: ReportDefinition; onChange: Change }
 
 const FN_OPTIONS: Array<{ value: MeasureFn; label: string }> = [
-  { value: 'count', label: 'Number of records' }, { value: 'count_distinct', label: 'Number of different values' }, { value: 'sum', label: 'Total' }, { value: 'avg', label: 'Average' },
-  { value: 'median', label: 'Median' }, { value: 'min', label: 'Lowest' }, { value: 'max', label: 'Highest' }, { value: 'formula', label: 'Formula over other measures' },
+  { value: 'count', label: 'Record count' }, { value: 'count_distinct', label: 'Unique count' }, { value: 'sum', label: 'Sum' }, { value: 'avg', label: 'Average' },
+  { value: 'median', label: 'Median' }, { value: 'min', label: 'Minimum' }, { value: 'max', label: 'Maximum' }, { value: 'formula', label: 'Formula' },
 ];
-const FORMAT_OPTIONS: Array<{ value: ValueFormat; label: string }> = [{ value: 'number', label: 'Number' }, { value: 'currency', label: 'Dollars' }, { value: 'percent', label: 'Percent' }, { value: 'days', label: 'Days' }];
+const FORMAT_OPTIONS: Array<{ value: ValueFormat; label: string }> = [{ value: 'number', label: 'Number' }, { value: 'currency', label: 'Currency' }, { value: 'percent', label: 'Percent' }, { value: 'days', label: 'Days' }];
 const GRAINS = [{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Year' }];
 const KIND_TAG: Record<ValueKind, string> = { text: 'Aa', number: '#', date: 'Date', yesno: 'Y/N', choice: 'List', record: 'Link', person: 'Person', bucket: 'Range', other: '' };
 
@@ -49,10 +49,10 @@ export function FieldPanel({ definition, onChange, onObject, lockObject }: Panel
 
   return (
     <div className="ss-rb-fields">
-      <label className="ss-rb-label" htmlFor="rb-object">Report on</label>
+      <label className="ss-rb-label" htmlFor="rb-object">Report type</label>
       <Select id="rb-object" className="ss-full" showSearch={{ optionFilterProp: 'label' }} value={definition.object} disabled={lockObject} onChange={onObject} options={objects.map((o) => ({ value: o.key, label: o.plural }))} />
       <Input.Search className="ss-rb-search" allowClear placeholder="Search fields" aria-label="Search fields" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <div className="ss-rb-tree" aria-label="Fields. Use the arrow keys to move and Enter to choose a field.">
+      <div className="ss-rb-tree" aria-label="Fields">
         {shown.length ? (
           <Tree<FieldNode>
             blockNode treeData={shown} fieldNames={{ key: 'key', title: 'title', children: 'children' }} height={380}
@@ -66,7 +66,7 @@ export function FieldPanel({ definition, onChange, onObject, lockObject }: Panel
               </span>
             )}
           />
-        ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No field matches" />}
+        ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No fields" />}
       </div>
       <div className="ss-rb-add" aria-live="polite">
         {selected && info ? (
@@ -74,14 +74,14 @@ export function FieldPanel({ definition, onChange, onObject, lockObject }: Panel
             <Typography.Text strong className="ss-rb-selected">{info.label}</Typography.Text>
             <Typography.Text type="secondary" className="ss-rb-selected-kind">{KIND_WORDS[selected.kind]}{selected.help ? ` · ${selected.help}` : ''}</Typography.Text>
             <Space wrap size={6}>
-              <Button size="small" onClick={add.column}>Add as column</Button>
-              <Button size="small" onClick={add.row} disabled={definition.rows.length >= 3}>Group rows</Button>
-              <Button size="small" onClick={add.col} disabled={definition.cols.length >= 2}>Group columns</Button>
-              <Button size="small" onClick={add.measure} disabled={selected.kind === 'other'}>{numeric ? 'Total it' : 'Count different'}</Button>
+              <Button size="small" onClick={add.column}>Add column</Button>
+              <Button size="small" onClick={add.row} disabled={definition.rows.length >= 3}>Group by rows</Button>
+              <Button size="small" onClick={add.col} disabled={definition.cols.length >= 2}>Group by columns</Button>
+              <Button size="small" onClick={add.measure} disabled={selected.kind === 'other'}>{numeric ? 'Summarize: sum' : 'Summarize: unique count'}</Button>
               <Button size="small" icon={<FilterOutlined />} onClick={add.filter}>Filter</Button>
             </Space>
           </>
-        ) : <Typography.Text type="secondary">Choose a field, then say how to use it. Open a linked record (for example Member) to use its fields.</Typography.Text>}
+        ) : <Typography.Text type="secondary">Select a field</Typography.Text>}
       </div>
     </div>
   );
@@ -132,13 +132,13 @@ function GroupList({ title, help, groups, max, definition, onChange }: { title: 
             <div className="ss-rb-item-main">
               <Select className="ss-full" size="small" showSearch={{ optionFilterProp: 'label' }} value={group.field} options={options} aria-label={`${title} ${index + 1}`}
                 onChange={(field) => onChange(replaced(groups, index, { field, grain: pathInfo(getObject, definition, field)?.kind === 'date' ? group.grain ?? 'month' : undefined }))} status={info ? undefined : 'error'} />
-              {info?.kind === 'date' && <Select size="small" className="ss-rb-grain" value={group.grain ?? 'month'} options={GRAINS} onChange={(grain) => onChange(replaced(groups, index, { grain }))} aria-label="Group dates by" />}
+              {info?.kind === 'date' && <Select size="small" className="ss-rb-grain" value={group.grain ?? 'month'} options={GRAINS} onChange={(grain) => onChange(replaced(groups, index, { grain }))} aria-label="Date grouping" />}
             </div>
             <Mover index={index} count={groups.length} label={info?.label ?? 'group'} onMove={(to) => onChange(moved(groups, index, to))} onRemove={() => onChange(without(groups, index))} />
           </div>
         );
       })}
-      {groups.length < max && <Select className="ss-full ss-rb-adder" size="small" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Add a field to group by" options={options} onChange={(field: string | null) => field && onChange([...groups, { field, ...(pathInfo(getObject, definition, field)?.kind === 'date' ? { grain: 'month' as const } : {}) }])} aria-label={`Add to ${title.toLowerCase()}`} />}
+      {groups.length < max && <Select className="ss-full ss-rb-adder" size="small" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Add group" options={options} onChange={(field: string | null) => field && onChange([...groups, { field, ...(pathInfo(getObject, definition, field)?.kind === 'date' ? { grain: 'month' as const } : {}) }])} aria-label={`Add to ${title.toLowerCase()}`} />}
     </div>
   );
 }
@@ -148,13 +148,13 @@ function GroupList({ title, help, groups, max, definition, onChange }: { title: 
 function FormulaHelp({ where }: { where: 'column' | 'summary' }) {
   const help = useQuery({ queryKey: ['reports', 'formula-help'], queryFn: () => api<{ functions: Array<{ name: string; help: string; where: string }> }>('/api/reports/formula-help'), staleTime: Infinity });
   return (
-    <Popover trigger="click" placement="left" title="What a formula can use" content={(
+    <Popover trigger="click" placement="left" title="Formula reference" content={(
       <div className="ss-rb-formula-help">
-        <Typography.Paragraph>{where === 'column' ? 'Write field names in square brackets, for example [end_date] or [member_id.date_of_birth].' : 'Write the names of other measures, for example accepted / total * 100.'} Use + − * / and brackets, text in quotes, and = &lt; &gt; AND OR NOT.</Typography.Paragraph>
+        <Typography.Paragraph>{where === 'column' ? 'Field names go in square brackets, for example [end_date] or [member_id.date_of_birth].' : 'Use other measure names, for example accepted / total * 100.'} Operators: + − * / = &lt; &gt; AND OR NOT.</Typography.Paragraph>
         <ul>{(help.data?.functions ?? []).filter((f) => f.where === 'both' || f.where === where).map((f) => <li key={f.name}><code>{f.help}</code></li>)}</ul>
       </div>
     )}>
-      <Button size="small" type="link" icon={<QuestionCircleOutlined />}>What can I write?</Button>
+      <Button size="small" type="link" icon={<QuestionCircleOutlined />}>Formula help</Button>
     </Popover>
   );
 }
@@ -163,18 +163,18 @@ function CalcDialog({ open, initial, definition, onCancel, onSave }: { open: boo
   const [form] = Form.useForm();
   const options = useFieldOptions(definition);
   return (
-    <Modal open={open} title={initial ? 'Change calculated column' : 'New calculated column'} onCancel={onCancel} onOk={() => form.submit()} okText="Save" destroyOnHidden width={640}>
+    <Modal open={open} title={initial ? 'Edit calculated column' : 'New calculated column'} onCancel={onCancel} onOk={() => form.submit()} okText="Save" destroyOnHidden width={640}>
       <Form form={form} layout="vertical" initialValues={initial ?? { format: 'number' }} onFinish={(v) => onSave({ id: initial?.id ?? slugId(v.label, definition.calcs.map((c) => c.id)), label: v.label.trim(), formula: v.formula, format: v.format, decimals: v.decimals ?? undefined })}>
-        <Form.Item name="label" label="Name" rules={[{ required: true, message: 'Give the column a name.' }]}><Input maxLength={80} placeholder="Days open" /></Form.Item>
+        <Form.Item name="label" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={80} /></Form.Item>
         <Form.Item label="Formula" required extra={<FormulaHelp where="column" />}>
-          <Form.Item name="formula" noStyle rules={[{ required: true, message: 'Type a formula.' }]}><Input.TextArea rows={3} maxLength={2000} className="ss-rb-formula" spellCheck={false} placeholder='DATEDIFF(TODAY(), [enrolled_on], "days")' /></Form.Item>
+          <Form.Item name="formula" noStyle rules={[{ required: true, message: 'Formula is required.' }]}><Input.TextArea rows={3} maxLength={2000} className="ss-rb-formula" spellCheck={false} placeholder='DATEDIFF(TODAY(), [enrolled_on], "days")' /></Form.Item>
         </Form.Item>
-        <Form.Item label="Insert a field">
-          <Select showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Choose a field to add to the formula" options={options.filter((o) => !o.value.startsWith('bucket:') && o.value !== `calc:${initial?.id}`)}
+        <Form.Item label="Insert field">
+          <Select showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Select field" options={options.filter((o) => !o.value.startsWith('bucket:') && o.value !== `calc:${initial?.id}`)}
             onChange={(field: string | null) => field && form.setFieldValue('formula', `${form.getFieldValue('formula') ?? ''}[${field}]`)} />
         </Form.Item>
         <Space size="large" wrap>
-          <Form.Item name="format" label="Show as"><Select className="ss-rb-format" options={[...FORMAT_OPTIONS, { value: 'text', label: 'Text' }]} /></Form.Item>
+          <Form.Item name="format" label="Format"><Select className="ss-rb-format" options={[...FORMAT_OPTIONS, { value: 'text', label: 'Text' }]} /></Form.Item>
           <Form.Item name="decimals" label="Decimal places"><InputNumber min={0} max={4} /></Form.Item>
         </Space>
       </Form>
@@ -186,29 +186,29 @@ function BucketDialog({ open, initial, definition, onCancel, onSave }: { open: b
   const [form] = Form.useForm();
   const sources = useFieldOptions(definition, ['number']);
   return (
-    <Modal open={open} title={initial ? 'Change ranges' : 'New ranges'} onCancel={onCancel} onOk={() => form.submit()} okText="Save" destroyOnHidden width={640}>
-      <Typography.Paragraph type="secondary">Ranges put a number into named bands, for example ages into “0–17”, “18–64” and “65 and over”. A value belongs to a band when it is at least “From” and less than “Up to”.</Typography.Paragraph>
+    <Modal open={open} title={initial ? 'Edit ranges' : 'New ranges'} onCancel={onCancel} onOk={() => form.submit()} okText="Save" destroyOnHidden width={640}>
+      <Typography.Paragraph type="secondary">A value falls in a range when it is at least From and less than Up to.</Typography.Paragraph>
       <Form form={form} layout="vertical" initialValues={initial ?? { other: 'Other', ranges: [{ label: '', from: 0, to: null }] }}
         onFinish={(v) => onSave({ id: initial?.id ?? slugId(v.label, definition.buckets.map((b) => b.id)), label: v.label.trim(), source: v.source, other: v.other?.trim() || 'Other', ranges: (v.ranges as BucketSpec['ranges']).map((r) => ({ label: r.label.trim(), from: r.from ?? null, to: r.to ?? null })) })}>
-        <Form.Item name="label" label="Name" rules={[{ required: true, message: 'Give the ranges a name.' }]}><Input maxLength={80} placeholder="Age band" /></Form.Item>
-        <Form.Item name="source" label="Number to put into ranges" rules={[{ required: true, message: 'Choose a number field or a calculated column.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={sources.filter((o) => o.value !== `bucket:${initial?.id}`)} /></Form.Item>
+        <Form.Item name="label" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={80} /></Form.Item>
+        <Form.Item name="source" label="Source field" rules={[{ required: true, message: 'Source field is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={sources.filter((o) => o.value !== `bucket:${initial?.id}`)} /></Form.Item>
         <Form.List name="ranges" rules={[{ validator: async (_, ranges) => { if (!ranges?.length) throw new Error('Add at least one range.'); } }]}>
           {(fields, { add, remove }, { errors }) => (
             <>
               {fields.map((field) => (
                 <Space key={field.key} align="baseline" wrap className="ss-rb-range">
-                  <Form.Item name={[field.name, 'label']} rules={[{ required: true, message: 'Name it.' }]}><Input placeholder="Name, for example 0–17" maxLength={80} aria-label="Range name" /></Form.Item>
+                  <Form.Item name={[field.name, 'label']} rules={[{ required: true, message: 'Name is required.' }]}><Input placeholder="Name" maxLength={80} aria-label="Range name" /></Form.Item>
                   <Form.Item name={[field.name, 'from']}><InputNumber placeholder="From" aria-label="From (at least)" /></Form.Item>
                   <Form.Item name={[field.name, 'to']}><InputNumber placeholder="Up to" aria-label="Up to (less than)" /></Form.Item>
                   <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(field.name)} aria-label="Remove range" />
                 </Space>
               ))}
               <Form.ErrorList errors={errors} />
-              <Button icon={<PlusOutlined />} onClick={() => add({ label: '', from: null, to: null })}>Add a range</Button>
+              <Button icon={<PlusOutlined />} onClick={() => add({ label: '', from: null, to: null })}>Add range</Button>
             </>
           )}
         </Form.List>
-        <Form.Item name="other" label="Name for everything else" className="ss-gap-top"><Input maxLength={80} /></Form.Item>
+        <Form.Item name="other" label="Label for other values" className="ss-gap-top"><Input maxLength={80} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -217,8 +217,7 @@ function BucketDialog({ open, initial, definition, onCancel, onSave }: { open: b
 function MeasureFilterDialog({ open, measure, definition, onCancel, onSave }: { open: boolean; measure: MeasureSpec | null; definition: ReportDefinition; onCancel: () => void; onSave: (filters: Filter[]) => void }) {
   const [filters, setFilters] = useState<Filter[]>((measure?.filters ?? []) as Filter[]);
   return (
-    <Modal open={open} title="Only count records where" onCancel={onCancel} onOk={() => onSave(filters.filter(filterIsComplete))} okText="Save" destroyOnHidden width={720} afterOpenChange={(now) => now && setFilters((measure?.filters ?? []) as Filter[])}>
-      <Typography.Paragraph type="secondary">This measure counts or totals only the records that match every filter here. Use it to compare a part with the whole, for example “accepted referrals” next to “all referrals”.</Typography.Paragraph>
+    <Modal open={open} title="Measure filter" onCancel={onCancel} onOk={() => onSave(filters.filter(filterIsComplete))} okText="Save" destroyOnHidden width={720} afterOpenChange={(now) => now && setFilters((measure?.filters ?? []) as Filter[])}>
       <div className="ss-filters-inline"><FilterBuilder object={definition.object} filters={filters} match="and" onChange={(next) => setFilters(next)} /></div>
     </Modal>
   );
@@ -235,7 +234,7 @@ export function PropertiesPanel({ definition, onChange }: PanelProps) {
   const [measureFilter, setMeasureFilter] = useState<number | null>(null);
   const measures = definition.measures;
   const setMeasure = (index: number, patch: Partial<MeasureSpec>) => onChange({ measures: replaced(measures, index, patch) });
-  const measureName = (m: MeasureSpec) => m.label?.trim() || (m.fn === 'count' && !m.field ? 'Number of records' : `${FN_OPTIONS.find((f) => f.value === m.fn)?.label ?? ''} ${m.field ? pathInfo(getObject, definition, m.field)?.shortLabel.toLowerCase() ?? '' : ''}`.trim());
+  const measureName = (m: MeasureSpec) => m.label?.trim() || (m.fn === 'count' && !m.field ? 'Record count' : `${FN_OPTIONS.find((f) => f.value === m.fn)?.label ?? ''} ${m.field ? pathInfo(getObject, definition, m.field)?.shortLabel.toLowerCase() ?? '' : ''}`.trim());
   const targets = [...measures.map((m) => ({ value: m.id, label: measureName(m) })), ...definition.columns.filter((c) => pathInfo(getObject, definition, c.field)?.kind === 'number').map((c) => ({ value: c.field, label: `${pathInfo(getObject, definition, c.field)?.label} (record column)` }))];
   const chartInfo = CHART_TYPES.find((c) => c.value === definition.chart.type);
 
@@ -247,8 +246,8 @@ export function PropertiesPanel({ definition, onChange }: PanelProps) {
         items={[
           section('groups', 'Groups', (
             <>
-              <GroupList title="Rows" help="Not grouped: the report lists records." groups={definition.rows} max={3} definition={definition} onChange={(rows) => onChange({ rows })} />
-              <GroupList title="Columns" help="Add a field here to make a matrix (pivot)." groups={definition.cols} max={2} definition={definition} onChange={(cols) => onChange({ cols })} />
+              <GroupList title="Rows" help="No row groups" groups={definition.rows} max={3} definition={definition} onChange={(rows) => onChange({ rows })} />
+              <GroupList title="Columns" help="No column groups" groups={definition.cols} max={2} definition={definition} onChange={(cols) => onChange({ cols })} />
             </>
           )),
           section('measures', `Measures (${measures.length})`, (
@@ -256,29 +255,29 @@ export function PropertiesPanel({ definition, onChange }: PanelProps) {
               {measures.map((measure, index) => (
                 <div className="ss-rb-measure" key={measure.id}>
                   <div className="ss-rb-item">
-                    <Select size="small" className="ss-full" value={measure.fn} options={FN_OPTIONS} aria-label={`Measure ${index + 1}: how to work it out`}
+                    <Select size="small" className="ss-full" value={measure.fn} options={FN_OPTIONS} aria-label={`Measure ${index + 1} summary`}
                       onChange={(fn) => setMeasure(index, { fn, field: fn === 'count' || fn === 'formula' ? undefined : measure.field, formula: fn === 'formula' ? measure.formula ?? '' : undefined })} />
                     <Mover index={index} count={measures.length} label={measureName(measure)} onMove={(to) => onChange({ measures: moved(measures, index, to) })} onRemove={() => onChange({ measures: without(measures, index) })} />
                   </div>
                   {measure.fn === 'formula'
-                    ? <Input.TextArea size="small" rows={2} className="ss-rb-formula" spellCheck={false} value={measure.formula} placeholder={`For example ${measures[0]?.id ?? 'a'} / ${measures[1]?.id ?? 'b'} * 100`} onChange={(e) => setMeasure(index, { formula: e.target.value })} aria-label="Summary formula" />
-                    : measure.fn !== 'count' && <Select size="small" className="ss-full" showSearch={{ optionFilterProp: 'label' }} value={measure.field} placeholder="Choose a field" options={['sum', 'avg', 'median'].includes(measure.fn) ? numberOptions : fieldOptions} onChange={(field) => setMeasure(index, { field })} aria-label="Field" status={measure.field ? undefined : 'warning'} />}
-                  <Input size="small" value={measure.label} placeholder={measureName({ ...measure, label: undefined })} onChange={(e) => setMeasure(index, { label: e.target.value })} aria-label="Measure name" maxLength={80} />
+                    ? <Input.TextArea size="small" rows={2} className="ss-rb-formula" spellCheck={false} value={measure.formula} placeholder={`${measures[0]?.id ?? 'a'} / ${measures[1]?.id ?? 'b'} * 100`} onChange={(e) => setMeasure(index, { formula: e.target.value })} aria-label="Summary formula" />
+                    : measure.fn !== 'count' && <Select size="small" className="ss-full" showSearch={{ optionFilterProp: 'label' }} value={measure.field} placeholder="Select field" options={['sum', 'avg', 'median'].includes(measure.fn) ? numberOptions : fieldOptions} onChange={(field) => setMeasure(index, { field })} aria-label="Field" status={measure.field ? undefined : 'warning'} />}
+                  <Input size="small" value={measure.label} placeholder={measureName({ ...measure, label: undefined })} onChange={(e) => setMeasure(index, { label: e.target.value })} aria-label="Measure label" maxLength={80} />
                   <div className="ss-rb-item">
                     <Select size="small" className="ss-full" value={measure.format ?? null} placeholder="Format" allowClear options={FORMAT_OPTIONS} onChange={(format) => setMeasure(index, { format: format ?? undefined })} aria-label="Format" />
-                    <InputNumber size="small" min={0} max={4} value={measure.decimals} placeholder="Dec." onChange={(decimals) => setMeasure(index, { decimals: decimals ?? undefined })} aria-label="Decimal places" className="ss-rb-decimals" />
-                    <Select size="small" className="ss-full" value={measure.show ?? 'value'} aria-label="Show as" onChange={(show) => setMeasure(index, { show })}
-                      options={[{ value: 'value', label: 'As a number' }, { value: 'pct_total', label: '% of grand total' }, { value: 'pct_row', label: '% of its row' }, { value: 'pct_col', label: '% of its column' }]} />
+                    <InputNumber size="small" min={0} max={4} value={measure.decimals} placeholder="Decimals" onChange={(decimals) => setMeasure(index, { decimals: decimals ?? undefined })} aria-label="Decimal places" className="ss-rb-decimals" />
+                    <Select size="small" className="ss-full" value={measure.show ?? 'value'} aria-label="Show value as" onChange={(show) => setMeasure(index, { show })}
+                      options={[{ value: 'value', label: 'Value' }, { value: 'pct_total', label: '% of grand total' }, { value: 'pct_row', label: '% of row' }, { value: 'pct_col', label: '% of column' }]} />
                   </div>
                   <div className="ss-rb-item">
-                    <Typography.Text type="secondary" className="ss-rb-id">Name in formulas: <code>{measure.id}</code></Typography.Text>
-                    {measure.fn !== 'formula' && <Button size="small" type="link" icon={<FilterOutlined />} onClick={() => setMeasureFilter(index)}>{measure.filters?.length ? `Only when (${measure.filters.length})` : 'Only when…'}</Button>}
+                    <Typography.Text type="secondary" className="ss-rb-id">Formula name: <code>{measure.id}</code></Typography.Text>
+                    {measure.fn !== 'formula' && <Button size="small" type="link" icon={<FilterOutlined />} onClick={() => setMeasureFilter(index)}>{measure.filters?.length ? `Measure filter (${measure.filters.length})` : 'Measure filter'}</Button>}
                   </div>
                 </div>
               ))}
               <Space wrap>
-                <Button size="small" icon={<PlusOutlined />} disabled={measures.length >= 12} onClick={() => onChange({ measures: [...measures, { id: slugId('count', measures.map((m) => m.id)), fn: 'count' }] })}>Add a measure</Button>
-                <Button size="small" icon={<FunctionOutlined />} disabled={measures.length >= 12} onClick={() => onChange({ measures: [...measures, { id: slugId('formula', measures.map((m) => m.id)), fn: 'formula', formula: '', format: 'percent', decimals: 1 }] })}>Add a formula</Button>
+                <Button size="small" icon={<PlusOutlined />} disabled={measures.length >= 12} onClick={() => onChange({ measures: [...measures, { id: slugId('count', measures.map((m) => m.id)), fn: 'count' }] })}>Add measure</Button>
+                <Button size="small" icon={<FunctionOutlined />} disabled={measures.length >= 12} onClick={() => onChange({ measures: [...measures, { id: slugId('formula', measures.map((m) => m.id)), fn: 'formula', formula: '', format: 'percent', decimals: 1 }] })}>Add formula</Button>
                 <FormulaHelp where="summary" />
               </Space>
             </>
@@ -287,27 +286,26 @@ export function PropertiesPanel({ definition, onChange }: PanelProps) {
             <>
               <Select className="ss-full" value={definition.chart.type} options={CHART_TYPES.map((c) => ({ value: c.value, label: c.label }))} onChange={(type) => onChange({ chart: { ...definition.chart, type } })} aria-label="Chart type" />
               <Typography.Text type="secondary" className="ss-rb-hint">{chartInfo?.needs}</Typography.Text>
-              {measures.length > 1 && <Select className="ss-full ss-rb-adder" allowClear placeholder="Measure to draw (all of one kind when empty)" value={definition.chart.measure} options={measures.map((m) => ({ value: m.id, label: measureName(m) }))} onChange={(measure) => onChange({ chart: { ...definition.chart, measure } })} aria-label="Measure to draw" />}
-              {definition.chart.type === 'scatter' && <Select className="ss-full ss-rb-adder" allowClear placeholder="Second measure (up and down)" value={definition.chart.measure2} options={measures.map((m) => ({ value: m.id, label: measureName(m) }))} onChange={(measure2) => onChange({ chart: { ...definition.chart, measure2 } })} aria-label="Second measure" />}
+              {measures.length > 1 && <Select className="ss-full ss-rb-adder" allowClear placeholder="Measure" value={definition.chart.measure} options={measures.map((m) => ({ value: m.id, label: measureName(m) }))} onChange={(measure) => onChange({ chart: { ...definition.chart, measure } })} aria-label="Chart measure" />}
+              {definition.chart.type === 'scatter' && <Select className="ss-full ss-rb-adder" allowClear placeholder="Second measure" value={definition.chart.measure2} options={measures.map((m) => ({ value: m.id, label: measureName(m) }))} onChange={(measure2) => onChange({ chart: { ...definition.chart, measure2 } })} aria-label="Second measure" />}
               {definition.chart.type === 'gauge' && <InputNumber className="ss-full ss-rb-adder" placeholder="Target" value={definition.chart.target} onChange={(target) => onChange({ chart: { ...definition.chart, target: target ?? undefined } })} aria-label="Target" />}
-              <Checkbox className="ss-rb-adder" checked={Boolean(definition.chart.showLabels)} onChange={(e) => onChange({ chart: { ...definition.chart, showLabels: e.target.checked } })}>Show numbers on the chart</Checkbox>
+              <Checkbox className="ss-rb-adder" checked={Boolean(definition.chart.showLabels)} onChange={(e) => onChange({ chart: { ...definition.chart, showLabels: e.target.checked } })}>Show values</Checkbox>
             </>
           )),
           section('columns', `Record columns (${definition.columns.length})`, (
             <>
-              {!definition.columns.length && <Typography.Text type="secondary">Uses the record type’s usual list columns.</Typography.Text>}
               {definition.columns.map((column, index) => {
                 const info = pathInfo(getObject, definition, column.field);
                 return (
                   <div className="ss-rb-item" key={column.field}>
-                    <Input size="small" value={column.label} placeholder={info?.label ?? 'Field no longer exists'} status={info ? undefined : 'error'} onChange={(e) => onChange({ columns: replaced(definition.columns, index, { label: e.target.value || undefined }) })} aria-label={`Heading for ${info?.label ?? 'column'}`} maxLength={80} />
+                    <Input size="small" value={column.label} placeholder={info?.label ?? 'Field removed'} status={info ? undefined : 'error'} onChange={(e) => onChange({ columns: replaced(definition.columns, index, { label: e.target.value || undefined }) })} aria-label={`Label for ${info?.label ?? 'column'}`} maxLength={80} />
                     <Mover index={index} count={definition.columns.length} label={info?.label ?? 'column'} onMove={(to) => onChange({ columns: moved(definition.columns, index, to) })} onRemove={() => onChange({ columns: without(definition.columns, index) })} />
                   </div>
                 );
               })}
-              <Select className="ss-full ss-rb-adder" size="small" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Add a column" options={fieldOptions.filter((o) => !definition.columns.some((c) => c.field === o.value))} onChange={(field: string | null) => field && onChange({ columns: [...definition.columns, { field }] })} aria-label="Add a record column" />
-              <Select className="ss-full ss-rb-adder" size="small" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Sort records by" value={definition.detailSort?.[0]?.field} options={fieldOptions} onChange={(field) => onChange({ detailSort: field ? [{ field, dir: definition.detailSort?.[0]?.dir ?? 'asc' }] : [] })} aria-label="Sort records by" />
-              {definition.detailSort?.[0] && <Select className="ss-full ss-rb-adder" size="small" value={definition.detailSort[0].dir} options={[{ value: 'asc', label: 'Smallest or earliest first' }, { value: 'desc', label: 'Largest or latest first' }]} onChange={(dir) => onChange({ detailSort: [{ field: definition.detailSort![0]!.field, dir }] })} aria-label="Sort direction" />}
+              <Select className="ss-full ss-rb-adder" size="small" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Add column" options={fieldOptions.filter((o) => !definition.columns.some((c) => c.field === o.value))} onChange={(field: string | null) => field && onChange({ columns: [...definition.columns, { field }] })} aria-label="Add record column" />
+              <Select className="ss-full ss-rb-adder" size="small" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Sort by" value={definition.detailSort?.[0]?.field} options={fieldOptions} onChange={(field) => onChange({ detailSort: field ? [{ field, dir: definition.detailSort?.[0]?.dir ?? 'asc' }] : [] })} aria-label="Sort by" />
+              {definition.detailSort?.[0] && <Select className="ss-full ss-rb-adder" size="small" value={definition.detailSort[0].dir} options={[{ value: 'asc', label: 'Ascending' }, { value: 'desc', label: 'Descending' }]} onChange={(dir) => onChange({ detailSort: [{ field: definition.detailSort![0]!.field, dir }] })} aria-label="Sort direction" />}
             </>
           )),
           section('calcs', `Calculated columns and ranges (${definition.calcs.length + definition.buckets.length})`, (
@@ -315,20 +313,19 @@ export function PropertiesPanel({ definition, onChange }: PanelProps) {
               {definition.calcs.map((item, index) => (
                 <div className="ss-rb-item" key={item.id}>
                   <span className="ss-rb-item-main"><Tag>Formula</Tag>{item.label}</span>
-                  <span className="ss-rb-mover"><Button size="small" type="text" icon={<EditOutlined />} onClick={() => setCalc({ item })} aria-label={`Change ${item.label}`} /><Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => onChange({ calcs: without(definition.calcs, index) })} aria-label={`Remove ${item.label}`} /></span>
+                  <span className="ss-rb-mover"><Button size="small" type="text" icon={<EditOutlined />} onClick={() => setCalc({ item })} aria-label={`Edit ${item.label}`} /><Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => onChange({ calcs: without(definition.calcs, index) })} aria-label={`Remove ${item.label}`} /></span>
                 </div>
               ))}
               {definition.buckets.map((item, index) => (
                 <div className="ss-rb-item" key={item.id}>
                   <span className="ss-rb-item-main"><Tag>Ranges</Tag>{item.label}</span>
-                  <span className="ss-rb-mover"><Button size="small" type="text" icon={<EditOutlined />} onClick={() => setBucket({ item })} aria-label={`Change ${item.label}`} /><Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => onChange({ buckets: without(definition.buckets, index) })} aria-label={`Remove ${item.label}`} /></span>
+                  <span className="ss-rb-mover"><Button size="small" type="text" icon={<EditOutlined />} onClick={() => setBucket({ item })} aria-label={`Edit ${item.label}`} /><Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => onChange({ buckets: without(definition.buckets, index) })} aria-label={`Remove ${item.label}`} /></span>
                 </div>
               ))}
               <Space wrap className="ss-rb-adder">
                 <Button size="small" icon={<FunctionOutlined />} onClick={() => setCalc({ item: null })}>New calculated column</Button>
                 <Button size="small" icon={<PlusOutlined />} onClick={() => setBucket({ item: null })}>New ranges</Button>
               </Space>
-              <Typography.Text type="secondary" className="ss-rb-hint">Once made, they appear in every field list of this report: group by them, total them or show them as columns.</Typography.Text>
             </>
           )),
           section('highlights', `Highlights (${definition.highlights.length})`, (
@@ -340,8 +337,8 @@ export function PropertiesPanel({ definition, onChange }: PanelProps) {
                     <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => onChange({ highlights: without(definition.highlights, index) })} aria-label="Remove highlight" />
                   </div>
                   <div className="ss-rb-item">
-                    <Select size="small" className="ss-rb-op" value={rule.op} onChange={(op) => onChange({ highlights: replaced(definition.highlights, index, { op }) })} aria-label="When"
-                      options={[{ value: 'gt', label: 'more than' }, { value: 'gte', label: 'at least' }, { value: 'lt', label: 'less than' }, { value: 'lte', label: 'at most' }, { value: 'eq', label: 'exactly' }, { value: 'between', label: 'between' }]} />
+                    <Select size="small" className="ss-rb-op" value={rule.op} onChange={(op) => onChange({ highlights: replaced(definition.highlights, index, { op }) })} aria-label="Condition"
+                      options={[{ value: 'gt', label: 'Greater than' }, { value: 'gte', label: 'Greater than or equal to' }, { value: 'lt', label: 'Less than' }, { value: 'lte', label: 'Less than or equal to' }, { value: 'eq', label: 'Equals' }, { value: 'between', label: 'Between' }]} />
                     <InputNumber size="small" value={rule.value} onChange={(value) => onChange({ highlights: replaced(definition.highlights, index, { value: value ?? 0 }) })} aria-label="Value" />
                     {rule.op === 'between' && <InputNumber size="small" value={rule.value2} onChange={(value2) => onChange({ highlights: replaced(definition.highlights, index, { value2: value2 ?? undefined }) })} aria-label="Second value" />}
                     <Select size="small" className="ss-rb-color" value={rule.color} onChange={(color) => onChange({ highlights: replaced(definition.highlights, index, { color }) })} aria-label="Color"
@@ -349,33 +346,31 @@ export function PropertiesPanel({ definition, onChange }: PanelProps) {
                   </div>
                 </div>
               ))}
-              <Button size="small" icon={<PlusOutlined />} disabled={!targets.length} onClick={() => onChange({ highlights: [...definition.highlights, { target: targets[0]!.value, op: 'gt', value: 0, color: 'gold' } as Highlight] })}>Add a highlight</Button>
-              <Typography.Text type="secondary" className="ss-rb-hint">Colors a number when it passes a value. The first rule that matches wins.</Typography.Text>
+              <Button size="small" icon={<PlusOutlined />} disabled={!targets.length} onClick={() => onChange({ highlights: [...definition.highlights, { target: targets[0]!.value, op: 'gt', value: 0, color: 'gold' } as Highlight] })}>Add highlight</Button>
             </>
           )),
-          section('options', 'Sort, limit and totals', (
+          section('options', 'Sort, limit, and totals', (
             <>
-              <Select className="ss-full" value={definition.sort?.by ?? 'label'} aria-label="Sort groups by" onChange={(by) => onChange({ sort: { by, dir: definition.sort?.dir ?? (by === 'label' ? 'asc' : 'desc') } })}
-                options={[{ value: 'label', label: 'Sort groups by name or date' }, ...measures.map((m) => ({ value: m.id, label: `Sort groups by ${measureName(m).toLowerCase()}` }))]} />
-              <Select className="ss-full ss-rb-adder" value={definition.sort?.dir ?? 'asc'} aria-label="Sort direction" onChange={(dir) => onChange({ sort: { by: definition.sort?.by ?? 'label', dir } })} options={[{ value: 'asc', label: 'Smallest or first at the top' }, { value: 'desc', label: 'Largest or last at the top' }]} />
-              <div className="ss-rb-item ss-rb-adder"><Typography.Text>Show only the top</Typography.Text><InputNumber min={1} max={5000} value={definition.limit ?? undefined} placeholder="All" onChange={(limit) => onChange({ limit: limit ?? null })} aria-label="Top groups to show" /><Typography.Text>groups</Typography.Text></div>
-              <Checkbox className="ss-rb-check" checked={definition.showSubtotals !== false} onChange={(e) => onChange({ showSubtotals: e.target.checked })}>Subtotals for each group</Checkbox>
-              <Checkbox className="ss-rb-check" checked={definition.showTotals !== false} onChange={(e) => onChange({ showTotals: e.target.checked })}>Grand total</Checkbox>
-              <Checkbox className="ss-rb-check" checked={definition.showDetails !== false} onChange={(e) => onChange({ showDetails: e.target.checked })}>List the records under the summary</Checkbox>
+              <Select className="ss-full" value={definition.sort?.by ?? 'label'} aria-label="Sort by" onChange={(by) => onChange({ sort: { by, dir: definition.sort?.dir ?? (by === 'label' ? 'asc' : 'desc') } })}
+                options={[{ value: 'label', label: 'Sort by group name' }, ...measures.map((m) => ({ value: m.id, label: `Sort by ${measureName(m).toLowerCase()}` }))]} />
+              <Select className="ss-full ss-rb-adder" value={definition.sort?.dir ?? 'asc'} aria-label="Sort direction" onChange={(dir) => onChange({ sort: { by: definition.sort?.by ?? 'label', dir } })} options={[{ value: 'asc', label: 'Ascending' }, { value: 'desc', label: 'Descending' }]} />
+              <div className="ss-rb-item ss-rb-adder"><Typography.Text>Limit to top</Typography.Text><InputNumber min={1} max={5000} value={definition.limit ?? undefined} placeholder="All" onChange={(limit) => onChange({ limit: limit ?? null })} aria-label="Top groups to show" /><Typography.Text>groups</Typography.Text></div>
+              <Checkbox className="ss-rb-check" checked={definition.showSubtotals !== false} onChange={(e) => onChange({ showSubtotals: e.target.checked })}>Show subtotals</Checkbox>
+              <Checkbox className="ss-rb-check" checked={definition.showTotals !== false} onChange={(e) => onChange({ showTotals: e.target.checked })}>Show grand total</Checkbox>
+              <Checkbox className="ss-rb-check" checked={definition.showDetails !== false} onChange={(e) => onChange({ showDetails: e.target.checked })}>Show detail rows</Checkbox>
             </>
           )),
-          section('dashboard', 'On a dashboard', (
+          section('dashboard', 'Dashboard filters', (
             <>
-              <Typography.Text type="secondary" className="ss-rb-hint">A dashboard’s period filter needs a date to work on. Leave empty to let the report choose.</Typography.Text>
-              <Select className="ss-full ss-rb-adder" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Date the period applies to" value={definition.dashboardFields?.date} aria-label="Date the dashboard period applies to"
-                options={[{ value: 'none', label: 'Never limit this report by period' }, ...fieldOptions.filter((o) => pathInfo(getObject, definition, o.value)?.kind === 'date')]} onChange={(date) => onChange({ dashboardFields: { ...definition.dashboardFields, date } })} />
-              <Select className="ss-full ss-rb-adder" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Person the care manager filter applies to" value={definition.dashboardFields?.careManager} aria-label="Person the care manager filter applies to"
-                options={[{ value: 'none', label: 'Never limit this report by person' }, ...fieldOptions.filter((o) => pathInfo(getObject, definition, o.value)?.kind === 'person')]} onChange={(careManager) => onChange({ dashboardFields: { ...definition.dashboardFields, careManager } })} />
+              <Select className="ss-full ss-rb-adder" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Period field" value={definition.dashboardFields?.date} aria-label="Period field"
+                options={[{ value: 'none', label: 'Do not filter by period' }, ...fieldOptions.filter((o) => pathInfo(getObject, definition, o.value)?.kind === 'date')]} onChange={(date) => onChange({ dashboardFields: { ...definition.dashboardFields, date } })} />
+              <Select className="ss-full ss-rb-adder" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Care manager field" value={definition.dashboardFields?.careManager} aria-label="Care manager field"
+                options={[{ value: 'none', label: 'Do not filter by care manager' }, ...fieldOptions.filter((o) => pathInfo(getObject, definition, o.value)?.kind === 'person')]} onChange={(careManager) => onChange({ dashboardFields: { ...definition.dashboardFields, careManager } })} />
             </>
           )),
         ]}
       />
-      {definition.cols.length > 0 && !definition.rows.length && <Alert type="info" showIcon title="Group rows by a field too, so the columns have something to split." />}
+      {definition.cols.length > 0 && !definition.rows.length && <Alert type="info" showIcon title="Add a row group to use column groups." />}
       <CalcDialog open={Boolean(calc)} initial={calc?.item ?? null} definition={definition} onCancel={() => setCalc(null)} onSave={(item) => { onChange({ calcs: calc?.item ? definition.calcs.map((c) => (c.id === item.id ? item : c)) : [...definition.calcs, item] }); setCalc(null); }} />
       <BucketDialog open={Boolean(bucket)} initial={bucket?.item ?? null} definition={definition} onCancel={() => setBucket(null)} onSave={(item) => { onChange({ buckets: bucket?.item ? definition.buckets.map((b) => (b.id === item.id ? item : b)) : [...definition.buckets, item] }); setBucket(null); }} />
       <MeasureFilterDialog open={measureFilter !== null} measure={measureFilter !== null ? measures[measureFilter] ?? null : null} definition={definition} onCancel={() => setMeasureFilter(null)} onSave={(filters) => { if (measureFilter !== null) setMeasure(measureFilter, { filters: filters.length ? filters : undefined }); setMeasureFilter(null); }} />
@@ -443,10 +438,10 @@ export function ReportFilters({ definition, onChange }: PanelProps) {
       })}
       {other.map((filter) => <Tag key={`${filter.field}:${filter.op}`} closable onClose={() => onChange({ filters: definition.filters.filter((f) => f !== filter) })}>{pathInfo(getObject, definition, filter.field)?.label ?? filter.field} {filter.op.replace('_', ' ')} {Array.isArray(filter.value) ? filter.value.join(', ') : String(filter.value ?? '')}</Tag>)}
       <Space wrap className="ss-rb-adder">
-        {links.length > 0 && <Select className="ss-rb-link-select" size="small" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Filter on a linked record…" options={links.filter((l) => !prefixes.includes(l.value))} onChange={(value: string | null) => value && setOpened((current) => [...current, value])} aria-label="Filter on a linked record" />}
+        {links.length > 0 && <Select className="ss-rb-link-select" size="small" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Add related record filter" options={links.filter((l) => !prefixes.includes(l.value))} onChange={(value: string | null) => value && setOpened((current) => [...current, value])} aria-label="Add related record filter" />}
         {count > 1 && (
-          <Tooltip title="Number the filters in the order shown (this record type first, then each linked record) and combine them, for example 1 AND (2 OR 3). Leave empty to use “all filters” or “any filter”.">
-            <Input size="small" className="ss-rb-logic" allowClear placeholder={`Filter logic, for example 1 AND (2 OR ${Math.min(count, 3)})`} value={definition.logic ?? ''} onChange={(e) => onChange({ logic: e.target.value || undefined })} aria-label="Filter logic" maxLength={200} />
+          <Tooltip title="Filters are numbered in the order shown. Leave empty to match all.">
+            <Input size="small" className="ss-rb-logic" allowClear placeholder={`Filter logic: 1 AND (2 OR ${Math.min(count, 3)})`} value={definition.logic ?? ''} onChange={(e) => onChange({ logic: e.target.value || undefined })} aria-label="Filter logic" maxLength={200} />
           </Tooltip>
         )}
       </Space>

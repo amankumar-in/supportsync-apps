@@ -23,39 +23,39 @@ export function AgencySetup() {
         },
       });
       await refresh();
-      message.success('Agency details saved');
+      message.success('Agency profile saved');
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Agency profile</Typography.Title><Typography.Text type="secondary">Legal details, NPI and tax ID, time zone and branding.</Typography.Text></div></header>
+      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Agency profile</Typography.Title></div></header>
       <Form layout="vertical" onFinish={submit} initialValues={{ name: a.name, legalName: a.legal_name, npi: a.npi, taxId: a.tax_id, timezone: a.timezone, phone: a.phone, ...(a.address ?? {}), primaryColor: a.branding.primaryColor ?? DEFAULT_BRAND, appName: a.branding.appName, logoUrl: a.branding.logoUrl }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} xl={14}>
             <Card title="Organization">
               <Row gutter={16}>
-                <Col xs={24} md={12}><Form.Item name="name" label="Agency name" rules={[{ required: true, message: 'Enter the agency name.' }]}><Input maxLength={120} /></Form.Item></Col>
-                <Col xs={24} md={12}><Form.Item name="legalName" label="Legal name" tooltip="As it appears on contracts and claims."><Input maxLength={200} /></Form.Item></Col>
-                <Col xs={24} md={8}><Form.Item name="npi" label="Organization NPI" rules={[{ pattern: /^\d{10}$/, message: 'Enter a 10-digit NPI.' }]}><Input maxLength={10} inputMode="numeric" /></Form.Item></Col>
-                <Col xs={24} md={8}><Form.Item name="taxId" label="Tax ID (EIN)" rules={[{ pattern: /^\d{9}$/, message: 'Enter 9 digits, no dash.' }]}><Input maxLength={9} inputMode="numeric" /></Form.Item></Col>
-                <Col xs={24} md={8}><Form.Item name="phone" label="Main phone"><Input maxLength={30} inputMode="tel" /></Form.Item></Col>
+                <Col xs={24} md={12}><Form.Item name="name" label="Agency name" rules={[{ required: true, message: 'Agency name is required.' }]}><Input maxLength={120} /></Form.Item></Col>
+                <Col xs={24} md={12}><Form.Item name="legalName" label="Legal name"><Input maxLength={200} /></Form.Item></Col>
+                <Col xs={24} md={8}><Form.Item name="npi" label="Organization NPI" rules={[{ pattern: /^\d{10}$/, message: 'Enter a valid 10-digit NPI.' }]}><Input maxLength={10} inputMode="numeric" /></Form.Item></Col>
+                <Col xs={24} md={8}><Form.Item name="taxId" label="Tax ID (EIN)" rules={[{ pattern: /^\d{9}$/, message: 'Enter a valid 9-digit tax ID.' }]}><Input maxLength={9} inputMode="numeric" /></Form.Item></Col>
+                <Col xs={24} md={8}><Form.Item name="phone" label="Phone"><Input maxLength={30} inputMode="tel" /></Form.Item></Col>
                 <Col xs={24}><Form.Item name="street" label="Street address"><Input maxLength={200} /></Form.Item></Col>
                 <Col xs={24} md={10}><Form.Item name="city" label="City"><Input maxLength={80} /></Form.Item></Col>
                 <Col xs={12} md={6}><Form.Item name="state" label="State"><Input maxLength={2} /></Form.Item></Col>
                 <Col xs={12} md={8}><Form.Item name="zip" label="ZIP code"><Input maxLength={10} /></Form.Item></Col>
-                <Col xs={24} md={12}><Form.Item name="timezone" label="Time zone" tooltip="Used for dates, deadlines and reminders." rules={[{ required: true }]}><Select showSearch options={ZONES.map((z) => ({ value: z, label: z.replace('_', ' ') }))} /></Form.Item></Col>
+                <Col xs={24} md={12}><Form.Item name="timezone" label="Time zone" rules={[{ required: true, message: 'Time zone is required.' }]}><Select showSearch options={ZONES.map((z) => ({ value: z, label: z.replace('_', ' ') }))} /></Form.Item></Col>
               </Row>
             </Card>
           </Col>
           <Col xs={24} xl={10}>
             <Card title="Branding">
-              <Form.Item name="appName" label="Name shown in the menu" extra="Leave empty to show SupportSync."><Input maxLength={40} /></Form.Item>
-              <Form.Item name="logoUrl" label="Logo web address" extra="A square image works best."><Input maxLength={500} placeholder="https://" /></Form.Item>
+              <Form.Item name="appName" label="App name"><Input maxLength={40} /></Form.Item>
+              <Form.Item name="logoUrl" label="Logo URL"><Input maxLength={500} placeholder="https://" /></Form.Item>
               <Form.Item name="primaryColor" label="Brand color" getValueFromEvent={(color: { toHexString: () => string }) => color.toHexString()}><ColorPicker showText disabledAlpha presets={[{ label: 'Suggested', colors: [DEFAULT_BRAND, '#1d4ed8', '#0369a1', '#15803d', '#b45309', '#be123c', '#334155'] }]} /></Form.Item>
             </Card>
           </Col>
         </Row>
-        <div className="ss-modal-actions"><Button type="primary" htmlType="submit" loading={busy}>Save changes</Button></div>
+        <div className="ss-modal-actions"><Button type="primary" htmlType="submit" loading={busy}>Save</Button></div>
       </Form>
     </div>
   );

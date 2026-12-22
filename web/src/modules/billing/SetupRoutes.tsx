@@ -39,7 +39,7 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
   const name = (list: string, value: string) => option(list, value)?.label ?? value;
 
   return (
-    <Loaded query={query} rows={8} title="Could not load the route register">
+    <Loaded query={query} rows={8} title="Could not load route register">
       {(data) => {
         const canEdit = data.can_edit && !readOnly;
         const routes = data.routes.filter((r) => !payer || r.payer_id === payer);
@@ -55,12 +55,12 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
           if (!done) { void run(`s-${s.key}`, () => call(`/routes/${open!.id}/onboarding`, 'POST', { key: s.key, done: false })); return; }
           let on: string | null = null; let reference = '';
           modal.confirm({
-            title: s.label, okText: 'Mark as done',
+            title: s.label, okText: 'Mark complete',
             content: (
               <div className="bl-stack">
                 <Typography.Text type="secondary">{s.help}</Typography.Text>
                 <label>Date<DateInput onChange={(d) => { on = (d as string | null) ?? null; }} /></label>
-                <label>Where the proof is kept<Input maxLength={300} placeholder="For example: signed agreement in Documents, DOC-000123" onChange={(e) => { reference = e.target.value; }} /></label>
+                <label>Evidence reference<Input maxLength={300} placeholder="Document ID or reference" onChange={(e) => { reference = e.target.value; }} /></label>
               </div>
             ),
             onOk: () => run(`s-${s.key}`, () => call(`/routes/${open!.id}/onboarding`, 'POST', { key: s.key, done: true, on, reference })),
@@ -68,36 +68,36 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
         };
         return (
           <div className="bl-stack">
-            <Alert type="info" showIcon title="How each transaction travels, payer by payer" description="A real claim file is made, and a submission is recorded, only when the payer has an approved route for it here. Test files need none. A route where a person uses the payer’s website names those people; SupportSync never signs in to a payer’s website and stores no sign-in details." />
-            <Card size="small" title="Route register" extra={<Select allowClear className="bl-route-payer" placeholder="Every payer" aria-label="Payer" value={payer} onChange={setPayer} options={data.payers.map((p) => ({ value: p.id, label: p.name }))} />}>
+            <Alert type="info" showIcon title="Approved route required" description="A claim file can be submitted only when the payer has an approved route for it. Test files need none. SupportSync stores no payer portal passwords." />
+            <Card size="small" title="Route register" extra={<Select allowClear className="bl-route-payer" placeholder="Payer" aria-label="Payer" value={payer} onChange={setPayer} options={data.payers.map((p) => ({ value: p.id, label: p.name }))} />}>
               <Table<Route>
                 size="small" rowKey="id" dataSource={routes} pagination={false} scroll={{ x: 'max-content' }} onRow={(r) => ({ onClick: () => openRoute(r) })} rowClassName={() => 'bl-row-click'}
                 columns={[
                   { title: 'Payer', render: (_, r) => payerName(r.payer_id) },
                   { title: 'Transaction', render: (_, r) => name('route_transaction', r.transaction) },
-                  { title: 'How it travels', render: (_, r) => name('route_type', r.route_type) },
-                  { title: 'Owner', render: (_, r) => (r.owner_user_id ? personName(r.owner_user_id) : <Typography.Text type="secondary">Not named</Typography.Text>) },
-                  { title: 'Backup', render: (_, r) => (r.backup_user_id ? personName(r.backup_user_id) : <Typography.Text type="secondary">Not named</Typography.Text>) },
+                  { title: 'Submission method', render: (_, r) => name('route_type', r.route_type) },
+                  { title: 'Owner', render: (_, r) => (r.owner_user_id ? personName(r.owner_user_id) : <Typography.Text type="secondary">Unassigned</Typography.Text>) },
+                  { title: 'Backup', render: (_, r) => (r.backup_user_id ? personName(r.backup_user_id) : <Typography.Text type="secondary">Unassigned</Typography.Text>) },
                   { title: 'Status', render: (_, r) => <Tag color={option('route_status', r.status)?.color} variant="filled">{name('route_status', r.status)}</Tag> },
-                  { title: 'Still needed', render: (_, r) => (r.status === 'approved' ? '' : r.gaps.length ? `${r.gaps.length} thing${r.gaps.length === 1 ? '' : 's'}` : 'Ready to approve') },
+                  { title: 'Missing', render: (_, r) => (r.status === 'approved' ? '' : r.gaps.length ? `${r.gaps.length} item${r.gaps.length === 1 ? '' : 's'}` : 'Ready to approve') },
                   { title: 'Last used', render: (_, r) => (r.last_used_at ? formatDateTime(r.last_used_at) : <Typography.Text type="secondary">Never</Typography.Text>) },
                 ]}
               />
             </Card>
-            <Card size="small" title="Ready to bill?">
-              <Loaded query={ready} rows={3} title="Could not load the readiness check">
+            <Card size="small" title="Billing readiness">
+              <Loaded query={ready} rows={3} title="Could not load billing readiness">
                 {(r) => (r.contracts.length ? (
                   <div className="bl-stack">
                     {r.contracts.map((c) => (
                       <div key={c.contract_id} className="bl-ready">
                         <div className="bl-ready-head">{c.ready ? <CheckCircleFilled className="bl-ok" /> : <ExclamationCircleFilled className="bl-warn" />} <strong>{c.payer}{c.program ? ` · ${c.program}` : ''}</strong> <Typography.Text type="secondary">{c.name}</Typography.Text></div>
-                        {c.ready ? <Typography.Text>Ready for a dry run: a fictional claim can be made end to end.</Typography.Text> : (
-                          <ul className="bl-ready-list">{c.missing.map((m) => <li key={m.item}><strong>{m.item}.</strong> {m.why} <Typography.Text type="secondary">Fix it under {m.where}.</Typography.Text></li>)}</ul>
+                        {c.ready ? <Typography.Text>Ready for test claim</Typography.Text> : (
+                          <ul className="bl-ready-list">{c.missing.map((m) => <li key={m.item}><strong>{m.item}</strong> · {m.why} · <Typography.Text type="secondary">{m.where}</Typography.Text></li>)}</ul>
                         )}
                       </div>
                     ))}
                   </div>
-                ) : <Typography.Text type="secondary">No active payer contract yet. Add one under Payer contracts and rates.</Typography.Text>)}
+                ) : <Typography.Text type="secondary">No active payer contracts</Typography.Text>)}
               </Loaded>
             </Card>
             <Drawer open={Boolean(open)} onClose={() => setOpenId(null)} size={640} destroyOnHidden title={open ? `${open.number} · ${payerName(open.payer_id)} · ${name('route_transaction', open.transaction)}` : ''}
@@ -105,10 +105,10 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
               {open && (
                 <div className="bl-stack">
                   {open.status_reason && <Alert type="warning" showIcon title={open.status_reason} />}
-                  {open.status !== 'approved' && open.gaps.length > 0 && <Alert type="info" showIcon title="Before this route can be approved" description={<ul className="bl-ready-list">{open.gaps.map((g) => <li key={g}>{g}</li>)}</ul>} />}
-                  {open.status === 'approved' && <Alert type="success" showIcon title={`Approved ${open.approved_at ? formatDate(open.approved_at) : ''}`} description="Changing how it travels or its evidence takes the approval off until it is approved again." />}
+                  {open.status !== 'approved' && open.gaps.length > 0 && <Alert type="info" showIcon title="Missing before approval" description={<ul className="bl-ready-list">{open.gaps.map((g) => <li key={g}>{g}</li>)}</ul>} />}
+                  {open.status === 'approved' && <Alert type="success" showIcon title={`Approved ${open.approved_at ? formatDate(open.approved_at) : ''}`} description="Changing the submission method or evidence removes approval until the route is approved again." />}
                   <Form form={form} layout="vertical" requiredMark={false} disabled={!canEdit || open.status === 'retired'}>
-                    <Form.Item name="route_type" label="How it travels"><Select options={['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'].map((v) => ({ value: v, label: name('route_type', v) }))} /></Form.Item>
+                    <Form.Item name="route_type" label="Submission method"><Select options={['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'].map((v) => ({ value: v, label: name('route_type', v) }))} /></Form.Item>
                     <div className="bl-two">
                       <Form.Item name="owner_user_id" label="Owner"><UserInput /></Form.Item>
                       <Form.Item name="backup_user_id" label="Backup"><UserInput /></Form.Item>
@@ -116,14 +116,14 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
                     <Form.Item noStyle shouldUpdate={(a, b) => a.route_type !== b.route_type}>
                       {({ getFieldValue }) => {
                         const t = getFieldValue('route_type') as string;
-                        if (t === 'portal') return <Form.Item name="portal_users" label="People who use the payer’s website" extra="One name on each line. No sign-in name and no password: those stay in the agency’s own password manager."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>;
+                        if (t === 'portal') return <Form.Item name="portal_users" label="Portal users" extra="One name per line. Don’t enter passwords."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>;
                         if (t === 'direct_edi' || t === 'clearinghouse') return (
                           <>
                             {t === 'clearinghouse' && <Form.Item name="clearinghouse_name" label="Clearinghouse"><Input maxLength={120} /></Form.Item>}
-                            <Form.Item name="enrollment_evidence" label="Enrollment evidence" extra="For example the payer’s enrollment confirmation and its date."><Input maxLength={500} /></Form.Item>
-                            <Form.Item name="agreement_reference" label="Trading partner agreement"><Input maxLength={500} placeholder="Where the signed agreement is kept, and its date" /></Form.Item>
-                            <Form.Item name="test_evidence" label="Test evidence"><Input maxLength={500} placeholder="For example the accepted test file and its date" /></Form.Item>
-                            <Form.Item name="payer_identifiers" label="Identifiers the payer issued" extra="Submitter or trading partner IDs only. Never a password."><Input maxLength={500} /></Form.Item>
+                            <Form.Item name="enrollment_evidence" label="Enrollment evidence"><Input maxLength={500} /></Form.Item>
+                            <Form.Item name="agreement_reference" label="Trading partner agreement"><Input maxLength={500} placeholder="Agreement reference and date" /></Form.Item>
+                            <Form.Item name="test_evidence" label="Test evidence"><Input maxLength={500} placeholder="Accepted test file and date" /></Form.Item>
+                            <Form.Item name="payer_identifiers" label="Payer identifiers" extra="Submitter or trading partner IDs only. Don’t enter passwords."><Input maxLength={500} /></Form.Item>
                           </>
                         );
                         return null;
@@ -133,8 +133,8 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
                   </Form>
                   {canEdit && open.status !== 'retired' && <Button type="primary" loading={busy === 'save'} onClick={() => void save()}>Save</Button>}
                   {open.electronic && (
-                    <section aria-label="Onboarding with the payer">
-                      <Typography.Title level={5}>Onboarding with the payer</Typography.Title>
+                    <section aria-label="Payer onboarding">
+                      <Typography.Title level={5}>Payer onboarding</Typography.Title>
                       <ul className="bl-onboard">
                         {data.onboarding.map((s) => {
                           const state = open.onboarding?.[s.key];
@@ -149,11 +149,11 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
                     </section>
                   )}
                   <Space wrap>
-                    {data.can_approve && !readOnly && ['draft'].includes(open.status) && <Button type="primary" disabled={open.gaps.length > 0} loading={busy === 'approve'} onClick={() => void run('approve', () => call(`/routes/${open.id}/approve`, 'POST', {}), 'Route approved')}>Approve this route</Button>}
-                    {canEdit && open.status === 'approved' && <Button loading={busy === 'suspend'} onClick={() => { let why = ''; modal.confirm({ title: 'Suspend this route?', content: <Input placeholder="Why" maxLength={300} onChange={(e) => { why = e.target.value; }} />, okText: 'Suspend', onOk: () => run('suspend', () => call(`/routes/${open.id}/status`, 'POST', { status: 'suspended', reason: why })) }); }}>Suspend</Button>}
-                    {canEdit && open.status === 'suspended' && <Button loading={busy === 'reopen'} onClick={() => void run('reopen', () => call(`/routes/${open.id}/status`, 'POST', { status: 'draft', reason: '' }))}>Reopen for approval</Button>}
+                    {data.can_approve && !readOnly && ['draft'].includes(open.status) && <Button type="primary" disabled={open.gaps.length > 0} loading={busy === 'approve'} onClick={() => void run('approve', () => call(`/routes/${open.id}/approve`, 'POST', {}), 'Route approved')}>Approve route</Button>}
+                    {canEdit && open.status === 'approved' && <Button loading={busy === 'suspend'} onClick={() => { let why = ''; modal.confirm({ title: 'Suspend route?', content: <Input placeholder="Reason" maxLength={300} onChange={(e) => { why = e.target.value; }} />, okText: 'Suspend', onOk: () => run('suspend', () => call(`/routes/${open.id}/status`, 'POST', { status: 'suspended', reason: why })) }); }}>Suspend</Button>}
+                    {canEdit && open.status === 'suspended' && <Button loading={busy === 'reopen'} onClick={() => void run('reopen', () => call(`/routes/${open.id}/status`, 'POST', { status: 'draft', reason: '' }))}>Reopen route</Button>}
                   </Space>
-                  {data.two_people && open.electronic && <Typography.Text type="secondary">An electronic route is approved by someone other than the person who prepared its evidence.</Typography.Text>}
+                  {data.two_people && open.electronic && <Typography.Text type="secondary">A different person than the one who entered the evidence must approve an electronic route.</Typography.Text>}
                 </div>
               )}
             </Drawer>

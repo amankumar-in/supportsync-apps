@@ -1,5 +1,5 @@
 // On a member's page: a warning when coverage is not verified this month or was not active, and a
-// "Coverage and eligibility" tab with each coverage, a Check now button, and the history of checks.
+// "Coverage" tab with each coverage, a Check now button, and the history of checks.
 import { EditOutlined, FormOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Descriptions, Empty, Skeleton, Tag, Typography } from 'antd';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -36,7 +36,7 @@ function useCoverageCheck(memberId: string, memberName: string) {
       setOpenCheck(result.check.id);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'manual_check') setManual(coverage);
-      else message.error(errorText(error, 'Could not run the check.'));
+      else message.error(errorText(error, 'Could not run eligibility check.'));
     } finally { setBusyId(null); }
   };
 
@@ -72,9 +72,9 @@ export function CoverageBanner({ member }: { member: RecordRow }) {
     banners.push(
       <Alert
         key={`bad-${coverage.id}`} type="error" showIcon className="ss-gap-bottom"
-        title={`Coverage with ${coverageName(coverage)} was “${coverage.last_verified_result}” at the last check`}
-        description={`Checked ${formatDate(coverage.last_verified_on)}. Services may not be paid until this is sorted out. Check again or correct the coverage on file.`}
-        action={<span className="elig-banner-actions">{coverage.last_check_id && <Button size="small" type="link" onClick={() => runner.open(coverage.last_check_id)}>See the check</Button>}{button(coverage, 'Check again')}</span>}
+        title={`${coverageName(coverage)} coverage: “${coverage.last_verified_result}” at last check`}
+        description={`Checked ${formatDate(coverage.last_verified_on)} · Claims may be denied`}
+        action={<span className="elig-banner-actions">{coverage.last_check_id && <Button size="small" type="link" onClick={() => runner.open(coverage.last_check_id)}>View check</Button>}{button(coverage, 'Recheck')}</span>}
       />,
     );
   }
@@ -82,9 +82,9 @@ export function CoverageBanner({ member }: { member: RecordRow }) {
     banners.push(
       <Alert
         key={`stale-${coverage.id}`} type="warning" showIcon className="ss-gap-bottom"
-        title={`Coverage with ${coverageName(coverage)} has not been verified this month`}
-        description={coverage.last_verified_on ? `Last verified ${formatDate(coverage.last_verified_on)}. Medi-Cal eligibility is decided month by month.` : 'It has never been checked. Medi-Cal eligibility is decided month by month.'}
-        action={button(coverage, 'Check now')}
+        title={`${coverageName(coverage)} coverage not verified this month`}
+        description={coverage.last_verified_on ? `Last verified ${formatDate(coverage.last_verified_on)}` : 'Never verified'}
+        action={button(coverage, 'Check eligibility')}
       />,
     );
   }
@@ -92,8 +92,8 @@ export function CoverageBanner({ member }: { member: RecordRow }) {
     banners.push(
       <Alert
         key="none" type="warning" showIcon className="ss-gap-bottom"
-        title={all.length ? 'This member has no coverage in force today' : 'No coverage is saved for this member'}
-        description={all.length ? 'Every coverage on file has ended or is inactive. Add the current coverage on the Coverage and eligibility tab.' : 'Add their coverage on the Coverage and eligibility tab so it can be verified.'}
+        title={all.length ? 'No coverage in force today' : 'No coverage on file'}
+        description="Add coverage on the Coverage tab."
       />,
     );
   }
@@ -114,21 +114,21 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   const labels = useMemo(() => ({ member_id: memberName }), [memberName]);
   const canRun = can('eligibility.run');
 
-  if (!can('eligibility_check.view')) return <Alert type="info" showIcon title="Your role cannot see eligibility checks" description="Ask your agency administrator if you need access." />;
+  if (!can('eligibility_check.view')) return <Alert type="info" showIcon title="Your role can’t see eligibility checks" description="Ask an administrator for access." />;
   if (history.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
-  if (history.error || !history.data) return <Alert type="error" showIcon title="Could not load coverage" description={errorText(history.error, 'Please try again.')} action={<Button size="small" onClick={() => void history.refetch()}>Try again</Button>} />;
+  if (history.error || !history.data) return <Alert type="error" showIcon title="Could not load coverage" description={errorText(history.error, 'Try again.')} action={<Button size="small" onClick={() => void history.refetch()}>Retry</Button>} />;
 
   const month = runner.today.slice(0, 7);
   return (
     <div className="elig-stack">
       <div className="elig-tab-head">
-        <Typography.Title level={5} className="elig-section-title">Coverage on file</Typography.Title>
+        <Typography.Title level={5} className="elig-section-title">Coverage</Typography.Title>
         <span className="ss-toolbar-spacer" />
-        <Link to={`/eligibility?member=${member.id}`}>More options for checking</Link>
+        <Link to={`/eligibility?member=${member.id}`}>Eligibility</Link>
         {can('coverage.create') && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add coverage</Button>}
       </div>
       {!history.data.coverage.length && (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No coverage is saved for this member">
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No coverage on file">
           {can('coverage.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add coverage</Button>}
         </Empty>
       )}
@@ -140,15 +140,15 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
           return (
             <Card
               key={coverage.id} size="small" className={`elig-coverage${current ? '' : ' elig-coverage-old'}`}
-              title={<span className="elig-coverage-title">{coverage.payer_name ?? 'Payer not set'} <Tag variant="filled">{rankLabel(coverage.rank)}</Tag>{!current && <Tag variant="filled">Not in force</Tag>}</span>}
+              title={<span className="elig-coverage-title">{coverage.payer_name ?? 'No payer'} <Tag variant="filled">{rankLabel(coverage.rank)}</Tag>{!current && <Tag variant="filled">Not in force</Tag>}</span>}
               extra={can('coverage.edit') ? <Button type="text" size="small" icon={<EditOutlined />} aria-label={`Edit coverage with ${coverageName(coverage)}`} onClick={() => setEditId(coverage.id)}>Edit</Button> : undefined}
             >
               <Descriptions
                 size="small" colon={false} column={1}
                 items={[
                   ...(coverage.plan_name ? [{ key: 'plan', label: 'Plan', children: coverage.plan_name }] : []),
-                  { key: 'id', label: 'Member ID', children: coverage.member_number_text || <Typography.Text type="warning">Missing. A check cannot run without it.</Typography.Text> },
-                  { key: 'dates', label: 'Dates', children: `${formatDate(coverage.effective_date) || 'Start not set'} to ${formatDate(coverage.end_date) || 'no end date'}` },
+                  { key: 'id', label: 'Member ID', children: coverage.member_number_text || <Typography.Text type="warning">Missing</Typography.Text> },
+                  { key: 'dates', label: 'Coverage dates', children: `${formatDate(coverage.effective_date) || '—'} – ${formatDate(coverage.end_date) || 'No end date'}` },
                   {
                     key: 'verified', label: 'Last verified',
                     children: (
@@ -163,16 +163,16 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
               <div className="elig-coverage-actions">
                 {canRun && (
                   <Button type={current && !fresh ? 'primary' : 'default'} icon={payer?.manual ? <FormOutlined /> : <SafetyCertificateOutlined />} loading={runner.busyId === coverage.id} onClick={() => void runner.check(coverage)}>
-                    {payer?.manual ? 'Record a check made by hand' : 'Check now'}
+                    {payer?.manual ? 'Record manual check' : 'Check eligibility'}
                   </Button>
                 )}
-                {coverage.last_check_id && <Button type="link" onClick={() => runner.open(coverage.last_check_id)}>See the last check</Button>}
+                {coverage.last_check_id && <Button type="link" onClick={() => runner.open(coverage.last_check_id)}>View last check</Button>}
               </div>
             </Card>
           );
         })}
       </div>
-      <Typography.Title level={5} className="elig-section-title">History of checks</Typography.Title>
+      <Typography.Title level={5} className="elig-section-title">Check history</Typography.Title>
       <MemberTimeline memberId={member.id} onOpen={runner.open} />
       {runner.portal}
       <RecordForm object="coverage" open={adding} onClose={() => setAdding(false)} defaults={defaults} defaultLabels={labels} onSaved={() => refresh()} />

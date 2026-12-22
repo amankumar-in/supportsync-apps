@@ -62,27 +62,27 @@ export function HistoryTab({ preset, onOpenCheck }: { preset: HistoryPreset; onO
     setExporting(true);
     try {
       await download('/api/o/eligibility_check/export', { q: q || undefined, filters, sort: params.sort, columns: ['number', 'member_id', 'payer_id', 'service_date', 'status', 'headline', 'plan_name', 'managed_care_plan', 'coverage_start', 'coverage_end', 'aid_code', 'share_of_cost', 'other_coverage', 'has_changes', 'change_summary', 'method', 'run_by', 'run_at', 'trace_number', 'reject_reason'] });
-    } catch (error) { message.error(errorText(error, 'The download failed.')); } finally { setExporting(false); }
+    } catch (error) { message.error(errorText(error, 'Download failed.')); } finally { setExporting(false); }
   };
 
-  if (!can('eligibility_check.view')) return <Alert type="info" showIcon title="Your role cannot see eligibility checks" description="Ask your agency administrator if you need access." />;
+  if (!can('eligibility_check.view')) return <Alert type="info" showIcon title="Your role can’t see eligibility checks" description="Ask an administrator for access." />;
 
   const rows = (list.data?.records ?? []) as Check[];
   return (
     <div className="ss-list">
-      <div className="elig-filters" role="search" aria-label="Find eligibility checks">
+      <div className="elig-filters" role="search" aria-label="Eligibility checks">
         <Input className="elig-filter-search" allowClear prefix={<SearchOutlined />} placeholder="Check number" aria-label="Check number" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <div className="elig-filter"><LookupInput key={memberId ?? 'none'} object="member" value={memberId ?? undefined} onChange={change(setMemberId)} placeholder="Any member" /></div>
+        <div className="elig-filter"><LookupInput key={memberId ?? 'none'} object="member" value={memberId ?? undefined} onChange={change(setMemberId)} placeholder="Member" /></div>
         <Select
-          className="elig-filter" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any payer" aria-label="Payer" value={payerId ?? undefined} onChange={(v) => change(setPayerId)(v ?? null)}
+          className="elig-filter" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Payer" aria-label="Payer" value={payerId ?? undefined} onChange={(v) => change(setPayerId)(v ?? null)}
           options={(options.data?.payers ?? []).map((p) => ({ value: p.id, label: p.name }))}
         />
         <Select
-          className="elig-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Any result" aria-label="Result" value={statuses} onChange={change(setStatuses)}
+          className="elig-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Result" aria-label="Result" value={statuses} onChange={change(setStatuses)}
           options={(options.data?.statuses ?? []).map((s) => ({ value: s.value, label: s.label }))}
         />
         <DatePicker.RangePicker
-          className="elig-filter-range" format="MM/DD/YYYY" aria-label="Date checked" allowClear placeholder={['Checked from', 'to']}
+          className="elig-filter-range" format="MM/DD/YYYY" aria-label="Date checked" allowClear placeholder={['From', 'To']}
           value={range ? [dayjs(range[0]), dayjs(range[1])] : null}
           onChange={(dates) => change(setRange)(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null)}
           presets={[
@@ -91,20 +91,20 @@ export function HistoryTab({ preset, onOpenCheck }: { preset: HistoryPreset; onO
           ]}
         />
         <Select
-          className="elig-filter" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Checked by anyone" aria-label="Checked by" value={runBy ?? undefined} onChange={(v) => change(setRunBy)(v ?? null)}
+          className="elig-filter" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Checked by" aria-label="Checked by" value={runBy ?? undefined} onChange={(v) => change(setRunBy)(v ?? null)}
           options={meta.people.map((p) => ({ value: p.id, label: p.id === meta.user.id ? `${p.name} (me)` : p.name }))}
         />
-        <Checkbox checked={changedOnly} onChange={(e) => change(setChangedOnly)(e.target.checked)}>Only checks that found a change</Checkbox>
+        <Checkbox checked={changedOnly} onChange={(e) => change(setChangedOnly)(e.target.checked)}>Changes only</Checkbox>
         <span className="ss-toolbar-spacer" />
         {filtered && <Button icon={<ClearOutlined />} onClick={reset}>Clear filters</Button>}
-        <Tooltip title="Reload"><Button icon={<ReloadOutlined />} aria-label="Reload" onClick={() => void list.refetch()} /></Tooltip>
+        <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void list.refetch()} /></Tooltip>
         {can('data.export') && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportList()}>Export</Button>}
       </div>
-      {list.error && <Alert type="error" showIcon className="ss-gap-bottom" title="Could not load the checks" description={errorText(list.error, 'Please try again.')} action={<Button size="small" onClick={() => void list.refetch()}>Try again</Button>} />}
+      {list.error && <Alert type="error" showIcon className="ss-gap-bottom" title="Could not load checks" description={errorText(list.error, 'Try again.')} action={<Button size="small" onClick={() => void list.refetch()}>Retry</Button>} />}
       <Table<Check>
         rowKey="id" size="middle" loading={list.isFetching} dataSource={rows} scroll={{ x: 'max-content' }}
         onRow={(row) => ({ onClick: () => onOpenCheck(row.id), className: 'elig-row' })}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? 'No checks match these filters' : 'No eligibility checks have been made yet'}>{filtered && <Button onClick={reset}>Clear filters</Button>}</Empty> }}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? 'No matching checks' : 'No eligibility checks'}>{filtered && <Button onClick={reset}>Clear filters</Button>}</Empty> }}
         pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100], showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? 'check' : 'checks'}`, onChange: (p, size) => { setPage(size !== pageSize ? 1 : p); setPageSize(size); } }}
         columns={[
           { title: 'Check', dataIndex: 'number', fixed: 'left', render: (value: string, row) => <Button type="link" className="elig-link-button" onClick={(e) => { e.stopPropagation(); onOpenCheck(row.id); }}>{value}</Button> },
@@ -113,9 +113,9 @@ export function HistoryTab({ preset, onOpenCheck }: { preset: HistoryPreset; onO
           { title: 'Date of service', dataIndex: 'service_date', render: (v: string) => formatDate(v) },
           { title: 'Result', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },
           { title: 'Plan', dataIndex: 'plan_name', render: (v: string | null) => v || <span className="ss-empty">—</span> },
-          { title: 'What changed', dataIndex: 'change_summary', render: (v: string | null, row) => (row.has_changes ? <Typography.Text className="elig-changed-cell" ellipsis={{ tooltip: v }}>{v || 'Changed'}</Typography.Text> : <span className="ss-empty">—</span>) },
+          { title: 'Changes', dataIndex: 'change_summary', render: (v: string | null, row) => (row.has_changes ? <Typography.Text className="elig-changed-cell" ellipsis={{ tooltip: v }}>{v || 'Changed'}</Typography.Text> : <span className="ss-empty">—</span>) },
           { title: 'Checked by', render: (_, row) => (row.run_by ? row._labels?.run_by ?? personName(row.run_by) : 'SupportSync (automatic)') },
-          { title: 'When', dataIndex: 'run_at', render: (v: string) => formatDateTime(v) },
+          { title: 'Date and time', dataIndex: 'run_at', render: (v: string) => formatDateTime(v) },
         ]}
       />
     </div>

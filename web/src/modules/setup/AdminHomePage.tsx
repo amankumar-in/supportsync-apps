@@ -16,14 +16,13 @@ export function AdminHomePage() {
   const users = useQuery({ queryKey: ['admin', 'people'], queryFn: () => Promise.resolve(meta.people.filter((p) => p.status === 'active').length) });
   const programs = useQuery({ queryKey: ['admin', 'programs'], queryFn: () => listRecords('program', { pageSize: 1 }), enabled: can('program.view') });
   const payers = useQuery({ queryKey: ['admin', 'payers'], queryFn: () => listRecords('payer', { pageSize: 1 }), enabled: can('payer.view') });
-  if (!isAdmin(can)) return <div className="ss-page"><Result status="403" title="Admin is for administrators" subTitle="Your own preferences are in Settings." extra={<Link to="/settings/profile">Open Settings</Link>} /></div>;
+  if (!isAdmin(can)) return <div className="ss-page"><Result status="403" title="Access denied" subTitle="Only administrators can open Admin." extra={<Link to="/settings/profile">Open Settings</Link>} /></div>;
   const shown = groups;
   return (
     <div className="ss-page ss-admin-home">
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">Admin</Typography.Title>
-          <Typography.Text type="secondary">Configuration for {meta.agency.name}. Use Quick find in the menu to jump to any setting.</Typography.Text>
         </div>
       </header>
       <Row gutter={[16, 16]} className="ss-gap-bottom">
@@ -32,7 +31,7 @@ export function AdminHomePage() {
         <Col xs={12} md={6}><Card size="small"><Statistic title="Payers" value={payers.data?.total ?? '—'} /></Card></Col>
         <Col xs={12} md={6}><Card size="small"><Statistic title="Agency time zone" value={zoneLabel(meta.agency.timezone)} /></Card></Col>
       </Row>
-      {shown.length === 0 ? <Empty description="No admin page matches." /> : (
+      {shown.length === 0 ? <Empty description="No pages" /> : (
         <Row gutter={[16, 16]}>
           {shown.map((g) => (
             <Col key={g.key} xs={24} md={12} xl={8}>

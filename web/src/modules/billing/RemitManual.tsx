@@ -72,7 +72,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
         reversal: ['superseded', 'voided'].includes(detail.claim.status),
         lines: detail.lines.map((l) => ({ serviceLineId: l.id, number: l.number, date: l.service_date, code: codeText(l), billed: Number(l.charge ?? 0), paid: null, allowed: null, adjustments: [], denied: false, remarks: '' })),
       }]);
-    } catch (e) { setError(errorText(e, 'The claim could not be loaded.')); }
+    } catch (e) { setError(errorText(e, 'Could not load claim.')); }
     finally { setAdding(false); }
   };
   /** Fills the paid amounts from the first line down until the amount received runs out. */
@@ -96,9 +96,9 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
     setError(null);
     let header: Header;
     try { header = await form.validateFields(); } catch { return; }
-    if (!used.length) { setError('Enter what the payer decided on at least one charge.'); return; }
+    if (!used.length) { setError('Enter payment details for at least one charge.'); return; }
     const bad = used.flatMap((l) => l.adjustments.filter((a) => a.amount && !a.reason).map(() => l.number));
-    if (bad.length) { setError(`Charge ${bad[0]}: every adjustment needs its reason code, as printed on the remittance.`); return; }
+    if (bad.length) { setError(`Charge ${bad[0]}: each adjustment needs a reason code.`); return; }
     setBusy(true);
     try {
       const result = await billingPost<Saved>('/remittances', {
@@ -110,18 +110,18 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
         }))),
       });
       setSaved(result); refresh();
-    } catch (e) { setError(errorText(e, 'The remittance could not be saved.')); }
+    } catch (e) { setError(errorText(e, 'Could not save remittance.')); }
     finally { setBusy(false); }
   };
 
   if (saved) {
     return (
       <Result
-        status="success" title={`Remittance ${saved.remittance.number} was saved`}
-        subTitle={saved.posting ? `${count(saved.posting.posted, 'line')} posted${saved.posting.denials ? `, ${count(saved.posting.denials, 'denial')} sent to follow-up` : ''}${saved.posting.underpayments ? `, ${count(saved.posting.underpayments, 'underpayment')} sent to follow-up` : ''}.` : 'Nothing is posted yet. Open it to review and post.'}
-        extra={[<Link key="open" to={paths.remittance(saved.remittance.id)} onClick={onDone}><Button type="primary">Open the remittance</Button></Link>, <Button key="again" onClick={() => { setSaved(null); setClaims([]); form.resetFields(); }}>Enter another</Button>]}
+        status="success" title={`Remittance ${saved.remittance.number} saved`}
+        subTitle={saved.posting ? `${count(saved.posting.posted, 'line')} posted${saved.posting.denials ? ` · ${count(saved.posting.denials, 'denial')} sent to follow-up` : ''}${saved.posting.underpayments ? ` · ${count(saved.posting.underpayments, 'underpayment')} sent to follow-up` : ''}` : 'None posted'}
+        extra={[<Link key="open" to={paths.remittance(saved.remittance.id)} onClick={onDone}><Button type="primary">Open remittance</Button></Link>, <Button key="again" onClick={() => { setSaved(null); setClaims([]); form.resetFields(); }}>Enter another</Button>]}
       >
-        {saved.problems.length > 0 && <Alert type="warning" showIcon title="Some lines do not add up" description={<ul className="bl-rem-list">{saved.problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}
+        {saved.problems.length > 0 && <Alert type="warning" showIcon title="Out-of-balance lines" description={<ul className="bl-rem-list">{saved.problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}
       </Result>
     );
   }
@@ -129,39 +129,39 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
   let paidIndex = 0;
   return (
     <div className="bl-stack">
-      {phone && <Alert type="info" showIcon title="Easier on a larger screen" description="You can enter one claim here. A remittance with many lines is quicker to type on a computer." />}
+      {phone && <Alert type="info" showIcon title="Better on a larger screen" />}
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ paymentDate: today(), method: 'check' }} className="bl-rem-header">
-        <Form.Item name="payerId" label="Payer" rules={[{ required: true, message: 'Choose the payer.' }]}>
-          <Select showSearch={{ optionFilterProp: 'label' }} placeholder="Who paid" loading={payers.isLoading} disabled={claims.length > 0} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
+        <Form.Item name="payerId" label="Payer" rules={[{ required: true, message: 'Payer is required.' }]}>
+          <Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select payer" loading={payers.isLoading} disabled={claims.length > 0} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
         </Form.Item>
-        <Form.Item name="paymentDate" label="Remittance date" rules={[{ required: true, message: 'Enter the date printed on the remittance.' }]} getValueProps={(v: string | undefined) => ({ value: v ? dayjs(v) : null })} normalize={(v: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : undefined)}>
+        <Form.Item name="paymentDate" label="Remittance date" rules={[{ required: true, message: 'Remittance date is required.' }]} getValueProps={(v: string | undefined) => ({ value: v ? dayjs(v) : null })} normalize={(v: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : undefined)}>
           <DatePicker className="ss-full" format={{ format: 'MM/DD/YYYY', type: 'mask' }} />
         </Form.Item>
         <Form.Item name="reference" label="Check or trace number"><Input maxLength={80} placeholder="As printed" /></Form.Item>
-        <Form.Item name="method" label="Paid by"><Select allowClear options={(picklist('payment_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-        <Form.Item name="total" label="Total of the check or transfer" rules={[{ required: true, message: 'Enter the total paid.' }]}><InputNumber className="ss-full" precision={2} prefix="$" min={0} /></Form.Item>
-        <Form.Item name="notes" label="Note" className="bl-rem-header-wide"><Input maxLength={2000} placeholder="Optional" /></Form.Item>
+        <Form.Item name="method" label="Payment method"><Select allowClear options={(picklist('payment_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+        <Form.Item name="total" label="Payment total" rules={[{ required: true, message: 'Payment total is required.' }]}><InputNumber className="ss-full" precision={2} prefix="$" min={0} /></Form.Item>
+        <Form.Item name="notes" label="Notes" className="bl-rem-header-wide"><Input maxLength={2000} placeholder="Optional" /></Form.Item>
       </Form>
 
       <div className="bl-row-spread">
-        <Typography.Title level={5} className="bl-section-title">Claims on this remittance</Typography.Title>
+        <Typography.Title level={5} className="bl-section-title">Claims</Typography.Title>
         <Select
-          className="bl-rem-claim-pick" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder={payerId ? 'Add a claim this payer has been sent' : 'Choose the payer first'} disabled={!payerId} loading={open.isLoading || adding}
-          onChange={(id: string | null) => { if (id) void addClaim(id); }} notFoundContent={open.isLoading ? 'Loading…' : 'No claims sent to this payer are waiting for payment'}
-          options={(open.data ?? []).filter((c) => !claims.some((d) => d.claimId === c.id)).map((c) => ({ value: c.id, label: `${c.number} · ${label(c, 'member_id', '')} · ${formatDate(c.service_from)} · balance ${money(c.balance)}` }))}
+          className="bl-rem-claim-pick" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder={payerId ? 'Add claim' : 'Select payer first'} disabled={!payerId} loading={open.isLoading || adding}
+          onChange={(id: string | null) => { if (id) void addClaim(id); }} notFoundContent={open.isLoading ? 'Loading…' : 'No submitted claims'}
+          options={(open.data ?? []).filter((c) => !claims.some((d) => d.claimId === c.id)).map((c) => ({ value: c.id, label: `${c.number} · ${label(c, 'member_id', '')} · ${formatDate(c.service_from)} · Balance ${money(c.balance)}` }))}
         />
       </div>
-      {open.error && <Alert type="error" showIcon title="Could not load this payer’s claims" description={errorText(open.error)} />}
-      {!claims.length && <Typography.Text type="secondary">Add each claim printed on the remittance, then type what was paid and adjusted on each charge. Press Enter in a Paid box to move down.</Typography.Text>}
+      {open.error && <Alert type="error" showIcon title="Could not load payer claims" description={errorText(open.error)} />}
+      {!claims.length && <Typography.Text type="secondary">No claims added</Typography.Text>}
 
       {claims.map((claim) => (
         <section key={claim.claimId} className="bl-rem-claim" aria-label={`Claim ${claim.number}`}>
           <div className="bl-rem-claim-head">
             <span><Typography.Text strong>{claim.number}</Typography.Text> {claim.member && <Typography.Text type="secondary">{claim.member}</Typography.Text>}</span>
-            <label className="bl-rem-field"><span className="bl-hint">Payer’s claim number</span><Input size="small" maxLength={50} value={claim.payerClaimNumber} onChange={(e) => setClaim(claim.claimId, { payerClaimNumber: e.target.value })} /></label>
-            <label className="bl-rem-field"><span className="bl-hint">{claim.reversal ? 'Taken back on this claim' : 'Paid on this claim'}</span><InputNumber size="small" precision={2} prefix="$" min={claim.reversal ? undefined : 0} max={claim.reversal ? 0 : undefined} placeholder={claim.reversal ? '-0.00' : undefined} value={claim.received} onChange={(v) => setClaim(claim.claimId, { received: v })} /></label>
-            <Tooltip title="Tick when the remittance takes back money paid earlier on this claim, for example after a corrected claim. Amounts are entered as negative numbers, as the payer prints them."><Checkbox checked={claim.reversal} onChange={(e) => setClaim(claim.claimId, { reversal: e.target.checked })}>Reversal of an earlier payment</Checkbox></Tooltip>
-            <Button size="small" disabled={claim.received === null} onClick={() => spread(claim)}>Spread down the lines</Button>
+            <label className="bl-rem-field"><span className="bl-hint">Payer claim number</span><Input size="small" maxLength={50} value={claim.payerClaimNumber} onChange={(e) => setClaim(claim.claimId, { payerClaimNumber: e.target.value })} /></label>
+            <label className="bl-rem-field"><span className="bl-hint">{claim.reversal ? 'Reversed on claim' : 'Paid on claim'}</span><InputNumber size="small" precision={2} prefix="$" min={claim.reversal ? undefined : 0} max={claim.reversal ? 0 : undefined} placeholder={claim.reversal ? '-0.00' : undefined} value={claim.received} onChange={(v) => setClaim(claim.claimId, { received: v })} /></label>
+            <Tooltip title="Enter reversal amounts as negative numbers, as the payer prints them."><Checkbox checked={claim.reversal} onChange={(e) => setClaim(claim.claimId, { reversal: e.target.checked })}>Payment reversal</Checkbox></Tooltip>
+            <Button size="small" disabled={claim.received === null} onClick={() => spread(claim)}>Allocate to lines</Button>
             <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={`Remove claim ${claim.number}`} onClick={() => setClaims((all) => all.filter((c) => c.claimId !== claim.claimId))} />
           </div>
           {claim.lines.map((line) => {
@@ -183,26 +183,26 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
                   <InputNumber precision={2} prefix="$" min={0} value={line.allowed} onChange={(v) => set({ allowed: v })} />
                 </label>
                 <div className="bl-rem-entry-adjust">
-                  <span className="bl-hint">Adjustments, with the codes as printed</span>
+                  <span className="bl-hint">Adjustments</span>
                   {line.adjustments.map((a) => (
                     <div className="bl-rem-adjust-row" key={a.key}>
                       <Select className="bl-rem-group" aria-label="Group code" value={a.group} onChange={(v) => setAdjustment(a.key, { group: v })} popupMatchSelectWidth={300} optionLabelProp="value" options={GROUPS.map((g) => ({ value: g, label: `${g}  ${groupWords(g)}` }))} />
                       <ReasonInput label="Reason code" value={a.reason} onChange={(v) => setAdjustment(a.key, { reason: v })} />
                       <InputNumber className="bl-rem-amount" aria-label="Adjustment amount" precision={2} prefix="$" value={a.amount} onChange={(v) => setAdjustment(a.key, { amount: v })} />
-                      <Button type="text" icon={<DeleteOutlined />} aria-label="Remove this adjustment" onClick={() => set({ adjustments: line.adjustments.filter((x) => x.key !== a.key) })} />
+                      <Button type="text" icon={<DeleteOutlined />} aria-label="Remove adjustment" onClick={() => set({ adjustments: line.adjustments.filter((x) => x.key !== a.key) })} />
                     </div>
                   ))}
                   <div className="bl-row">
-                    <Button size="small" icon={<PlusOutlined />} onClick={() => set({ adjustments: [...line.adjustments, { key: nextKey++, group: 'CO', reason: '', amount: rest > 0 ? rest : null }] })}>Adjustment</Button>
-                    {rest > 0 && line.paid !== null && <Button size="small" type="link" onClick={() => writeDown(claim.claimId, line)}>Rest is a contract write-down (CO-45)</Button>}
+                    <Button size="small" icon={<PlusOutlined />} onClick={() => set({ adjustments: [...line.adjustments, { key: nextKey++, group: 'CO', reason: '', amount: rest > 0 ? rest : null }] })}>Add adjustment</Button>
+                    {rest > 0 && line.paid !== null && <Button size="small" type="link" onClick={() => writeDown(claim.claimId, line)}>Apply remainder as CO-45</Button>}
                   </div>
                 </div>
                 <div className="bl-rem-entry-more">
                   <Checkbox checked={line.denied} onChange={(e) => set({ denied: e.target.checked, ...(e.target.checked ? { paid: 0 } : {}) })}>Denied</Checkbox>
                   <label className="bl-rem-field"><span className="bl-hint">Remark codes</span><Input maxLength={60} placeholder="N130 MA04" value={line.remarks} onChange={(e) => set({ remarks: e.target.value })} /></label>
                   {touched(line) && !claim.reversal && (rest === 0
-                    ? <Tag color="green" variant="filled">Adds up</Tag>
-                    : <Tooltip title="Billed less paid less adjustments. This amount stays on the charge’s balance until it is paid, adjusted, corrected or written off."><Tag color="orange" variant="filled">{money(Math.abs(rest))} {rest > 0 ? 'not explained' : 'over the billed amount'}</Tag></Tooltip>)}
+                    ? <Tag color="green" variant="filled">Balanced</Tag>
+                    : <Tooltip title="Billed less paid less adjustments"><Tag color="orange" variant="filled">{money(Math.abs(rest))} {rest > 0 ? 'unallocated' : 'over billed amount'}</Tag></Tooltip>)}
                 </div>
               </div>
             );
@@ -212,17 +212,17 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
 
       {claims.length > 0 && (
         <div className="bl-rem-total" role="status">
-          <span>Entered <Money value={entered} strong /> of <Money value={total ?? 0} strong /> on {count(used.length, 'charge')}.</span>
+          <span>Entered <Money value={entered} strong /> of <Money value={total ?? 0} strong /> · {count(used.length, 'charge')}</span>
           {total !== null && total !== undefined && (left === 0
-            ? <Tag color="green" variant="filled">Matches the total</Tag>
-            : <Tag color="orange" variant="filled">{left > 0 ? `${money(left)} still to enter` : `${money(-left)} more than the total`}</Tag>)}
+            ? <Tag color="green" variant="filled">Matches total</Tag>
+            : <Tag color="orange" variant="filled">{left > 0 ? `${money(left)} remaining` : `${money(-left)} over total`}</Tag>)}
         </div>
       )}
       {error && <Alert type="error" showIcon title={error} />}
       <div>
         <Radio.Group
           aria-label="After saving" className="bl-rem-choice" value={postNow} onChange={(e) => setPostNow(Boolean(e.target.value))}
-          options={[{ value: false, label: 'Save, and let me review before anything is posted' }, { value: true, label: 'Save and post now' }]}
+          options={[{ value: false, label: 'Save for review' }, { value: true, label: 'Save and post' }]}
         />
       </div>
       <div className="bl-row">

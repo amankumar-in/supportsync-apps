@@ -56,44 +56,44 @@ export function SetupFeeSchedule({ readOnly }: { readOnly: boolean }) {
     <div className="bl-stack">
       <Alert
         type={policy === 'fee_schedule' ? 'info' : 'warning'} showIcon
-        title={policy === 'fee_schedule' ? 'Claims bill these charges' : 'Claims bill the payer contract’s charge, not this fee schedule'}
-        description={policy === 'fee_schedule' ? 'Each claim line bills the agency’s standard charge for its code on the date of service. What the payer is expected to pay still comes from the payer contract. A code with no row here bills the contract’s charge and shows a warning.' : 'To bill these charges instead, change “Charge on claim lines” under Claim rules.'}
+        title={policy === 'fee_schedule' ? 'Claims use this fee schedule' : 'Claims use the payer contract charge'}
+        description={policy === 'fee_schedule' ? 'A code with no row here uses the contract charge and shows a warning.' : 'To use this fee schedule, change “Claim line charge source” in Claim settings.'}
       />
       <div className="bl-row-spread">
-        <Segmented value={show} onChange={(v) => setShow(v as 'current' | 'all')} options={[{ value: 'current', label: 'In force and starting later' }, { value: 'all', label: 'All, including ended' }]} aria-label="Which rows" />
-        {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => open(null)}>Add a charge</Button>}
+        <Segmented value={show} onChange={(v) => setShow(v as 'current' | 'all')} options={[{ value: 'current', label: 'Current and future' }, { value: 'all', label: 'All' }]} aria-label="Effective dates" />
+        {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => open(null)}>Add fee</Button>}
       </div>
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
         <Table<FeeRow>
           className="bl-table" size="middle" rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <NothingHere text="No standard charges yet. Add the agency’s charge for each code it bills." /> }}
+          locale={{ emptyText: <NothingHere text="No fee schedule items" /> }}
           columns={[
             { title: 'Code', render: (_, r) => <span className="bl-code">{[r.service_code, mods(r)].filter(Boolean).join(' ')}</span> },
             { title: 'Description', render: (_, r) => r.description ?? <span className="ss-empty">—</span> },
-            { title: 'Standard charge', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
-            { title: 'From', render: (_, r) => formatDate(r.effective_from) },
-            { title: 'To', render: (_, r) => (r.effective_to ? formatDate(r.effective_to) : <span className="bl-muted">No end</span>) },
-            ...(canEdit ? [{ title: '', key: 'edit', render: (_: unknown, r: FeeRow) => <Button size="small" type="text" icon={<EditOutlined />} aria-label={`Change the charge for ${r.service_code} ${mods(r)}`} onClick={() => open(r)} /> }] : []),
+            { title: 'Charge', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
+            { title: 'Effective from', render: (_, r) => formatDate(r.effective_from) },
+            { title: 'Effective to', render: (_, r) => (r.effective_to ? formatDate(r.effective_to) : <span className="bl-muted">None</span>) },
+            ...(canEdit ? [{ title: '', key: 'edit', render: (_: unknown, r: FeeRow) => <Button size="small" type="text" icon={<EditOutlined />} aria-label={`Edit fee for ${r.service_code} ${mods(r)}`} onClick={() => open(r)} /> }] : []),
           ]}
         />
       )}
-      <Typography.Text type="secondary" className="bl-hint">Every change waits for a second person’s approval under Changes. A change from a later date ends the current charge the day before; claims already sent keep the charge they went out with.</Typography.Text>
-      <Modal open={editing !== null} title={editing === 'new' ? 'Add a standard charge' : 'Change a standard charge'} okText="Send for approval" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={() => setEditing(null)} destroyOnHidden width={640}>
+      <Typography.Text type="secondary" className="bl-hint">A second person must approve every change under Changes.</Typography.Text>
+      <Modal open={editing !== null} title={editing === 'new' ? 'Add fee' : 'Edit fee'} okText="Submit for approval" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={() => setEditing(null)} destroyOnHidden width={640}>
         <Form form={form} layout="vertical">
           <div className="bl-fee-codes">
-            <Form.Item name="service_code" label="Code" rules={[{ required: true, message: 'Enter the code.' }]}><Input maxLength={5} /></Form.Item>
+            <Form.Item name="service_code" label="Code" rules={[{ required: true, message: 'Code is required.' }]}><Input maxLength={5} /></Form.Item>
             <Form.Item name="modifier_1" label="Mod 1"><Input maxLength={2} aria-label="Modifier 1" /></Form.Item>
             <Form.Item name="modifier_2" label="Mod 2"><Input maxLength={2} aria-label="Modifier 2" /></Form.Item>
             <Form.Item name="modifier_3" label="Mod 3"><Input maxLength={2} aria-label="Modifier 3" /></Form.Item>
             <Form.Item name="modifier_4" label="Mod 4"><Input maxLength={2} aria-label="Modifier 4" /></Form.Item>
           </div>
           <div className="bl-fee-money">
-            <Form.Item name="amount" label="Standard charge" rules={[{ required: true, message: 'Enter the charge.' }]}><InputNumber className="ss-full" min={0.01} precision={2} prefix="$" /></Form.Item>
-            <Form.Item name="effective_from" label="From (date of service)" rules={[{ required: true, message: 'Enter the start.' }]}><DateInput /></Form.Item>
-            <Form.Item name="effective_to" label="To"><DateInput /></Form.Item>
+            <Form.Item name="amount" label="Charge" rules={[{ required: true, message: 'Charge is required.' }]}><InputNumber className="ss-full" min={0.01} precision={2} prefix="$" /></Form.Item>
+            <Form.Item name="effective_from" label="Effective from" rules={[{ required: true, message: 'Effective from is required.' }]}><DateInput /></Form.Item>
+            <Form.Item name="effective_to" label="Effective to"><DateInput /></Form.Item>
           </div>
           <Form.Item name="description" label="Description"><Input maxLength={200} /></Form.Item>
-          <Form.Item name="_source" label="Source document and page" rules={[{ required: true, whitespace: true, message: 'Name where this charge comes from, for example the board-approved fee schedule.' }]}><Input maxLength={300} placeholder="For example: Fee schedule approved by the board 01/15/2026, page 2" /></Form.Item>
+          <Form.Item name="_source" label="Source document" rules={[{ required: true, whitespace: true, message: 'Source document is required.' }]}><Input maxLength={300} placeholder="Document name and page" /></Form.Item>
         </Form>
       </Modal>
     </div>

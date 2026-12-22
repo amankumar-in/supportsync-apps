@@ -25,12 +25,12 @@ registerDdl(
 );
 
 definePicklist('marketing_audience', 'Audience', AUDIENCES.map((a) => c(a, AUDIENCE_LABELS[a])), true);
-definePicklist('marketing_channel', 'Where it appears', ['Facebook', 'Instagram', 'LinkedIn', 'Google Business Profile', 'Email newsletter', 'Website', 'Flyer or print', 'Other']);
-definePicklist('marketing_post_status', 'Post status', [c('draft', 'Draft', 'default'), c('needs_changes', 'Needs changes', 'orange'), c('counsel_review', 'Needs counsel review', 'gold'), c('pending_approval', 'Waiting for approval', 'blue'), c('approved', 'Approved', 'green'), c('published', 'Published', 'cyan', true), c('withdrawn', 'Withdrawn', 'default', true)], true);
-definePicklist('marketing_content_type', 'Kind of content', ['Hiring', 'How to refer', 'Event', 'Awareness day', 'Staff spotlight', 'Resource tip', 'Plain-language explainer', 'About the agency', 'Other']);
-definePicklist('marketing_asset_kind', 'Kind', [c('text', 'Text'), c('image', 'Image'), c('template', 'Post template')], true);
+definePicklist('marketing_channel', 'Channel', ['Facebook', 'Instagram', 'LinkedIn', 'Google Business Profile', 'Email newsletter', 'Website', 'Flyer or print', 'Other']);
+definePicklist('marketing_post_status', 'Post status', [c('draft', 'Draft', 'default'), c('needs_changes', 'Needs changes', 'orange'), c('counsel_review', 'Needs counsel review', 'gold'), c('pending_approval', 'Pending approval', 'blue'), c('approved', 'Approved', 'green'), c('published', 'Published', 'cyan', true), c('withdrawn', 'Withdrawn', 'default', true)], true);
+definePicklist('marketing_content_type', 'Content type', ['Hiring', 'How to refer', 'Event', 'Awareness day', 'Staff spotlight', 'Resource tip', 'Plain-language explainer', 'About the agency', 'Other']);
+definePicklist('marketing_asset_kind', 'Type', [c('text', 'Text'), c('image', 'Image'), c('template', 'Post template')], true);
 definePicklist('marketing_item_status', 'Status', [c('draft', 'Draft', 'default'), c('approved', 'Approved', 'green'), c('retired', 'Retired', 'default', true)], true);
-definePicklist('marketing_consent_kind', 'Kind of consent', [c('client_story', 'Client story authorization'), c('staff_media', 'Staff photo or name consent')], true);
+definePicklist('marketing_consent_kind', 'Consent type', [c('client_story', 'Client story authorization'), c('staff_media', 'Staff photo or name consent')], true);
 definePicklist('marketing_consent_status', 'Consent status', [c('requested', 'Requested', 'blue'), c('signed', 'Signed', 'green'), c('revoked', 'Revoked', 'red', true), c('expired', 'Expired', 'default', true)], true);
 definePicklist('marketing_language', 'Language', [c('english', 'English'), c('spanish', 'Spanish')]);
 
@@ -41,23 +41,23 @@ const mustBeClean = (next: Record<string, unknown>, keys: string[]) => {
 
 defineObject({
   key: 'marketing_post', label: 'Post', plural: 'Posts', group: 'crm', icon: 'notification', numberPrefix: 'POST', stageField: 'status', dateField: 'scheduled_at', route: '/marketing',
-  description: 'A post for the agency’s own channels. It is checked, approved by a named person, then posted by a person. Nothing is published automatically.',
+  description: 'Marketing post',
   nameField: 'title',
   rowFilter: notForTrainees,
   fields: [
-    text('title', 'Working title', { required: true, searchable: true, maxLength: 160 }), area('body', 'Post text', { searchable: true }), pick('audience', 'Audience', 'marketing_audience', { required: true }),
-    multi('channels', 'Where it will appear', 'marketing_channel'), pick('language', 'Language', 'marketing_language', { default: 'english' }), pick('content_type', 'Kind of content', 'marketing_content_type'),
-    datetime('scheduled_at', 'Planned for'), ref('campaign_id', 'Campaign or event', 'campaign'), ref('asset_id', 'Image from the library', 'marketing_asset'), text('image_name', 'Image', { help: 'The file name of the image that goes with this post.' }),
-    text('image_alt', 'Image description', { help: 'A short description for people who use a screen reader.' }),
-    bool('is_client_story', 'This is a client story'), bool('shows_real_person', 'Names or shows a real person'), ref('consent_id', 'Authorization or consent', 'marketing_consent'),
-    bool('uses_partner_logo', 'Uses a health plan or county logo'), bool('logo_permission_on_file', 'Written permission for the logo is on file', { visibleWhen: { field: 'uses_partner_logo', in: [true] } }),
-    bool('machine_translated', 'Machine translated (draft for human review)'), area('internal_notes', 'Notes for the team'),
-    pick('status', 'Status', 'marketing_post_status', { default: 'draft', readOnly: true }), user('drafted_by', 'Written by', { default: '$me', readOnly: true }), num('brand_version', 'Brand profile version', { readOnly: true }),
-    json('findings', 'Check findings', { readOnly: true }), datetime('checked_at', 'Last checked', { readOnly: true }), text('checked_hash', 'Checked content', { readOnly: true }), text('checker_version', 'Check rules version', { readOnly: true }),
-    user('submitted_by', 'Sent for approval by', { readOnly: true }), datetime('submitted_at', 'Sent for approval', { readOnly: true }), text('changes_requested', 'Changes asked for', { readOnly: true }),
-    user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approved', { readOnly: true }), text('approval_hash', 'Approved content fingerprint', { readOnly: true }),
-    datetime('published_at', 'Published', { readOnly: true }), user('published_by', 'Marked published by', { readOnly: true }), url('published_link', 'Link to the post', { readOnly: true }), text('publish_note', 'How it was published', { readOnly: true }),
-    datetime('withdrawn_at', 'Withdrawn', { readOnly: true }), text('withdrawn_reason', 'Why it was withdrawn', { readOnly: true }), json('history', 'History', { readOnly: true }),
+    text('title', 'Title', { required: true, searchable: true, maxLength: 160 }), area('body', 'Post text', { searchable: true }), pick('audience', 'Audience', 'marketing_audience', { required: true }),
+    multi('channels', 'Channels', 'marketing_channel'), pick('language', 'Language', 'marketing_language', { default: 'english' }), pick('content_type', 'Content type', 'marketing_content_type'),
+    datetime('scheduled_at', 'Scheduled date'), ref('campaign_id', 'Campaign', 'campaign'), ref('asset_id', 'Library image', 'marketing_asset'), text('image_name', 'Image', { }),
+    text('image_alt', 'Image alt text', { }),
+    bool('is_client_story', 'Client story'), bool('shows_real_person', 'Shows real person'), ref('consent_id', 'Consent', 'marketing_consent'),
+    bool('uses_partner_logo', 'Uses partner logo'), bool('logo_permission_on_file', 'Logo permission on file', { visibleWhen: { field: 'uses_partner_logo', in: [true] } }),
+    bool('machine_translated', 'Machine translated'), area('internal_notes', 'Internal notes'),
+    pick('status', 'Status', 'marketing_post_status', { default: 'draft', readOnly: true }), user('drafted_by', 'Author', { default: '$me', readOnly: true }), num('brand_version', 'Brand profile version', { readOnly: true }),
+    json('findings', 'Check findings', { readOnly: true }), datetime('checked_at', 'Last check date', { readOnly: true }), text('checked_hash', 'Checked content hash', { readOnly: true }), text('checker_version', 'Checker version', { readOnly: true }),
+    user('submitted_by', 'Submitted by', { readOnly: true }), datetime('submitted_at', 'Submitted for approval', { readOnly: true }), text('changes_requested', 'Requested changes', { readOnly: true }),
+    user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), text('approval_hash', 'Approved content hash', { readOnly: true }),
+    datetime('published_at', 'Published date', { readOnly: true }), user('published_by', 'Published by', { readOnly: true }), url('published_link', 'Post URL', { readOnly: true }), text('publish_note', 'Publication note', { readOnly: true }),
+    datetime('withdrawn_at', 'Withdrawn date', { readOnly: true }), text('withdrawn_reason', 'Withdrawal reason', { readOnly: true }), json('history', 'History', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Post', columns: 2, fields: ['number', 'title', 'audience', 'channels', 'language', 'content_type', 'scheduled_at', 'campaign_id', 'body'] },
@@ -84,22 +84,22 @@ defineObject({
 
 defineObject({
   key: 'marketing_asset', label: 'Library item', plural: 'Content library', group: 'crm', icon: 'picture', hidden: true, stageField: 'status',
-  description: 'Approved wording, images and post templates the agency may reuse. Kept apart from member documents.',
+  description: 'Reusable marketing content',
   nameField: 'name',
   rowFilter: notForTrainees,
   fields: [
-    text('name', 'Name', { required: true, searchable: true }), pick('kind', 'Kind', 'marketing_asset_kind', { required: true, default: 'text' }), pick('content_type', 'Kind of content', 'marketing_content_type'), pick('audience', 'Audience', 'marketing_audience'),
+    text('name', 'Name', { required: true, searchable: true }), pick('kind', 'Kind', 'marketing_asset_kind', { required: true, default: 'text' }), pick('content_type', 'Content type', 'marketing_content_type'), pick('audience', 'Audience', 'marketing_audience'),
     pick('language', 'Language', 'marketing_language', { default: 'english' }), area('body', 'Text', { searchable: true, visibleWhen: { field: 'kind', in: ['text', 'template'] } }),
-    text('alt_text', 'Image description', { visibleWhen: { field: 'kind', in: ['image'] } }), num('width', 'Width (pixels)', { visibleWhen: { field: 'kind', in: ['image'] } }), num('height', 'Height (pixels)', { visibleWhen: { field: 'kind', in: ['image'] } }),
-    text('file_name', 'File', { readOnly: true }), text('file_mime', 'File type', { readOnly: true }), num('file_size', 'File size (bytes)', { readOnly: true }), text('file_id', 'Stored file', { readOnly: true }),
-    bool('right_to_use_confirmed', 'I confirm the agency has the right to use this', { help: 'Required for every image.' }), bool('is_stock_photo', 'Stock photo'), text('license_note', 'License or credit', { help: 'Where a stock photo came from and its license.' }),
-    bool('shows_real_person', 'Shows a real person'), ref('consent_id', 'Consent', 'marketing_consent'), bool('ai_generated', 'AI-generated image'), bool('machine_translated', 'Machine translated (draft for human review)'),
-    pick('status', 'Status', 'marketing_item_status', { default: 'draft', readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approved on', { readOnly: true }),
-    date('last_reviewed_on', 'Last reviewed'), user('reviewer_id', 'Reviewer'), area('compliance_notes', 'Notes for people using this'),
+    text('alt_text', 'Image alt text', { visibleWhen: { field: 'kind', in: ['image'] } }), num('width', 'Width (px)', { visibleWhen: { field: 'kind', in: ['image'] } }), num('height', 'Height (px)', { visibleWhen: { field: 'kind', in: ['image'] } }),
+    text('file_name', 'File name', { readOnly: true }), text('file_mime', 'File type', { readOnly: true }), num('file_size', 'File size (bytes)', { readOnly: true }), text('file_id', 'Stored file', { readOnly: true }),
+    bool('right_to_use_confirmed', 'Right to use confirmed', { }), bool('is_stock_photo', 'Stock photo'), text('license_note', 'License', { }),
+    bool('shows_real_person', 'Shows real person'), ref('consent_id', 'Consent', 'marketing_consent'), bool('ai_generated', 'AI-generated'), bool('machine_translated', 'Machine translated'),
+    pick('status', 'Status', 'marketing_item_status', { default: 'draft', readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approval date', { readOnly: true }),
+    date('last_reviewed_on', 'Last review date'), user('reviewer_id', 'Reviewer'), area('compliance_notes', 'Compliance notes'),
   ],
   sections: [
     { key: 'main', label: 'Library item', columns: 2, fields: ['name', 'kind', 'content_type', 'audience', 'language', 'body', 'alt_text', 'width', 'height', 'file_name', 'file_size'] },
-    { key: 'rights', label: 'Rights and people', columns: 2, fields: ['right_to_use_confirmed', 'is_stock_photo', 'license_note', 'shows_real_person', 'consent_id', 'ai_generated', 'machine_translated'] },
+    { key: 'rights', label: 'Rights', columns: 2, fields: ['right_to_use_confirmed', 'is_stock_photo', 'license_note', 'shows_real_person', 'consent_id', 'ai_generated', 'machine_translated'] },
     { key: 'review', label: 'Review', columns: 2, fields: ['status', 'approved_by', 'approved_on', 'last_reviewed_on', 'reviewer_id', 'compliance_notes'] },
   ],
   listColumns: ['name', 'kind', 'content_type', 'audience', 'language', 'status', 'last_reviewed_on'],
@@ -122,14 +122,14 @@ defineObject({
 
 defineObject({
   key: 'marketing_fact', label: 'Approved public fact', plural: 'Approved public facts', group: 'crm', icon: 'check-circle', hidden: true, stageField: 'status', dateField: 'expires_on',
-  description: 'A statement the agency may say in public, with its source, who approved it and when it stops being current. Expired facts are not offered to posts.',
+  description: 'Approved public statements',
   nameField: 'statement',
   rowFilter: notForTrainees,
   fields: [
-    text('statement', 'Statement', { required: true, searchable: true, maxLength: 400 }), text('source', 'Source', { required: true, help: 'Where the figure or statement comes from, with its period.' }), url('source_url', 'Link to the source'),
-    pick('status', 'Status', 'marketing_item_status', { default: 'draft', readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approved on', { readOnly: true }),
-    date('expires_on', 'Stops being current on', { required: true }), bool('names_plan_or_county', 'Names a health plan or a county'),
-    bool('permission_on_file', 'Written permission to name them is on file', { visibleWhen: { field: 'names_plan_or_county', in: [true] } }), text('permission_document', 'Where the permission is filed', { visibleWhen: { field: 'names_plan_or_county', in: [true] } }),
+    text('statement', 'Statement', { required: true, searchable: true, maxLength: 400 }), text('source', 'Source', { required: true }), url('source_url', 'Source URL'),
+    pick('status', 'Status', 'marketing_item_status', { default: 'draft', readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approval date', { readOnly: true }),
+    date('expires_on', 'Expiration date', { required: true }), bool('names_plan_or_county', 'Names plan or county'),
+    bool('permission_on_file', 'Permission on file', { visibleWhen: { field: 'names_plan_or_county', in: [true] } }), text('permission_document', 'Permission reference', { visibleWhen: { field: 'names_plan_or_county', in: [true] } }),
     area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Approved public fact', columns: 2, fields: ['statement', 'source', 'source_url', 'expires_on', 'status', 'approved_by', 'approved_on', 'names_plan_or_county', 'permission_on_file', 'permission_document', 'notes'] }],
@@ -147,17 +147,17 @@ defineObject({
 
 defineObject({
   key: 'marketing_consent', label: 'Story or photo consent', plural: 'Story and photo consents', group: 'crm', icon: 'safety-certificate', hidden: true, numberPrefix: 'MC', stageField: 'status', dateField: 'expires_on',
-  description: 'Tracks a signed authorization to use a client story, or a staff member’s consent to appear in a post. It holds a request number, never a client’s name or details.',
+  description: 'Story and photo consent',
   nameTemplate: '{number} {request_reference}',
   rowFilter: notForTrainees,
   fields: [
     pick('kind', 'Kind', 'marketing_consent_kind', { required: true, default: 'client_story' }),
-    text('request_reference', 'Request number', { searchable: true, maxLength: 60, help: 'The number of the story request kept in the care area. Do not type the person’s name or any detail about them here.' }),
+    text('request_reference', 'Request number', { searchable: true, maxLength: 60, help: 'Enter the request number only. Do not type the person’s name or any detail about them.' }),
     user('staff_user_id', 'Staff member', { visibleWhen: { field: 'kind', in: ['staff_media'] } }),
-    pick('status', 'Status', 'marketing_consent_status', { default: 'requested', readOnly: true }), multi('scope', 'May be used on', 'marketing_channel'), date('signed_on', 'Signed on'), date('expires_on', 'Expires on'),
-    text('authorization_document', 'Where the signed authorization is filed', { help: 'A document number or location. The signed form itself stays out of the marketing area.' }),
-    bool('name_may_be_used', 'The person’s name may be used'), bool('photo_may_be_used', 'A photo may be used'),
-    date('revoked_on', 'Revoked on', { readOnly: true }), text('revoked_reason', 'Note on the revocation', { readOnly: true }), user('revoked_by', 'Recorded by', { readOnly: true }), text('notes', 'Notes', { help: 'No names and no health details.' }),
+    pick('status', 'Status', 'marketing_consent_status', { default: 'requested', readOnly: true }), multi('scope', 'Permitted use', 'marketing_channel'), date('signed_on', 'Signed date'), date('expires_on', 'Expiration date'),
+    text('authorization_document', 'Authorization reference', { help: 'The signed form itself stays out of the marketing area.' }),
+    bool('name_may_be_used', 'Name use permitted'), bool('photo_may_be_used', 'Photo use permitted'),
+    date('revoked_on', 'Revoked date', { readOnly: true }), text('revoked_reason', 'Revocation reason', { readOnly: true }), user('revoked_by', 'Recorded by', { readOnly: true }), text('notes', 'Notes', { help: 'No names and no health details.' }),
   ],
   sections: [{ key: 'main', label: 'Consent', columns: 2, fields: ['number', 'kind', 'request_reference', 'staff_user_id', 'status', 'scope', 'signed_on', 'expires_on', 'authorization_document', 'name_may_be_used', 'photo_may_be_used', 'revoked_on', 'revoked_reason', 'notes'] }],
   listColumns: ['number', 'kind', 'request_reference', 'staff_user_id', 'status', 'scope', 'signed_on', 'expires_on'],

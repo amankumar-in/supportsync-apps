@@ -17,9 +17,9 @@ const canTick = (step: ActionStep) => step.completionMode === 'manual' || step.a
 const isOpen = (step: ActionStep) => ['available', 'in_progress', 'blocked'].includes(step.status);
 
 const TITLES: Record<Kind, (step: ActionStep) => string> = {
-  complete: (s) => (s.kind === 'decision' ? s.title : `Complete: ${s.title}`), skip: (s) => `Skip: ${s.title}`, reopen: (s) => `Reopen: ${s.title}`, reassign: (s) => `Give to someone else: ${s.title}`, due: (s) => `Change the due date: ${s.title}`,
+  complete: (s) => (s.kind === 'decision' ? s.title : `Complete: ${s.title}`), skip: (s) => `Skip: ${s.title}`, reopen: (s) => `Reopen: ${s.title}`, reassign: (s) => `Reassign: ${s.title}`, due: (s) => `Change due date: ${s.title}`,
 };
-const DONE: Record<Kind, string> = { complete: 'Step completed', skip: 'Step skipped', reopen: 'Step reopened', reassign: 'Step handed over', due: 'Due date changed' };
+const DONE: Record<Kind, string> = { complete: 'Step completed', skip: 'Step skipped', reopen: 'Step reopened', reassign: 'Step reassigned', due: 'Due date changed' };
 
 function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: boolean; onClose: () => void }) {
   const { message } = App.useApp();
@@ -50,12 +50,12 @@ function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: 
       refresh();
       onClose();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Could not save. Please try again.');
+      message.error(error instanceof Error ? error.message : 'Could not save. Try again.');
     } finally { setBusy(false); }
   };
 
   const reason = (label: string, required: boolean, placeholder?: string) => (
-    <Form.Item name="reason" label={label} rules={required ? [{ required: true, whitespace: true, min: 3, message: 'Type a reason (at least a few words).' }] : undefined}>
+    <Form.Item name="reason" label={label} rules={required ? [{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }] : undefined}>
       <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} placeholder={placeholder} />
     </Form.Item>
   );
@@ -63,65 +63,65 @@ function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: 
   return (
     <Modal
       open title={TITLES[kind](step)} onCancel={onClose} onOk={() => void submit()} confirmLoading={busy} destroyOnHidden
-      okText={kind === 'complete' ? (step.kind === 'decision' ? 'Save answer' : 'Complete step') : kind === 'skip' ? 'Skip step' : kind === 'reopen' ? 'Reopen step' : kind === 'reassign' ? 'Hand over' : 'Change date'}
+      okText={kind === 'complete' ? (step.kind === 'decision' ? 'Save decision' : 'Complete step') : kind === 'skip' ? 'Skip step' : kind === 'reopen' ? 'Reopen step' : kind === 'reassign' ? 'Reassign' : 'Change due date'}
       okButtonProps={kind === 'skip' ? { danger: true } : undefined}
     >
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ outcome: open.outcome, userId: step.owner?.id, dueDate: step.dueDate ?? undefined }}>
         {kind === 'complete' && (
           <>
-            {needsOverride && <Alert type="warning" showIcon className="ss-gap-bottom" title="This step normally completes by itself" description={`${step.waitingFor ? `It is waiting for: ${step.waitingFor}. ` : ''}Completing it by hand is a supervisor override and is recorded with your reason.`} />}
-            {step.humanSignature && <Alert type="info" showIcon className="ss-gap-bottom" title="A person signs this" description="Completing the step records that the signature was collected. SupportSync never signs for anyone." />}
+            {needsOverride && <Alert type="warning" showIcon className="ss-gap-bottom" title="Automatic step" description={`${step.waitingFor ? `Pending: ${step.waitingFor}. ` : ''}Completing it manually is a supervisor override and is recorded with your reason.`} />}
+            {step.humanSignature && <Alert type="info" showIcon className="ss-gap-bottom" title="Requires signature" description="Completing the step records that the signature was collected. SupportSync never signs for anyone." />}
             {step.outcomes.length > 0 && (
-              <Form.Item name="outcome" label={step.kind === 'decision' ? 'Your answer' : 'Outcome'} rules={[{ required: step.kind === 'decision', message: 'Choose an answer.' }]}>
+              <Form.Item name="outcome" label={step.kind === 'decision' ? 'Decision' : 'Outcome'} rules={[{ required: step.kind === 'decision', message: 'Decision is required.' }]}>
                 <Radio.Group className="wf-outcomes" options={step.outcomes.map((o) => ({ value: o, label: o }))} />
               </Form.Item>
             )}
             {step.evidence.map((e) => (
               e.type === 'yes_no' ? (
-                <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} required={Boolean(e.required) && !needsOverride} rules={[{ validator: (_, value) => (typeof value === 'boolean' || !e.required || needsOverride ? Promise.resolve() : Promise.reject(new Error('Answer Yes or No.'))) }]}>
+                <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} required={Boolean(e.required) && !needsOverride} rules={[{ validator: (_, value) => (typeof value === 'boolean' || !e.required || needsOverride ? Promise.resolve() : Promise.reject(new Error(`${e.label} is required.`))) }]}>
                   <Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
                 </Form.Item>
               ) : e.type === 'checkbox' ? (
-                <Form.Item key={e.key} name={`ev_${e.key}`} valuePropName="checked" rules={e.required && !needsOverride ? [{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Confirm this to complete the step.'))) }] : undefined}>
+                <Form.Item key={e.key} name={`ev_${e.key}`} valuePropName="checked" rules={e.required && !needsOverride ? [{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error(`${e.label} is required.`))) }] : undefined}>
                   <Checkbox>{e.label}</Checkbox>
                 </Form.Item>
               ) : (
                 <Form.Item
-                  key={e.key} name={`ev_${e.key}`} label={e.label} rules={[{ required: e.required && !needsOverride, message: `${e.label} is needed to complete this step.` }]}
-                  extra={e.type === 'attachment' ? 'Type the name of the file or where it is kept (for example the confirmation number).' : e.type === 'record' ? 'Type the number or name of the record that proves this.' : undefined}
+                  key={e.key} name={`ev_${e.key}`} label={e.label} rules={[{ required: e.required && !needsOverride, message: `${e.label} is required.` }]}
+                  extra={e.type === 'attachment' ? 'Enter the file name or confirmation number.' : e.type === 'record' ? 'Enter the record number or name.' : undefined}
                 >
                   {e.type === 'date' ? <DateInput /> : <Input maxLength={500} />}
                 </Form.Item>
               )
             ))}
-            <Form.Item name="note" label="Note"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} placeholder="What happened (optional)" /></Form.Item>
-            {needsOverride && reason('Reason for the override', true)}
+            <Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item>
+            {needsOverride && reason('Override reason', true)}
           </>
         )}
         {kind === 'skip' && (
           <>
-            <Typography.Paragraph type="secondary">A skipped step stays on the record with your reason. Its task is cancelled.</Typography.Paragraph>
-            {step.outcomes.length > 0 && <Form.Item name="outcome" label="Which way should the workflow continue?" extra="Leave empty to let the workflow decide."><Radio.Group className="wf-outcomes" options={step.outcomes.map((o) => ({ value: o, label: o }))} /></Form.Item>}
-            {reason('Why is this step skipped?', true)}
+            <Typography.Paragraph type="secondary">The step stays on the record with your reason, and its task is cancelled.</Typography.Paragraph>
+            {step.outcomes.length > 0 && <Form.Item name="outcome" label="Outcome"><Radio.Group className="wf-outcomes" options={step.outcomes.map((o) => ({ value: o, label: o }))} /></Form.Item>}
+            {reason('Reason', true)}
           </>
         )}
         {kind === 'reopen' && (
           <>
-            <Typography.Paragraph type="secondary">The step becomes ready again and gets a new task. Steps that came after it are not undone.</Typography.Paragraph>
-            {reason('Why is this step reopened?', true)}
+            <Typography.Paragraph type="secondary">The step becomes ready with a new task. Later steps are not undone.</Typography.Paragraph>
+            {reason('Reason', true)}
           </>
         )}
         {kind === 'reassign' && (
           <>
-            <Form.Item name="userId" label="Who does this step now?" rules={[{ required: true, message: 'Choose a person.' }]}><UserInput /></Form.Item>
-            {reason('Reason', false, 'Optional')}
+            <Form.Item name="userId" label="Assign to" rules={[{ required: true, message: 'Assign to is required.' }]}><UserInput /></Form.Item>
+            {reason('Reason', false)}
           </>
         )}
         {kind === 'due' && (
           <>
-            {confirmedDeadline && <Alert type="info" showIcon className="ss-gap-bottom" title="The deadline itself does not move" description={`This changes the working date for the step only. ${step.deadline?.text ?? ''}`} />}
-            <Form.Item name="dueDate" label="New due date" extra="Leave empty to remove the due date."><DateInput /></Form.Item>
-            {reason('Why is the date changed?', true)}
+            {confirmedDeadline && <Alert type="info" showIcon className="ss-gap-bottom" title="Deadline unchanged" description={`Only the step’s working date changes. ${step.deadline?.text ?? ''}`} />}
+            <Form.Item name="dueDate" label="Due date"><DateInput /></Form.Item>
+            {reason('Reason', true)}
           </>
         )}
       </Form>
@@ -142,7 +142,7 @@ export function useStepActions(canOverride: boolean): StepActionsApi {
     setBusyId(step.id);
     api(`/api/workflow/steps/${step.id}/start`, { json: {} })
       .then(() => { message.success('Step started'); refresh(); })
-      .catch((error: unknown) => message.error(error instanceof Error ? error.message : 'Could not start the step.'))
+      .catch((error: unknown) => message.error(error instanceof Error ? error.message : 'Could not start step.'))
       .finally(() => setBusyId(null));
   };
   return {
@@ -159,12 +159,12 @@ export function StepButtons({ step, actions, canEdit, canOverride, onDetails, si
   const mine = step.owner?.id === meta.user.id;
   const tick = canTick(step);
   const menu = [
-    ...(onDetails ? [{ key: 'details', label: 'See details and history', onClick: onDetails }] : []),
-    ...(step.taskId ? [{ key: 'task', label: 'Open the task', onClick: () => navigate(`/tasks?task=${step.taskId}`) }] : []),
-    ...(canEdit && open && (mine || canOverride) ? [{ key: 'reassign', label: 'Give to someone else', onClick: () => actions.open('reassign', step) }] : []),
-    ...(canEdit && open && canOverride ? [{ key: 'due', label: 'Change the due date', onClick: () => actions.open('due', step) }] : []),
-    ...(canEdit && open && canOverride && !tick ? [{ key: 'override', label: 'Complete anyway (override)', onClick: () => actions.open('complete', step) }] : []),
-    ...(canEdit && canOverride && (open || step.status === 'not_started') ? [{ key: 'skip', label: 'Skip with a reason', danger: true, onClick: () => actions.open('skip', step) }] : []),
+    ...(onDetails ? [{ key: 'details', label: 'Details', onClick: onDetails }] : []),
+    ...(step.taskId ? [{ key: 'task', label: 'Open task', onClick: () => navigate(`/tasks?task=${step.taskId}`) }] : []),
+    ...(canEdit && open && (mine || canOverride) ? [{ key: 'reassign', label: 'Reassign', onClick: () => actions.open('reassign', step) }] : []),
+    ...(canEdit && open && canOverride ? [{ key: 'due', label: 'Change due date', onClick: () => actions.open('due', step) }] : []),
+    ...(canEdit && open && canOverride && !tick ? [{ key: 'override', label: 'Override and complete', onClick: () => actions.open('complete', step) }] : []),
+    ...(canEdit && canOverride && (open || step.status === 'not_started') ? [{ key: 'skip', label: 'Skip', danger: true, onClick: () => actions.open('skip', step) }] : []),
     ...(canEdit && canOverride && ['done', 'skipped'].includes(step.status) ? [{ key: 'reopen', label: 'Reopen', onClick: () => actions.open('reopen', step) }] : []),
   ];
   return (
@@ -174,7 +174,7 @@ export function StepButtons({ step, actions, canEdit, canOverride, onDetails, si
       {canEdit && step.status === 'available' && step.kind !== 'decision' && tick && <Button size={size} icon={<PlayCircleOutlined />} loading={actions.busyId === step.id} onClick={() => actions.start(step)}>Start</Button>}
       {canEdit && open && tick && step.kind === 'decision' && step.outcomes.length > 0 && step.outcomes.length <= 4
         ? step.outcomes.map((o) => <Button key={o} size={size} type="primary" ghost onClick={() => actions.open('complete', step, o)}>{o}</Button>)
-        : canEdit && open && tick && <Button size={size} type="primary" icon={<CheckOutlined />} onClick={() => actions.open('complete', step)}>{step.kind === 'decision' ? 'Answer' : 'Complete'}</Button>}
+        : canEdit && open && tick && <Button size={size} type="primary" icon={<CheckOutlined />} onClick={() => actions.open('complete', step)}>{step.kind === 'decision' ? 'Decide' : 'Complete'}</Button>}
       {menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button size={size} aria-label={`More actions for ${step.title}`}>More <DownOutlined /></Button></Dropdown>}
     </Space>
   );

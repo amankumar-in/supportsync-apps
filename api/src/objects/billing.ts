@@ -7,27 +7,27 @@ import { guardSetup } from './setup-guard.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 const o = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
-definePicklist('filing_rule', 'How the filing deadline is counted', [o('days_from_service', 'A number of days after the date of service'), o('months_after_service_month', 'The end of a number of months after the month of service'), o('months_from_service', 'Months from date of service')], true);
-definePicklist('claim_grouping', 'How charges are grouped into claims', [o('member_month', 'One claim per member per month'), o('member_day', 'One claim per member per day'), o('member_authorization', 'One claim per member, authorization and month'), o('per_line', 'One claim per charge')], true);
+definePicklist('filing_rule', 'Filing rule', [o('days_from_service', 'A number of days after the date of service'), o('months_after_service_month', 'The end of a number of months after the month of service'), o('months_from_service', 'Months from date of service')], true);
+definePicklist('claim_grouping', 'Claim grouping', [o('member_month', 'One claim per member per month'), o('member_day', 'One claim per member per day'), o('member_authorization', 'One claim per member, authorization and month'), o('per_line', 'One claim per charge')], true);
 definePicklist('billing_batch_status', 'Batch status', [o('prepared', 'Prepared', 'default'), o('transmitted', 'Sent', 'blue'), o('acknowledged', 'Acknowledged', 'green', true), o('rejected', 'Rejected', 'red'), o('failed', 'Could not be sent', 'red'), o('test_sent', 'Test file sent', 'gold', true)], true);
-definePicklist('billing_transport', 'How the file travels', [o('partner', 'The payer’s trading partner connection (direct, or the clearinghouse set up for this payer)'), o('download', 'Download and upload by hand'), o('stedi', 'Stedi clearinghouse'), o('sftp', 'Secure file transfer (SFTP)'), o('manual', 'Entered or mailed by a person')], true);
+definePicklist('billing_transport', 'Submission method', [o('partner', 'Payer trading partner connection'), o('download', 'Manual upload'), o('stedi', 'Stedi clearinghouse'), o('sftp', 'Secure file transfer (SFTP)'), o('manual', 'Manual entry or mail')], true);
 definePicklist('billing_tx_type', 'Transaction type', [o('payment', 'Payer payment', 'green'), o('adjustment', 'Contractual adjustment'), o('other_adjustment', 'Other adjustment'), o('patient_responsibility', 'Moved to member responsibility'), o('denial', 'Denied amount (still owed)', 'red'), o('write_off', 'Write-off'), o('patient_payment', 'Member payment', 'green'), o('refund', 'Refund'), o('member_credit', 'Member credit not yet applied'), o('interest', 'Interest from payer'), o('provider_adjustment', 'Provider-level adjustment'), o('recoupment', 'Recoupment by payer', 'red')], true);
 definePicklist('financial_class', 'Financial class', [o('medicare_cost_sharing', 'Medicare cost sharing'), o('commercial_cost_sharing', 'Commercial plan cost sharing'), o('self_pay', 'Self-pay'), o('sliding_fee', 'Sliding fee')], true);
-definePicklist('receipt_method', 'Paid by', [o('cash', 'Cash'), o('check', 'Check'), o('money_order', 'Money order'), o('card', 'Card'), o('bank', 'Bank transfer'), o('other', 'Other')], true);
-definePicklist('receipt_status', 'Receipt status', [o('open', 'Not yet given to the member', 'gold'), o('issued', 'Given to the member', 'green'), o('voided', 'Voided', 'default', true)], true);
+definePicklist('receipt_method', 'Payment method', [o('cash', 'Cash'), o('check', 'Check'), o('money_order', 'Money order'), o('card', 'Card'), o('bank', 'Bank transfer'), o('other', 'Other')], true);
+definePicklist('receipt_status', 'Receipt status', [o('open', 'Not issued', 'gold'), o('issued', 'Issued', 'green'), o('voided', 'Voided', 'default', true)], true);
 definePicklist('receipt_for', 'Payment for', [o('copay', 'Copay'), o('balance', 'Balance owed'), o('self_pay', 'Self-pay service'), o('prepayment', 'Payment ahead of a service')], true);
 definePicklist('statement_status', 'Statement status', [o('ready', 'Ready to send', 'gold'), o('sent', 'Sent', 'green'), o('cancelled', 'Cancelled', 'default', true)], true);
-definePicklist('pay_status', 'Payment status', [o('pending', 'Waiting for the member', 'gold'), o('succeeded', 'Paid', 'green'), o('failed', 'Failed', 'red'), o('expired', 'Link expired', 'default', true), o('refunded', 'Refunded', 'default', true), o('partly_refunded', 'Partly refunded', 'orange')], true);
-definePicklist('pay_source', 'Taken', [o('check_in', 'At check-in'), o('phone', 'By phone'), o('text_link', 'Text-to-pay link'), o('portal', 'Member portal'), o('autopay', 'Automatic payment'), o('staff', 'By staff')], true);
-definePicklist('refund_status', 'Refund', [o('requested', 'Waiting for approval', 'gold'), o('done', 'Refunded', 'green'), o('rejected', 'Not approved', 'default'), o('failed', 'Processor refused', 'red')], true);
+definePicklist('pay_status', 'Payment status', [o('pending', 'Pending member', 'gold'), o('succeeded', 'Paid', 'green'), o('failed', 'Failed', 'red'), o('expired', 'Link expired', 'default', true), o('refunded', 'Refunded', 'default', true), o('partly_refunded', 'Partly refunded', 'orange')], true);
+definePicklist('pay_source', 'Source', [o('check_in', 'At check-in'), o('phone', 'By phone'), o('text_link', 'Text-to-pay link'), o('portal', 'Member portal'), o('autopay', 'Automatic payment'), o('staff', 'By staff')], true);
+definePicklist('refund_status', 'Refund status', [o('requested', 'Pending approval', 'gold'), o('done', 'Refunded', 'green'), o('rejected', 'Not approved', 'default'), o('failed', 'Processor refused', 'red')], true);
 definePicklist('till_status', 'Till status', [o('open', 'Open', 'gold'), o('closed', 'Closed', 'green', true)], true);
-definePicklist('billing_tx_status', 'Transaction status', [o('posted', 'Posted', 'green'), o('pending_approval', 'Waiting for approval', 'gold'), o('rejected', 'Not approved', 'default'), o('reversed', 'Reversed', 'default')], true);
+definePicklist('billing_tx_status', 'Transaction status', [o('posted', 'Posted', 'green'), o('pending_approval', 'Pending approval', 'gold'), o('rejected', 'Not approved', 'default'), o('reversed', 'Reversed', 'default')], true);
 definePicklist('write_off_reason', 'Write-off reason', ['Timely filing', 'Small balance', 'Denial upheld', 'Authorization not obtained', 'Not covered', 'Duplicate', 'Payer contract', 'Charity or hardship', 'Bad debt', 'Other']);
 // How a follow-up item ended. A denial or underpayment closes only as paid, partly paid, upheld with an approved write-off, or withdrawn with a reason.
-definePicklist('work_item_outcome', 'How it ended', [o('paid', 'Paid', 'green'), o('partially_paid', 'Partially paid', 'green'), o('upheld_written_off', 'Denial upheld, write-off approved', 'default'), o('withdrawn', 'Withdrawn', 'default'), o('accepted', 'Corrected and accepted by the payer', 'green'), o('answered', 'The payer answered', 'green'), o('returned', 'Money returned to the payer', 'green')], true);
+definePicklist('work_item_outcome', 'Resolution', [o('paid', 'Paid', 'green'), o('partially_paid', 'Partially paid', 'green'), o('upheld_written_off', 'Denial upheld, write-off approved', 'default'), o('withdrawn', 'Withdrawn', 'default'), o('accepted', 'Corrected and accepted by the payer', 'green'), o('answered', 'The payer answered', 'green'), o('returned', 'Money returned to the payer', 'green')], true);
 // Why the money was at risk, chosen by a person when the item closes. Separate from the category the reason code suggested when it opened.
 definePicklist('denial_close_cause', 'Root cause', [o('eligibility', 'Eligibility'), o('authorization_missing', 'Authorization missing or exhausted'), o('authorization_number', 'Authorization number wrong'), o('coding_modifier', 'Coding or modifier'), o('units', 'Units'), o('diagnosis', 'Diagnosis'), o('duplicate', 'Duplicate'), o('timely_filing', 'Timely filing'), o('provider_identifiers', 'Provider identifiers or taxonomy'), o('other_coverage', 'Other coverage'), o('documentation', 'Documentation'), o('plan_processing_error', 'Plan processing error'), o('case_rate', 'Covered by case rate'), o('other', 'Other')], true);
-definePicklist('overpayment_status', 'Overpayment status', [o('open', 'Open', 'blue'), o('confirmed', 'Amount confirmed', 'gold'), o('notice_sent', 'Notice sent to payer', 'cyan'), o('repaid', 'Returned', 'green', true), o('recouped', 'Taken back by payer', 'green', true), o('closed', 'Closed, nothing owed', 'default', true)], true);
+definePicklist('overpayment_status', 'Overpayment status', [o('open', 'Open', 'blue'), o('confirmed', 'Amount confirmed', 'gold'), o('notice_sent', 'Notice sent to payer', 'cyan'), o('repaid', 'Returned', 'green', true), o('recouped', 'Recouped', 'green', true), o('closed', 'Closed, nothing owed', 'default', true)], true);
 definePicklist('overpayment_cause', 'Overpayment cause', ['Paid twice', 'Paid above contract rate', 'Service corrected or voided', 'Paid by another payer or grant', 'Payer reversal', 'Other']);
 definePicklist('edi_file_kind', 'File type', [o('999', 'File acknowledgment (999)'), o('277ca', 'Claim acknowledgment (277CA)'), o('835', 'Electronic remittance (835)')], true);
 definePicklist('billing_period_status', 'Period status', [o('open', 'Open', 'blue'), o('closed', 'Closed', 'green', true)], true);
@@ -51,15 +51,15 @@ const engineOwned = (what: string, editable: string[] = []) => (_ctx: unknown, n
 
 defineObject({
   key: 'billing_provider', label: 'Billing provider', plural: 'Billing providers', group: 'billing', icon: 'idcard', hidden: true,
-  description: 'The legal entity on claims: name, NPI, tax ID and taxonomy exactly as enrolled with each payer.',
+  description: 'Legal entity that bills payers',
   nameField: 'legal_name',
   fields: [
-    text('legal_name', 'Legal name', { required: true }), text('display_name', 'Name shown on claims'), text('npi', 'Billing NPI', { format: 'npi', required: true }),
+    text('legal_name', 'Legal name', { required: true }), text('display_name', 'Display name'), text('npi', 'Billing NPI', { format: 'npi', required: true }),
     text('tax_id', 'Tax ID (EIN)', { format: 'ein', sensitive: true }), text('taxonomy', 'Taxonomy code', { maxLength: 10 }), text('medi_cal_provider_id', 'Medi-Cal provider number'), text('ptan', 'Medicare PTAN'),
     ...address(), phone('phone', 'Phone'), ...address('pay_to'), text('contact_name', 'Billing contact'), text('submitter_id', 'Submitter ID (ISA06)'),
-    date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), bool('is_default', 'Use by default'),
-    text('evidence_reference', 'Where these details come from', { readOnly: true, help: 'The document and page named when this billing provider was added. Later changes keep their own source on the change request.' }),
-    text('change_source', 'Source for this change', { help: "Required when you add a billing provider and when you change a field that decides what is billed or paid. Name the document and page: the enrollment letter, the payer's companion guide or the contract amendment. It goes with the change request for a second person to check and is not kept on this record." }),
+    date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), bool('is_default', 'Default'),
+    text('evidence_reference', 'Evidence reference', { readOnly: true }),
+    text('change_source', 'Change source', { help: 'Required for new billing providers and changes to billing fields. Name the document and page.' }),
   ],
   sections: [
     { key: 'main', label: 'Billing provider', columns: 2, fields: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'submitter_id', 'contact_name', 'phone', 'is_default', 'effective_from', 'effective_to', 'evidence_reference', 'change_source'] },
@@ -72,22 +72,22 @@ defineObject({
 
 defineObject({
   key: 'payer_contract', label: 'Payer contract', plural: 'Payer contracts', group: 'billing', icon: 'file-protect', numberPrefix: 'CON',
-  description: 'The agreement with a payer for a program: dates, how minutes become units, filing limits and the rates below it.',
+  description: 'Payer agreement for a program',
   nameField: 'name',
   fields: [
     text('name', 'Contract name', { required: true, searchable: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'), ref('billing_provider_id', 'Billing provider', 'billing_provider'),
     text('contract_reference', 'Contract number'), date('effective_from', 'Effective from', { required: true }), date('effective_to', 'Effective to'), pick('status', 'Status', 'active_status', { default: 'active' }),
-    pick('unit_rule', 'How minutes become units', 'unit_rule', { help: 'CenCal’s public guide counts any part of 15 minutes as one unit; the state table counts one unit per encounter. Use what the signed contract says.' }),
-    num('timely_filing_days', 'Timely filing limit (days)'), num('correction_days', 'Days to send a corrected claim'), num('dispute_days', 'Days to dispute'), num('expected_payment_days', 'Days payment usually takes'),
-    num('correction_months', 'Months to send a corrected claim', { min: 1, max: 36, help: 'Counted from the remittance date. Use this when the contract counts in months.' }),
-    num('dispute_months', 'Months to dispute', { min: 1, max: 36, help: 'Counted from the remittance date. Use this when the contract counts in months; months are never turned into days.' }), num('appeal_days', 'Days to appeal', { min: 1, max: 730, help: 'Counted from the date of the payer’s decision.' }),
-    num('dispute_ack_business_days', 'Business days for the payer to acknowledge a dispute or an appeal', { min: 1, max: 120 }), num('dispute_decision_business_days', 'Business days for the payer to decide a dispute or an appeal', { min: 1, max: 365 }),
+    pick('unit_rule', 'Unit rule', 'unit_rule'),
+    num('timely_filing_days', 'Timely filing limit (days)'), num('correction_days', 'Corrected claim limit (days)'), num('dispute_days', 'Dispute limit (days)'), num('expected_payment_days', 'Expected payment (days)'),
+    num('correction_months', 'Corrected claim limit (months)', { min: 1, max: 36 }),
+    num('dispute_months', 'Dispute limit (months)', { min: 1, max: 36 }), num('appeal_days', 'Appeal limit (days)', { min: 1, max: 730 }),
+    num('dispute_ack_business_days', 'Acknowledgment time (business days)', { min: 1, max: 120 }), num('dispute_decision_business_days', 'Decision time (business days)', { min: 1, max: 365 }),
     bool('auth_required', 'Authorization required'), text('default_diagnosis', 'Default diagnosis code', { format: 'icd10' }), pick('claim_form', 'Claim form', 'claim_form', { default: '837p' }),
-    pick('filing_rule', 'How the filing deadline is counted', 'filing_rule'), num('filing_months', 'Months to file', { min: 1, max: 36, help: 'For example 6: claims are due by the end of the sixth month after the month of service.' }),
-    json('reduction_tiers', 'Late filing reductions', { help: 'Each step: through which month (or day) after service, and the percent the payer takes off. After the last step the claim is denied.' }),
-    pick('claim_grouping', 'How charges are grouped into claims', 'claim_grouping', { default: 'member_month' }), num('max_lines_per_claim', 'Most lines on one claim', { min: 1, max: 50 }),
-    bool('auth_exempt_outreach', 'Outreach can be billed without an authorization'), text('claim_filing_indicator', 'Claim filing indicator', { maxLength: 2, help: 'The 2-character insurance type sent on electronic claims, for example MC for Medicaid. Leave empty to use the payer type.' }),
-    user('billing_owner_id', 'Billing owner', { help: 'Gets the alerts about authorizations, deadlines and connection failures for this payer and program.' }), user('billing_backup_id', 'Billing backup'), bool('terms_confirmed', 'Terms confirmed against the signed contract', { help: 'Until this is ticked, rates and rules are treated as unconfirmed and claims show a warning.' }), text('confirmation_reference', 'Where it was confirmed'),
+    pick('filing_rule', 'Filing rule', 'filing_rule'), num('filing_months', 'Filing limit (months)', { min: 1, max: 36 }),
+    json('reduction_tiers', 'Late filing reductions'),
+    pick('claim_grouping', 'Claim grouping', 'claim_grouping', { default: 'member_month' }), num('max_lines_per_claim', 'Maximum lines per claim', { min: 1, max: 50 }),
+    bool('auth_exempt_outreach', 'Outreach exempt from authorization'), text('claim_filing_indicator', 'Claim filing indicator', { maxLength: 2 }),
+    user('billing_owner_id', 'Billing owner'), user('billing_backup_id', 'Billing backup'), bool('terms_confirmed', 'Terms confirmed'), text('confirmation_reference', 'Where it was confirmed'),
     area('notes', 'Notes'),
   ],
   sections: [
@@ -109,13 +109,13 @@ defineObject({
 
 defineObject({
   key: 'rate', label: 'Rate', plural: 'Rates', group: 'billing', icon: 'dollar', hidden: true,
-  description: 'What a payer pays for a procedure code and modifier combination under a contract, for a date range.',
+  description: 'Contracted payment rate',
   nameTemplate: '{service_code} {modifier_1} {modifier_2}',
   fields: [
     ref('contract_id', 'Contract', 'payer_contract', { required: true }), text('service_code', 'Procedure code', { format: 'hcpcs', required: true, searchable: true }),
     text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }), text('modifier_3', 'Modifier 3', { maxLength: 2 }), text('modifier_4', 'Modifier 4', { maxLength: 2 }),
     text('description', 'Service'), pick('staff_classification', 'Staff classification', 'staff_classification'), pick('payment_basis', 'Payment basis', 'payment_basis', { default: 'per_unit', required: true }),
-    money('amount', 'Rate', { required: true, min: 0 }), money('charge_amount', 'Billed charge', { min: 0, help: 'What goes on the claim. Leave empty to bill the rate.' }), num('max_units_per_day', 'Most units per day'), num('max_units_per_month', 'Most units per month'),
+    money('amount', 'Rate', { required: true, min: 0 }), money('charge_amount', 'Charge amount', { min: 0 }), num('max_units_per_day', 'Maximum units per day'), num('max_units_per_month', 'Maximum units per month'),
     date('effective_from', 'Effective from', { required: true }), date('effective_to', 'Effective to'), bool('telehealth', 'Telehealth (GQ)'), bool('outreach', 'Outreach attempt (U8)'), text('contract_clause', 'Contract clause'),
   ],
   sections: [{ key: 'main', label: 'Rate', columns: 3, fields: ['contract_id', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'telehealth', 'outreach', 'contract_clause'] }],
@@ -125,26 +125,26 @@ defineObject({
 
 defineObject({
   key: 'service_line', label: 'Charge', plural: 'Charges', group: 'billing', icon: 'profile', numberPrefix: 'CHG', phi: true, stageField: 'status', dateField: 'service_date', route: '/billing/charges',
-  description: 'One billable service. Created from a signed note, checked against coverage, authorization and the contract, then placed on a claim.',
+  description: 'Billable service',
   nameTemplate: '{number} {service_code}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('note_id', 'Note', 'note'), ref('outreach_attempt_id', 'Outreach attempt', 'outreach_attempt'), ref('charge_batch_id', 'Charge batch', 'charge_batch', { readOnly: true }), ref('payer_id', 'Payer', 'payer'), ref('coverage_id', 'Coverage', 'coverage'),
     ref('contract_id', 'Contract', 'payer_contract'), ref('rate_id', 'Rate', 'rate'), ref('authorization_id', 'Authorization', 'authorization'), ref('program_id', 'Program', 'program'),
-    date('service_date', 'Date of service', { required: true }), num('minutes', 'Minutes'), text('service_code', 'Procedure code', { format: 'hcpcs', help: 'Empty only while billing waits for what is needed to choose the code (for example the staff type).' }),
+    date('service_date', 'Date of service', { required: true }), num('minutes', 'Minutes'), text('service_code', 'Procedure code', { format: 'hcpcs' }),
     text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }), text('modifier_3', 'Modifier 3', { maxLength: 2 }), text('modifier_4', 'Modifier 4', { maxLength: 2 }),
     num('units', 'Units', { required: true, min: 0 }), text('unit_rule_used', 'Unit rule used', { readOnly: true }), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('diagnosis_1', 'Diagnosis 1', { format: 'icd10' }), text('diagnosis_2', 'Diagnosis 2', { format: 'icd10' }), text('diagnosis_3', 'Diagnosis 3', { format: 'icd10' }), text('diagnosis_4', 'Diagnosis 4', { format: 'icd10' }),
     user('rendering_user_id', 'Rendering staff'), pick('staff_classification', 'Staff classification', 'staff_classification'), text('rendering_npi', 'Rendering NPI', { format: 'npi' }),
     user('supervising_user_id', 'Supervising provider'), text('monthly_key', 'Monthly service', { readOnly: true, maxLength: 40 }),
-    bool('self_pay', 'Billed to the member, no claim', { readOnly: true }), pick('financial_class', 'Financial class', 'financial_class', { readOnly: true }), money('copay_due', 'Copay', { readOnly: true }),
-    money('charge', 'Charge'), pick('charge_source', 'Charge from', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
+    bool('self_pay', 'Self-pay', { readOnly: true }), pick('financial_class', 'Financial class', 'financial_class', { readOnly: true }), money('copay_due', 'Copay', { readOnly: true }),
+    money('charge', 'Charge'), pick('charge_source', 'Charge source', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
-    json('check_results', 'Checks', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }), date('filing_deadline', 'File by', { readOnly: true }),
-    pick('check_status', 'Check result', 'check_verdict', { readOnly: true }), tags('hold_reasons', 'All hold reasons', { readOnly: true }), json('overrides', 'Checks accepted by a person', { readOnly: true }),
-    bool('is_outreach', 'Outreach attempt'), bool('telehealth', 'By phone or telehealth'), text('contact_method', 'Contact method'), time('start_time', 'Start'), time('end_time', 'End'),
-    bool('encounter_only', 'Reported only (paid under a case rate)'), bool('auth_counted', 'Counted against the authorization', { readOnly: true }),
-    money('allowed', 'Allowed', { readOnly: true }), money('patient_responsibility', 'Member owes', { readOnly: true, default: 0 }), money('written_off', 'Written off', { readOnly: true, default: 0 }),
-    text('result', 'Payer result', { readOnly: true }), text('non_billable_reason', 'Why it is not billable'), datetime('voided_at', 'Voided', { readOnly: true }), text('void_reason', 'Why it was voided', { readOnly: true }),
+    json('check_results', 'Checks', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }), date('filing_deadline', 'Filing deadline', { readOnly: true }),
+    pick('check_status', 'Check result', 'check_verdict', { readOnly: true }), tags('hold_reasons', 'All hold reasons', { readOnly: true }), json('overrides', 'Check overrides', { readOnly: true }),
+    bool('is_outreach', 'Outreach attempt'), bool('telehealth', 'Telehealth'), text('contact_method', 'Contact method'), time('start_time', 'Start time'), time('end_time', 'End time'),
+    bool('encounter_only', 'Encounter only'), bool('auth_counted', 'Counts against authorization', { readOnly: true }),
+    money('allowed', 'Allowed', { readOnly: true }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('written_off', 'Written off', { readOnly: true, default: 0 }),
+    text('result', 'Payer result', { readOnly: true }), text('non_billable_reason', 'Non-billable reason'), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Charge', columns: 3, fields: ['number', 'member_id', 'episode_id', 'note_id', 'outreach_attempt_id', 'program_id', 'status', 'hold_reason', 'hold_detail', 'service_date', 'minutes', 'place_of_service'] },
@@ -171,23 +171,23 @@ defineObject({
 
 defineObject({
   key: 'claim', label: 'Claim', plural: 'Claims', group: 'billing', icon: 'file-done', numberPrefix: 'CLM', phi: true, stageField: 'status', dateField: 'submitted_at', route: '/billing/claims',
-  description: 'A bill to a payer. Each sent version is kept exactly as it left.',
+  description: 'Payer bill',
   nameField: 'number',
   fields: [
-    date('crossover_forwarded_on', 'Crossover date', { readOnly: true }), text('crossover_note', 'Crossover', { readOnly: true, maxLength: 300 }),
+    date('crossover_forwarded_on', 'Crossover date', { readOnly: true }), text('crossover_note', 'Crossover note', { readOnly: true, maxLength: 300 }),
     ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'), ref('billing_provider_id', 'Billing provider', 'billing_provider'), ref('contract_id', 'Contract', 'payer_contract'),
-    pick('form', 'Claim form', 'claim_form', { default: '837p' }), pick('frequency', 'Claim type', 'claim_frequency', { default: '1' }), ref('original_claim_id', 'Replaces claim', 'claim'), text('payer_claim_number', 'Payer’s claim number', { searchable: true }), pick('send_by', 'Send this claim by', 'claim_route', { help: 'Leave empty to use the payer’s usual route. Set it when this one claim goes another way, for example a corrected claim on paper.' }),
+    pick('form', 'Claim form', 'claim_form', { default: '837p' }), pick('frequency', 'Claim type', 'claim_frequency', { default: '1' }), ref('original_claim_id', 'Original claim', 'claim'), text('payer_claim_number', 'Payer claim number', { searchable: true }), pick('send_by', 'Submission method', 'claim_route'),
     pick('status', 'Status', 'claim_status', { default: 'draft', required: true }), date('service_from', 'Service from'), date('service_to', 'Service to'),
     text('diagnosis_codes', 'Diagnoses'), text('authorization_number', 'Authorization number'), pick('place_of_service', 'Place of service', 'place_of_service'),
-    money('total_charge', 'Total charge', { readOnly: true, default: 0 }), money('total_expected', 'Expected', { readOnly: true, default: 0 }), money('total_paid', 'Paid', { readOnly: true, default: 0 }), money('total_adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('patient_responsibility', 'Member owes', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true, default: 0 }),
-    num('line_count', 'Lines', { readOnly: true, default: 0 }), json('scrub_results', 'Checks before sending', { readOnly: true }), bool('scrub_passed', 'Passed checks', { readOnly: true }),
-    user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approved', { readOnly: true }), datetime('submitted_at', 'Sent', { readOnly: true }), user('submitted_by', 'Sent by', { readOnly: true }),
-    date('filing_deadline', 'File by', { readOnly: true }), datetime('adjudicated_at', 'Processed by payer', { readOnly: true }), date('paid_on', 'Paid on', { readOnly: true }), text('batch_id', 'Batch', { readOnly: true }),
+    money('total_charge', 'Total charge', { readOnly: true, default: 0 }), money('total_expected', 'Expected', { readOnly: true, default: 0 }), money('total_paid', 'Paid', { readOnly: true, default: 0 }), money('total_adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true, default: 0 }),
+    num('line_count', 'Lines', { readOnly: true, default: 0 }), json('scrub_results', 'Scrub results', { readOnly: true }), bool('scrub_passed', 'Scrub passed', { readOnly: true }),
+    user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), datetime('submitted_at', 'Date submitted', { readOnly: true }), user('submitted_by', 'Submitted by', { readOnly: true }),
+    date('filing_deadline', 'Filing deadline', { readOnly: true }), datetime('adjudicated_at', 'Adjudication date', { readOnly: true }), date('paid_on', 'Payment date', { readOnly: true }), text('batch_id', 'Batch', { readOnly: true }),
     area('notes', 'Notes'),
-    user('prepared_by', 'Prepared by', { readOnly: true }), num('payer_rank', 'Order billed', { default: 1, readOnly: true, help: '1 is the primary payer, 2 the secondary.' }), ref('primary_claim_id', 'Claim to the earlier payer', 'claim', { readOnly: true }),
-    json('prior_payments', 'What the earlier payer decided', { readOnly: true }), json('snapshot', 'Claim as approved', { readOnly: true }), json('warnings_acknowledged', 'Warnings accepted at approval', { readOnly: true }),
-    text('claim_period', 'Service month', { readOnly: true }), multi('tags', 'Tags', 'claim_tag'), bool('worked', 'Worked', { help: 'Marked when someone has worked the claim; filters on every claim list.' }), datetime('worked_at', 'Worked on', { readOnly: true }), user('worked_by', 'Worked by', { readOnly: true }), text('last_status', 'Last status from the payer', { readOnly: true }), datetime('last_status_at', 'Status last checked', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2, help: 'The standard code that explains a late claim, when the payer accepts one.' }),
-    money('written_off', 'Written off', { readOnly: true, default: 0 }), datetime('voided_at', 'Voided', { readOnly: true }), text('void_reason', 'Why it was voided', { readOnly: true }),
+    user('prepared_by', 'Prepared by', { readOnly: true }), num('payer_rank', 'Payer order', { default: 1, readOnly: true }), ref('primary_claim_id', 'Primary claim', 'claim', { readOnly: true }),
+    json('prior_payments', 'Prior payer payments', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), json('warnings_acknowledged', 'Acknowledged warnings', { readOnly: true }),
+    text('claim_period', 'Claim period', { readOnly: true }), multi('tags', 'Tags', 'claim_tag'), bool('worked', 'Worked'), datetime('worked_at', 'Date worked', { readOnly: true }), user('worked_by', 'Worked by', { readOnly: true }), text('last_status', 'Last payer status', { readOnly: true }), datetime('last_status_at', 'Last status check', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2 }),
+    money('written_off', 'Written off', { readOnly: true, default: 0 }), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Claim', columns: 3, fields: ['number', 'status', 'member_id', 'payer_id', 'coverage_id', 'billing_provider_id', 'contract_id', 'form', 'frequency', 'original_claim_id', 'payer_claim_number'] },
@@ -209,15 +209,15 @@ defineObject({
 
 defineObject({
   key: 'claim_submission', label: 'Submission', plural: 'Submissions', group: 'billing', icon: 'send', numberPrefix: 'SUB', hidden: true, phi: true,
-  description: 'Each time a claim left the agency: the exact file, how it went and what the payer acknowledged.',
+  description: 'Claim submission record',
   nameField: 'number',
   fields: [
     text('x12_version', 'X12 version used', { maxLength: 20, readOnly: true }),
-    ref('claim_id', 'Claim', 'claim', { required: true }), ref('payer_id', 'Payer', 'payer'), pick('route', 'Sent by', 'claim_route'), pick('status', 'Status', 'submission_status', { default: 'drafted' }),
-    text('batch_id', 'Batch'), text('interchange_control', 'Interchange control number'), text('group_control', 'Group control number'), text('file_name', 'File name'), text('file_sha256', 'File fingerprint'),
-    area('file_content', 'File sent', { readOnly: true, maxLength: 5000000 }), datetime('sent_at', 'Sent'), user('sent_by', 'Sent by'),
-    datetime('ack_999_at', '999 received'), text('ack_999_result', '999 result'), datetime('clearinghouse_ack_at', 'Clearinghouse 277CA received'), text('clearinghouse_ack_result', 'Clearinghouse result'), datetime('ack_277_at', '277CA received'), text('ack_277_result', '277CA result'), area('errors', 'Payer errors'), text('portal_confirmation', 'Portal confirmation number'),
-    text('set_control', 'Transaction control number'), pick('transport', 'How it travelled', 'billing_transport'), text('idempotency_key', 'Send-once key', { readOnly: true }), ref('batch_record_id', 'Batch record', 'billing_batch', { readOnly: true }), json('transport_response', 'Answer from the connection', { readOnly: true }),
+    ref('claim_id', 'Claim', 'claim', { required: true }), ref('payer_id', 'Payer', 'payer'), pick('route', 'Submission method', 'claim_route'), pick('status', 'Status', 'submission_status', { default: 'drafted' }),
+    text('batch_id', 'Batch'), text('interchange_control', 'Interchange control number'), text('group_control', 'Group control number'), text('file_name', 'File name'), text('file_sha256', 'File hash'),
+    area('file_content', 'File content', { readOnly: true, maxLength: 5000000 }), datetime('sent_at', 'Date sent'), user('sent_by', 'Sent by'),
+    datetime('ack_999_at', '999 received date'), text('ack_999_result', '999 result'), datetime('clearinghouse_ack_at', 'Clearinghouse 277CA received date'), text('clearinghouse_ack_result', 'Clearinghouse result'), datetime('ack_277_at', '277CA received date'), text('ack_277_result', '277CA result'), area('errors', 'Payer errors'), text('portal_confirmation', 'Portal confirmation number'),
+    text('set_control', 'Transaction control number'), pick('transport', 'Submission method', 'billing_transport'), text('idempotency_key', 'Idempotency key', { readOnly: true }), ref('batch_record_id', 'Batch record', 'billing_batch', { readOnly: true }), json('transport_response', 'Transport response', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Submission', columns: 3, fields: ['number', 'claim_id', 'payer_id', 'route', 'status', 'batch_id', 'interchange_control', 'group_control', 'file_name', 'file_sha256', 'sent_at', 'sent_by', 'ack_999_at', 'ack_999_result', 'clearinghouse_ack_at', 'clearinghouse_ack_result', 'ack_277_at', 'ack_277_result', 'portal_confirmation', 'set_control', 'transport', 'batch_record_id', 'errors', 'file_content'] }],
   listColumns: ['number', 'claim_id', 'route', 'status', 'sent_at', 'sent_by', 'ack_999_result', 'ack_277_result'],
@@ -226,16 +226,16 @@ defineObject({
 
 defineObject({
   key: 'remittance', label: 'Remittance', plural: 'Remittances', group: 'billing', icon: 'transaction', numberPrefix: 'RA', stageField: 'status', dateField: 'payment_date', route: '/billing/remittances',
-  description: 'A payment advice from a payer (an 835 file or a paper explanation of payment) and the deposit it belongs to.',
+  description: 'Payer payment advice',
   nameTemplate: '{number} {payment_reference}',
   fields: [
     ref('payer_id', 'Payer', 'payer', { required: true }), pick('source', 'Source', 'remit_source', { default: 'manual' }), pick('status', 'Status', 'remit_status', { default: 'new' }),
-    date('payment_date', 'Payment date', { required: true }), text('payment_reference', 'Check or EFT number', { searchable: true }), pick('payment_method', 'Method', 'payment_method'),
-    money('total_paid', 'Total paid', { required: true }), money('posted', 'Posted', { readOnly: true, default: 0 }), money('unposted', 'Not yet posted', { readOnly: true }),
+    date('payment_date', 'Payment date', { required: true }), text('payment_reference', 'Check or EFT number', { searchable: true }), pick('payment_method', 'Payment method', 'payment_method'),
+    money('total_paid', 'Total paid', { required: true }), money('posted', 'Posted', { readOnly: true, default: 0 }), money('unposted', 'Unposted', { readOnly: true }),
     date('deposit_date', 'Deposit date'), money('deposit_amount', 'Deposit amount'), text('deposit_reference', 'Bank reference'),
-    area('raw_835', '835 file', { readOnly: true, maxLength: 5000000 }), text('file_sha256', 'File fingerprint', { readOnly: true }), area('notes', 'Notes'),
-    money('claims_paid', 'Paid on claims', { readOnly: true }), money('provider_adjustment_total', 'Provider-level adjustments', { readOnly: true }), money('interest', 'Interest', { readOnly: true }), json('provider_adjustments', 'Provider-level adjustment detail', { readOnly: true }),
-    bool('balanced', 'File adds up', { readOnly: true }), json('issues', 'Problems found in the file', { readOnly: true }), text('payer_name_on_file', 'Payer name on the file', { readOnly: true }), text('payee_npi', 'Paid to (NPI)', { readOnly: true }),
+    area('raw_835', '835 file', { readOnly: true, maxLength: 5000000 }), text('file_sha256', 'File hash', { readOnly: true }), area('notes', 'Notes'),
+    money('claims_paid', 'Claims paid', { readOnly: true }), money('provider_adjustment_total', 'Provider-level adjustments', { readOnly: true }), money('interest', 'Interest', { readOnly: true }), json('provider_adjustments', 'Provider-level adjustment detail', { readOnly: true }),
+    bool('balanced', 'Balanced', { readOnly: true }), json('issues', 'File issues', { readOnly: true }), text('payer_name_on_file', 'Payer name on file', { readOnly: true }), text('payee_npi', 'Payee NPI', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Remittance', columns: 3, fields: ['number', 'payer_id', 'source', 'status', 'payment_date', 'payment_reference', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'interest', 'posted', 'unposted', 'balanced', 'payer_name_on_file', 'payee_npi'] },
@@ -249,15 +249,15 @@ defineObject({
 
 defineObject({
   key: 'remittance_line', label: 'Remittance line', plural: 'Remittance lines', group: 'billing', icon: 'bars', hidden: true, phi: true,
-  description: 'What the payer decided for one claim line: paid, adjusted and why.',
+  description: 'Payer decision for one claim line',
   nameTemplate: '{service_code} {paid}',
   fields: [
     ref('remittance_id', 'Remittance', 'remittance', { required: true }), ref('claim_id', 'Claim', 'claim'), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'),
-    text('payer_claim_number', 'Payer’s claim number'), text('claim_status_code', 'Claim status code'), date('service_date', 'Date of service'), text('service_code', 'Procedure code'), text('modifiers', 'Modifiers'),
-    num('units_paid', 'Units paid'), money('billed', 'Billed'), money('allowed', 'Allowed'), money('paid', 'Paid'), money('patient_responsibility', 'Member owes'),
+    text('payer_claim_number', 'Payer claim number'), text('claim_status_code', 'Claim status code'), date('service_date', 'Date of service'), text('service_code', 'Procedure code'), text('modifiers', 'Modifiers'),
+    num('units_paid', 'Units paid'), money('billed', 'Billed'), money('allowed', 'Allowed'), money('paid', 'Paid'), money('patient_responsibility', 'Member responsibility'),
     json('adjustments', 'Adjustments'), text('adjustment_summary', 'Adjustment reasons'), text('remark_codes', 'Remark codes'), bool('posted', 'Posted', { default: false }), bool('is_denial', 'Denied'),
-    text('result', 'Result'), money('expected', 'Expected'), money('interest', 'Interest'), text('line_control', 'Line number sent'), text('claim_number_on_file', 'Claim number on the file'), text('patient_name', 'Member name on the file'),
-    bool('is_reversal', 'Reversal of an earlier payment'), bool('reversed', 'Posting reversed', { default: false }), text('match_note', 'Matching note'), datetime('posted_at', 'Posted at', { readOnly: true }), user('posted_by', 'Posted by', { readOnly: true }),
+    text('result', 'Result'), money('expected', 'Expected'), money('interest', 'Interest'), text('line_control', 'Line control number'), text('claim_number_on_file', 'Claim number on file'), text('patient_name', 'Member name on file'),
+    bool('is_reversal', 'Reversal'), bool('reversed', 'Reversed', { default: false }), text('match_note', 'Match note'), datetime('posted_at', 'Posted at', { readOnly: true }), user('posted_by', 'Posted by', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Line', columns: 3, fields: ['remittance_id', 'claim_id', 'service_line_id', 'member_id', 'payer_claim_number', 'claim_status_code', 'service_date', 'service_code', 'modifiers', 'units_paid', 'billed', 'allowed', 'paid', 'patient_responsibility', 'adjustment_summary', 'remark_codes', 'posted', 'is_denial', 'result', 'expected', 'interest', 'line_control', 'claim_number_on_file', 'patient_name', 'is_reversal', 'reversed', 'match_note', 'posted_at', 'posted_by'] }],
   listColumns: ['claim_id', 'member_id', 'service_date', 'service_code', 'billed', 'allowed', 'paid', 'adjustment_summary', 'posted', 'is_denial'],
@@ -266,20 +266,20 @@ defineObject({
 
 defineObject({
   key: 'work_item', label: 'Follow-up item', plural: 'Denials and follow-up', group: 'billing', icon: 'exception', numberPrefix: 'WI', stageField: 'status', dateField: 'deadline', route: '/billing/follow-up',
-  description: 'Rejections, denials, underpayments and appeals, each with a deadline, an owner and what was done.',
+  description: 'Rejections, denials, underpayments and appeals',
   nameTemplate: '{number} {type}',
   fields: [
     pick('type', 'Type', 'work_item_type', { required: true }), pick('status', 'Status', 'work_item_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
     ref('claim_id', 'Claim', 'claim', { required: true }), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), ref('remittance_line_id', 'Remittance line', 'remittance_line'),
-    text('payer_reason_codes', 'Payer reason codes'), text('payer_reason_text', 'Payer’s reason'), pick('root_cause', 'Root cause', 'denial_root_cause'), money('amount', 'Amount at stake'),
-    date('received_on', 'Received on'), date('deadline', 'Act by'), user('assignee_id', 'Assigned to'), area('action_taken', 'What was done'), date('follow_up_on', 'Check again on'),
-    area('suggestion', 'Suggested next step', { readOnly: true }), ref('submission_id', 'Submission', 'claim_submission'), text('appeal_reference', 'Appeal or dispute reference'), money('recovered', 'Recovered'), text('outcome', 'Outcome'), datetime('resolved_at', 'Resolved', { readOnly: true }),
-    pick('outcome_code', 'How it ended', 'work_item_outcome', { readOnly: true }), pick('close_cause', 'Root cause at close', 'denial_close_cause', { readOnly: true }), money('overturned', 'Overturned on appeal or dispute', { readOnly: true, default: 0 }),
-    text('deadline_basis', 'What the date is for', { readOnly: true }), num('deadline_alert_stage', 'Deadline alerts sent', { readOnly: true, default: 0 }),
+    text('payer_reason_codes', 'Payer reason codes'), text('payer_reason_text', 'Payer reason'), pick('root_cause', 'Root cause', 'denial_root_cause'), money('amount', 'Amount'),
+    date('received_on', 'Date received'), date('deadline', 'Due date'), user('assignee_id', 'Assigned to'), area('action_taken', 'Action taken'), date('follow_up_on', 'Follow-up date'),
+    area('suggestion', 'Suggested action', { readOnly: true }), ref('submission_id', 'Submission', 'claim_submission'), text('appeal_reference', 'Appeal reference'), money('recovered', 'Recovered'), text('outcome', 'Outcome'), datetime('resolved_at', 'Resolved date', { readOnly: true }),
+    pick('outcome_code', 'Resolution', 'work_item_outcome', { readOnly: true }), pick('close_cause', 'Final root cause', 'denial_close_cause', { readOnly: true }), money('overturned', 'Overturned', { readOnly: true, default: 0 }),
+    text('deadline_basis', 'Deadline type', { readOnly: true }), num('deadline_alert_stage', 'Deadline alert stage', { readOnly: true, default: 0 }),
   ],
   sections: [
     { key: 'main', label: 'Follow-up', columns: 3, fields: ['number', 'type', 'status', 'priority', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'amount', 'assignee_id'] },
-    { key: 'reason', label: 'Why', columns: 2, fields: ['payer_reason_codes', 'payer_reason_text', 'root_cause', 'suggestion', 'received_on', 'deadline', 'submission_id'] },
+    { key: 'reason', label: 'Reason', columns: 2, fields: ['payer_reason_codes', 'payer_reason_text', 'root_cause', 'suggestion', 'received_on', 'deadline', 'submission_id'] },
     { key: 'work', label: 'Work', columns: 2, fields: ['action_taken', 'follow_up_on', 'appeal_reference', 'overturned', 'recovered', 'outcome_code', 'close_cause', 'outcome', 'resolved_at'] },
   ],
   listColumns: ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'deadline', 'assignee_id'],
@@ -296,11 +296,11 @@ defineObject({
 
 defineObject({
   key: 'denial_playbook', label: 'Denial playbook entry', plural: 'Denial playbook', group: 'billing', icon: 'read', hidden: true,
-  description: 'The agency’s own advice for a payer’s reason code: the category it belongs to and what to do next. It is shown on follow-up items and never changes a claim.',
+  description: 'Denial reason guidance',
   nameTemplate: '{reason_code}',
   fields: [
-    text('reason_code', 'Reason code', { required: true, maxLength: 5, searchable: true, help: 'The code as the payer prints it, without the group letters. For example 197.' }), ref('payer_id', 'Payer', 'payer', { help: 'Leave empty for advice that applies to every payer. A payer’s own entry is used first.' }),
-    pick('category', 'Category', 'denial_root_cause'), area('action', 'What to do next', { required: true }), bool('active', 'In use', { default: true }), text('source', 'Where this advice comes from', { help: 'For example the payer’s provider manual and page, or the date of a call with the payer.' }),
+    text('reason_code', 'Reason code', { required: true, maxLength: 5, searchable: true }), ref('payer_id', 'Payer', 'payer'),
+    pick('category', 'Category', 'denial_root_cause'), area('action', 'Recommended action', { required: true }), bool('active', 'Active', { default: true }), text('source', 'Source'),
   ],
   sections: [{ key: 'main', label: 'Playbook entry', columns: 2, fields: ['reason_code', 'payer_id', 'category', 'active', 'action', 'source'] }],
   listColumns: ['reason_code', 'payer_id', 'category', 'action', 'active'],
@@ -311,16 +311,16 @@ defineObject({
 
 defineObject({
   key: 'service_code', label: 'Service code', plural: 'Service codes', group: 'billing', icon: 'barcode',
-  description: 'The procedure codes and modifiers the agency bills, starting from the DHCS table for Enhanced Care Management and Community Supports. Add your own for other programs and payers.',
+  description: 'Procedure codes and modifiers',
   nameTemplate: '{code} {modifier_1} {modifier_2}',
   fields: [
     text('code', 'Procedure code', { format: 'hcpcs', required: true, searchable: true }), text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }),
     text('name', 'Service', { required: true, searchable: true }), text('description', 'Official code description', { maxLength: 400 }), pick('program_type', 'Program type', 'program_type'),
-    text('unit_basis', 'Unit as published'), pick('unit_rule', 'How minutes become units', 'unit_rule'), pick('staff_classification', 'Staff classification', 'staff_classification'),
-    bool('telehealth', 'By phone or telehealth (GQ)'), bool('outreach', 'Outreach attempt'), bool('amount_required', 'An amount must be entered'), bool('auto_select', 'Propose automatically from the note'),
-    text('source', 'Source'), num('source_page', 'Page'), date('effective_from', 'In use from'), date('effective_to', 'In use until'), pick('status', 'Status', 'active_status', { default: 'active' }), bool('standard', 'From the published table', { readOnly: true }),
-    ref('variation_payer_id', 'Only for this payer (a plan’s own variation)', 'payer', { help: 'Fill in only when a plan told you in writing to use a code or modifier that differs from the DHCS table. The code is then used for that plan alone.' }),
-    text('variation_confirmation', 'Where the plan’s written confirmation is kept', { maxLength: 300 }), date('variation_confirmed_on', 'Date of the plan’s confirmation'), area('notes', 'Notes'),
+    text('unit_basis', 'Published unit'), pick('unit_rule', 'Unit rule', 'unit_rule'), pick('staff_classification', 'Staff classification', 'staff_classification'),
+    bool('telehealth', 'Telehealth (GQ)'), bool('outreach', 'Outreach attempt'), bool('amount_required', 'Amount required'), bool('auto_select', 'Auto-select from note'),
+    text('source', 'Source'), num('source_page', 'Page'), date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), pick('status', 'Status', 'active_status', { default: 'active' }), bool('standard', 'Published standard', { readOnly: true }),
+    ref('variation_payer_id', 'Variation payer', 'payer'),
+    text('variation_confirmation', 'Confirmation reference', { maxLength: 300 }), date('variation_confirmed_on', 'Confirmation date'), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Service code', columns: 3, fields: ['code', 'modifier_1', 'modifier_2', 'name', 'description', 'program_type', 'unit_basis', 'unit_rule', 'staff_classification', 'telehealth', 'outreach', 'amount_required', 'auto_select', 'source', 'source_page', 'effective_from', 'effective_to', 'status', 'standard', 'notes'] },
     { key: 'variation', label: 'A plan’s own variation', columns: 3, fields: ['variation_payer_id', 'variation_confirmation', 'variation_confirmed_on'] }],
@@ -330,13 +330,13 @@ defineObject({
 
 defineObject({
   key: 'billing_batch', label: 'Claim batch', plural: 'Claim batches', group: 'billing', icon: 'container', numberPrefix: 'BAT', hidden: true, phi: true, stageField: 'status', dateField: 'sent_at',
-  description: 'A set of approved claims prepared and sent together, with the exact file and what happened to it.',
+  description: 'Claims sent together',
   nameField: 'number',
   fields: [
-    ref('payer_id', 'Payer', 'payer'), pick('route', 'Sent as', 'claim_route'), pick('transport', 'How it travels', 'billing_transport'), pick('status', 'Status', 'billing_batch_status', { default: 'prepared', required: true }),
-    num('claim_count', 'Claims', { readOnly: true }), money('total_charge', 'Total charge', { readOnly: true }), text('usage_indicator', 'Test or production', { readOnly: true }),
-    text('file_name', 'File name', { readOnly: true }), text('file_sha256', 'File fingerprint', { readOnly: true }), area('file_content', 'File', { readOnly: true, maxLength: 5000000 }), text('interchange_control', 'Interchange control number', { readOnly: true }), text('group_control', 'Group control number', { readOnly: true }),
-    text('idempotency_key', 'Send-once key', { readOnly: true }), datetime('sent_at', 'Sent', { readOnly: true }), user('sent_by', 'Sent by', { readOnly: true }), text('transport_reference', 'Reference from the connection', { readOnly: true }), json('transport_response', 'Answer from the connection', { readOnly: true }),
+    ref('payer_id', 'Payer', 'payer'), pick('route', 'Submission method', 'claim_route'), pick('transport', 'Submission method', 'billing_transport'), pick('status', 'Status', 'billing_batch_status', { default: 'prepared', required: true }),
+    num('claim_count', 'Claims', { readOnly: true }), money('total_charge', 'Total charge', { readOnly: true }), text('usage_indicator', 'Usage indicator', { readOnly: true }),
+    text('file_name', 'File name', { readOnly: true }), text('file_sha256', 'File hash', { readOnly: true }), area('file_content', 'File', { readOnly: true, maxLength: 5000000 }), text('interchange_control', 'Interchange control number', { readOnly: true }), text('group_control', 'Group control number', { readOnly: true }),
+    text('idempotency_key', 'Idempotency key', { readOnly: true }), datetime('sent_at', 'Date sent', { readOnly: true }), user('sent_by', 'Sent by', { readOnly: true }), text('transport_reference', 'Transport reference', { readOnly: true }), json('transport_response', 'Transport response', { readOnly: true }),
     text('ack_999_result', '999 result', { readOnly: true }), area('error', 'Problem'), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Batch', columns: 3, fields: ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'usage_indicator', 'file_name', 'file_sha256', 'interchange_control', 'group_control', 'sent_at', 'sent_by', 'transport_reference', 'ack_999_result', 'error', 'notes', 'file_content'] }],
@@ -347,13 +347,13 @@ defineObject({
 
 defineObject({
   key: 'billing_transaction', label: 'Ledger entry', plural: 'Ledger', group: 'billing', icon: 'account-book', numberPrefix: 'TX', hidden: true, phi: true, dateField: 'posted_on',
-  description: 'Every payment, adjustment, write-off and reversal, one entry each. Entries are never changed; a mistake is fixed with a reversing entry.',
+  description: 'Payments, adjustments, write-offs and reversals',
   nameTemplate: '{number} {type}',
   fields: [
     pick('type', 'Type', 'billing_tx_type', { required: true }), pick('status', 'Status', 'billing_tx_status', { default: 'posted', required: true }), money('amount', 'Amount', { required: true }), date('posted_on', 'Posting date', { required: true }),
     ref('claim_id', 'Claim', 'claim'), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), ref('remittance_id', 'Remittance', 'remittance'), ref('remittance_line_id', 'Remittance line', 'remittance_line'),
-    text('group_code', 'Group code', { maxLength: 2 }), text('reason_code', 'Reason code', { maxLength: 5 }), text('reason_text', 'Reason'), pick('write_off_reason', 'Write-off reason', 'write_off_reason'), text('reference', 'Check, EFT or receipt number'),
-    user('requested_by', 'Requested by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approved', { readOnly: true }), ref('reverses_id', 'Reverses entry', 'billing_transaction', { readOnly: true }), area('notes', 'Notes'),
+    text('group_code', 'Group code', { maxLength: 2 }), text('reason_code', 'Reason code', { maxLength: 5 }), text('reason_text', 'Reason'), pick('write_off_reason', 'Write-off reason', 'write_off_reason'), text('reference', 'Payment reference'),
+    user('requested_by', 'Requested by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), ref('reverses_id', 'Reverses entry', 'billing_transaction', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Ledger entry', columns: 3, fields: ['number', 'type', 'status', 'amount', 'posted_on', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'remittance_id', 'remittance_line_id', 'group_code', 'reason_code', 'reason_text', 'write_off_reason', 'reference', 'requested_by', 'approved_by', 'approved_at', 'reverses_id', 'notes'] }],
   listColumns: ['number', 'posted_on', 'type', 'status', 'amount', 'claim_id', 'member_id', 'payer_id', 'group_code', 'reason_code', 'reference'],
@@ -369,14 +369,14 @@ defineObject({
 
 defineObject({
   key: 'overpayment_case', label: 'Overpayment', plural: 'Overpayments', group: 'billing', icon: 'rollback', numberPrefix: 'OVP', phi: true, stageField: 'status', dateField: 'return_by',
-  description: 'Money a payer paid that may have to go back: when it was found, the date it must be returned by, and proof of what was done.',
+  description: 'Payer overpayments to return',
   nameTemplate: '{number}',
   fields: [
     pick('status', 'Status', 'overpayment_status', { default: 'open', required: true }), pick('cause', 'Cause', 'overpayment_cause'), money('amount', 'Amount', { required: true }),
     ref('claim_id', 'Claim', 'claim'), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), ref('remittance_id', 'Remittance', 'remittance'),
-    date('identified_on', 'Found on', { required: true, default: '$today' }), date('return_by', 'Return by', { help: 'Filled in from the agency’s return window when left empty.' }), user('assignee_id', 'Assigned to'),
-    area('reason_sent', 'Reason given to the payer'), text('return_method', 'How it was returned'), date('returned_on', 'Returned on'), text('proof', 'Proof'),
-    json('notice_checklist', 'What the notice to the payer contains'), user('notice_approved_by', 'Notice approved by', { readOnly: true }), datetime('notice_approved_at', 'Notice approved', { readOnly: true }), date('last_alert_on', 'Last alert', { readOnly: true }), money('recouped', 'Taken back by payer', { readOnly: true, default: 0 }),
+    date('identified_on', 'Date identified', { required: true, default: '$today' }), date('return_by', 'Return due date'), user('assignee_id', 'Assigned to'),
+    area('reason_sent', 'Return reason'), text('return_method', 'Return method'), date('returned_on', 'Date returned'), text('proof', 'Proof'),
+    json('notice_checklist', 'Notice checklist'), user('notice_approved_by', 'Notice approved by', { readOnly: true }), datetime('notice_approved_at', 'Notice approval date', { readOnly: true }), date('last_alert_on', 'Last alert', { readOnly: true }), money('recouped', 'Recouped', { readOnly: true, default: 0 }),
     user('approved_by', 'Approved by', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Overpayment', columns: 3, fields: ['number', 'status', 'cause', 'amount', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'remittance_id', 'identified_on', 'return_by', 'assignee_id', 'reason_sent', 'return_method', 'returned_on', 'proof', 'recouped', 'approved_by', 'notes'] }],
@@ -408,29 +408,29 @@ defineObject({
 
 defineObject({
   key: 'edi_file', label: 'Payer file', plural: 'Payer files', group: 'billing', icon: 'file-sync', numberPrefix: 'EDI', hidden: true, phi: true, dateField: 'received_at',
-  description: 'Each acknowledgment or remittance file received, kept exactly as it arrived, with what was done with it.',
+  description: 'Acknowledgment and remittance files',
   nameTemplate: '{number} {kind}',
   fields: [
-    pick('kind', 'File type', 'edi_file_kind', { required: true }), text('file_name', 'File name'), text('file_sha256', 'File fingerprint', { readOnly: true }), area('content', 'File', { readOnly: true, maxLength: 5000000 }),
-    datetime('received_at', 'Received', { readOnly: true }), user('imported_by', 'Imported by', { readOnly: true }), text('result', 'Result'), json('summary', 'What was found', { readOnly: true }), num('exception_count', 'Items needing attention', { readOnly: true }),
+    pick('kind', 'File type', 'edi_file_kind', { required: true }), text('file_name', 'File name'), text('file_sha256', 'File hash', { readOnly: true }), area('content', 'File', { readOnly: true, maxLength: 5000000 }),
+    datetime('received_at', 'Received', { readOnly: true }), user('imported_by', 'Imported by', { readOnly: true }), text('result', 'Result'), json('summary', 'Findings', { readOnly: true }), num('exception_count', 'Exceptions', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'File', columns: 3, fields: ['number', 'kind', 'file_name', 'file_sha256', 'received_at', 'imported_by', 'result', 'exception_count', 'content'] }],
   listColumns: ['number', 'kind', 'file_name', 'received_at', 'imported_by', 'result', 'exception_count'],
   hooks: { beforeSave: engineOwned('Payer files') },
 });
 
-definePicklist('claim_tag', 'Claim tags', [o('needs_review', 'Needs review', 'gold'), o('waiting_on_plan', 'Waiting on the plan', 'blue'), o('appeal_candidate', 'Appeal candidate', 'purple'), o('high_dollar', 'High dollar', 'red'), o('call_payer', 'Call the payer', 'cyan')]);
-definePicklist('billing_change_status', 'Change request status', [o('pending', 'Waiting for approval', 'gold'), o('applied', 'Approved and applied', 'green', true), o('rejected', 'Rejected', 'red', true), o('withdrawn', 'Withdrawn', 'default', true)], true);
+definePicklist('claim_tag', 'Claim tags', [o('needs_review', 'Needs review', 'gold'), o('waiting_on_plan', 'Pending plan response', 'blue'), o('appeal_candidate', 'Appeal candidate', 'purple'), o('high_dollar', 'High dollar', 'red'), o('call_payer', 'Call the payer', 'cyan')]);
+definePicklist('billing_change_status', 'Change request status', [o('pending', 'Pending approval', 'gold'), o('applied', 'Approved and applied', 'green', true), o('rejected', 'Rejected', 'red', true), o('withdrawn', 'Withdrawn', 'default', true)], true);
 defineObject({
   key: 'billing_change', label: 'Billing setup change', plural: 'Billing setup changes', group: 'billing', icon: 'audit', numberPrefix: 'BC', hidden: true, stageField: 'status', dateField: 'effective_date',
-  description: 'A change to rates, contract terms, the billing provider or a payer’s route: what changes, from when, the source document, who asked and who approved. Applied only after a second person approves.',
+  description: 'Change to rates, contract terms, billing provider or route',
   nameTemplate: '{number} {summary}',
   fields: [
     text('object_key', 'Record type', { readOnly: true }), text('record_id', 'Record', { readOnly: true }), text('action', 'Change', { readOnly: true }), text('summary', 'Summary', { readOnly: true }),
-    json('before', 'Before', { readOnly: true }), json('after', 'After', { readOnly: true }), date('effective_date', 'Takes effect for services from', { readOnly: true }),
-    ref('source_document_id', 'Source document', 'document', { readOnly: true }), text('source_reference', 'Source (document and page)', { readOnly: true }), json('impact', 'Unbilled charges affected', { readOnly: true }),
-    pick('status', 'Status', 'billing_change_status', { default: 'pending', required: true }), user('requested_by', 'Asked by', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }),
-    datetime('decided_at', 'Decided', { readOnly: true }), text('decision_note', 'Decision note', { readOnly: true }), text('applied_record_id', 'Record after the change', { readOnly: true }),
+    json('before', 'Before', { readOnly: true }), json('after', 'After', { readOnly: true }), date('effective_date', 'Effective date', { readOnly: true }),
+    ref('source_document_id', 'Source document', 'document', { readOnly: true }), text('source_reference', 'Source reference', { readOnly: true }), json('impact', 'Affected charges', { readOnly: true }),
+    pick('status', 'Status', 'billing_change_status', { default: 'pending', required: true }), user('requested_by', 'Requested by', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }),
+    datetime('decided_at', 'Decision date', { readOnly: true }), text('decision_note', 'Decision note', { readOnly: true }), text('applied_record_id', 'Applied record', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Change', columns: 3, fields: ['number', 'object_key', 'action', 'summary', 'status', 'effective_date', 'source_reference', 'source_document_id', 'requested_by', 'decided_by', 'decided_at', 'decision_note', 'before', 'after', 'impact'] }],
   listColumns: ['number', 'summary', 'status', 'effective_date', 'requested_by', 'decided_by'],
@@ -440,11 +440,11 @@ defineObject({
 
 defineObject({
   key: 'fee_schedule_item', label: 'Fee schedule charge', plural: 'Fee schedule', group: 'billing', icon: 'dollar', hidden: true, dateField: 'effective_from',
-  description: 'The agency’s own standard charge for a code and modifiers, by date of service. Billed on claims when the agency’s charge policy is its fee schedule; what a payer is expected to pay stays on the payer contract.',
+  description: 'Agency standard charges',
   nameTemplate: '{service_code} {modifier_1} {amount}',
   fields: [
     text('service_code', 'Code', { required: true, maxLength: 5 }), text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }), text('modifier_3', 'Modifier 3', { maxLength: 2 }), text('modifier_4', 'Modifier 4', { maxLength: 2 }),
-    text('description', 'Description'), money('amount', 'Standard charge', { required: true }), date('effective_from', 'From', { required: true }), date('effective_to', 'To'),
+    text('description', 'Description'), money('amount', 'Charge amount', { required: true }), date('effective_from', 'Effective from', { required: true }), date('effective_to', 'Effective to'),
   ],
   sections: [{ key: 'main', label: 'Fee schedule charge', columns: 3, fields: ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'amount', 'effective_from', 'effective_to'] }],
   listColumns: ['service_code', 'modifier_1', 'modifier_2', 'amount', 'effective_from', 'effective_to'],
@@ -452,17 +452,17 @@ defineObject({
   hooks: { beforeSave: guardSetup('fee_schedule_item', { allowCreate: false }) },
 });
 
-definePicklist('charge_source', 'Where the billed charge came from', [o('contract', 'Payer contract'), o('fee_schedule', 'Agency fee schedule'), o('fee_schedule_missing', 'Payer contract (no fee schedule row)', 'orange')], true);
+definePicklist('charge_source', 'Charge source', [o('contract', 'Payer contract'), o('fee_schedule', 'Agency fee schedule'), o('fee_schedule_missing', 'Payer contract (no fee schedule row)', 'orange')], true);
 definePicklist('charge_batch_status', 'Charge batch status', [o('open', 'Open', 'blue'), o('closed', 'Closed', 'green', true)], true);
 defineObject({
   key: 'charge_batch', label: 'Charge batch', plural: 'Charge batches', group: 'billing', icon: 'inbox', numberPrefix: 'CB', hidden: true, stageField: 'status', dateField: 'batch_date',
-  description: 'Charges one person entered by hand on one day, with the count and total they reconcile to the day’s work before closing it.',
+  description: 'Daily manual charge entry',
   nameTemplate: '{number} {batch_date}',
   fields: [
-    user('user_id', 'Entered by', { readOnly: true }), date('batch_date', 'Day', { readOnly: true }), pick('status', 'Status', 'charge_batch_status', { default: 'open', required: true }),
+    user('user_id', 'Entered by', { readOnly: true }), date('batch_date', 'Batch date', { readOnly: true }), pick('status', 'Status', 'charge_batch_status', { default: 'open', required: true }),
     num('charge_count', 'Charges', { readOnly: true, default: 0 }), money('charge_total', 'Total', { readOnly: true, default: 0 }),
-    num('control_count', 'Count from the day’s work', { readOnly: true }), money('control_total', 'Total from the day’s work', { readOnly: true }),
-    user('closed_by', 'Closed by', { readOnly: true }), datetime('closed_at', 'Closed', { readOnly: true }), area('note', 'Note'),
+    num('control_count', 'Control count', { readOnly: true }), money('control_total', 'Control total', { readOnly: true }),
+    user('closed_by', 'Closed by', { readOnly: true }), datetime('closed_at', 'Closed date', { readOnly: true }), area('note', 'Note'),
   ],
   sections: [{ key: 'main', label: 'Charge batch', columns: 3, fields: ['number', 'user_id', 'batch_date', 'status', 'charge_count', 'charge_total', 'control_count', 'control_total', 'closed_by', 'closed_at', 'note'] }],
   listColumns: ['number', 'batch_date', 'user_id', 'status', 'charge_count', 'charge_total', 'control_count', 'control_total'],
@@ -473,12 +473,12 @@ defineObject({
 
 defineObject({
   key: 'claim_status_inquiry', label: 'Claim status check', plural: 'Claim status checks', group: 'billing', icon: 'file-search', numberPrefix: 'CSI', hidden: true, phi: true, dateField: 'sent_at',
-  description: 'Each time the payer was asked where a claim stands (X12 276) and what it answered (277), kept as sent and received.',
+  description: 'Claim status requests (276/277)',
   nameTemplate: '{number} {summary}',
   fields: [
-    ref('claim_id', 'Claim', 'claim', { required: true }), text('source', 'Asked through'), datetime('sent_at', 'Asked', { readOnly: true }),
-    text('category', 'Status category'), text('status_code', 'Status code'), text('tone', 'Kind of answer'), area('summary', 'What the payer said'),
-    text('payer_claim_number', 'Payer’s claim number'), money('paid', 'Paid'), date('adjudicated_on', 'Decided on'), date('check_date', 'Check or EFT date'), text('check_number', 'Check or EFT number'),
+    ref('claim_id', 'Claim', 'claim', { required: true }), text('source', 'Submission method'), datetime('sent_at', 'Date sent', { readOnly: true }),
+    text('category', 'Status category'), text('status_code', 'Status code'), text('tone', 'Response type'), area('summary', 'Payer response'),
+    text('payer_claim_number', 'Payer claim number'), money('paid', 'Paid'), date('adjudicated_on', 'Adjudication date'), date('check_date', 'Check or EFT date'), text('check_number', 'Check or EFT number'),
     area('request_x12', '276 sent', { readOnly: true, maxLength: 1000000 }), area('response_x12', '277 received', { readOnly: true, maxLength: 1000000 }),
   ],
   sections: [{ key: 'main', label: 'Status check', columns: 3, fields: ['number', 'claim_id', 'source', 'sent_at', 'category', 'status_code', 'summary', 'payer_claim_number', 'paid', 'adjudicated_on', 'check_date', 'check_number', 'request_x12', 'response_x12'] }],
@@ -489,12 +489,12 @@ defineObject({
 
 defineObject({
   key: 'authorization_request', label: 'Authorization request', plural: 'Authorization requests', group: 'billing', icon: 'audit', numberPrefix: 'AR', hidden: true, phi: true, dateField: 'sent_at',
-  description: 'Each electronic request to a plan to approve services (X12 278) and the plan’s answer, kept as sent and received.',
+  description: 'Authorization requests (278)',
   nameTemplate: '{number} {decision}',
   fields: [
-    ref('authorization_id', 'Authorization', 'authorization', { required: true }), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), text('source', 'Sent through'), datetime('sent_at', 'Sent', { readOnly: true }),
-    text('request_type', 'Request'), text('decision', 'Decision'), text('action_code', 'Certification action code'), text('plan_reference', 'Plan’s authorization number'), num('units_requested', 'Units asked for'), num('units_approved', 'Units approved'),
-    date('start_date', 'From'), date('end_date', 'Until'), area('summary', 'What the plan said'), area('request_x12', '278 sent', { readOnly: true, maxLength: 1000000 }), area('response_x12', '278 answer received', { readOnly: true, maxLength: 1000000 }),
+    ref('authorization_id', 'Authorization', 'authorization', { required: true }), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), text('source', 'Submission method'), datetime('sent_at', 'Date sent', { readOnly: true }),
+    text('request_type', 'Request type'), text('decision', 'Decision'), text('action_code', 'Certification action code'), text('plan_reference', 'Plan reference'), num('units_requested', 'Units requested'), num('units_approved', 'Units approved'),
+    date('start_date', 'Start date'), date('end_date', 'End date'), area('summary', 'Plan response'), area('request_x12', '278 sent', { readOnly: true, maxLength: 1000000 }), area('response_x12', '278 received', { readOnly: true, maxLength: 1000000 }),
   ],
   sections: [{ key: 'main', label: 'Request', columns: 3, fields: ['number', 'authorization_id', 'member_id', 'payer_id', 'source', 'sent_at', 'request_type', 'decision', 'action_code', 'plan_reference', 'units_requested', 'units_approved', 'start_date', 'end_date', 'summary', 'request_x12', 'response_x12'] }],
   listColumns: ['number', 'authorization_id', 'sent_at', 'decision', 'plan_reference', 'units_approved'],
@@ -505,11 +505,11 @@ defineObject({
 definePicklist('bank_deposit_status', 'Deposit match', [o('unmatched', 'Not matched', 'orange'), o('matched', 'Matched to a remittance', 'green', true), o('not_payer', 'Not a payer payment', 'default', true)], true);
 defineObject({
   key: 'bank_deposit', label: 'Bank deposit', plural: 'Bank deposits', group: 'billing', icon: 'bank', numberPrefix: 'DEP', hidden: true, dateField: 'deposit_date', stageField: 'status',
-  description: 'A credit on the agency’s bank statement, matched to the remittance it pays. Imported from the bank’s file or entered by hand.',
+  description: 'Bank deposit',
   nameTemplate: '{number} {description}',
   fields: [
-    date('deposit_date', 'Date', { required: true }), money('amount', 'Amount', { required: true }), text('description', 'Bank description'), text('reference', 'Trace or reference number', { searchable: true }), text('account', 'Account (last 4)', { maxLength: 4 }),
-    text('source', 'Came from'), pick('status', 'Match', 'bank_deposit_status', { default: 'unmatched', required: true }), ref('remittance_id', 'Remittance', 'remittance'), text('match_note', 'How it was matched'), user('matched_by', 'Matched by', { readOnly: true }),
+    date('deposit_date', 'Date', { required: true }), money('amount', 'Amount', { required: true }), text('description', 'Bank description'), text('reference', 'Reference number', { searchable: true }), text('account', 'Account (last 4)', { maxLength: 4 }),
+    text('source', 'Source'), pick('status', 'Match', 'bank_deposit_status', { default: 'unmatched', required: true }), ref('remittance_id', 'Remittance', 'remittance'), text('match_note', 'Match note'), user('matched_by', 'Matched by', { readOnly: true }),
     text('import_key', 'Import key', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Deposit', columns: 3, fields: ['number', 'deposit_date', 'amount', 'description', 'reference', 'account', 'source', 'status', 'remittance_id', 'match_note', 'matched_by'] }],
@@ -521,21 +521,21 @@ defineObject({
 // The route register: how each kind of transaction travels to and from each payer, who owns it, and (for an
 // electronic route) the onboarding evidence behind it. No field holds a password, and none ever will.
 definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)')], true);
-definePicklist('route_type', 'How it travels', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
+definePicklist('route_type', 'Submission method', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
 definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
 defineObject({
   key: 'billing_route', label: 'Route', plural: 'Route register', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',
-  description: 'One entry per payer and kind of transaction: how it travels, who owns it, and the evidence that the route is set up.',
+  description: 'Payer connection by transaction type',
   nameField: 'number',
   fields: [
     text('x12_version', 'X12 version', { maxLength: 12, default: '005010' }), text('x12_guide', 'Implementation guide', { maxLength: 20 }),
-    ref('payer_id', 'Payer', 'payer', { required: true }), pick('transaction', 'Transaction', 'route_transaction', { required: true }), pick('route_type', 'How it travels', 'route_type', { required: true }),
+    ref('payer_id', 'Payer', 'payer', { required: true }), pick('transaction', 'Transaction', 'route_transaction', { required: true }), pick('route_type', 'Submission method', 'route_type', { required: true }),
     pick('status', 'Status', 'route_status', { default: 'draft', required: true, readOnly: true }), user('owner_user_id', 'Owner'), user('backup_user_id', 'Backup'),
-    text('clearinghouse_name', 'Clearinghouse', { maxLength: 120 }), json('portal_users', 'People who use the payer’s website', { help: 'Names only. No sign-in name and no password is stored here or anywhere in SupportSync.' }),
-    text('enrollment_evidence', 'Enrollment evidence', { maxLength: 500, help: 'For example the payer’s enrollment confirmation and its date.' }), text('agreement_reference', 'Trading partner agreement', { maxLength: 500 }),
-    text('test_evidence', 'Test evidence', { maxLength: 500, help: 'For example the payer’s certification letter, or the accepted test file and its date.' }), text('payer_identifiers', 'Identifiers the payer issued', { maxLength: 500 }),
-    json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approved', { readOnly: true }),
-    datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Why it was suspended or retired', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
+    text('clearinghouse_name', 'Clearinghouse', { maxLength: 120 }), json('portal_users', 'Portal users', { help: 'Names only. No sign-in or password is stored.' }),
+    text('enrollment_evidence', 'Enrollment evidence', { maxLength: 500 }), text('agreement_reference', 'Trading partner agreement', { maxLength: 500 }),
+    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
+    json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
+    datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Status reason', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Route', columns: 2, fields: ['payer_id', 'transaction', 'route_type', 'status', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'notes'] }],
   listColumns: ['payer_id', 'transaction', 'route_type', 'owner_user_id', 'status', 'last_used_at'],
@@ -544,12 +544,12 @@ defineObject({
 
 defineObject({
   key: 'billing_period', label: 'Billing period', plural: 'Billing periods', group: 'billing', icon: 'calendar', hidden: true, stageField: 'status',
-  description: 'A month of billing. Closing it stops payments and adjustments from being posted into it.',
+  description: 'Billing month',
   nameField: 'period',
   fields: [
     text('period', 'Month', { required: true, unique: true, placeholder: '2026-12' }), pick('status', 'Status', 'billing_period_status', { default: 'open', required: true }),
-    json('checklist', 'Checklist at close', { readOnly: true }), area('accepted_exceptions', 'Open items accepted at close'), user('closed_by', 'Closed by', { readOnly: true }), datetime('closed_at', 'Closed', { readOnly: true }),
-    user('reopened_by', 'Reopened by', { readOnly: true }), datetime('reopened_at', 'Reopened', { readOnly: true }), text('reopen_reason', 'Why it was reopened'),
+    json('checklist', 'Checklist at close', { readOnly: true }), area('accepted_exceptions', 'Accepted exceptions'), user('closed_by', 'Closed by', { readOnly: true }), datetime('closed_at', 'Closed date', { readOnly: true }),
+    user('reopened_by', 'Reopened by', { readOnly: true }), datetime('reopened_at', 'Reopened', { readOnly: true }), text('reopen_reason', 'Reopen reason'),
   ],
   sections: [{ key: 'main', label: 'Period', columns: 3, fields: ['period', 'status', 'closed_by', 'closed_at', 'accepted_exceptions', 'reopened_by', 'reopened_at', 'reopen_reason'] }],
   listColumns: ['period', 'status', 'closed_by', 'closed_at'],
@@ -561,13 +561,13 @@ defineObject({
 
 defineObject({
   key: 'member_receipt', label: 'Payment receipt', plural: 'Payment receipts', group: 'billing', icon: 'file-text', numberPrefix: 'RCT', hidden: true, phi: true, stageField: 'status', dateField: 'received_on',
-  description: 'Money a member paid: who took it, how, and which charges it went to. A receipt can be changed until it is given to the member; after that it is voided, never edited.',
+  description: 'Member payment receipt',
   nameTemplate: '{number}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), date('received_on', 'Date received', { required: true }), money('amount', 'Amount', { required: true }), pick('method', 'Paid by', 'receipt_method', { required: true }),
+    ref('member_id', 'Member', 'member', { required: true }), date('received_on', 'Date received', { required: true }), money('amount', 'Amount', { required: true }), pick('method', 'Payment method', 'receipt_method', { required: true }),
     text('reference', 'Check or money order number', { maxLength: 60 }), pick('payment_for', 'Payment for', 'receipt_for'), ref('site_id', 'Site', 'site'), user('provider_id', 'Provider'), ref('event_id', 'Appointment', 'calendar_event'),
-    user('received_by', 'Taken by', { readOnly: true }), pick('status', 'Status', 'receipt_status', { default: 'open', required: true }), json('applied', 'Applied to', { readOnly: true }), money('unapplied', 'Not applied to a charge', { readOnly: true }),
-    datetime('issued_at', 'Given to the member', { readOnly: true }), json('deliveries', 'How it was given', { readOnly: true }), datetime('voided_at', 'Voided', { readOnly: true }), user('voided_by', 'Voided by', { readOnly: true }), text('void_reason', 'Why it was voided', { maxLength: 300 }),
+    user('received_by', 'Received by', { readOnly: true }), pick('status', 'Status', 'receipt_status', { default: 'open', required: true }), json('applied', 'Applied amount', { readOnly: true }), money('unapplied', 'Unapplied credit', { readOnly: true }),
+    datetime('issued_at', 'Issued', { readOnly: true }), json('deliveries', 'Delivery', { readOnly: true }), datetime('voided_at', 'Void date', { readOnly: true }), user('voided_by', 'Voided by', { readOnly: true }), text('void_reason', 'Void reason', { maxLength: 300 }),
     text('processor_reference', 'Card processor reference', { maxLength: 80, readOnly: true }), area('comment', 'Comment'),
   ],
   sections: [{ key: 'main', label: 'Receipt', columns: 3, fields: ['number', 'member_id', 'received_on', 'amount', 'method', 'reference', 'payment_for', 'site_id', 'provider_id', 'event_id', 'received_by', 'status', 'unapplied', 'issued_at', 'voided_at', 'voided_by', 'void_reason', 'comment'] }],
@@ -578,13 +578,13 @@ defineObject({
 
 defineObject({
   key: 'till_count', label: 'Till count', plural: 'Till counts', group: 'billing', icon: 'calculator', numberPrefix: 'TILL', hidden: true, stageField: 'status', dateField: 'day',
-  description: 'The end-of-day count of cash, checks and money orders one person took, against what their receipts say.',
+  description: 'End-of-day cash count',
   nameTemplate: '{number}',
   fields: [
-    user('user_id', 'Person', { required: true }), date('day', 'Day', { required: true }), ref('site_id', 'Site', 'site'), pick('status', 'Status', 'till_status', { default: 'closed', required: true }),
+    user('user_id', 'Cashier', { required: true }), date('day', 'Day', { required: true }), ref('site_id', 'Site', 'site'), pick('status', 'Status', 'till_status', { default: 'closed', required: true }),
     money('expected_cash', 'Cash expected'), money('expected_check', 'Checks expected'), money('expected_money_order', 'Money orders expected'),
     money('counted_cash', 'Cash counted'), money('counted_check', 'Checks counted'), money('counted_money_order', 'Money orders counted'),
-    money('difference', 'Difference'), area('explanation', 'Explanation of the difference'), num('receipt_count', 'Receipts'), user('closed_by', 'Closed by', { readOnly: true }), datetime('closed_at', 'Closed', { readOnly: true }),
+    money('difference', 'Variance'), area('explanation', 'Variance explanation'), num('receipt_count', 'Receipts'), user('closed_by', 'Closed by', { readOnly: true }), datetime('closed_at', 'Closed date', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Till count', columns: 3, fields: ['number', 'user_id', 'day', 'site_id', 'status', 'expected_cash', 'counted_cash', 'expected_check', 'counted_check', 'expected_money_order', 'counted_money_order', 'difference', 'explanation', 'receipt_count', 'closed_by', 'closed_at'] }],
   listColumns: ['number', 'day', 'user_id', 'expected_cash', 'counted_cash', 'difference', 'status'],
@@ -594,12 +594,12 @@ defineObject({
 
 defineObject({
   key: 'member_statement', label: 'Member statement', plural: 'Member statements', group: 'billing', icon: 'file-text', numberPrefix: 'STM', hidden: true, phi: true, stageField: 'status', dateField: 'statement_date',
-  description: 'What a member owed on a day, itemized, as it was sent to them. A statement is never changed after it is made; a new one replaces it.',
+  description: 'Member statement',
   nameTemplate: '{number}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), date('statement_date', 'Statement date', { required: true }), date('period_from', 'Activity from'), pick('status', 'Status', 'statement_status', { default: 'ready', required: true }),
-    money('balance', 'Balance due'), money('previous_balance', 'Balance on the last statement'), json('content', 'Statement', { readOnly: true }), text('message', 'Message', { maxLength: 600 }), text('run_id', 'Run', { maxLength: 40 }),
-    json('deliveries', 'How it was sent', { readOnly: true }), datetime('sent_at', 'First sent', { readOnly: true }), user('made_by', 'Made by', { readOnly: true }), text('cancel_reason', 'Why it was cancelled', { maxLength: 300 }),
+    ref('member_id', 'Member', 'member', { required: true }), date('statement_date', 'Statement date', { required: true }), date('period_from', 'Period start'), pick('status', 'Status', 'statement_status', { default: 'ready', required: true }),
+    money('balance', 'Balance due'), money('previous_balance', 'Previous balance'), json('content', 'Statement', { readOnly: true }), text('message', 'Message', { maxLength: 600 }), text('run_id', 'Run', { maxLength: 40 }),
+    json('deliveries', 'Delivery', { readOnly: true }), datetime('sent_at', 'Date first sent', { readOnly: true }), user('made_by', 'Created by', { readOnly: true }), text('cancel_reason', 'Cancellation reason', { maxLength: 300 }),
   ],
   sections: [{ key: 'main', label: 'Statement', columns: 3, fields: ['number', 'member_id', 'statement_date', 'period_from', 'status', 'balance', 'previous_balance', 'message', 'sent_at', 'made_by', 'cancel_reason'] }],
   listColumns: ['number', 'statement_date', 'member_id', 'balance', 'status', 'sent_at'],
@@ -609,14 +609,14 @@ defineObject({
 
 defineObject({
   key: 'processor_transaction', label: 'Card or bank payment', plural: 'Card and bank payments', group: 'billing', icon: 'credit-card', numberPrefix: 'PAY', hidden: true, phi: true, stageField: 'status', dateField: 'started_at',
-  description: 'One payment through the card processor, from the link or charge to the result. SupportSync keeps the processor\'s reference and a label such as "Visa ending 4242"; it never holds a card or bank account number.',
+  description: 'Card or bank payment',
   nameTemplate: '{number}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), datetime('started_at', 'Started', { required: true }), pick('status', 'Status', 'pay_status', { default: 'pending', required: true }), pick('source', 'Taken', 'pay_source', { required: true }),
-    money('amount_due', 'Owed when started'), money('amount', 'Amount', { required: true }), money('posted_amount', 'Posted to the account'), text('processor', 'Processor', { maxLength: 40 }), text('processor_reference', 'Processor reference', { maxLength: 120 }),
-    text('method_label', 'Paid with', { maxLength: 80 }), text('link_token', 'Link', { maxLength: 80 }), datetime('link_expires_at', 'Link good until'), ref('receipt_id', 'Receipt', 'member_receipt'), ref('plan_id', 'Payment plan', 'payment_plan'),
-    text('failure_reason', 'Why it failed', { maxLength: 300 }), datetime('completed_at', 'Finished'), user('started_by', 'Started by'), text('post_problem', 'Why it is not posted', { maxLength: 300 }),
-    pick('refund_status', 'Refund', 'refund_status'), money('refund_amount', 'Refund amount'), money('refunded_amount', 'Refunded so far'), text('refund_reason', 'Why it is refunded', { maxLength: 300 }), user('refund_requested_by', 'Refund asked by'), user('refund_decided_by', 'Refund decided by'), datetime('refund_decided_at', 'Refund decided'), text('refund_reference', 'Processor refund reference', { maxLength: 120 }),
+    ref('member_id', 'Member', 'member', { required: true }), datetime('started_at', 'Start date', { required: true }), pick('status', 'Status', 'pay_status', { default: 'pending', required: true }), pick('source', 'Source', 'pay_source', { required: true }),
+    money('amount_due', 'Amount due'), money('amount', 'Amount', { required: true }), money('posted_amount', 'Posted amount'), text('processor', 'Processor', { maxLength: 40 }), text('processor_reference', 'Processor reference', { maxLength: 120 }),
+    text('method_label', 'Payment method', { maxLength: 80 }), text('link_token', 'Link', { maxLength: 80 }), datetime('link_expires_at', 'Link expiration'), ref('receipt_id', 'Receipt', 'member_receipt'), ref('plan_id', 'Payment plan', 'payment_plan'),
+    text('failure_reason', 'Failure reason', { maxLength: 300 }), datetime('completed_at', 'Completed date'), user('started_by', 'Started by'), text('post_problem', 'Posting issue', { maxLength: 300 }),
+    pick('refund_status', 'Refund status', 'refund_status'), money('refund_amount', 'Refund amount'), money('refunded_amount', 'Amount refunded'), text('refund_reason', 'Refund reason', { maxLength: 300 }), user('refund_requested_by', 'Refund requested by'), user('refund_decided_by', 'Refund decided by'), datetime('refund_decided_at', 'Refund decision date'), text('refund_reference', 'Refund reference', { maxLength: 120 }),
   ],
   sections: [{ key: 'main', label: 'Payment', columns: 3, fields: ['number', 'member_id', 'started_at', 'status', 'source', 'amount_due', 'amount', 'posted_amount', 'processor', 'processor_reference', 'method_label', 'receipt_id', 'failure_reason', 'completed_at', 'started_by', 'post_problem', 'refund_status', 'refund_amount', 'refunded_amount', 'refund_reason', 'refund_requested_by', 'refund_decided_by', 'refund_decided_at', 'refund_reference'] }],
   listColumns: ['number', 'started_at', 'member_id', 'amount', 'status', 'source', 'processor_reference'],
@@ -626,28 +626,28 @@ defineObject({
 
 defineObject({
   key: 'payment_method', label: 'Card on file', plural: 'Cards on file', group: 'billing', icon: 'credit-card', hidden: true, phi: true,
-  description: 'A card or bank account the member agreed to keep on file. Only the processor\'s token and a label are kept, with the consent that was given.',
+  description: 'Stored payment method',
   nameField: 'label',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('label', 'Card', { required: true, maxLength: 80 }), text('processor', 'Processor', { maxLength: 40 }), text('token', 'Processor token', { maxLength: 160 }),
-    pick('status', 'Status', 'active_status', { default: 'active' }), datetime('consent_at', 'Consent given', { required: true }), text('consent_how', 'How consent was given', { maxLength: 200 }), area('consent_text', 'What the member agreed to'), user('recorded_by', 'Recorded by'),
-    datetime('removed_at', 'Removed'), text('removed_reason', 'Why it was removed', { maxLength: 300 }),
+    pick('status', 'Status', 'active_status', { default: 'active' }), datetime('consent_at', 'Consent date', { required: true }), text('consent_how', 'Consent method', { maxLength: 200 }), area('consent_text', 'Consent text'), user('recorded_by', 'Recorded by'),
+    datetime('removed_at', 'Removal date'), text('removed_reason', 'Removal reason', { maxLength: 300 }),
   ],
   sections: [{ key: 'main', label: 'Card on file', columns: 3, fields: ['member_id', 'label', 'processor', 'status', 'consent_at', 'consent_how', 'consent_text', 'recorded_by', 'removed_at', 'removed_reason'] }],
   listColumns: ['member_id', 'label', 'status', 'consent_at'],
   hooks: { beforeSave: engineOwned('Cards on file are added and removed from Member accounts in Billing') },
 });
 
-definePicklist('plan_frequency', 'How often', [o('weekly', 'Every week'), o('biweekly', 'Every two weeks'), o('monthly', 'Every month')], true);
+definePicklist('plan_frequency', 'Frequency', [o('weekly', 'Every week'), o('biweekly', 'Every two weeks'), o('monthly', 'Every month')], true);
 definePicklist('plan_status', 'Plan status', [o('active', 'Active', 'green'), o('paused', 'Paused after a failed payment', 'orange'), o('completed', 'Completed', 'default', true), o('cancelled', 'Cancelled', 'default', true)], true);
 defineObject({
   key: 'payment_plan', label: 'Payment plan', plural: 'Payment plans', group: 'billing', icon: 'schedule', numberPrefix: 'PLAN', hidden: true, phi: true, stageField: 'status', dateField: 'next_due',
-  description: 'A schedule of automatic payments the member agreed to, taken from their card on file until the agreed total is paid.',
+  description: 'Automatic payment schedule',
   nameTemplate: '{number}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('method_id', 'Card on file', 'payment_method', { required: true }), money('total', 'Total to pay', { required: true }), money('installment', 'Each payment', { required: true }),
-    pick('frequency', 'How often', 'plan_frequency', { required: true }), date('start_date', 'First payment', { required: true }), date('next_due', 'Next payment'), money('paid', 'Paid so far', { default: 0 }), num('failed_tries', 'Failed tries in a row', { default: 0 }),
-    date('retry_on', 'Next retry'), pick('status', 'Status', 'plan_status', { default: 'active', required: true }), datetime('consent_at', 'Consent given', { required: true }), area('consent_text', 'What the member agreed to'), user('recorded_by', 'Recorded by'), text('end_reason', 'Why it ended', { maxLength: 300 }),
+    ref('member_id', 'Member', 'member', { required: true }), ref('method_id', 'Card on file', 'payment_method', { required: true }), money('total', 'Total', { required: true }), money('installment', 'Installment amount', { required: true }),
+    pick('frequency', 'Frequency', 'plan_frequency', { required: true }), date('start_date', 'First payment date', { required: true }), date('next_due', 'Next payment date'), money('paid', 'Amount paid', { default: 0 }), num('failed_tries', 'Consecutive failures', { default: 0 }),
+    date('retry_on', 'Retry date'), pick('status', 'Status', 'plan_status', { default: 'active', required: true }), datetime('consent_at', 'Consent date', { required: true }), area('consent_text', 'Consent text'), user('recorded_by', 'Recorded by'), text('end_reason', 'End reason', { maxLength: 300 }),
   ],
   sections: [{ key: 'main', label: 'Payment plan', columns: 3, fields: ['number', 'member_id', 'method_id', 'total', 'installment', 'frequency', 'start_date', 'next_due', 'paid', 'failed_tries', 'retry_on', 'status', 'consent_at', 'consent_text', 'recorded_by', 'end_reason'] }],
   listColumns: ['number', 'member_id', 'total', 'paid', 'installment', 'frequency', 'next_due', 'status'],
@@ -663,7 +663,7 @@ definePicklist('abn_option', 'Option selected', [o('1', 'Option 1: receive the s
 
 defineObject({
   key: 'medicare_enrollment', label: 'Medicare enrollment', plural: 'Medicare enrollments', group: 'billing', icon: 'idcard', hidden: true, dateField: 'effective_from',
-  description: 'The agency’s and each practitioner’s enrollment with Medicare: the NPI, the provider transaction access number (PTAN), the dates, and the contractor that processes Part B claims (the MAC).',
+  description: 'Medicare enrollment',
   nameTemplate: '{ptan} {mac_name}',
   fields: [
     pick('scope', 'Enrollment type', 'medicare_scope', { required: true }), user('user_id', 'Practitioner', { visibleWhen: { field: 'scope', in: ['practitioner'] } }), ref('billing_provider_id', 'Billing provider', 'billing_provider', { visibleWhen: { field: 'scope', in: ['agency'] } }),
@@ -683,7 +683,7 @@ defineObject({
 
 defineObject({
   key: 'medicare_billing_type', label: 'Medicare billing practitioner type', plural: 'Medicare billing practitioner types', group: 'billing', icon: 'solution', hidden: true, dateField: 'may_bill_from',
-  description: 'Practitioner types that may bill Medicare Part B under their own name, with the dates. Kept as dated reference data so a change in the law is entered here, not in the product.',
+  description: 'Medicare billing practitioner types',
   nameField: 'practitioner_type',
   fields: [
     pick('practitioner_type', 'Practitioner type', 'medicare_practitioner_type', { required: true }), date('may_bill_from', 'Effective date'), date('may_bill_until', 'End date'),
@@ -695,7 +695,7 @@ defineObject({
 
 defineObject({
   key: 'payer_coding_rule', label: 'Payer coding rule', plural: 'Payer coding rules', group: 'billing', icon: 'profile', hidden: true, dateField: 'effective_from',
-  description: 'What one payer wants on a claim for telehealth, for a service by supervised auxiliary staff, or when an Advance Beneficiary Notice was signed: the place of service and the modifiers, with their dates and source. Nothing is assumed: a payer with no rule here holds the charge.',
+  description: 'Payer coding rules for telehealth, auxiliary staff and ABN',
   nameTemplate: '{kind}',
   fields: [
     ref('payer_id', 'Payer', 'payer', { required: true }), pick('kind', 'Rule type', 'payer_rule_kind', { required: true }), pick('place_of_service', 'Place of service', 'place_of_service'), text('modifiers', 'Modifiers', { maxLength: 20 }),
@@ -714,11 +714,11 @@ defineObject({
 
 defineObject({
   key: 'abn_notice', label: 'Advance Beneficiary Notice', plural: 'Advance Beneficiary Notices', group: 'billing', icon: 'file-protect', numberPrefix: 'ABN', hidden: true, phi: true, dateField: 'signed_on',
-  description: 'The Medicare form (ABN) a member signs before a service Medicare may not pay for. Without it on file the member cannot be billed for that service.',
+  description: 'Advance Beneficiary Notice',
   nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('service_description', 'Service description', { required: true, maxLength: 300 }),
-    text('reason', 'Reason Medicare may not pay', { required: true, maxLength: 300 }), money('estimated_cost', 'Estimated cost'), pick('option_chosen', 'Option selected', 'abn_option', { required: true }),
+    text('reason', 'Expected denial reason', { required: true, maxLength: 300 }), money('estimated_cost', 'Estimated cost'), pick('option_chosen', 'Option selected', 'abn_option', { required: true }),
     date('given_on', 'Date issued', { required: true }), date('signed_on', 'Date signed'), text('signed_by', 'Signed by', { maxLength: 120 }), date('valid_until', 'Valid through'),
     ref('document_id', 'Signed form', 'document'), user('recorded_by', 'Recorded by', { readOnly: true }), area('notes', 'Notes'),
   ],
@@ -737,10 +737,10 @@ definePicklist('monthly_family', 'Service', [o('chi', 'Community health integrat
 definePicklist('consent_form', 'Consent type', [o('verbal', 'Verbal'), o('written', 'Written')], true);
 defineObject({
   key: 'monthly_service_setup', label: 'CHI/PIN initiation', plural: 'CHI/PIN initiations', group: 'billing', icon: 'solution', numberPrefix: 'INIT', hidden: true, phi: true, dateField: 'initiating_visit_on',
-  description: 'The initiating visit and consent that Medicare community health integration and principal illness navigation services need before the monthly code is billed.',
+  description: 'Initiating visit and consent for monthly services',
   nameTemplate: '{number}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), pick('family', 'Service', 'monthly_family', { required: true }), user('practitioner_id', 'Billing practitioner', { required: true }),
+    ref('member_id', 'Member', 'member', { required: true }), pick('family', 'Service family', 'monthly_family', { required: true }), user('practitioner_id', 'Billing practitioner', { required: true }),
     date('initiating_visit_on', 'Initiating visit date', { required: true }), ref('initiating_note_id', 'Initiating visit note', 'note'), date('consent_on', 'Consent date'), pick('consent_form', 'Consent type', 'consent_form'), user('consent_by', 'Consent obtained by'),
     date('end_date', 'End date'), area('notes', 'Notes'),
   ],

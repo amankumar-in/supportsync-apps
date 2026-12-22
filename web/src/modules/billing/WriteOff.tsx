@@ -31,18 +31,18 @@ export function WriteOffModal({ target, onClose }: { target: WriteOffTarget | nu
     finally { setBusy(false); }
   };
   return (
-    <Modal open={Boolean(target)} title={`Ask to write off ${target?.label ?? ''}`} okText="Send for approval" okButtonProps={{ loading: busy, disabled: !can('billing.post') }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
-      <Alert type="info" showIcon className="ss-gap-bottom" title="A second person decides" description={`The balance${target?.balance ? ` of ${money(target.balance)}` : ''} stays as it is until someone with write-off rights approves this request. The person who asks cannot approve it.`} />
+    <Modal open={Boolean(target)} title={`Request write-off: ${target?.label ?? ''}`} okText="Submit for approval" okButtonProps={{ loading: busy, disabled: !can('billing.post') }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
+      <Alert type="info" showIcon className="ss-gap-bottom" title="Second approval required" description={`A second person with write-off rights must approve this request. The balance${target?.balance ? ` of ${money(target.balance)}` : ''} doesn’t change until then.`} />
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Choose a reason.' }]}>
-          <Select showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a reason" options={reasons.map((o) => ({ value: o.value, label: o.label }))} />
+        <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}>
+          <Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select reason" options={reasons.map((o) => ({ value: o.value, label: o.label }))} />
         </Form.Item>
         <Form.Item name="amount" label="Amount" extra="Leave empty to write off the whole balance.">
           <InputNumber className="ss-full" min={0.01} max={target?.balance ?? undefined} precision={2} prefix="$" placeholder={target?.balance ? String(target.balance) : undefined} />
         </Form.Item>
-        <Form.Item name="notes" label="Note for the approver" rules={[{ required: true, whitespace: true, message: 'Say what was tried before asking.' }]}>
-          <Input.TextArea rows={3} maxLength={1000} showCount placeholder="What was tried, and why the balance cannot be collected" />
+        <Form.Item name="notes" label="Note to approver" rules={[{ required: true, whitespace: true, message: 'Note to approver is required.' }]}>
+          <Input.TextArea rows={3} maxLength={1000} showCount placeholder="Collection attempts and reason" />
         </Form.Item>
       </Form>
     </Modal>

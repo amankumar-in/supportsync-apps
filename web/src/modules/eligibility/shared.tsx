@@ -7,28 +7,28 @@ import type { CheckStatus, CoverageRow } from './types';
 interface StatusMeta { label: string; tone: 'success' | 'error' | 'warning' | 'unknown' | 'pending'; color: string; icon: ReactNode; explain: string }
 
 /**
- * The plain answer for each result. Only "inactive" may ever read "Not active": a check the payer
+ * The label for each result. Only "inactive" may ever read "Inactive": a check the payer
  * refused or did not answer tells us nothing about the member's coverage.
  */
 export function statusMeta(status: string | null | undefined): StatusMeta {
   switch (status as CheckStatus) {
-    case 'active': return { label: 'Active', tone: 'success', color: 'green', icon: <CheckCircleFilled />, explain: 'The payer says this member is covered on this date.' };
-    case 'inactive': return { label: 'Not active', tone: 'error', color: 'red', icon: <CloseCircleFilled />, explain: 'The payer says this member is not covered on this date.' };
-    case 'not_found': return { label: 'Member not found', tone: 'warning', color: 'orange', icon: <ExclamationCircleFilled />, explain: 'The payer could not find a member with the details sent.' };
-    case 'pending': return { label: 'Checking…', tone: 'pending', color: 'blue', icon: <ClockCircleFilled />, explain: 'Waiting for the payer to answer.' };
-    case 'rejected': return { label: 'Could not be confirmed', tone: 'unknown', color: 'gold', icon: <QuestionCircleFilled />, explain: 'The payer refused the question, so nothing is known about coverage.' };
-    case 'payer_unavailable': return { label: 'Could not be confirmed', tone: 'unknown', color: 'gold', icon: <QuestionCircleFilled />, explain: 'The payer did not answer, so nothing is known about coverage.' };
-    default: return { label: 'Could not be confirmed', tone: 'unknown', color: 'gold', icon: <QuestionCircleFilled />, explain: 'The check did not finish, so nothing is known about coverage.' };
+    case 'active': return { label: 'Active', tone: 'success', color: 'green', icon: <CheckCircleFilled />, explain: 'Active coverage on the date of service' };
+    case 'inactive': return { label: 'Inactive', tone: 'error', color: 'red', icon: <CloseCircleFilled />, explain: 'No active coverage on the date of service' };
+    case 'not_found': return { label: 'Member not found', tone: 'warning', color: 'orange', icon: <ExclamationCircleFilled />, explain: 'Payer could not find the member' };
+    case 'pending': return { label: 'Pending', tone: 'pending', color: 'blue', icon: <ClockCircleFilled />, explain: 'Awaiting payer response' };
+    case 'rejected': return { label: 'Unconfirmed', tone: 'unknown', color: 'gold', icon: <QuestionCircleFilled />, explain: 'Payer rejected the request. Coverage is unknown.' };
+    case 'payer_unavailable': return { label: 'Unconfirmed', tone: 'unknown', color: 'gold', icon: <QuestionCircleFilled />, explain: 'Payer did not respond. Coverage is unknown.' };
+    default: return { label: 'Unconfirmed', tone: 'unknown', color: 'gold', icon: <QuestionCircleFilled />, explain: 'The check did not complete. Coverage is unknown.' };
   }
 }
 
-/** Short labels for lists, where "Could not be confirmed" needs its reason. */
+/** Short labels for lists, where "Unconfirmed" needs its reason. */
 export function statusShort(status: string | null | undefined): string {
   switch (status) {
-    case 'rejected': return 'Not confirmed: payer refused';
-    case 'payer_unavailable': return 'Not confirmed: no answer';
-    case 'error': return 'Not confirmed: problem';
-    case 'unknown': return 'Not confirmed';
+    case 'rejected': return 'Unconfirmed · Rejected';
+    case 'payer_unavailable': return 'Unconfirmed · No response';
+    case 'error': return 'Unconfirmed · Error';
+    case 'unknown': return 'Unconfirmed';
     default: return statusMeta(status).label;
   }
 }
@@ -40,37 +40,37 @@ export function StatusTag({ status, short }: { status: string | null | undefined
 
 /** The result text stored on a coverage ("Active", "Not active", "Member not found"…). */
 export function ResultTextTag({ text }: { text: string | null | undefined }) {
-  if (!text) return <Tag variant="filled">Never checked</Tag>;
+  if (!text) return <Tag variant="filled">Not checked</Tag>;
   const lower = text.toLowerCase();
   const color = lower.startsWith('active') ? 'green' : lower.startsWith('not active') || lower.startsWith('inactive') ? 'red' : 'orange';
   return <Tag color={color} variant="filled">{text}</Tag>;
 }
 
 const METHODS: Record<string, string> = {
-  simulator: 'Simulator (fictional answer)', stedi: 'Stedi clearinghouse', caqh_core: 'Direct connection to the payer', manual: 'By hand',
-  manual_portal: 'By hand, on the payer’s portal', manual_phone: 'By hand, by phone', manual_letter: 'By hand, from a letter', manual_other: 'By hand',
+  simulator: 'Simulator', stedi: 'Stedi clearinghouse', caqh_core: 'Direct to payer', manual: 'Manual',
+  manual_portal: 'Manual · Payer portal', manual_phone: 'Manual · Phone', manual_letter: 'Manual · Letter', manual_other: 'Manual',
 };
 export const methodLabel = (method: string | null | undefined) => (method ? METHODS[method] ?? method : 'Not recorded');
 export const isManual = (method: string | null | undefined) => Boolean(method?.startsWith('manual'));
 
 const TRANSPORTS: Record<string, string> = {
-  simulator: 'Built-in simulator (fictional answers, nothing leaves SupportSync)', stedi: 'Stedi clearinghouse', caqh_core: 'Direct connection to the payer (CAQH CORE real-time)', manual: 'By hand on the payer’s portal',
+  simulator: 'Built-in simulator', stedi: 'Stedi clearinghouse', caqh_core: 'Direct to payer (CAQH CORE)', manual: 'Manual (payer portal)',
 };
-export const transportLabel = (transport: string | null | undefined) => (transport ? TRANSPORTS[transport] ?? transport : 'Not set');
+export const transportLabel = (transport: string | null | undefined) => (transport ? TRANSPORTS[transport] ?? transport : 'None');
 
-const REASONS: Record<string, string> = { on_demand: 'Run by a person', recheck: 'Checked again', batch: 'Part of a batch', monthly: 'Monthly re-check', manual: 'Recorded by hand' };
+const REASONS: Record<string, string> = { on_demand: 'Manual', recheck: 'Recheck', batch: 'Batch', monthly: 'Monthly recheck', manual: 'Manual entry' };
 export const reasonLabel = (reason: string | null | undefined) => (reason ? REASONS[reason] ?? reason : '');
 
 export const rankLabel = (rank: number | string | null | undefined) => {
   const n = Number(rank);
-  return n === 1 ? 'Primary' : n === 2 ? 'Secondary' : n === 3 ? 'Third' : n ? `Billed ${n}th` : 'Order not set';
+  return n === 1 ? 'Primary' : n === 2 ? 'Secondary' : n === 3 ? 'Tertiary' : n ? `Rank ${n}` : 'None';
 };
 
-const BATCH_KINDS: Record<string, string> = { members: 'Chosen members', appointments: 'Upcoming appointments', unverified: 'Not checked recently', monthly: 'Monthly re-check' };
+const BATCH_KINDS: Record<string, string> = { members: 'Selected members', appointments: 'Upcoming appointments', unverified: 'Unverified coverage', monthly: 'Monthly recheck' };
 export const batchKindLabel = (kind: string) => BATCH_KINDS[kind] ?? kind;
 const BATCH_STATUS: Record<string, { label: string; color: string }> = {
-  queued: { label: 'Waiting to start', color: 'default' }, running: { label: 'Running', color: 'blue' }, completed: { label: 'Finished', color: 'green' },
-  completed_with_problems: { label: 'Finished with problems', color: 'orange' }, cancelled: { label: 'Cancelled', color: 'default' },
+  queued: { label: 'Queued', color: 'default' }, running: { label: 'Running', color: 'blue' }, completed: { label: 'Completed', color: 'green' },
+  completed_with_problems: { label: 'Completed with errors', color: 'orange' }, cancelled: { label: 'Cancelled', color: 'default' },
 };
 export function BatchStatusTag({ status }: { status: string }) {
   const meta = BATCH_STATUS[status] ?? { label: status, color: 'default' };

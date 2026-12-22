@@ -8,5 +8,5 @@ for (const object of ['member', 'lead', 'contact', 'organization', 'payer']) reg
 
 registerModule({
   routes: [{ path: 'crm/lead-forms', element: lazy(() => import('./LeadFormsPage').then((m) => ({ default: m.LeadFormsPage }))) }],
-  nav: [{ key: 'crm-lead-forms', label: 'Lead capture forms', path: '/crm/lead-forms', group: 'crm', permission: 'lead.view', order: 90 }],
+  nav: [{ key: 'crm-lead-forms', label: 'Web-to-lead forms', path: '/crm/lead-forms', group: 'crm', permission: 'lead.view', order: 90 }],
 });

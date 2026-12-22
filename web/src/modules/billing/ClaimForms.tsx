@@ -23,10 +23,9 @@ export function ClaimForms({ claim, route }: { claim: Claim; route: string | nul
   const phone = usePhone();
   return (
     <div className="bl-stack">
-      <Typography.Paragraph type="secondary">Every output is drawn from the one stored claim, so they always carry the same data. {claim.status === 'draft' ? 'This draft changes as its charges are corrected; approval freezes it.' : 'This is the claim as approved.'}</Typography.Paragraph>
       <Segmented
-        block={!phone} vertical={phone} value={view} onChange={(v) => setView(v as View)} aria-label="Which form to show"
-        options={[...(correction ? [{ value: 'correction', label: 'Payer correction form' }] : []), { value: '837p', label: 'Electronic claim (837P)' }, { value: 'cms1500', label: 'CMS-1500 paper form' }, { value: 'worksheet', label: 'Payer website worksheet' }, { value: 'invoice', label: 'DHCS invoice' }]}
+        block={!phone} vertical={phone} value={view} onChange={(v) => setView(v as View)} aria-label="Form"
+        options={[...(correction ? [{ value: 'correction', label: 'Payer correction form' }] : []), { value: '837p', label: 'Electronic claim (837P)' }, { value: 'cms1500', label: 'CMS-1500' }, { value: 'worksheet', label: 'Portal worksheet' }, { value: 'invoice', label: 'DHCS invoice' }]}
       />
       {view === 'cms1500' && <Cms1500View claim={claim} />}
       {view === '837p' && <EdiView claim={claim} />}
@@ -39,7 +38,7 @@ export function ClaimForms({ claim, route }: { claim: Claim; route: string | nul
 
 const lineColumns = [
   { title: '24A Dates', key: 'a', render: (_: unknown, l: Line24) => (l['24A_from'] === l['24A_to'] ? l['24A_from'] : `${l['24A_from']} – ${l['24A_to']}`) },
-  { title: '24B Place', key: 'b', render: (_: unknown, l: Line24) => l['24B_place_of_service'] },
+  { title: '24B Place of service', key: 'b', render: (_: unknown, l: Line24) => l['24B_place_of_service'] },
   { title: '24D Code and modifiers', key: 'd', render: (_: unknown, l: Line24) => <span className="bl-code">{[l['24D_procedure'], ...l['24D_modifiers']].join(' ')}</span> },
   { title: '24E Pointer', key: 'e', render: (_: unknown, l: Line24) => l['24E_diagnosis_pointer'] },
   { title: '24F Charges', key: 'f', align: 'right' as const, render: (_: unknown, l: Line24) => `$${l['24F_charges']}` },
@@ -51,7 +50,7 @@ function Cms1500View({ claim }: { claim: Claim }) {
   const query = useBilling<Cms1500>(['claim-cms1500', claim.id, claim.updated_at], `/claims/${claim.id}/cms1500`);
   const [showEmpty, setShowEmpty] = useState(false);
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not draw the CMS-1500" />;
+  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load CMS-1500" />;
   const form = query.data;
   const boxes = showEmpty ? form.boxes : form.boxes.filter((b) => b.value !== null || b.note);
   return (
@@ -59,20 +58,20 @@ function Cms1500View({ claim }: { claim: Claim }) {
       <div className="bl-row-spread">
         <Typography.Text strong>{form.form} · {form.carrier.name}{form.pages > 1 ? ` · ${form.pages} pages` : ''}</Typography.Text>
         <Space wrap className="bl-no-print">
-          <Button size="small" onClick={() => setShowEmpty(!showEmpty)}>{showEmpty ? 'Hide empty boxes' : 'Show every box'}</Button>
+          <Button size="small" onClick={() => setShowEmpty(!showEmpty)}>{showEmpty ? 'Hide empty boxes' : 'Show all boxes'}</Button>
           <Button size="small" icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
         </Space>
       </div>
-      <Alert type="info" showIcon className="bl-no-print" title="Signature boxes stay empty" description="The software never makes a signature. Whether this payer takes a software-printed CMS-1500 is set on the payer’s route in Billing setup." />
+      <Alert type="info" showIcon className="bl-no-print" title="Signature boxes are blank" />
       <Table
         className="bl-table" size="small" rowKey="box" pagination={false} dataSource={boxes}
         columns={[
           { title: 'Box', dataIndex: 'box', width: 64 },
           { title: 'Item', dataIndex: 'label' },
-          { title: 'Value', key: 'value', render: (_, b) => (b.value ? <span className="bl-mono">{b.value}</span> : <span className="ss-empty">{b.note ?? 'Empty'}</span>) },
+          { title: 'Value', key: 'value', render: (_, b) => (b.value ? <span className="bl-mono">{b.value}</span> : <span className="ss-empty">{b.note ?? 'Blank'}</span>) },
         ]}
       />
-      <Typography.Text strong>Box 24: service lines</Typography.Text>
+      <Typography.Text strong>Box 24 service lines</Typography.Text>
       <Table className="bl-table" size="small" rowKey="line" pagination={false} dataSource={form.lines} columns={lineColumns} scroll={{ x: 'max-content' }} />
     </div>
   );
@@ -82,15 +81,15 @@ function EdiView({ claim }: { claim: Claim }) {
   const query = useBilling<Preview>(['claim-837', claim.id, claim.updated_at], `/claims/${claim.id}/837`);
   const { message } = App.useApp();
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not build the electronic claim" />;
+  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load 837P" />;
   const p = query.data;
   const segments = p.text.split(/~\s*/).filter(Boolean);
   return (
     <div className="bl-stack">
-      {p.valid ? <Alert type="success" showIcon title="Passes the 837P structure check (005010X222A1)" description={p.note} /> : <Alert type="error" showIcon title="Does not pass the 837P structure check" description={<ul className="bl-plain-list">{p.errors.map((e) => <li key={e}>{e}</li>)}</ul>} />}
+      {p.valid ? <Alert type="success" showIcon title="Passed 837P validation (005010X222A1)" description={p.note} /> : <Alert type="error" showIcon title="Failed 837P validation" description={<ul className="bl-plain-list">{p.errors.map((e) => <li key={e}>{e}</li>)}</ul>} />}
       <Space wrap>
         <Button size="small" icon={<CopyOutlined />} onClick={() => void copyText(p.text).then((ok) => (ok ? message.success('Copied') : message.error('Could not copy')))}>Copy</Button>
-        <Button size="small" icon={<DownloadOutlined />} onClick={() => saveText(`${claim.number}-preview-837P.edi`, p.text)}>Download the preview</Button>
+        <Button size="small" icon={<DownloadOutlined />} onClick={() => saveText(`${claim.number}-preview-837P.edi`, p.text)}>Download preview</Button>
       </Space>
       <ol className="bl-segments" aria-label="Segments of the electronic claim">
         {segments.map((s, i) => { const id = s.split('*')[0]; return <li key={`${i}-${id}`}><Tag className="bl-code">{id}</Tag><span className="bl-mono">{s}~</span></li>; })}
@@ -104,12 +103,12 @@ function WorksheetView({ claim }: { claim: Claim }) {
   const { message } = App.useApp();
   const [copied, setCopied] = useState<string[]>([]);
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not build the worksheet" />;
+  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load worksheet" />;
   const w = query.data;
   const copy = async (item: string, value: string | null) => { if (value && await copyText(value)) { setCopied((c) => [...new Set([...c, item])]); message.success(`Copied item ${item}`); } };
   return (
     <div className="bl-stack">
-      <Alert type="info" showIcon title={w.notice} description={`Copied ${copied.length} of ${w.fields.length} items. Items use their national CMS-1500 names and numbers. Entering a claim on a website is easier on a larger screen.`} />
+      <Alert type="info" showIcon title={w.notice} description={`Copied ${copied.length} of ${w.fields.length} items`} />
       <Table
         className="bl-table" size="small" rowKey="item" pagination={false} dataSource={w.fields}
         columns={[
@@ -129,11 +128,11 @@ function WorksheetView({ claim }: { claim: Claim }) {
 function CorrectionView({ claim }: { claim: Claim }) {
   const query = useBilling<Record<string, unknown> & { layout: string; method: string }>(['claim-correction', claim.id, claim.updated_at], `/claims/${claim.id}/correction-form`);
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not build the correction form data" />;
+  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load correction form" />;
   const { layout, method, ...tables } = query.data;
   return (
     <div className="bl-stack">
-      <Alert type={method === 'not_confirmed' ? 'warning' : 'info'} showIcon title={layout} description="Copy these onto the payer’s correction form or website, send it, then record on this claim that it was sent. Sign and date the form as the payer asks." />
+      <Alert type={method === 'not_confirmed' ? 'warning' : 'info'} showIcon title={layout} description="Record the submission on this claim after you send the correction." />
       <KeyValueSections tables={tables} />
     </div>
   );
@@ -142,11 +141,11 @@ function CorrectionView({ claim }: { claim: Claim }) {
 function InvoiceView({ claim }: { claim: Claim }) {
   const query = useBilling<Invoice>(['claim-invoice', claim.id, claim.updated_at], `/claims/${claim.id}/invoice`);
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not build the invoice" />;
+  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load invoice" />;
   const { layout, sent, ...tables } = query.data;
   return (
     <div className="bl-stack">
-      <Alert type={sent ? 'success' : 'info'} showIcon title={sent ? 'This is the invoice as it was sent' : 'Preview: the invoice number is given when it is sent'} description={layout} />
+      <Alert type={sent ? 'success' : 'info'} showIcon title={sent ? 'Invoice as submitted' : 'Preview · Invoice number is assigned on submission'} description={layout} />
       <KeyValueSections tables={tables} />
     </div>
   );

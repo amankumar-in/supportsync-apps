@@ -24,10 +24,10 @@ export interface FollowUpWork {
 
 export const useFollowUpWork = (id: string | null | undefined) => useBilling<FollowUpWork>(['follow-up-work', id], id ? `/follow-up/${id}/work` : null);
 
-const KIND: Record<Step['kind'], string> = { dispute: 'Payment dispute', appeal: 'Appeal', reconsideration: 'Request to reconsider' };
-const DECISION: Record<NonNullable<Step['decision']>, string> = { overturned_full: 'Overturned in full', overturned_part: 'Overturned in part', upheld: 'Upheld: the payer did not change its decision', withdrawn: 'Withdrawn by the agency' };
+const KIND: Record<Step['kind'], string> = { dispute: 'Payment dispute', appeal: 'Appeal', reconsideration: 'Reconsideration' };
+const DECISION: Record<NonNullable<Step['decision']>, string> = { overturned_full: 'Overturned in full', overturned_part: 'Overturned in part', upheld: 'Upheld', withdrawn: 'Withdrawn' };
 const OUTCOME: Record<string, string> = {
-  paid: 'Paid', partially_paid: 'Partially paid', upheld_written_off: 'Denial upheld, write-off approved', withdrawn: 'Withdrawn', accepted: 'Corrected and accepted by the payer', answered: 'The payer answered', returned: 'Money returned to the payer',
+  paid: 'Paid', partially_paid: 'Partially paid', upheld_written_off: 'Denial upheld · Written off', withdrawn: 'Withdrawn', accepted: 'Corrected and accepted', answered: 'Payer responded', returned: 'Refunded to payer',
 };
 
 function useRun(done: () => void) {
@@ -43,7 +43,7 @@ function useRun(done: () => void) {
   return { busy, run };
 }
 
-/** The three ways forward, each with the last day the contract gives it. A rule that is not entered is said plainly. */
+/** The three ways forward, each with the last day the contract gives it. */
 export function WaysForward({ work, canSetup }: { work: FollowUpWork; canSetup: boolean }) {
   const missing = work.ways.some((w) => w.state === 'no_rule');
   return (
@@ -57,18 +57,18 @@ export function WaysForward({ work, canSetup }: { work: FollowUpWork; canSetup: 
             </div>
             <div className="bl-ways-date">
               {w.deadline ? <span>{formatDate(w.deadline)}</span> : null}
-              {w.state === 'no_rule' && <Tag variant="filled">No rule entered</Tag>}
+              {w.state === 'no_rule' && <Tag variant="filled">No rule</Tag>}
               {w.state === 'open' && <Tag variant="filled">{w.daysLeft} days left</Tag>}
-              {w.state === 'due_soon' && <Tag color="orange" variant="filled">{w.daysLeft === 0 ? 'Last day is today' : `${w.daysLeft} ${w.daysLeft === 1 ? 'day' : 'days'} left`}</Tag>}
-              {w.state === 'past' && <Tag color="red" variant="filled">Passed</Tag>}
+              {w.state === 'due_soon' && <Tag color="orange" variant="filled">{w.daysLeft === 0 ? 'Due today' : `${w.daysLeft} ${w.daysLeft === 1 ? 'day' : 'days'} left`}</Tag>}
+              {w.state === 'past' && <Tag color="red" variant="filled">Overdue</Tag>}
             </div>
           </li>
         ))}
       </ul>
-      {work.contract && !work.contract.confirmed && <span className="bl-hint">The terms of {work.contract.name} are not marked as confirmed against the signed contract, so treat these dates as unconfirmed.</span>}
+      {work.contract && !work.contract.confirmed && <span className="bl-hint">{work.contract.name} terms are not confirmed against the signed contract. Dates are unconfirmed.</span>}
       {missing && (
         <span className="bl-hint">
-          Dates are counted only from rules entered on the payer contract. {work.contract && canSetup ? <Link to={paths.record('payer_contract', work.contract.id)}>Open the contract</Link> : 'Ask an administrator to enter them on the contract.'}
+          No rule on the payer contract. {work.contract && canSetup ? <Link to={paths.record('payer_contract', work.contract.id)}>Open contract</Link> : 'Ask an administrator to enter the rule.'}
         </span>
       )}
     </div>
@@ -77,7 +77,7 @@ export function WaysForward({ work, canSetup }: { work: FollowUpWork; canSetup: 
 
 /** The disputes and appeals sent for this item, oldest first, with what the payer owes next. */
 export function StepsSent({ work, canEdit, today, onAck, onDecision }: { work: FollowUpWork; canEdit: boolean; today: string; onAck: (step: Step) => void; onDecision: (step: Step) => void }) {
-  if (!work.steps.length) return <Typography.Text type="secondary">No dispute or appeal has been sent for this item.</Typography.Text>;
+  if (!work.steps.length) return <Typography.Text type="secondary">No appeals or disputes</Typography.Text>;
   return (
     <Timeline
       className="bl-fu-log"
@@ -89,29 +89,29 @@ export function StepsSent({ work, canEdit, today, onAck, onDecision }: { work: F
           key: s.id, color: s.decision === 'upheld' ? 'red' : s.decision ? 'green' : 'blue',
           content: (
             <div className="bl-stack-tight">
-              <div><Typography.Text strong>{KIND[s.kind]}, level {s.level}</Typography.Text> <Typography.Text type="secondary">· sent {formatDate(s.sent_on)}{s.method ? ` by ${s.method}` : ''}{s.created_by_name ? ` · ${s.created_by_name}` : ''}</Typography.Text></div>
+              <div><Typography.Text strong>{KIND[s.kind]}, level {s.level}</Typography.Text> <Typography.Text type="secondary">· Sent {formatDate(s.sent_on)}{s.method ? ` · ${s.method}` : ''}{s.created_by_name ? ` · ${s.created_by_name}` : ''}</Typography.Text></div>
               {s.reference && <div>Reference <span className="bl-mono">{s.reference}</span></div>}
-              {s.sent_late && <Tag color="red" variant="filled">Sent after the last day</Tag>}
+              {s.sent_late && <Tag color="red" variant="filled">Sent after deadline</Tag>}
               {s.note && <div className="ss-longtext">{s.note}</div>}
               {waiting && (
                 <dl className="bl-kv">
                   <dt>Acknowledgment</dt>
-                  <dd>{s.acknowledged_on ? `Received ${formatDate(s.acknowledged_on)}` : s.ack_due ? <>Expected by {formatDate(s.ack_due)} {ackLate && <Tag color="red" variant="filled">Late: ask the payer</Tag>}</> : 'The contract has no day count for it'}</dd>
+                  <dd>{s.acknowledged_on ? `Received ${formatDate(s.acknowledged_on)}` : s.ack_due ? <>Expected by {formatDate(s.ack_due)} {ackLate && <Tag color="red" variant="filled">Overdue</Tag>}</> : 'No contract rule'}</dd>
                   <dt>Decision</dt>
-                  <dd>{s.decision_due ? <>Expected by {formatDate(s.decision_due)} {decisionLate && <Tag color="red" variant="filled">Late: ask the payer</Tag>}</> : 'The contract has no day count for it'}</dd>
+                  <dd>{s.decision_due ? <>Expected by {formatDate(s.decision_due)} {decisionLate && <Tag color="red" variant="filled">Overdue</Tag>}</> : 'No contract rule'}</dd>
                 </dl>
               )}
               {s.decision && (
                 <div>
                   <Tag color={s.decision === 'upheld' ? 'red' : s.decision === 'withdrawn' ? 'default' : 'green'} variant="filled">{DECISION[s.decision]}</Tag>
-                  {s.decision_on ? ` on ${formatDate(s.decision_on)}` : ''}{s.amount_overturned ? `. The payer agreed to pay ${money(s.amount_overturned)}` : ''}{s.decided_by_name ? ` · recorded by ${s.decided_by_name}` : ''}
+                  {s.decision_on ? ` · ${formatDate(s.decision_on)}` : ''}{s.amount_overturned ? ` · Overturned ${money(s.amount_overturned)}` : ''}{s.decided_by_name ? ` · ${s.decided_by_name}` : ''}
                   {s.decision_note && <div className="ss-longtext">{s.decision_note}</div>}
                 </div>
               )}
               {waiting && canEdit && (
                 <div className="bl-row">
-                  {!s.acknowledged_on && <Button size="small" onClick={() => onAck(s)}>Record the acknowledgment</Button>}
-                  <Button size="small" type="primary" onClick={() => onDecision(s)}>Record the payer’s decision</Button>
+                  {!s.acknowledged_on && <Button size="small" onClick={() => onAck(s)}>Record acknowledgment</Button>}
+                  <Button size="small" type="primary" onClick={() => onDecision(s)}>Record decision</Button>
                 </div>
               )}
             </div>
@@ -129,27 +129,27 @@ export function StepModal({ open, item, work, preset, onClose }: { open: boolean
   const way = work?.ways.find((w) => w.key === (kind === 'appeal' ? 'appeal' : 'dispute'));
   return (
     <Modal
-      open={open} title="Record a dispute or an appeal as sent" okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
+      open={open} title="Record appeal or dispute" okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
       onOk={async () => {
         const v = await form.validateFields();
-        await run(() => billingPost(`/follow-up/${item.id}/steps`, { kind: v.kind, sentOn: v.sent.format('YYYY-MM-DD'), method: v.method || null, reference: v.reference || null, note: v.note || null }), 'Recorded. The item now waits for the payer.');
+        await run(() => billingPost(`/follow-up/${item.id}/steps`, { kind: v.kind, sentOn: v.sent.format('YYYY-MM-DD'), method: v.method || null, reference: v.reference || null, note: v.note || null }), 'Appeal or dispute recorded');
       }}
     >
-      <Typography.Paragraph type="secondary">Record this after a person has signed and sent it. SupportSync does not sign or send anything to a payer.</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">SupportSync doesn’t send anything to a payer. Record the item after you send it.</Typography.Paragraph>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ kind: preset ?? (item.type === 'underpayment' ? 'dispute' : 'appeal'), sent: dayjs(agencyToday()) }}>
-        <Form.Item name="kind" label="What was sent" rules={[{ required: true }]}>
+        <Form.Item name="kind" label="Type" rules={[{ required: true }]}>
           <Select options={(Object.keys(KIND) as Array<Step['kind']>).map((k) => ({ value: k, label: KIND[k] }))} />
         </Form.Item>
         {way && (
           <Alert
             className="ss-gap-bottom" showIcon type={way.state === 'past' ? 'error' : way.state === 'due_soon' ? 'warning' : 'info'}
-            title={way.deadline ? `Last day: ${formatDate(way.deadline)}` : 'No last day is known'} description={way.basis}
+            title={way.deadline ? `Deadline: ${formatDate(way.deadline)}` : 'No deadline'} description={way.basis}
           />
         )}
-        <Form.Item name="sent" label="Date sent" rules={[{ required: true, message: 'Enter the date it was sent.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
-        <Form.Item name="method" label="How it was sent"><Select allowClear options={['Provider portal', 'Mail', 'Certified mail', 'Fax', 'Secure email'].map((m) => ({ value: m, label: m }))} /></Form.Item>
-        <Form.Item name="reference" label="The payer’s reference number" extra="The number the payer gave for this dispute or appeal, if it gave one."><Input maxLength={80} /></Form.Item>
-        <Form.Item name="note" label="Note"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+        <Form.Item name="sent" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+        <Form.Item name="method" label="Submission method"><Select allowClear options={['Provider portal', 'Mail', 'Certified mail', 'Fax', 'Secure email'].map((m) => ({ value: m, label: m }))} /></Form.Item>
+        <Form.Item name="reference" label="Payer reference number"><Input maxLength={80} /></Form.Item>
+        <Form.Item name="note" label="Notes"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -160,11 +160,11 @@ export function AckModal({ step, onClose }: { step: Step | null; onClose: () => 
   const { busy, run } = useRun(onClose);
   return (
     <Modal
-      open={Boolean(step)} title="Record the payer’s acknowledgment" okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
+      open={Boolean(step)} title="Record acknowledgment" okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
       onOk={async () => { const v = await form.validateFields(); await run(() => billingPost(`/follow-up/steps/${step!.id}/acknowledged`, { on: v.on.format('YYYY-MM-DD') }), 'Acknowledgment recorded'); }}
     >
       <Form form={form} layout="vertical" initialValues={{ on: dayjs(agencyToday()) }}>
-        <Form.Item name="on" label="Date the payer acknowledged it" rules={[{ required: true, message: 'Enter the date.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day') || Boolean(step && d.isBefore(dayjs(step.sent_on), 'day'))} /></Form.Item>
+        <Form.Item name="on" label="Acknowledgment date" rules={[{ required: true, message: 'Acknowledgment date is required.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day') || Boolean(step && d.isBefore(dayjs(step.sent_on), 'day'))} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -177,24 +177,23 @@ export function DecisionModal({ step, item, onClose }: { step: Step | null; item
   const overturned = decision === 'overturned_full' || decision === 'overturned_part';
   return (
     <Modal
-      open={Boolean(step)} title="Record the payer’s decision" okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
+      open={Boolean(step)} title="Record decision" okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
       onOk={async () => {
         const v = await form.validateFields();
         await run(() => billingPost(`/follow-up/steps/${step!.id}/decision`, { decision: v.decision, on: v.on.format('YYYY-MM-DD'), amount: v.amount ?? null, note: v.note || null }), 'Decision recorded');
       }}
     >
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ on: dayjs(agencyToday()) }}>
-        <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Choose the decision.' }]}>
+        <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}>
           <Radio.Group className="bl-radio-stack" options={(Object.keys(DECISION) as Array<NonNullable<Step['decision']>>).map((d) => ({ value: d, label: DECISION[d] }))} onChange={(e) => { if (e.target.value === 'overturned_full') form.setFieldValue('amount', item.amount ?? undefined); }} />
         </Form.Item>
-        <Form.Item name="on" label="Date of the decision" rules={[{ required: true, message: 'Enter the date on the payer’s letter or notice.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+        <Form.Item name="on" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
         {overturned && (
-          <Form.Item name="amount" label="Amount the payer agreed to pay" rules={[{ required: true, message: 'Enter the amount.' }]} extra="This is the payer’s promise, not a payment. The item stays open until the payment is posted.">
+          <Form.Item name="amount" label="Overturned amount" rules={[{ required: true, message: 'Overturned amount is required.' }]} extra="The item stays open until payment is posted.">
             <InputNumber className="ss-full" min={0.01} max={item.amount ?? undefined} precision={2} prefix="$" />
           </Form.Item>
         )}
-        {decision === 'upheld' && <Alert className="ss-gap-bottom" type="info" showIcon title="What happens next" description="The item stays open. Appeal to the next level if the contract allows it, or ask to write off the balance; a second person approves a write-off." />}
-        <Form.Item name="note" label="Note"><Input.TextArea rows={2} maxLength={1000} placeholder="What the payer’s letter says, in a sentence" /></Form.Item>
+        <Form.Item name="note" label="Notes"><Input.TextArea rows={2} maxLength={1000} placeholder="Summary of payer letter" /></Form.Item>
       </Form>
     </Modal>
   );
@@ -212,17 +211,17 @@ export function CloseModal({ open, item, work, onClose, onWriteOff }: { open: bo
   const blockedMoney = options.some((o) => o.outcome === 'upheld_written_off' && !o.ok) && (work?.balance ?? 0) > 0;
   return (
     <Modal
-      open={open} title={`Close ${item.number} with an outcome`} okText="Close the item" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
+      open={open} title={`Close ${item.number}`} okText="Close item" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
       onOk={async () => {
         const v = await form.validateFields();
         await run(() => billingPost(`/follow-up/${item.id}/close`, { outcome: v.outcome, cause: v.cause ?? null, reason: v.reason || null, note: v.note || null }), 'Closed');
       }}
     >
       <Typography.Paragraph type="secondary">
-        An item closes only as something the ledger shows. {work ? `Posted so far: ${money(work.paid)} paid, ${money(work.writtenOff)} written off, ${money(work.balance)} still owed.` : ''}
+        {work ? `Paid ${money(work.paid)} · Written off ${money(work.writtenOff)} · Balance ${money(work.balance)}` : ''}
       </Typography.Paragraph>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ outcome: firstOk }}>
-        <Form.Item name="outcome" label="How it ended" rules={[{ required: true, message: 'Choose how it ended.' }]}>
+        <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Outcome is required.' }]}>
           <Radio.Group className="bl-radio-stack">
             {options.map((o) => (
               <Radio key={o.outcome} value={o.outcome} disabled={!o.ok}>
@@ -232,14 +231,14 @@ export function CloseModal({ open, item, work, onClose, onWriteOff }: { open: bo
             ))}
           </Radio.Group>
         </Form.Item>
-        {blockedMoney && <Button className="ss-gap-bottom" onClick={() => { onClose(); onWriteOff(); }}>Ask to write off the balance</Button>}
+        {blockedMoney && <Button className="ss-gap-bottom" onClick={() => { onClose(); onWriteOff(); }}>Request write-off</Button>}
         {needsCause && (
-          <Form.Item name="cause" label="Root cause" rules={[{ required: true, message: 'Choose the root cause.' }]} extra="Why this money was at risk. Reports total denials by this.">
+          <Form.Item name="cause" label="Root cause" rules={[{ required: true, message: 'Root cause is required.' }]}>
             <Select showSearch optionFilterProp="label" options={(picklist('denial_close_cause')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
           </Form.Item>
         )}
-        {outcome === 'withdrawn' && <Form.Item name="reason" label="Why it is withdrawn" rules={[{ required: true, min: 5, message: 'Say why, in a sentence.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>}
-        <Form.Item name="note" label="Note"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+        {outcome === 'withdrawn' && <Form.Item name="reason" label="Withdrawal reason" rules={[{ required: true, min: 5, message: 'Withdrawal reason is required.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>}
+        <Form.Item name="note" label="Notes"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -251,13 +250,13 @@ export function AmendmentModal({ open, item, onClose }: { open: boolean; item: W
   const { busy, run } = useRun(onClose);
   return (
     <Modal
-      open={open} title="Ask the note’s author for an amendment" okText="Send the task" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
+      open={open} title="Request note amendment" okText="Create task" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
       onOk={async () => { const v = await form.validateFields(); await run(() => billingPost(`/follow-up/${item.id}/amendment`, { what: v.what }), 'The author has a task and a notice'); }}
     >
-      <Typography.Paragraph type="secondary">The signed note stays as it is. Its author gets a task to add an amendment, with the words below. Write what the claim needs, not clinical detail.</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">The signed note isn’t changed. Its author gets a task to add an amendment.</Typography.Paragraph>
       <Form form={form} layout="vertical">
-        <Form.Item name="what" label="What needs to change" rules={[{ required: true, min: 10, message: 'Say what needs to change, in a sentence the author can act on.' }]}>
-          <Input.TextArea rows={3} maxLength={1000} placeholder="For example: the place of service should be the member’s home, and the end time is missing." />
+        <Form.Item name="what" label="Requested change" rules={[{ required: true, min: 10, message: 'Requested change is required.' }]}>
+          <Input.TextArea rows={3} maxLength={1000} placeholder="Place of service should be the member’s home; end time is missing" />
         </Form.Item>
       </Form>
     </Modal>

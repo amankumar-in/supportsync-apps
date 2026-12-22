@@ -23,13 +23,13 @@ export function SaveReportDialog({ open, report, defaults, onCancel, onSave, sav
     <Modal open={open} title={report ? 'Report details and sharing' : 'Save report'} onCancel={onCancel} onOk={() => form.submit()} okText="Save" confirmLoading={saving} destroyOnHidden>
       <Form form={form} layout="vertical" onFinish={onSave}
         initialValues={{ name: report?.name ?? defaults?.name ?? '', description: report?.description ?? '', folderId: report?.folder_id ?? defaults?.folderId ?? null, visibility: report?.visibility ?? 'private', sharedRoles: report?.shared_roles ?? [], outsideSharing: report?.outside_sharing ?? false }}>
-        <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Give the report a name.' }]}><Input maxLength={120} autoFocus /></Form.Item>
-        <Form.Item name="description" label="Description" help="Say what the report answers, so other people can find and trust it."><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
-        <Form.Item name="folderId" label="Folder"><Select allowClear placeholder="No folder" options={(home.data?.folders ?? []).map((f) => ({ value: f.id, label: f.name }))} /></Form.Item>
-        <Form.Item name="visibility" label="Who can open it"><Segmented options={[{ value: 'private', label: 'Only me' }, { value: 'shared', label: 'Shared' }]} /></Form.Item>
-        {visibility === 'shared' && <Form.Item name="sharedRoles" label="Share with these roles" help="Leave empty to share with everyone who can open reports. People still only see records their role allows."><Select mode="multiple" allowClear placeholder="Everyone who can open reports" options={(home.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>}
-        <Form.Item name="outsideSharing" label="For sharing outside the agency" valuePropName="checked" help={outside ? `Numbers from 1 to ${(home.data?.settings.suppressThreshold ?? 11) - 1} are hidden, the report shows totals only, and an approver has to approve each version before it can be exported.` : 'Turn on for reports sent to a health plan, funder or partner.'}><Switch /></Form.Item>
-        {report && <Form.Item name="note" label="What changed (optional)"><Input maxLength={300} placeholder="Shown in the version history" /></Form.Item>}
+        <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus /></Form.Item>
+        <Form.Item name="description" label="Description"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+        <Form.Item name="folderId" label="Folder"><Select allowClear placeholder="Unfiled" options={(home.data?.folders ?? []).map((f) => ({ value: f.id, label: f.name }))} /></Form.Item>
+        <Form.Item name="visibility" label="Visibility"><Segmented options={[{ value: 'private', label: 'Private' }, { value: 'shared', label: 'Shared' }]} /></Form.Item>
+        {visibility === 'shared' && <Form.Item name="sharedRoles" label="Shared with roles"><Select mode="multiple" allowClear placeholder="All roles" options={(home.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>}
+        <Form.Item name="outsideSharing" label="External release" valuePropName="checked" help={outside ? `Counts from 1 to ${(home.data?.settings.suppressThreshold ?? 11) - 1} are hidden. Each version needs approval before export.` : undefined}><Switch /></Form.Item>
+        {report && <Form.Item name="note" label="Version comments"><Input maxLength={300} /></Form.Item>}
       </Form>
     </Modal>
   );
@@ -76,7 +76,7 @@ export function ReportBuilderPage() {
   const changeObject = (object: string) => {
     const apply = () => { setDefinition(emptyDefinition(object)); setDirty(true); };
     if (definition.rows.length + definition.cols.length + definition.columns.length + definition.filters.length === 0) apply();
-    else modal.confirm({ title: 'Start again with another record type?', content: 'The fields, groups and filters chosen so far belong to the current record type and will be cleared.', okText: 'Start again', onOk: apply });
+    else modal.confirm({ title: 'Change record type?', content: 'Fields, groups and filters will be cleared.', okText: 'Change', onOk: apply });
   };
 
   const complete = useMemo(() => definition.measures.every((m) => m.fn === 'count' || (m.fn === 'formula' ? Boolean(m.formula?.trim()) : Boolean(m.field))), [definition.measures]);
@@ -116,11 +116,11 @@ export function ReportBuilderPage() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (!can('reports.build')) return <div className="ss-page"><Result status="403" title="Your role cannot build reports" subTitle="You can still open the reports shared with you." extra={<Link to="/reports"><Button type="primary">Back to reports</Button></Link>} /></div>;
+  if (!can('reports.build')) return <div className="ss-page"><Result status="403" title="Access denied" extra={<Link to="/reports"><Button type="primary">Back to reports</Button></Link>} /></div>;
   if (id && saved.isLoading) return <div className="ss-page"><Skeleton active /></div>;
   if (id && saved.error) return <div className="ss-page"><Result status="404" title="Report not found" subTitle={(saved.error as Error).message} extra={<Link to="/reports"><Button type="primary">Back to reports</Button></Link>} /></div>;
-  if (id && saved.data && !saved.data.canChange) return <div className="ss-page"><Result status="info" title="You can open this report but not change it" subTitle="Make a copy from the report’s menu to build your own version." extra={<Link to={`/reports/${id}`}><Button type="primary">Open the report</Button></Link>} /></div>;
-  if (!root) return <div className="ss-page"><Result status="info" title="This report’s record type is not switched on" extra={<Link to="/reports"><Button type="primary">Back to reports</Button></Link>} /></div>;
+  if (id && saved.data && !saved.data.canChange) return <div className="ss-page"><Result status="info" title="Report is read-only" subTitle="Clone the report to edit your own version." extra={<Link to={`/reports/${id}`}><Button type="primary">Open report</Button></Link>} /></div>;
+  if (!root) return <div className="ss-page"><Result status="info" title="Record type not enabled" extra={<Link to="/reports"><Button type="primary">Back to reports</Button></Link>} /></div>;
 
   const fields = <FieldPanel definition={definition} onChange={change} onObject={changeObject} lockObject={Boolean(id)} />;
   const properties = <PropertiesPanel definition={definition} onChange={change} />;
@@ -133,8 +133,8 @@ export function ReportBuilderPage() {
         <div className="ss-rb-head">
           <Link to={id ? `/reports/${id}` : '/reports'} aria-label="Back"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" /></Link>
           <div>
-            <Typography.Title level={3} className="ss-page-title">{saved.data?.name ?? 'New report'}{dirty && <Tag className="ss-rb-dirty" color="gold">Not saved</Tag>}</Typography.Title>
-            <Typography.Text type="secondary">Reports on {root.plural.toLowerCase()}{saved.data ? ` · version ${saved.data.version}` : ''}</Typography.Text>
+            <Typography.Title level={3} className="ss-page-title">{saved.data?.name ?? 'New report'}{dirty && <Tag className="ss-rb-dirty" color="gold">Unsaved</Tag>}</Typography.Title>
+            <Typography.Text type="secondary">{root.plural}{saved.data ? ` · Version ${saved.data.version}` : ''}</Typography.Text>
           </div>
         </div>
         <Space wrap>
@@ -149,7 +149,6 @@ export function ReportBuilderPage() {
           <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={onSaveClick} disabled={!dirty && Boolean(id)}>Save</Button>
         </Space>
       </header>
-      {!screens.md && <Alert className="ss-tight" type="info" showIcon title="Building works best on a tablet or computer. On a phone you can check the preview and make small changes." />}
       <div className="ss-rb-layout">
         {wide && <Card size="small" className="ss-rb-side" title="Fields">{fields}</Card>}
         <div className="ss-rb-center">
@@ -158,13 +157,13 @@ export function ReportBuilderPage() {
               <Button type={showFilters ? 'default' : 'text'} icon={<FilterOutlined />} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>Filters <Badge count={definition.filters.length} size="small" color="blue" /></Button>
               <span className="ss-toolbar-spacer" />
               {result && !result.missing && <Typography.Text type="secondary" className="ss-rb-asof">{(result.recordCount ?? 0).toLocaleString('en-US')} {result.recordCount === 1 ? root.label.toLowerCase() : root.plural.toLowerCase()} · as of {formatDateTime(result.asOf)}</Typography.Text>}
-              <Space size={6}><Switch size="small" checked={live} onChange={setLive} aria-label="Update the preview as I work" /><Typography.Text>Live preview</Typography.Text></Space>
+              <Space size={6}><Switch size="small" checked={live} onChange={setLive} aria-label="Live preview" /><Typography.Text>Live preview</Typography.Text></Space>
               {!live && <Button size="small" type="primary" onClick={() => setPreview({ ...definition })}>Run</Button>}
             </div>
             {showFilters && <ReportFilters definition={definition} onChange={change} />}
           </Card>
-          {!complete ? <Alert type="info" showIcon title="Choose a field for each measure to see the preview." />
-            : run.error ? <Alert type="error" showIcon title="The preview could not be worked out" description={(run.error as Error).message} />
+          {!complete ? <Alert type="info" showIcon title="Select a field for each measure to see the preview." />
+            : run.error ? <Alert type="error" showIcon title="Could not load preview" description={(run.error as Error).message} />
               : !result ? <Card size="small"><Skeleton active paragraph={{ rows: 6 }} /></Card>
                 : result.missing ? <Card size="small"><ReportVisual result={result} definition={definition} height={280} /></Card> : (
                   <div className={run.isFetching ? 'ss-rb-preview ss-widget-loading' : 'ss-rb-preview'}>
@@ -172,7 +171,7 @@ export function ReportBuilderPage() {
                     {chartFirst && <Card size="small" className="ss-rb-chart"><ReportVisual result={result} definition={definition} height={320} onDrill={setDrill} /></Card>}
                     {grouped && <Card size="small" title={chartFirst ? 'Summary' : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={setDrill} /></Card>}
                     {result.details && definition.showDetails !== false && (
-                      <Card size="small" title={grouped ? `Records (first ${result.details.rows.length} of ${result.details.total.toLocaleString('en-US')} shown in the preview)` : `First ${result.details.rows.length} of ${result.details.total.toLocaleString('en-US')} records`}>
+                      <Card size="small" title={grouped ? `Records (first ${result.details.rows.length} of ${result.details.total.toLocaleString('en-US')})` : `Records (first ${result.details.rows.length} of ${result.details.total.toLocaleString('en-US')})`}>
                         <DetailTable result={result} highlights={definition.highlights} />
                       </Card>
                     )}

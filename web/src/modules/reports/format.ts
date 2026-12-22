@@ -31,7 +31,7 @@ export function highlightClass(highlights: Highlight[] | undefined, target: stri
   return '';
 }
 
-export const hiddenText = (threshold: number | null) => `Hidden (fewer than ${threshold ?? 11})`;
+export const hiddenText = (threshold: number | null) => `Suppressed (fewer than ${threshold ?? 11})`;
 export const slugId = (label: string, taken: string[]) => {
   const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^[^a-z]+/, '') || 'item';
   let id = base.slice(0, 30);

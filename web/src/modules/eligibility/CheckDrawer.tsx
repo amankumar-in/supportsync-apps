@@ -20,7 +20,7 @@ export function CheckDrawer({ checkId, onClose, onOpenCheck }: { checkId: string
       const result = await recheck(checkId);
       refresh();
       onOpenCheck(result.check.id);
-    } catch (e) { message.error(errorText(e, 'Could not run the check.')); } finally { setBusy(false); }
+    } catch (e) { message.error(errorText(e, 'Could not run eligibility check.')); } finally { setBusy(false); }
   };
 
   const status = error instanceof ApiError ? error.status : 0;
@@ -29,16 +29,16 @@ export function CheckDrawer({ checkId, onClose, onOpenCheck }: { checkId: string
       {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !data ? (
         <Alert
           type={status === 403 ? 'warning' : 'error'} showIcon
-          title={status === 403 ? 'Your role cannot see this check' : status === 404 ? 'This check was not found' : 'Could not load this check'}
-          description={status === 404 ? 'It may have been deleted, or the link may be wrong.' : errorText(error, 'Please try again.')}
-          action={status === 403 || status === 404 ? undefined : <Button size="small" onClick={() => void refetch()}>Try again</Button>}
+          title={status === 403 ? 'Your role can’t see this check' : status === 404 ? 'Check not found' : 'Could not load this check'}
+          description={status === 404 ? undefined : errorText(error, 'Try again.')}
+          action={status === 403 || status === 404 ? undefined : <Button size="small" onClick={() => void refetch()}>Retry</Button>}
         />
       ) : (
         <>
           <ResultCard data={data} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} />
           <Collapse
             className="ss-gap-top" size="small" defaultActiveKey={[]}
-            items={[{ key: 'history', label: 'All checks for this member', children: <MemberTimeline memberId={data.check.member_id} currentId={data.check.id} onOpen={onOpenCheck} /> }]}
+            items={[{ key: 'history', label: 'Check history', children: <MemberTimeline memberId={data.check.member_id} currentId={data.check.id} onOpen={onOpenCheck} /> }]}
           />
         </>
       )}

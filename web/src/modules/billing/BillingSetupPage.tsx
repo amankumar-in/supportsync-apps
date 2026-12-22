@@ -34,7 +34,7 @@ export function BillingSetupPage() {
   const asked = params.get('tab') as TabKey | null;
   const tab = asked && shown.includes(asked) ? asked : params.get('contract') && shown.includes('contracts') ? 'contracts' : shown[0]!;
   const go = (key: string) => setParams({ tab: key });
-  const labels: Record<TabKey, string> = { providers: 'Billing providers', contracts: 'Payer contracts and rates', fees: 'Fee schedule', codes: 'Service codes', tables: 'Code tables', claims: 'Claim rules', routes: 'Routes', member: 'Member billing', medicare: 'Medicare', connections: 'Connections', changes: 'Changes' };
+  const labels: Record<TabKey, string> = { providers: 'Billing providers', contracts: 'Payer contracts and rates', fees: 'Fee schedule', codes: 'Service codes', tables: 'Code tables', claims: 'Claim settings', routes: 'Routes', member: 'Member billing', medicare: 'Medicare', connections: 'Connections', changes: 'Changes' };
   const body: Record<TabKey, React.ReactNode> = {
     providers: <SetupProviders readOnly={phone} />,
     contracts: <SetupContracts readOnly={phone} contractId={params.get('contract')} onOpen={(id) => setParams(id ? { tab: 'contracts', contract: id } : { tab: 'contracts' })} />,
@@ -51,10 +51,10 @@ export function BillingSetupPage() {
 
   return (
     <BillingPage
-      title="Billing setup" about="Who bills, what each payer agreed to, the codes you use, the rules claims follow, and what is connected."
-      actions={<Button icon={<BookOutlined />} onClick={() => setLookup(true)}>Look up a code</Button>}
+      title="Billing setup"
+      actions={<Button icon={<BookOutlined />} onClick={() => setLookup(true)}>Code lookup</Button>}
     >
-      {phone && <Alert type="info" showIcon className="ss-gap-bottom" title="Setup can be read on a phone" description="To change billing setup, open this page on a larger screen." />}
+      {phone && <Alert type="info" showIcon className="ss-gap-bottom" title="Setup is read-only on a phone" description="Open Billing setup on a larger screen to make changes." />}
       <Tabs activeKey={tab} onChange={go} destroyOnHidden items={shown.map((key) => ({ key, label: labels[key], children: body[key] }))} />
       <SetupReferenceDrawer open={lookup} onClose={() => setLookup(false)} />
     </BillingPage>

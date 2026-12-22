@@ -20,14 +20,14 @@ import type { Charge } from './types';
 type Show = 'ready' | 'held' | 'encounter_only' | 'deadline' | 'on_claim' | 'non_billable' | 'billed' | 'all' | 'batches';
 const SHOWS: Show[] = ['ready', 'held', 'encounter_only', 'deadline', 'on_claim', 'non_billable', 'billed', 'all', 'batches'];
 const EMPTY: Record<Show, string> = {
-  ready: 'Nothing is waiting to be billed. New charges appear here when billable notes are signed and pass their checks.',
-  held: 'No charges are on hold.',
-  encounter_only: 'No reported-only charges are waiting for a claim.',
-  deadline: 'No unbilled charge is close to its filing deadline.',
-  on_claim: 'No charges are on claims yet.',
-  non_billable: 'No charges have been marked not billable.',
-  billed: 'No charges have been paid, denied or written off yet.',
-  all: 'No charges yet. They are made when billable notes are signed, or entered by hand.',
+  ready: 'No ready charges',
+  held: 'No charges on hold',
+  encounter_only: 'No reported-only charges',
+  deadline: 'No charges near the timely filing limit',
+  on_claim: 'No charges on claims',
+  non_billable: 'No non-billable charges',
+  billed: 'No paid, denied, or written-off charges',
+  all: 'No charges',
   batches: '',
 };
 
@@ -53,9 +53,9 @@ function HoldNeeds({ messages, fallback }: { messages: string[]; fallback: strin
   const more = messages.slice(2);
   return (
     <span className="bl-hold-cell">
-      {messages.length > 1 && <Typography.Text strong>{messages.length} things: </Typography.Text>}
+      {messages.length > 1 && <Typography.Text strong>{messages.length} items: </Typography.Text>}
       {shown.join(' ')}
-      {more.length > 0 && <Tooltip title={<ul className="bl-hold-more">{more.map((m) => <li key={m}>{m}</li>)}</ul>}> <Typography.Link>and {more.length} more</Typography.Link></Tooltip>}
+      {more.length > 0 && <Tooltip title={<ul className="bl-hold-more">{more.map((m) => <li key={m}>{m}</li>)}</ul>}> <Typography.Link>+{more.length} more</Typography.Link></Tooltip>}
     </span>
   );
 }
@@ -133,19 +133,19 @@ export function ChargesPage() {
     try {
       const result = await billingPost<BuildResult>('/claims/build', { lineIds: ids });
       refresh(); setSelected([]);
-      if (!result.claims.length) { message.warning(result.skipped[0]?.reason ?? 'No claim was built.'); return; }
+      if (!result.claims.length) { message.warning(result.skipped[0]?.reason ?? 'No claims created.'); return; }
       setBuilt(result);
     } catch (e) { message.error(errorText(e)); }
     finally { setBusy(null); }
   };
   const buildAllReady = () => modal.confirm({
-    title: 'Build claims from every ready charge?', okText: 'Build claims',
-    content: `This takes every charge that is ready to bill${payerId ? ' for the chosen payer' : ''}${programId ? ' and program' : ''} and groups them into draft claims by the contract’s grouping rule. Nothing is sent: each claim is checked and waits for a person to approve it.`,
+    title: 'Create claims from all ready charges?', okText: 'Create claims',
+    content: `Groups every ready charge${payerId ? ' for the selected payer' : ''}${programId ? ' and program' : ''} into draft claims by the contract grouping rule. Nothing is submitted until a person approves each claim.`,
     onOk: async () => {
       try {
         const result = await billingPost<BuildResult>('/claims/build', { ...(payerId ? { payerId } : {}), ...(programId ? { programId } : {}), ...(memberId ? { memberId } : {}) });
         refresh();
-        if (!result.claims.length) message.info(result.skipped[0]?.reason ?? 'There were no ready charges to build.'); else setBuilt(result);
+        if (!result.claims.length) message.info(result.skipped[0]?.reason ?? 'No ready charges.'); else setBuilt(result);
       } catch (e) { message.error(errorText(e)); }
     },
   });
@@ -154,7 +154,7 @@ export function ChargesPage() {
     try {
       let ok = 0; let held = 0;
       for (const id of ids) { const { charge } = await billingPost<{ charge: Charge }>(`/charges/${id}/recheck`); ok += 1; if (charge.status === 'held') held += 1; }
-      message.success(`${count(ok, 'charge')} checked again. ${held ? `${count(held, 'charge')} still on hold.` : 'None is on hold.'}`);
+      message.success(`${count(ok, 'charge')} rechecked · ${held ? `${held} on hold` : 'None on hold'}`);
       refresh();
     } catch (e) { message.error(errorText(e)); }
     finally { setBusy(null); }
@@ -163,7 +163,7 @@ export function ChargesPage() {
     setBusy('recheck-all');
     try {
       const r = await billingPost<{ checked: number; ready: number; held: number }>('/charges/recheck', { status: 'held', ...(payerId ? { payerId } : {}), ...(memberId ? { memberId } : {}) });
-      message.success(`${count(r.checked, 'held charge')} checked again: ${r.ready} now ready, ${r.held} still on hold.`);
+      message.success(`${count(r.checked, 'held charge')} rechecked · ${r.ready} ready · ${r.held} on hold`);
       refresh();
     } catch (e) { message.error(errorText(e)); }
     finally { setBusy(null); }
@@ -174,10 +174,10 @@ export function ChargesPage() {
     try {
       const all = await listAll<Charge>('service_line', listParams, 10000);
       saveCsv(`charges-${agencyToday()}.csv`,
-        ['Charge', 'Date of service', 'Member', 'Procedure code', 'Modifiers', 'Units', 'Minutes', 'Diagnoses', 'Place of service', 'Rendering staff', 'Payer', 'Program', 'Authorization', 'Charge amount', 'Expected', 'Paid', 'Balance', 'Status', 'Hold reason', 'Check result', 'File by', 'Claim'],
+        ['Charge', 'Date of service', 'Member', 'Procedure code', 'Modifiers', 'Units', 'Minutes', 'Diagnoses', 'Place of service', 'Rendering provider', 'Payer', 'Program', 'Authorization', 'Charge amount', 'Expected', 'Paid', 'Balance', 'Status', 'Hold reason', 'Scrub result', 'Filing deadline', 'Claim'],
         all.map((r) => [r.number, r.service_date, label(r, 'member_id', ''), r.service_code, [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' '), r.units, r.minutes, [r.diagnosis_1, r.diagnosis_2, r.diagnosis_3, r.diagnosis_4].filter(Boolean).join(' '), r.place_of_service, label(r, 'rendering_user_id', ''), label(r, 'payer_id', ''), label(r, 'program_id', ''), label(r, 'authorization_id', ''), r.charge, r.expected, r.paid, r.balance, pick('line_status', r.status), pick('hold_reason', r.hold_reason), r.check_status, r.filing_deadline, label(r, 'claim_id', '')]));
-      message.success(`${count(all.length, 'charge')} saved as a spreadsheet file.`);
-    } catch (e) { message.error(errorText(e, 'The export failed.')); }
+      message.success(`Exported ${count(all.length, 'charge')}`);
+    } catch (e) { message.error(errorText(e, 'Export failed.')); }
     finally { setBusy(null); }
   };
 
@@ -191,15 +191,15 @@ export function ChargesPage() {
     { title: 'Member', key: 'member', render: (_, r) => <Link to={paths.record('member', r.member_id)}>{label(r, 'member_id')}</Link> },
     { title: 'Code', key: 'code', render: (_, r) => <span className="bl-code bl-nowrap">{codeText(r) || '—'}</span> },
     { title: 'Units', key: 'units', align: 'right', render: (_, r) => r.units },
-    { title: 'Staff', key: 'staff', render: (_, r) => label(r, 'rendering_user_id') },
+    { title: 'Rendering provider', key: 'staff', render: (_, r) => label(r, 'rendering_user_id') },
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', 'No payer') },
     { title: 'Charge amount', key: 'charge', align: 'right', render: (_, r) => <Money value={r.charge} /> },
     ...(['on_claim', 'billed', 'all'].includes(show) ? [{ title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.balance} strong /> }] : []),
     { title: 'Status', key: 'status', render: (_, r) => <PickTag list="line_status" value={r.status} /> },
-    { title: show === 'held' ? 'What it needs' : 'Checks', key: 'checks', render: (_, r) => (r.status === 'held'
+    { title: show === 'held' ? 'Required fixes' : 'Scrub', key: 'checks', render: (_, r) => (r.status === 'held'
       ? <HoldNeeds messages={openFindings(r).filter((f) => f.level === 'hold' || f.level === 'refuse').map((f) => f.message)} fallback={pick('hold_reason', r.hold_reason) ?? r.hold_detail ?? ''} />
       : <VerdictTag verdict={r.check_status} />) },
-    ...(['on_claim', 'billed', 'non_billable'].includes(show) ? [] : [{ title: 'File by', key: 'deadline', render: (_: unknown, r: Charge) => (r.claim_id || !['ready', 'held', 'encounter_only'].includes(r.status) ? <span className="ss-empty">—</span> : <DeadlineTag date={r.filing_deadline} warnDays={warnDays} />) }]),
+    ...(['on_claim', 'billed', 'non_billable'].includes(show) ? [] : [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Charge) => (r.claim_id || !['ready', 'held', 'encounter_only'].includes(r.status) ? <span className="ss-empty">—</span> : <DeadlineTag date={r.filing_deadline} warnDays={warnDays} />) }]),
     ...(['on_claim', 'billed', 'all'].includes(show) ? [{ title: 'Claim', key: 'claim', render: (_: unknown, r: Charge) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> : <span className="ss-empty">—</span>) }] : []),
   ];
 
@@ -212,13 +212,12 @@ export function ChargesPage() {
   return (
     <BillingPage
       title="Charges" wide
-      about="Every billable service, checked against coverage, authorization and the payer’s contract. Fix or accept what is held, then build claims from what is ready."
       actions={(
         <>
           <Button icon={<DownloadOutlined />} loading={busy === 'export'} onClick={() => void exportCsv()}>Export</Button>
           <UnbilledEligibilityButton />
-          {can('service_line.create') && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Enter a charge</Button>}
-          {canBuild && <Button type="primary" icon={<FileAddOutlined />} onClick={buildAllReady} disabled={!c?.ready && !c?.encounter_only}>Build claims from all ready</Button>}
+          {can('service_line.create') && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add charge</Button>}
+          {canBuild && <Button type="primary" icon={<FileAddOutlined />} onClick={buildAllReady} disabled={!c?.ready && !c?.encounter_only}>Create claims</Button>}
         </>
       )}
     >
@@ -228,8 +227,8 @@ export function ChargesPage() {
           tab('ready', 'Ready to bill', c?.ready, undefined, c?.ready_amount),
           tab('held', 'On hold', c?.held, 'var(--ant-color-warning)', c?.held_amount),
           tab('encounter_only', 'Reported only', c?.encounter_only),
-          tab('deadline', 'Deadline risk', c?.deadline_risk, 'var(--ant-color-error)'),
-          tab('on_claim', 'On a claim'),
+          tab('deadline', 'Timely filing risk', c?.deadline_risk, 'var(--ant-color-error)'),
+          tab('on_claim', 'On claim'),
           tab('non_billable', 'Not billable', nonBillableCount.data?.total),
           tab('all', 'All'),
           tab('batches', 'Charge batches'),
@@ -245,49 +244,49 @@ export function ChargesPage() {
               {pick('hold_reason', h.reason) || h.reason} · {h.charges}
             </Button>
           ))}
-          <Button size="small" icon={<ReloadOutlined />} loading={busy === 'recheck-all'} onClick={() => void recheckAllHeld()} disabled={!canEdit}>Check every held charge again</Button>
+          <Button size="small" icon={<ReloadOutlined />} loading={busy === 'recheck-all'} onClick={() => void recheckAllHeld()} disabled={!canEdit}>Recheck all held charges</Button>
         </div>
       ) : null}
       <div className="bl-toolbar">
-        <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Search number, code or member" aria-label="Search charges" value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }} />
+        <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Search charge, code, or member" aria-label="Search charges" value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }} />
         <FilterFold active={[statusFilter, payerId, programId, staffId, hold, from].filter(Boolean).length}>
-        <Select allowClear className="bl-filter" placeholder="Any payer" aria-label="Payer" value={payerId} onChange={(v) => { update({ payer: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} loading={payers.isLoading} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
-        <Select allowClear className="bl-filter" placeholder="Any program" aria-label="Program" value={programId} onChange={(v) => { update({ program: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} loading={programs.isLoading} options={(programs.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
-        <Select allowClear className="bl-filter" placeholder="Any staff member" aria-label="Rendering staff" value={staffId} onChange={(v) => { update({ staff: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} options={people.map((p) => ({ value: p.id, label: p.name }))} />
-        {show === 'all' && <Select allowClear className="bl-filter" placeholder="Any status" aria-label="Status" value={statusFilter} onChange={(v) => { update({ state: v }); resetPage(); }} options={(picklist('line_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />}
-        {show !== 'held' && <Select allowClear className="bl-filter" placeholder="Any hold reason" aria-label="Hold reason" value={hold} onChange={(v) => { update({ hold: v }); resetPage(); }} options={(picklist('hold_reason')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />}
+        <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payerId} onChange={(v) => { update({ payer: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} loading={payers.isLoading} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
+        <Select allowClear className="bl-filter" placeholder="Program" aria-label="Program" value={programId} onChange={(v) => { update({ program: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} loading={programs.isLoading} options={(programs.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
+        <Select allowClear className="bl-filter" placeholder="Rendering provider" aria-label="Rendering provider" value={staffId} onChange={(v) => { update({ staff: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} options={people.map((p) => ({ value: p.id, label: p.name }))} />
+        {show === 'all' && <Select allowClear className="bl-filter" placeholder="Status" aria-label="Status" value={statusFilter} onChange={(v) => { update({ state: v }); resetPage(); }} options={(picklist('line_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />}
+        {show !== 'held' && <Select allowClear className="bl-filter" placeholder="Hold reason" aria-label="Hold reason" value={hold} onChange={(v) => { update({ hold: v }); resetPage(); }} options={(picklist('hold_reason')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />}
         <DatePicker.RangePicker
           aria-label="Date of service" format="MM/DD/YYYY" placeholder={['Service from', 'Service to']} value={from && to ? [dayjs(from), dayjs(to)] : null}
           onChange={(dates) => { update({ from: dates?.[0]?.format('YYYY-MM-DD') ?? null, to: dates?.[1]?.format('YYYY-MM-DD') ?? null }); resetPage(); }}
         />
         </FilterFold>
-        <Button icon={<ReloadOutlined />} aria-label="Reload the list" onClick={() => { void list.refetch(); void queue.refetch(); }} />
+        <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => { void list.refetch(); void queue.refetch(); }} />
         {filtered && <Button type="link" onClick={() => { setSearch(''); update({ state: null, member: null, payer: null, program: null, staff: null, hold: null, authorization: null, from: null, to: null }); resetPage(); }}>Clear filters</Button>}
       </div>
       {(memberId || authorizationId || batchId) && (
         <Alert type="info" showIcon className="ss-gap-bottom"
-          title={<>Showing {memberId ? 'one member’s' : authorizationId ? 'one authorization’s' : 'one charge batch’s'} charges. <Button type="link" size="small" onClick={() => update({ member: null, authorization: null, batch: null })}>Show all</Button></>} />
+          title={<>Filtered by {memberId ? 'member' : authorizationId ? 'authorization' : 'charge batch'} <Button type="link" size="small" onClick={() => update({ member: null, authorization: null, batch: null })}>Clear filter</Button></>} />
       )}
 
       {selected.length > 0 && (
-        <div className="bl-bulkbar" role="toolbar" aria-label="Actions for the chosen charges">
-          <Typography.Text strong>{count(selected.length, 'charge')} chosen · <Money value={selectedRows.reduce((s, r) => s + Number(r.charge ?? 0), 0)} /></Typography.Text>
+        <div className="bl-bulkbar" role="toolbar" aria-label="Charge actions">
+          <Typography.Text strong>{count(selected.length, 'charge')} selected · <Money value={selectedRows.reduce((s, r) => s + Number(r.charge ?? 0), 0)} /></Typography.Text>
           <Space wrap>
-            {canBuild && <Button type="primary" icon={<FileAddOutlined />} disabled={!buildable.length} loading={busy === 'build'} onClick={() => void buildClaims(buildable.map((r) => r.id))}>Build {buildable.length === 1 ? 'a claim' : 'claims'}{buildable.length !== selected.length ? ` (${buildable.length} ready)` : ''}</Button>}
-            {canEdit && <Button icon={<ReloadOutlined />} disabled={!open.length} loading={busy === 'recheck'} onClick={() => void recheck(open.map((r) => r.id))}>Check again</Button>}
+            {canBuild && <Button type="primary" icon={<FileAddOutlined />} disabled={!buildable.length} loading={busy === 'build'} onClick={() => void buildClaims(buildable.map((r) => r.id))}>Create {buildable.length === 1 ? 'claim' : 'claims'}{buildable.length !== selected.length ? ` (${buildable.length} ready)` : ''}</Button>}
+            {canEdit && <Button icon={<ReloadOutlined />} disabled={!open.length} loading={busy === 'recheck'} onClick={() => void recheck(open.map((r) => r.id))}>Recheck</Button>}
             {canEdit && <Button icon={<StopOutlined />} disabled={!open.length} onClick={() => setReason(nonBillableRequest(open.map((r) => r.id), () => { refresh(); setSelected([]); }))}>Not billable</Button>}
-            <Button type="link" onClick={() => setSelected([])}>Clear the choice</Button>
+            <Button type="link" onClick={() => setSelected([])}>Clear selection</Button>
           </Space>
         </div>
       )}
 
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load charges" /> : phone ? (
         <div className="bl-card-list">
-          {!list.isLoading && !rows.length && <NothingHere text={filtered ? 'No charges match these filters.' : EMPTY[show]} />}
+          {!list.isLoading && !rows.length && <NothingHere text={filtered ? 'No matching charges' : EMPTY[show]} />}
           {rows.map((r) => (
             <div key={r.id} className={`bl-card-item${selected.includes(r.id) ? ' bl-card-chosen' : ''}`}>
               <div className="bl-card-item-head">
-                <Checkbox checked={selected.includes(r.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, r.id] : s.filter((x) => x !== r.id)))} aria-label={`Choose charge ${r.number}`} />
+                <Checkbox checked={selected.includes(r.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, r.id] : s.filter((x) => x !== r.id)))} aria-label={`Select charge ${r.number}`} />
                 <a className="ss-row-link bl-grow" onClick={() => openCharge(r.id)}>{r.number} · <span className="bl-code">{codeText(r)}</span></a>
                 <Money value={r.charge} strong />
               </div>
@@ -298,7 +297,7 @@ export function ChargesPage() {
             </div>
           ))}
           {(list.data?.total ?? 0) > pageSize && (
-            <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * pageSize >= (list.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Next page</Button></Space>
+            <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * pageSize >= (list.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Next</Button></Space>
           )}
         </div>
       ) : (
@@ -307,7 +306,7 @@ export function ChargesPage() {
           rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: false }}
           onRow={(r) => ({ onDoubleClick: () => openCharge(r.id) })}
           expandable={show === 'held' || show === 'all' ? { rowExpandable: (r) => r.status === 'held' || r.check_status === 'warn', expandedRowRender: (r) => <ChargeFindings charge={r} /> } : undefined}
-          locale={{ emptyText: <NothingHere text={filtered ? 'No charges match these filters.' : EMPTY[show]} /> }}
+          locale={{ emptyText: <NothingHere text={filtered ? 'No matching charges' : EMPTY[show]} /> }}
           pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], onChange: (p, size) => { setPage(p); setPageSize(size); }, showTotal: (total) => count(total, 'charge') }}
         />
       )}
@@ -318,21 +317,20 @@ export function ChargesPage() {
       <NewChargeDrawer open={adding} onClose={() => { setAdding(false); update({ add: null }); }} memberId={memberId} onCreated={(charge) => update({ show: charge.status === 'held' ? 'held' : 'ready' })} />
       <ReasonModal request={reason} onClose={() => setReason(null)} />
       <Modal
-        open={Boolean(built)} title={built ? `${count(built.claims.length, 'draft claim')} built` : ''} onCancel={() => setBuilt(null)}
-        footer={<Space><Button onClick={() => setBuilt(null)}>Stay here</Button><Button type="primary" onClick={() => { setBuilt(null); navigate(`${paths.claims}?show=draft`); }}>Review the drafts</Button></Space>}
+        open={Boolean(built)} title={built ? `${count(built.claims.length, 'draft claim')} created` : ''} onCancel={() => setBuilt(null)}
+        footer={<Space><Button onClick={() => setBuilt(null)}>Close</Button><Button type="primary" onClick={() => { setBuilt(null); navigate(`${paths.claims}?show=draft`); }}>Review drafts</Button></Space>}
       >
         {built && (
           <div className="bl-stack">
-            <Typography.Paragraph type="secondary">Nothing has been sent. Each claim was checked and waits for a person to review and approve it.</Typography.Paragraph>
             <ul className="bl-plain-list">
               {built.claims.map((claim) => (
                 <li key={String(claim.id)} className="bl-row-spread">
                   <Link to={paths.claim(String(claim.id))} onClick={() => setBuilt(null)}>{claim.number}</Link>
-                  <span className="bl-row"><Money value={claim.total_charge} />{claim.scrub_passed ? <Typography.Text type="success">Passed checks</Typography.Text> : <Typography.Text type="warning">Needs a look</Typography.Text>}</span>
+                  <span className="bl-row"><Money value={claim.total_charge} />{claim.scrub_passed ? <Typography.Text type="success">Passed scrub</Typography.Text> : <Typography.Text type="warning">Review needed</Typography.Text>}</span>
                 </li>
               ))}
             </ul>
-            {built.skipped.length > 0 && <Alert type="warning" showIcon title={`${count(built.skipped.length, 'charge')} left out`} description={<ul className="bl-plain-list">{built.skipped.slice(0, 10).map((s) => <li key={s.line}>{s.line}: {s.reason}</li>)}</ul>} />}
+            {built.skipped.length > 0 && <Alert type="warning" showIcon title={`${count(built.skipped.length, 'charge')} excluded`} description={<ul className="bl-plain-list">{built.skipped.slice(0, 10).map((s) => <li key={s.line}>{s.line}: {s.reason}</li>)}</ul>} />}
           </div>
         )}
       </Modal>

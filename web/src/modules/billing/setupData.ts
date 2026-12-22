@@ -35,21 +35,21 @@ export function periodOf(row: { effective_from?: string | null; effective_to?: s
   if (from && from > on) return 'future';
   return 'current';
 }
-export const PERIOD_LABEL: Record<Period, string> = { current: 'In force', future: 'Starts later', ended: 'Ended' };
+export const PERIOD_LABEL: Record<Period, string> = { current: 'Current', future: 'Future', ended: 'Ended' };
 export const hasAmount = (value: unknown) => value !== null && value !== undefined && value !== '' && Number(value) > 0;
 /** The tax ID as lists show it: only the last four digits. */
 export const maskTaxId = (value: unknown) => { const digits = String(value ?? '').replace(/\D/g, ''); return digits ? `•••••${digits.slice(-4)}` : ''; };
 
-/** The filing terms in one plain sentence. Months stay months. */
+/** The filing terms on one line. Months stay months. */
 export function filingSentence(c: { filing_rule?: string | null; filing_months?: number | null; timely_filing_days?: number | null; reduction_tiers?: Tier[] | null }): string {
   const months = c.filing_rule === 'months_after_service_month' && Number(c.filing_months) > 0;
   const tiers = (Array.isArray(c.reduction_tiers) ? c.reduction_tiers : []).filter((t) => Number(t?.through) > 0 && Number(t?.reduce_percent) > 0).sort((a, b) => a.through - b.through);
   let text: string;
-  if (months) text = `Claims are due by the last day of month ${c.filing_months} after the month of service.`;
-  else if (Number(c.timely_filing_days) > 0) text = `Claims are due ${c.timely_filing_days} days after the date of service.`;
-  else return 'No filing deadline is entered. Charges show “Deadline not entered” until one is.';
+  if (months) text = `Due by the last day of month ${c.filing_months} after month of service`;
+  else if (Number(c.timely_filing_days) > 0) text = `Due ${c.timely_filing_days} days after date of service`;
+  else return 'No timely filing limit';
   const unit = months ? 'month' : 'day';
-  for (const tier of tiers) text += ` Received through ${unit} ${tier.through}: paid ${tier.reduce_percent}% less.`;
-  text += tiers.length ? ` After ${unit} ${tiers[tiers.length - 1]!.through} the payer is expected to deny the claim as late.` : ' After that the payer is expected to deny the claim as late.';
+  for (const tier of tiers) text += ` · Through ${unit} ${tier.through}: ${tier.reduce_percent}% reduction`;
+  text += tiers.length ? ` · After ${unit} ${tiers[tiers.length - 1]!.through}: denied as late` : ' · Later claims denied as late';
   return text;
 }

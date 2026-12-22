@@ -56,20 +56,19 @@ export function LetterModal({ item, detail, open, onClose, onSent }: { item: Wor
     <Modal
       open={open} onCancel={onClose} width={860} title={`Letter for ${item.number}`} destroyOnHidden
       footer={[
-        <Button key="copy" icon={<CopyOutlined />} onClick={async () => ((await copyText(text)) ? message.success('Letter copied') : message.error('Could not copy. Select the text and copy it by hand.'))}>Copy</Button>,
+        <Button key="copy" icon={<CopyOutlined />} onClick={async () => ((await copyText(text)) ? message.success('Letter copied') : message.error('Could not copy'))}>Copy</Button>,
         <Button key="download" icon={<DownloadOutlined />} onClick={() => saveText(name, text)}>Download</Button>,
-        <Button key="print" icon={<PrinterOutlined />} onClick={() => { if (!printText(name, text)) message.error('Your browser blocked the print window. Allow pop-ups for this site, or download the letter.'); }}>Print</Button>,
-        <Button key="sent" type="primary" icon={<SendOutlined />} onClick={() => onSent(kind)}>Record that it was sent</Button>,
+        <Button key="print" icon={<PrinterOutlined />} onClick={() => { if (!printText(name, text)) message.error('Pop-up blocked. Allow pop-ups or download the letter.'); }}>Print</Button>,
+        <Button key="sent" type="primary" icon={<SendOutlined />} onClick={() => onSent(kind)}>Record as sent</Button>,
       ]}
     >
       <div className="bl-stack-tight">
-        <Alert type="info" showIcon title="A person signs and sends this letter" description="SupportSync fills in the facts on file. It does not sign the letter, send it or decide what to argue. Read it, add your reasons and enclosures, then print it or paste it into the payer’s form." />
+        <Alert type="info" showIcon title="SupportSync doesn’t sign or send letters" />
         <div className="bl-row">
-          <label htmlFor="bl-fu-letter-kind">Kind of letter</label>
+          <label htmlFor="bl-fu-letter-kind">Letter type</label>
           <Select id="bl-fu-letter-kind" className="bl-fu-letter-kind" value={kind} onChange={(value) => { setKind(value); setTemplate(null); setEdited(null); }} options={LETTER_KINDS.map((k) => ({ value: k.value, label: k.label }))} />
-          <Typography.Text type="secondary">{LETTER_KINDS.find((k) => k.value === kind)?.about}</Typography.Text>
         </div>
-        {missing.length > 0 && <Alert type="warning" showIcon title="Some facts are not on file" description={`Fill these in by hand: ${missing.map((f) => f.label).join(', ')}.`} />}
+        {missing.length > 0 && <Alert type="warning" showIcon title="Missing merge fields" description={missing.map((f) => f.label).join(', ')} />}
         <Tabs
           items={[
             {
@@ -77,21 +76,20 @@ export function LetterModal({ item, detail, open, onClose, onSent }: { item: Wor
               children: (
                 <div className="bl-stack-tight">
                   <Input.TextArea aria-label="Letter text" className="bl-fu-letter-text" value={text} onChange={(e) => setEdited(e.target.value)} autoSize={{ minRows: 16, maxRows: 28 }} />
-                  {edited !== null && <Button size="small" type="link" className="bl-fu-link-left" onClick={() => setEdited(null)}>Throw away my edits and fill in the template again</Button>}
+                  {edited !== null && <Button size="small" type="link" className="bl-fu-link-left" onClick={() => setEdited(null)}>Reset to template</Button>}
                 </div>
               ),
             },
             {
-              key: 'template', label: 'Template and merge fields',
+              key: 'template', label: 'Template',
               children: (
                 <div className="bl-stack-tight">
-                  <Typography.Text type="secondary">Words in double braces are replaced with the facts on file. Changing the template rebuilds the letter.</Typography.Text>
                   <Input.TextArea aria-label="Letter template" className="bl-fu-letter-text" value={currentTemplate} onChange={(e) => { setTemplate(e.target.value); setEdited(null); }} autoSize={{ minRows: 12, maxRows: 22 }} />
                   <dl className="bl-kv bl-fu-merge">
                     {MERGE_FIELDS.map((f) => (
                       <div key={f.key} className="bl-fu-merge-row">
                         <dt><Tag className="bl-code">{`{{${f.key}}}`}</Tag> {f.label}</dt>
-                        <dd>{facts[f.key] || <Typography.Text type="warning">Not on file</Typography.Text>}</dd>
+                        <dd>{facts[f.key] || <Typography.Text type="warning">Blank</Typography.Text>}</dd>
                       </div>
                     ))}
                   </dl>

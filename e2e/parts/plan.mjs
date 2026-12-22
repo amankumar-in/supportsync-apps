@@ -50,7 +50,7 @@ export default async ({ p, shot, state, base, text, said }) => {
     await p.locator('button:visible').filter({ hasText: /^Record$/ }).first().click(); await p.waitForTimeout(1300);
     await d().getByText('Yes', { exact: true }).click(); await d().getByRole('button', { name: 'Save' }).click(); await p.waitForTimeout(2500);
     console.log('[still needed]', (await p.locator('.ss-page').first().innerText()).replace(/\n+/g, ' | ').match(/Before this plan can be sent for approval.*?goals,/)?.[0] ?? 'nothing');
-    await p.getByRole('button', { name: 'Send for approval' }).click(); await p.waitForTimeout(1500); console.log('[send dialog]', (await text()).slice(0, 900)); await shot('16-plan-send');
+    await p.getByRole('button', { name: 'Submit for approval' }).click(); await p.waitForTimeout(1500); console.log('[send dialog]', (await text()).slice(0, 900)); await shot('16-plan-send');
     if (await p.locator('.ant-modal:visible').count()) { await d().locator('.ant-btn-primary').last().click(); await p.waitForTimeout(3500); }
     console.log('[after send]', await said(), '|', (await p.locator('.ss-page').first().innerText()).replace(/\n+/g, ' | ').match(/Care plan CP-.{0,300}/)?.[0]);
   }

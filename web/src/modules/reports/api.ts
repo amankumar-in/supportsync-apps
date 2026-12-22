@@ -111,7 +111,7 @@ export const periodLabel = (date: DashboardFilters['date']) => (!date ? 'All tim
 export const CHART_TYPES: Array<{ value: ChartType; label: string; needs: string }> = [
   { value: 'table', label: 'Table', needs: 'Works with any report.' },
   { value: 'pivot', label: 'Pivot table', needs: 'Group rows and columns.' },
-  { value: 'metric', label: 'Single number', needs: 'Shows the total of the first measure.' },
+  { value: 'metric', label: 'Metric', needs: 'Shows the total of the first measure.' },
   { value: 'gauge', label: 'Gauge', needs: 'Shows the total of one measure against a target.' },
   { value: 'bar', label: 'Bar', needs: 'Group rows by one field.' },
   { value: 'column', label: 'Column', needs: 'Group rows by one field.' },

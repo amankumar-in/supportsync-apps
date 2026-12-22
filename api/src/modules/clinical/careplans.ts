@@ -40,13 +40,19 @@ export async function getCarePlan(ctx: Ctx, id: string) {
   const { goals, interventions } = await children(ctx, id);
   const team = await query<Row>(`select t.*, c.status as consent_status, c.expires_on as consent_expires_on from o_care_team_member t left join o_consent c on c.id = t.consent_id where t.agency_id = $1 and t.member_id = $2 and t.deleted_at is null and coalesce(t.active, true) order by t.kind, t.name`, [ctx.agency.id, plan.member_id]);
   const versions = await query<Row>(`select id, number, version, status, approved_at, superseded_on, change_reason from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null order by version desc`, [ctx.agency.id, plan.episode_id]);
+  // The notes that worked on each goal, in any version of the plan (a goal keeps its lineage across versions).
+  const goalNotes = ctx.can('note.view') ? await query<Row>(
+    `select n.id, n.number, to_char(n.service_date, 'YYYY-MM-DD') as service_date, n.type, n.status, l.link ->> 'progress_note' as progress_note, (l.link ->> 'progress_pct')::numeric as progress_pct, coalesce(g.lineage_id::text, g.id::text) as lineage
+       from o_note n cross join lateral jsonb_array_elements(case when jsonb_typeof(n.goal_links) = 'array' then n.goal_links else '[]'::jsonb end) as l(link)
+       join o_care_plan_goal g on g.id::text = l.link ->> 'goal_id' and g.agency_id = n.agency_id
+      where n.agency_id = $1 and n.deleted_at is null and n.member_id = $2 and coalesce(n.sensitive, false) = false order by n.service_date desc limit 300`, [ctx.agency.id, plan.member_id]) : [];
   const snapshot = snapshotOf(plan, goals, interventions);
   const noNeed = (plan.domains ?? {}) as Record<string, string>;
   const covered = new Set(goals.map((g) => String(g.domain)));
   const today = todayOf(ctx);
   return {
     plan, team, versions,
-    goals: goals.map((g): Row & { interventions: Row[] } => ({ ...g, interventions: interventions.filter((i) => i.goal_id === g.id) })),
+    goals: goals.map((g): Row & { interventions: Row[]; notes: Row[] } => ({ ...g, interventions: interventions.filter((i) => i.goal_id === g.id), notes: goalNotes.filter((n) => n.lineage === String(g.lineage_id ?? g.id)) })),
     // Each state care plan area has a goal or a recorded "no need identified".
     domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing' })),
     problems: ['draft', 'returned'].includes(String(plan.status)) ? carePlanProblems(snapshot) : [],

@@ -30,23 +30,23 @@ function MergeModal({ def, master, duplicateId, onClose }: { def: ObjectDef; mas
     try {
       const values = Object.fromEntries(rows.filter((f) => pick(f) === 'duplicate').map((f) => [f.key, duplicate[f.key]]));
       const result = await api<{ moved: number }>(`/api/o/${def.key}/merge`, { json: { masterId: master.id, duplicateId, values } });
-      message.success(`Merged. ${result.moved} linked ${result.moved === 1 ? 'item was' : 'items were'} moved to this record. You can undo this from the record.`);
+      message.success(`Records merged. ${result.moved} linked ${result.moved === 1 ? 'item' : 'items'} moved.`);
       onClose(true);
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not merge.'); } finally { setBusy(false); }
   };
 
   return (
-    <Modal title={`Merge two ${def.plural.toLowerCase()}`} open width={900} onCancel={() => onClose(false)} onOk={() => void merge()} okText="Merge records" okButtonProps={{ loading: busy, disabled: !duplicate }} destroyOnHidden>
+    <Modal title={`Merge ${def.plural.toLowerCase()}`} open width={900} onCancel={() => onClose(false)} onOk={() => void merge()} okText="Merge" okButtonProps={{ loading: busy, disabled: !duplicate }} destroyOnHidden>
       <Typography.Paragraph>
-        <strong>{master._name}</strong> is kept. Everything linked to the other record (history, notes, tasks and files) moves to it, and the other record is removed. Where the two differ, choose which value to keep. A merge can be undone.
+        <strong>{master._name}</strong> is kept. History, notes, tasks, and documents linked to the other record move to it, and the other record is deleted. You can undo the merge.
       </Typography.Paragraph>
       <Table<FieldDef>
         rowKey="key" size="small" loading={isLoading} pagination={false} dataSource={rows} scroll={{ y: 380 }}
-        locale={{ emptyText: 'The two records have the same values. Merging only moves the linked items.' }}
+        locale={{ emptyText: 'No differing fields' }}
         columns={[
           { title: 'Field', dataIndex: 'label', width: 200 },
           { title: <>Keep: {master._name}</>, render: (_, f) => <Radio checked={pick(f) === 'master'} onChange={() => setChoice({ ...choice, [f.key]: 'master' })}><FieldValue field={f} record={master} compact /></Radio> },
-          { title: <>Other: {duplicate?._name}</>, render: (_, f) => <Radio disabled={Boolean(duplicate?._masked?.includes(f.key))} checked={pick(f) === 'duplicate'} onChange={() => setChoice({ ...choice, [f.key]: 'duplicate' })}>{duplicate && <FieldValue field={f} record={duplicate} compact />}</Radio> },
+          { title: <>Duplicate: {duplicate?._name}</>, render: (_, f) => <Radio disabled={Boolean(duplicate?._masked?.includes(f.key))} checked={pick(f) === 'duplicate'} onChange={() => setChoice({ ...choice, [f.key]: 'duplicate' })}>{duplicate && <FieldValue field={f} record={duplicate} compact />}</Radio> },
         ]}
       />
     </Modal>
@@ -62,7 +62,7 @@ export function DuplicatesBanner({ def, record }: { def: ObjectDef; record: Reco
   const { data, refetch } = useQuery({ queryKey: ['duplicates', def.key, record.id, record.updated_at], queryFn: () => api<{ supported: boolean; candidates: Candidate[]; merges: MergeEntry[] }>(`/api/o/${def.key}/${record.id}/duplicates`) });
   const canMerge = can(`${def.key}.edit`) && can(`${def.key}.delete`);
   const undo = (entry: MergeEntry) => modal.confirm({
-    title: 'Undo this merge?', content: 'The removed record comes back with everything that was moved from it, and this record returns to how it was before the merge.', okText: 'Undo merge',
+    title: 'Undo merge?', content: 'The deleted record is restored with its linked items, and this record returns to its state before the merge.', okText: 'Undo merge',
     onOk: async () => { try { await api(`/api/merges/${entry.id}/undo`, { json: {} }); message.success('Merge undone'); invalidate(); void refetch(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not undo.'); } },
   });
   if (!data?.supported || (!data.candidates.length && !data.merges.length)) return null;
@@ -71,14 +71,14 @@ export function DuplicatesBanner({ def, record }: { def: ObjectDef; record: Reco
       {data.candidates.length > 0 && (
         <Alert
           type="warning" showIcon className="ss-gap-bottom"
-          title={data.candidates.length === 1 ? `This may be the same ${def.label.toLowerCase()} as another record` : `This may be the same ${def.label.toLowerCase()} as ${data.candidates.length} other records`}
+          title={data.candidates.length === 1 ? 'Possible duplicate' : `${data.candidates.length} possible duplicates`}
           description={
             <Space orientation="vertical" size={4}>
               {data.candidates.map((c) => (
                 <Space key={c.id} wrap>
                   <Link to={recordPath(def.key, c.id)}>{c.name}</Link>
                   {c.reasons.map((r) => <Tag key={r}>{r}</Tag>)}
-                  {canMerge && <Button size="small" icon={<MergeCellsOutlined />} onClick={() => setMerging(c.id)}>Compare and merge</Button>}
+                  {canMerge && <Button size="small" icon={<MergeCellsOutlined />} onClick={() => setMerging(c.id)}>Merge</Button>}
                 </Space>
               ))}
             </Space>
@@ -87,8 +87,8 @@ export function DuplicatesBanner({ def, record }: { def: ObjectDef; record: Reco
       )}
       {data.merges.length > 0 && (
         <Alert
-          type="info" showIcon className="ss-gap-bottom" title="Another record was merged into this one"
-          description={<Space orientation="vertical" size={4}>{data.merges.map((m) => <Space key={m.id} wrap><span>Merged {formatDateTime(m.merged_at)}{m.merged_by ? ` by ${m.merged_by}` : ''}</span>{canMerge && <Button size="small" icon={<UndoOutlined />} onClick={() => undo(m)}>Undo</Button>}</Space>)}</Space>}
+          type="info" showIcon className="ss-gap-bottom" title="Merged records"
+          description={<Space orientation="vertical" size={4}>{data.merges.map((m) => <Space key={m.id} wrap><span>Merged · {formatDateTime(m.merged_at)}{m.merged_by ? ` · ${m.merged_by}` : ''}</span>{canMerge && <Button size="small" icon={<UndoOutlined />} onClick={() => undo(m)}>Undo</Button>}</Space>)}</Space>}
         />
       )}
       {merging && <MergeModal def={def} master={record} duplicateId={merging} onClose={(merged) => { setMerging(null); if (merged) { invalidate(); void refetch(); } }} />}

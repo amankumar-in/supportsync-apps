@@ -21,13 +21,12 @@ export function TodoSetupPage() {
   const { can } = useMeta();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'statuses';
-  if (!can('setup.customize')) return <div className="ss-page"><Result status="403" title="To Do setup is for administrators" /></div>;
+  if (!can('setup.customize')) return <div className="ss-page"><Result status="403" title="Access denied" /></div>;
   return (
     <div className="ss-page">
       <header className="ss-page-head">
         <div>
-          <Typography.Title level={3} className="ss-page-title">To Do setup</Typography.Title>
-          <Typography.Text type="secondary">Your agency’s task statuses, categories, templates, subjects and team queues.</Typography.Text>
+          <Typography.Title level={3} className="ss-page-title">To do setup</Typography.Title>
         </div>
       </header>
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={[
@@ -60,18 +59,17 @@ function StatusesTab() {
   };
   return (
     <Card>
-      <Typography.Paragraph type="secondary">Every task has one of five fixed statuses: To do, In progress, Waiting, Done or Cancelled. Add your own statuses within them, for example “Waiting for the county” under Waiting. A status you stop using can be made inactive; tasks that have it keep it.</Typography.Paragraph>
-      <Table rowKey={(_, i) => String(i)} dataSource={rows} pagination={false} size="small" locale={{ emptyText: 'No statuses of your own yet. Tasks use the five fixed statuses.' }}
+      <Table rowKey={(_, i) => String(i)} dataSource={rows} pagination={false} size="small" locale={{ emptyText: 'No statuses' }}
         columns={[
           { title: 'Status', key: 'label', render: (_, r, i) => <Input value={r.label} maxLength={60} onChange={(e) => change(i, { label: e.target.value })} disabled={!data.canEdit} aria-label="Status name" /> },
-          { title: 'Belongs to', key: 'category', width: 180, render: (_, r, i) => <Select value={r.category} options={CATEGORIES} onChange={(v) => change(i, { category: v })} disabled={!data.canEdit} aria-label="Fixed status" className="tk-status-select" /> },
-          { title: 'In use', key: 'active', width: 90, render: (_, r, i) => <Switch checked={r.active} onChange={(v) => change(i, { active: v })} disabled={!data.canEdit} aria-label="In use" /> },
+          { title: 'Status category', key: 'category', width: 180, render: (_, r, i) => <Select value={r.category} options={CATEGORIES} onChange={(v) => change(i, { category: v })} disabled={!data.canEdit} aria-label="Status category" className="tk-status-select" /> },
+          { title: 'Active', key: 'active', width: 90, render: (_, r, i) => <Switch checked={r.active} onChange={(v) => change(i, { active: v })} disabled={!data.canEdit} aria-label="Active" /> },
           { title: '', key: 'x', width: 48, render: (_, r, i) => (!r.key || !data.statuses.some((s) => s.key === r.key) ? <Button type="text" icon={<DeleteOutlined />} aria-label="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} /> : null) },
         ]} />
       {data.canEdit && (
         <div className="ss-gap-top">
-          <Button icon={<PlusOutlined />} onClick={() => setRows([...rows, { key: '', label: '', category: 'waiting', active: true }])}>Add a status</Button>{' '}
-          <Button type="primary" loading={saving} onClick={() => void save()}>Save statuses</Button>
+          <Button icon={<PlusOutlined />} onClick={() => setRows([...rows, { key: '', label: '', category: 'waiting', active: true }])}>Add status</Button>{' '}
+          <Button type="primary" loading={saving} onClick={() => void save()}>Save</Button>
         </div>
       )}
     </Card>
@@ -95,14 +93,13 @@ function CategoriesTab() {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
   return (
-    <Card extra={<Link to="/setup/lists?list=task_type">Add or rename categories</Link>}>
-      <Typography.Paragraph type="secondary">Each task has a category, shown on the task in its color. Tick a category to require that its tasks are linked to a member.</Typography.Paragraph>
+    <Card extra={<Link to="/setup/lists?list=task_type">Edit picklist</Link>}>
       <Table rowKey="value" dataSource={options} pagination={false} size="small"
         columns={[
           { title: 'Category', key: 'l', render: (_, o) => <Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag> },
           { title: 'Color', key: 'c', width: 160, render: (_, o) => <Select size="small" value={o.color ?? 'default'} disabled={!data.canEdit} onChange={(v) => void recolor(o.value, v)} aria-label={`Color for ${o.label}`} className="tk-status-select"
             options={COLORS.map((c) => ({ value: c.value, label: <Tag color={c.value === 'default' ? undefined : c.value}>{c.label}</Tag> }))} /> },
-          { title: 'Must be linked to a member', key: 'm', render: (_, o) => <Checkbox checked={data.memberRequired.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void toggle(o.value, e.target.checked)} aria-label={`${o.label} must be linked to a member`} /> },
+          { title: 'Member required', key: 'm', render: (_, o) => <Checkbox checked={data.memberRequired.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void toggle(o.value, e.target.checked)} aria-label={`${o.label} must be linked to a member`} /> },
         ]} />
     </Card>
   );
@@ -112,8 +109,7 @@ function SubjectsTab() {
   const { picklist } = useMeta();
   const options = (picklist('task_subject')?.options ?? []).filter((o) => o.active !== false);
   return (
-    <Card extra={<Link to="/setup/lists?list=task_subject">Edit the list</Link>}>
-      <Typography.Paragraph type="secondary">Standard task titles people pick from when they create a task, so the same work is named the same way.</Typography.Paragraph>
+    <Card extra={<Link to="/setup/lists?list=task_subject">Edit picklist</Link>}>
       <ul className="todo-subjects">{options.map((o) => <li key={o.value}>{o.label}</li>)}</ul>
     </Card>
   );
@@ -131,7 +127,7 @@ function QueuesTab() {
   const [saving, setSaving] = useState(false);
   const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.title ? `${p.name} · ${p.title}` : p.name }));
   const save = async () => {
-    if (!editing?.name?.trim()) { void message.error('Give the queue a name.'); return; }
+    if (!editing?.name?.trim()) { void message.error('Name is required.'); return; }
     setSaving(true);
     const body = { name: editing.name.trim(), description: editing.description?.trim() || null, member_ids: editing.member_ids ?? [], active: editing.active !== false };
     try {
@@ -142,22 +138,21 @@ function QueuesTab() {
   if (queues.isPending) return <Skeleton active />;
   return (
     <Card extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ member_ids: [], active: true })}>New queue</Button>}>
-      <Typography.Paragraph type="secondary">A queue holds tasks for a team until one of its members takes it. Members see its tasks in Tasks › Team queues; supervisors see every queue.</Typography.Paragraph>
-      <Table rowKey="id" dataSource={queues.data?.records ?? []} pagination={false} size="small" locale={{ emptyText: 'No queues yet.' }}
+      <Table rowKey="id" dataSource={queues.data?.records ?? []} pagination={false} size="small" locale={{ emptyText: 'No queues' }}
         onRow={(r) => ({ onClick: () => setEditing({ ...r }), className: 'tk-clickable' })}
         columns={[
           { title: 'Queue', key: 'n', render: (_, r) => <span>{r.name}{r.description ? <Typography.Text type="secondary"> · {r.description}</Typography.Text> : null}</span> },
-          { title: 'Members', key: 'm', render: (_, r) => ((r.member_ids ?? []).length ? (r.member_ids ?? []).map((id) => personName(id)).join(', ') : <Typography.Text type="warning">No members yet</Typography.Text>) },
-          { title: 'Waiting', key: 'w', width: 90, render: (_, r) => counts.data?.queues.find((q) => q.id === r.id)?.open ?? 0 },
-          { title: 'In use', key: 'a', width: 80, render: (_, r) => (r.active === false ? 'No' : 'Yes') },
+          { title: 'Members', key: 'm', render: (_, r) => ((r.member_ids ?? []).length ? (r.member_ids ?? []).map((id) => personName(id)).join(', ') : <Typography.Text type="warning">No members</Typography.Text>) },
+          { title: 'Open tasks', key: 'w', width: 90, render: (_, r) => counts.data?.queues.find((q) => q.id === r.id)?.open ?? 0 },
+          { title: 'Active', key: 'a', width: 80, render: (_, r) => (r.active === false ? 'No' : 'Yes') },
           { title: '', key: 'e', width: 70, render: (_, r) => <Button size="small" onClick={(e) => { e.stopPropagation(); setEditing({ ...r }); }}>Edit</Button> },
         ]} />
       <Modal open={Boolean(editing)} title={editing?.id ? 'Edit queue' : 'New queue'} okText="Save" confirmLoading={saving} onOk={() => void save()} onCancel={() => setEditing(null)} destroyOnHidden>
         <Form layout="vertical">
-          <Form.Item label="Name" required><Input autoFocus value={editing?.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} maxLength={80} placeholder="For example: Intake queue" /></Form.Item>
-          <Form.Item label="Members" extra="They see the queue’s tasks and can take them."><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} value={editing?.member_ids ?? []} onChange={(v) => setEditing({ ...editing, member_ids: v })} options={people} placeholder="Choose people" aria-label="Members" /></Form.Item>
-          <Form.Item label="What goes here"><Input.TextArea value={editing?.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>
-          <Form.Item label="In use"><Switch checked={editing?.active !== false} onChange={(v) => setEditing({ ...editing, active: v })} aria-label="In use" /></Form.Item>
+          <Form.Item label="Name" required><Input autoFocus value={editing?.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} maxLength={80} /></Form.Item>
+          <Form.Item label="Members"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} value={editing?.member_ids ?? []} onChange={(v) => setEditing({ ...editing, member_ids: v })} options={people} placeholder="Select members" aria-label="Members" /></Form.Item>
+          <Form.Item label="Description"><Input.TextArea value={editing?.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>
+          <Form.Item label="Active"><Switch checked={editing?.active !== false} onChange={(v) => setEditing({ ...editing, active: v })} aria-label="Active" /></Form.Item>
         </Form>
       </Modal>
     </Card>

@@ -15,8 +15,8 @@ interface Result { claimId: string; number: string; ok: boolean; message: string
 
 const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
 const KINDS: Array<{ value: Kind; label: string }> = [
-  { value: 'corrected', label: 'Corrected claim' }, { value: 'resend', label: 'Fix and send again' },
-  { value: 'next_payer', label: 'Bill the next payer' }, { value: 'void', label: 'Void the claim' },
+  { value: 'corrected', label: 'Replacement claim' }, { value: 'resend', label: 'Resubmit' },
+  { value: 'next_payer', label: 'Bill secondary payer' }, { value: 'void', label: 'Void claim' },
 ];
 /** What can be done with a claim in its present state. */
 function allowed(claim: Claim): Kind[] {
@@ -51,7 +51,7 @@ export function RebillModal({ claims, onClose, onDone }: { claims: Claim[] | nul
 
   return (
     <Modal
-      open={Boolean(claims)} onCancel={close} width={1040} destroyOnHidden title={results ? 'What was done' : `Rebill ${count(list.length, 'claim')}`}
+      open={Boolean(claims)} onCancel={close} width={1040} destroyOnHidden title={results ? 'Rebill results' : `Rebill ${count(list.length, 'claim')}`}
       footer={results
         ? [<Button key="done" type="primary" onClick={close}>Done</Button>]
         : [<Button key="cancel" onClick={close}>Cancel</Button>, <Button key="run" type="primary" loading={busy} disabled={!doable.length || reason.trim().length < 3 || missingNumber.length > 0} onClick={() => void run()}>Rebill {count(doable.length, 'claim')}</Button>]}
@@ -62,39 +62,38 @@ export function RebillModal({ claims, onClose, onDone }: { claims: Claim[] | nul
           columns={[
             { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.claimId)}>{r.number}</Link> },
             { title: 'Result', render: (_, r) => (r.ok ? <Tag color="green" variant="filled">Done</Tag> : <Tag color="red" variant="filled">Not done</Tag>) },
-            { title: 'What happened', dataIndex: 'message', render: (text: string) => <span className="bl-rep-wrap">{text}</span> },
+            { title: 'Message', dataIndex: 'message', render: (text: string) => <span className="bl-rep-wrap">{text}</span> },
             { title: 'Next', render: (_, r) => (r.ok && r.newClaimId ? <Link to={paths.claim(r.newClaimId)}>Open {r.newNumber}</Link> : null) },
           ]}
         />
       ) : (
         <div className="bl-rebill">
-          <Typography.Paragraph type="secondary">Nothing is sent from here. Each new claim is a draft to check, approve and send. The originals stay on file. A corrected claim replaces the original with the payer; “fix and send again” is for a claim the payer never accepted.</Typography.Paragraph>
           <Table
             size="small" rowKey="id" dataSource={list} pagination={false} scroll={{ x: 'max-content', y: 360 }}
             columns={[
               { title: 'Claim', render: (_, c) => <div><Link to={paths.claim(c.id)}>{c.number}</Link><div className="bl-hint">{label(c, 'member_id', '')}</div></div> },
               { title: 'Status', render: (_, c) => <PickTag list="claim_status" value={c.status} /> },
-              { title: 'File to', render: (_, c) => (state(c).type === 'next_payer' ? 'The next payer on the member’s coverage' : label(c, 'payer_id', '—')) },
+              { title: 'Bill to', render: (_, c) => (state(c).type === 'next_payer' ? 'Secondary payer' : label(c, 'payer_id', '—')) },
               { title: 'Billed', align: 'right', render: (_, c) => <Money value={c.total_charge} /> },
               {
-                title: 'What to do', render: (_, c) => (allowed(c).length
-                  ? <Select aria-label={`What to do with ${c.number}`} className="bl-rebill-kind" value={state(c).type} onChange={(v) => set(c, { type: v })} options={KINDS.filter((k) => allowed(c).includes(k.value))} />
-                  : <span className="bl-hint">Cannot be rebilled in this state</span>),
+                title: 'Action', render: (_, c) => (allowed(c).length
+                  ? <Select aria-label={`Action for ${c.number}`} className="bl-rebill-kind" value={state(c).type} onChange={(v) => set(c, { type: v })} options={KINDS.filter((k) => allowed(c).includes(k.value))} />
+                  : <span className="bl-hint">Can’t be rebilled</span>),
               },
               {
-                title: 'Payer’s number for the original', render: (_, c) => (['corrected', 'void'].includes(String(state(c).type))
-                  ? <Input aria-label={`Payer’s claim number for ${c.number}`} className="bl-rebill-number" value={state(c).payerClaimNumber} status={state(c).type === 'corrected' && !state(c).payerClaimNumber.trim() ? 'error' : undefined} onChange={(e) => set(c, { payerClaimNumber: e.target.value })} maxLength={50} />
+                title: 'Payer claim number', render: (_, c) => (['corrected', 'void'].includes(String(state(c).type))
+                  ? <Input aria-label={`Payer claim number for ${c.number}`} className="bl-rebill-number" value={state(c).payerClaimNumber} status={state(c).type === 'corrected' && !state(c).payerClaimNumber.trim() ? 'error' : undefined} onChange={(e) => set(c, { payerClaimNumber: e.target.value })} maxLength={50} />
                   : <span className="ss-empty">—</span>),
               },
               {
-                title: 'Send by', render: (_, c) => (state(c).type && state(c).type !== 'resend'
-                  ? <Select aria-label={`How ${c.number} will go`} className="bl-rebill-send" value={state(c).sendBy} onChange={(v) => set(c, { sendBy: v })} options={[{ value: 'usual', label: 'Usual route' }, { value: 'edi_837p', label: 'Electronic' }, { value: 'paper', label: 'Paper' }, { value: 'portal', label: 'Portal' }]} />
+                title: 'Submission method', render: (_, c) => (state(c).type && state(c).type !== 'resend'
+                  ? <Select aria-label={`Submission method for ${c.number}`} className="bl-rebill-send" value={state(c).sendBy} onChange={(v) => set(c, { sendBy: v })} options={[{ value: 'usual', label: 'Default' }, { value: 'edi_837p', label: 'Electronic' }, { value: 'paper', label: 'Paper' }, { value: 'portal', label: 'Portal' }]} />
                   : <span className="ss-empty">—</span>),
               },
             ]}
           />
-          {missingNumber.length > 0 && <Alert type="warning" showIcon title="A corrected claim must name the payer’s number for the original" description={`Enter it for ${missingNumber.map((c) => c.number).join(', ')}. It is on the remittance or in the payer’s portal.`} />}
-          <label htmlFor="bl-rebill-reason"><Typography.Text strong>Why are these rebilled?</Typography.Text> <Typography.Text type="secondary">Kept in each claim’s history.</Typography.Text></label>
+          {missingNumber.length > 0 && <Alert type="warning" showIcon title="Payer claim number is required for replacement claims" description={`Enter it for ${missingNumber.map((c) => c.number).join(', ')}`} />}
+          <label htmlFor="bl-rebill-reason"><Typography.Text strong>Reason</Typography.Text></label>
           <Input.TextArea id="bl-rebill-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           {error && <Alert type="error" showIcon title={error} />}
         </div>

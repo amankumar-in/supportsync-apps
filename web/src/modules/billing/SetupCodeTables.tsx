@@ -20,28 +20,27 @@ export function SetupCodeTables({ readOnly }: { readOnly: boolean }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [loadKey, setLoadKey] = useState<string | null>(null);
   return (
-    <Loaded query={query} rows={8} title="Could not load the code tables">
+    <Loaded query={query} rows={8} title="Could not load code tables">
       {(data) => {
         const open = data.sets.find((s) => s.key === openKey) ?? null;
         const loading = data.sets.find((s) => s.key === loadKey) ?? null;
         return (
           <div className="bl-stack">
-            <Alert type="info" showIcon title="Code tables change on a schedule" description="When a national list is updated, load the new release as its own edition with the date it takes effect. Earlier editions stay as they were, so a claim or payment is always read with the codes in force on its own date. Where no edition is loaded, the list built into SupportSync is used." />
             <Card size="small" title="Code tables">
               <Table<SetRow>
                 size="small" rowKey="key" dataSource={data.sets} pagination={false} scroll={{ x: 'max-content' }} onRow={(r) => ({ onClick: () => setOpenKey(r.key) })} rowClassName={() => 'bl-row-click'}
                 columns={[
                   { title: 'Table', render: (_, r) => <div><div>{r.label}</div><Typography.Text type="secondary" className="bl-hint">{r.about}</Typography.Text></div> },
-                  { title: 'In force today', render: (_, r) => (r.in_force ? r.in_force.edition : <Typography.Text type="secondary">Not loaded</Typography.Text>) },
-                  { title: 'Since', render: (_, r) => (r.in_force?.effective_from ? formatDate(r.in_force.effective_from) : '') },
+                  { title: 'Current edition', render: (_, r) => (r.in_force ? r.in_force.edition : <Typography.Text type="secondary">Not loaded</Typography.Text>) },
+                  { title: 'Effective from', render: (_, r) => (r.in_force?.effective_from ? formatDate(r.in_force.effective_from) : '') },
                   { title: 'Codes', align: 'right', render: (_, r) => (r.in_force ? r.in_force.rows.toLocaleString() : '') },
-                  { title: 'Editions loaded', align: 'right', render: (_, r) => r.editions.length || '' },
-                  { title: '', render: (_, r) => (r.editions.some((e) => e.starts_later) ? <Tag variant="filled" color="blue">A later edition is waiting</Tag> : r.license && !r.editions.length ? <Tag variant="filled">Needs a license</Tag> : null) },
+                  { title: 'Editions', align: 'right', render: (_, r) => r.editions.length || '' },
+                  { title: '', render: (_, r) => (r.editions.some((e) => e.starts_later) ? <Tag variant="filled" color="blue">Future edition</Tag> : r.license && !r.editions.length ? <Tag variant="filled">License required</Tag> : null) },
                 ]}
               />
             </Card>
             <Drawer open={Boolean(open)} onClose={() => setOpenKey(null)} size="large" destroyOnHidden title={open?.label}
-              extra={open && data.can_load && !readOnly && <Button type="primary" icon={<UploadOutlined />} onClick={() => setLoadKey(open.key)}>Load a new edition</Button>}>
+              extra={open && data.can_load && !readOnly && <Button type="primary" icon={<UploadOutlined />} onClick={() => setLoadKey(open.key)}>Load edition</Button>}>
               {open && <SetDetail set={open} />}
             </Drawer>
             {loading && <LoadEdition set={loading} onClose={() => setLoadKey(null)} />}
@@ -67,27 +66,27 @@ function SetDetail({ set }: { set: SetRow }) {
         {set.editions.length ? (
           <Table<EditionRow> size="small" rowKey="id" dataSource={set.editions} pagination={false} scroll={{ x: 'max-content' }}
             columns={[
-              { title: 'Edition', render: (_, e) => <>{e.edition} {e.starts_later && <Tag variant="filled" color="blue">Not yet in effect</Tag>}</> },
-              { title: 'In effect from', render: (_, e) => formatDate(e.effective_from) },
+              { title: 'Edition', render: (_, e) => <>{e.edition} {e.starts_later && <Tag variant="filled" color="blue">Future edition</Tag>}</> },
+              { title: 'Effective from', render: (_, e) => formatDate(e.effective_from) },
               { title: 'Codes', align: 'right', render: (_, e) => e.row_count.toLocaleString() },
               { title: 'Source', render: (_, e) => [e.source, e.license_reference ? `License: ${e.license_reference}` : ''].filter(Boolean).join(' · ') },
-              { title: 'Loaded', render: (_, e) => `${formatDate(e.loaded_at)}${e.loaded_by_name ? ` by ${e.loaded_by_name}` : ''}` },
+              { title: 'Loaded', render: (_, e) => `${formatDate(e.loaded_at)}${e.loaded_by_name ? ` · ${e.loaded_by_name}` : ''}` },
             ]} />
-        ) : <Typography.Text type="secondary">{set.built_in ? `No edition loaded. The list built into SupportSync (${set.built_in.toLocaleString()} codes) is in use.` : 'No edition loaded yet.'}</Typography.Text>}
+        ) : <Typography.Text type="secondary">{set.built_in ? `No editions loaded · Built-in list in use (${set.built_in.toLocaleString()} codes)` : 'No editions loaded'}</Typography.Text>}
       </section>
-      <section aria-label="Look up a code">
-        <Typography.Title level={5}>Look up a code</Typography.Title>
+      <section aria-label="Code lookup">
+        <Typography.Title level={5}>Code lookup</Typography.Title>
         <div className="bl-code-find">
-          <Input.Search allowClear placeholder="Type a code or a word" aria-label="Search codes" value={text} onChange={(e) => setText(e.target.value)} onSearch={(v) => setQ(v.trim())} />
+          <Input.Search allowClear placeholder="Code or description" aria-label="Search codes" value={text} onChange={(e) => setText(e.target.value)} onSearch={(v) => setQ(v.trim())} />
           <label className="bl-code-on">As of <DateInput value={on ?? undefined} onChange={(d) => setOn((d as string | null) ?? null)} /></label>
         </div>
         <Loaded query={found} rows={5}>
           {(f) => (f.codes.length ? (
             <>
-              <Typography.Text type="secondary" className="bl-hint">{f.edition ? `${f.edition}, as of ${formatDate(f.as_of)}. ` : ''}{f.count > f.codes.length ? `Showing ${f.codes.length} of ${f.count.toLocaleString()}. Type more to narrow it down.` : `${f.count.toLocaleString()} code${f.count === 1 ? '' : 's'}.`}</Typography.Text>
-              <List size="small" dataSource={f.codes} renderItem={(item) => <List.Item><div className="bl-set-code-row"><Tag className="bl-code">{item.code}</Tag><span>{item.description}{item.ended && <Typography.Text type="secondary"> (ended before this date)</Typography.Text>}</span></div></List.Item>} />
+              <Typography.Text type="secondary" className="bl-hint">{f.edition ? `${f.edition} · As of ${formatDate(f.as_of)} · ` : ''}{f.count > f.codes.length ? `Showing ${f.codes.length} of ${f.count.toLocaleString()}` : `${f.count.toLocaleString()} code${f.count === 1 ? '' : 's'}`}</Typography.Text>
+              <List size="small" dataSource={f.codes} renderItem={(item) => <List.Item><div className="bl-set-code-row"><Tag className="bl-code">{item.code}</Tag><span>{item.description}{item.ended && <Typography.Text type="secondary"> (ended)</Typography.Text>}</span></div></List.Item>} />
             </>
-          ) : <NothingHere text={q ? `No code matches “${q}”` : 'No codes are loaded for this date'} />)}
+          ) : <NothingHere text={q ? `No codes matching “${q}”` : 'No codes for this date'} />)}
         </Loaded>
       </section>
     </div>
@@ -111,26 +110,26 @@ function LoadEdition({ set, onClose }: { set: SetRow; onClose: () => void }) {
   };
   const ready = check && !check.problems.length && check.rows > 0;
   return (
-    <Modal open onCancel={onClose} width={720} destroyOnHidden title={`Load a new edition: ${set.label}`}
-      footer={[<Button key="c" onClick={onClose}>Cancel</Button>, <Button key="p" loading={busy && !ready} onClick={() => void send(true)}>Check the file</Button>, <Button key="l" type="primary" disabled={!ready} loading={busy && Boolean(ready)} onClick={() => void send(false)}>Load this edition</Button>]}>
+    <Modal open onCancel={onClose} width={720} destroyOnHidden title={`Load edition: ${set.label}`}
+      footer={[<Button key="c" onClick={onClose}>Cancel</Button>, <Button key="p" loading={busy && !ready} onClick={() => void send(true)}>Validate file</Button>, <Button key="l" type="primary" disabled={!ready} loading={busy && Boolean(ready)} onClick={() => void send(false)}>Load edition</Button>]}>
       <Form form={form} layout="vertical" requiredMark={false} onValuesChange={() => setCheck(null)}>
         {set.license && <Alert type="warning" showIcon className="ss-gap-bottom" title={set.license} />}
         <div className="bl-two">
-          <Form.Item name="edition" label="Edition name" rules={[{ required: true, message: 'Name the edition' }]}><Input maxLength={120} placeholder="For example: July 2027 release" /></Form.Item>
-          <Form.Item name="effective_from" label="In effect from" rules={[{ required: true, message: 'Enter the date it takes effect' }]}><DateInput /></Form.Item>
+          <Form.Item name="edition" label="Edition name" rules={[{ required: true, message: 'Edition name is required.' }]}><Input maxLength={120} placeholder="July 2027 release" /></Form.Item>
+          <Form.Item name="effective_from" label="Effective from" rules={[{ required: true, message: 'Effective from is required.' }]}><DateInput /></Form.Item>
         </div>
-        <Form.Item name="source" label="Where the file came from"><Input maxLength={300} placeholder="The publisher and the release, for example: X12 external code lists, 1 July 2027" /></Form.Item>
-        {set.license && <Form.Item name="license_reference" label="License reference" rules={[{ required: true, message: 'Enter the license reference' }]}><Input maxLength={300} placeholder="The agreement or order number and its date" /></Form.Item>}
-        <Form.Item label="The code list" required extra="One code on each line: code, description, and if the list gives them the code’s own start and end dates. Commas or tabs. A heading line is skipped.">
-          <Upload accept=".csv,.txt,.tsv" maxCount={1} showUploadList={false} beforeUpload={(file) => { void file.text().then((t) => { form.setFieldsValue({ text: t }); setCheck(null); }); return false; }}><Button icon={<UploadOutlined />}>Choose a file</Button></Upload>
-          <Form.Item name="text" noStyle rules={[{ required: true, message: 'Choose a file or paste the list' }]}><Input.TextArea className="bl-code-paste" autoSize={{ minRows: 5, maxRows: 10 }} placeholder={'45,Charge exceeds fee schedule/maximum allowable\n97,The benefit for this service is included in another service'} /></Form.Item>
+        <Form.Item name="source" label="Source"><Input maxLength={300} placeholder="Publisher and release" /></Form.Item>
+        {set.license && <Form.Item name="license_reference" label="License reference" rules={[{ required: true, message: 'License reference is required.' }]}><Input maxLength={300} placeholder="Agreement or order number and date" /></Form.Item>}
+        <Form.Item label="Code list" required extra="One code per line: code, description, and optional start and end dates. Separate with commas or tabs. A header row is skipped.">
+          <Upload accept=".csv,.txt,.tsv" maxCount={1} showUploadList={false} beforeUpload={(file) => { void file.text().then((t) => { form.setFieldsValue({ text: t }); setCheck(null); }); return false; }}><Button icon={<UploadOutlined />}>Select file</Button></Upload>
+          <Form.Item name="text" noStyle rules={[{ required: true, message: 'Code list is required.' }]}><Input.TextArea className="bl-code-paste" autoSize={{ minRows: 5, maxRows: 10 }} placeholder={'45,Charge exceeds fee schedule/maximum allowable\n97,The benefit for this service is included in another service'} /></Form.Item>
         </Form.Item>
       </Form>
       {check && (check.problems.length ? (
-        <Alert type="error" showIcon title={`${check.problems.length} line${check.problems.length === 1 ? '' : 's'} could not be read. Nothing was loaded.`} description={<ul className="bl-ready-list">{check.problems.slice(0, 12).map((p) => <li key={p}>{p}</li>)}</ul>} />
+        <Alert type="error" showIcon title={`${check.problems.length} line${check.problems.length === 1 ? '' : 's'} could not be read`} description={<ul className="bl-ready-list">{check.problems.slice(0, 12).map((p) => <li key={p}>{p}</li>)}</ul>} />
       ) : (
-        <Alert type={check.dropped ? 'warning' : 'success'} showIcon title={`${check.rows.toLocaleString()} code${check.rows === 1 ? '' : 's'} read. Nothing is loaded until you choose Load this edition.`}
-          description={`Compared with ${check.compared_with}: ${check.added.toLocaleString()} new, ${check.reworded.toLocaleString()} reworded, ${check.dropped.toLocaleString()} no longer listed.${check.dropped ? ' Load the whole list, not only the changes: from the date this edition takes effect, a code it does not list is no longer accepted on a claim.' : ''}`} />
+        <Alert type={check.dropped ? 'warning' : 'success'} showIcon title={`${check.rows.toLocaleString()} code${check.rows === 1 ? '' : 's'} validated`}
+          description={`Compared with ${check.compared_with}: ${check.added.toLocaleString()} new, ${check.reworded.toLocaleString()} reworded, ${check.dropped.toLocaleString()} no longer listed.${check.dropped ? ' A code this edition drops stops being accepted on claims on its effective date.' : ''}`} />
       ))}
     </Modal>
   );

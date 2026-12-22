@@ -8,7 +8,7 @@ import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 
 interface Entry { id: number; at: string; user_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; reason: string | null; ip: string | null; changes: Record<string, unknown> | null }
-const ACTIONS: Record<string, string> = { view: 'Opened', create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', export: 'Exported', import: 'Imported', setup: 'Setup change', activity: 'Timeline entry', sign: 'Signed', submit: 'Submitted', eligibility: 'Eligibility check' };
+const ACTIONS: Record<string, string> = { view: 'Viewed', create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', export: 'Exported', import: 'Imported', setup: 'Setup change', activity: 'Timeline entry', sign: 'Signed', submit: 'Submitted', eligibility: 'Eligibility check' };
 
 export function AuditTrail() {
   const { meta, object: getObject } = useMeta();
@@ -19,11 +19,11 @@ export function AuditTrail() {
   const set = (patch: Partial<typeof filters>) => { setFilters({ ...filters, ...patch }); setPage(1); };
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Audit trail</Typography.Title><Typography.Text type="secondary">Every time a protected record is opened, created, changed, deleted or exported, and every setup change. Entries cannot be edited.</Typography.Text></div></header>
+      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Audit log</Typography.Title></div></header>
       <Card>
         <Space wrap className="ss-gap-bottom">
-          <Input.Search allowClear placeholder="Search record or person" onSearch={(q) => set({ q })} className="ss-list-search" />
-          <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Person" className="ss-filter-field" onChange={(userId) => set({ userId })} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} />
+          <Input.Search allowClear placeholder="Search" onSearch={(q) => set({ q })} className="ss-list-search" />
+          <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="User" className="ss-filter-field" onChange={(userId) => set({ userId })} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} />
           <Select allowClear placeholder="Action" className="ss-filter-op" onChange={(action) => set({ action })} options={Object.entries(ACTIONS).map(([value, label]) => ({ value, label }))} />
           <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Record type" className="ss-filter-field" onChange={(object) => set({ object })} options={meta.objects.map((o) => ({ value: o.key, label: o.label }))} />
           <DatePicker.RangePicker format="MM/DD/YYYY" onChange={(range) => set({ range: range as [Dayjs, Dayjs] | null })} />
@@ -32,14 +32,14 @@ export function AuditTrail() {
           pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${t.toLocaleString('en-US')} entries` }}
           expandable={{ rowExpandable: (row) => Boolean(row.changes && Object.keys(row.changes).length), expandedRowRender: (row) => <pre className="ss-json">{JSON.stringify(row.changes, null, 2)}</pre> }}
           columns={[
-            { title: 'When', dataIndex: 'at', width: 190, render: (v: string) => formatDateTime(v) },
-            { title: 'Who', dataIndex: 'user_name', render: (v: string | null) => v ?? 'System' },
+            { title: 'Date and time', dataIndex: 'at', width: 190, render: (v: string) => formatDateTime(v) },
+            { title: 'User', dataIndex: 'user_name', render: (v: string | null) => v ?? 'System' },
             { title: 'Action', dataIndex: 'action', render: (v: string) => <Tag>{ACTIONS[v] ?? v}</Tag> },
             { title: 'Record type', dataIndex: 'object', render: (v: string | null) => (v ? getObject(v)?.label ?? v : '') },
             { title: 'Record', render: (_, row) => (row.object && row.record_id && getObject(row.object) ? <Link to={`/o/${row.object}/${row.record_id}`}>{row.record_label || 'Open'}</Link> : row.record_label) },
             { title: 'Details', dataIndex: 'summary', render: (v: string | null, row) => v ?? (row.changes ? `${Object.keys(row.changes).length} field(s) changed` : '') },
-            { title: 'Reason given', dataIndex: 'reason' },
-            { title: 'Network address', dataIndex: 'ip' },
+            { title: 'Reason', dataIndex: 'reason' },
+            { title: 'IP address', dataIndex: 'ip' },
           ]}
         />
       </Card>

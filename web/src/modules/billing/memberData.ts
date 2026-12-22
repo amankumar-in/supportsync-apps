@@ -3,7 +3,7 @@ import { billingPatch, billingPost } from './data';
 
 export const BUCKETS = ['current', 'd31', 'd61', 'd91', 'd121'] as const;
 export type Bucket = (typeof BUCKETS)[number];
-export const BUCKET_LABEL: Record<Bucket, string> = { current: '0 to 30 days', d31: '31 to 60 days', d61: '61 to 90 days', d91: '91 to 120 days', d121: 'Over 120 days' };
+export const BUCKET_LABEL: Record<Bucket, string> = { current: '0–30 days', d31: '31–60 days', d61: '61–90 days', d91: '91–120 days', d121: 'Over 120 days' };
 export const CLASS_LABEL: Record<string, string> = { medicare_cost_sharing: 'Medicare cost sharing', commercial_cost_sharing: 'Commercial plan cost sharing (copay, coinsurance, deductible)', self_pay: 'Self-pay', sliding_fee: 'Sliding fee' };
 
 export interface MemberBillingSettings { processor: 'none' | 'test'; on: boolean; classes: string[]; statementCycleDays: number; minimumBalance: number; messages: Record<Bucket, string>; defaultMessage: string; paymentOptions: string }

@@ -24,17 +24,17 @@ export function PayPage() {
     <div className="calp-shell">
       <Card className="calp-card calp-narrow">
         <Typography.Title level={3}>{p.agency}</Typography.Title>
-        {p.test && <Alert type="warning" showIcon title="Test payment page" description="No money is taken and no card is asked for. This page stands in for the card processor’s own page." />}
+        {p.test && <Alert type="warning" showIcon title="Test payment page" description="The test processor moves no money." />}
         {now === 'pending' && (
           <>
             <Typography.Paragraph className="calp-lead">Payment of <strong>{dollars(p.amount)}</strong></Typography.Paragraph>
             {problem && <Alert type="error" showIcon title={problem} />}
             {p.test ? (
               <Space wrap>
-                <Button type="primary" size="large" loading={busy === 'approved'} onClick={() => void answer('approved')}>Test: the payment is approved</Button>
-                <Button size="large" loading={busy === 'declined'} onClick={() => void answer('declined')}>Test: the card is declined</Button>
+                <Button type="primary" size="large" loading={busy === 'approved'} onClick={() => void answer('approved')}>Test: approve payment</Button>
+                <Button size="large" loading={busy === 'declined'} onClick={() => void answer('declined')}>Test: decline card</Button>
               </Space>
-            ) : <Alert type="info" showIcon title="Online payment is not set up yet" description="Please call the office to pay." />}
+            ) : <Alert type="info" showIcon title="Online payment is not available" description="Please call the office to pay." />}
           </>
         )}
         {now === 'succeeded' && <Result status="success" title={`Thank you. We received ${dollars(p.amount)}.`} subTitle="You can close this page." />}

@@ -44,7 +44,7 @@ registerModule({
     { key: 'billing-home', label: 'Billing home', path: '/billing', group: 'billing', permission: 'claim.view', order: 1 },
     { key: 'billing-charges', label: 'Charges', path: '/billing/charges', group: 'billing', permission: 'service_line.view', order: 2 },
     { key: 'billing-claims', label: 'Claims', path: '/billing/claims', group: 'billing', permission: 'claim.view', order: 3 },
-    { key: 'billing-batches', label: 'Batches and payer files', path: '/billing/batches', group: 'billing', permission: 'claim.view', order: 4 },
+    { key: 'billing-batches', label: 'Batches', path: '/billing/batches', group: 'billing', permission: 'claim.view', order: 4 },
     { key: 'billing-remittances', label: 'Remittances', path: '/billing/remittances', group: 'billing', permission: 'remittance.view', order: 5 },
     { key: 'billing-follow-up', label: 'Denials and follow-up', path: '/billing/follow-up', group: 'billing', permission: 'work_item.view', order: 6 },
     { key: 'billing-reports', label: 'Billing reports', path: '/billing/reports', group: 'billing', permission: 'reports.view', order: 7 },

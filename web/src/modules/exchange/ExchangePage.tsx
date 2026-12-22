@@ -21,12 +21,12 @@ export function ExchangePage() {
   const tab = (params.get('tab') as Tab | null) ?? 'overview';
   const go = (next: Record<string, string | null>) => { const p = new URLSearchParams(params); for (const [k, v] of Object.entries(next)) { if (v === null) p.delete(k); else p.set(k, v); } setParams(p); };
   if (options.isPending) return <div className="ss-page"><Skeleton active /></div>;
-  if (options.error || !options.data) return <div className="ss-page"><Result status="warning" title="Health plan data files could not be loaded" subTitle={errorText(options.error)} /></div>;
+  if (options.error || !options.data) return <div className="ss-page"><Result status="warning" title="Could not load health plan data files" subTitle={errorText(options.error)} /></div>;
   const o = options.data;
   const items = [
     { key: 'overview', label: 'Overview' },
-    ...(o.can.receive ? [{ key: 'receive', label: 'Receive a file' }] : []),
-    ...(o.can.work ? [{ key: 'review', label: 'Match review' }, { key: 'send', label: 'Send a file' }] : []),
+    ...(o.can.receive ? [{ key: 'receive', label: 'Receive file' }] : []),
+    ...(o.can.work ? [{ key: 'review', label: 'Match review' }, { key: 'send', label: 'Send file' }] : []),
     { key: 'log', label: 'File log' },
     ...(o.can.setup || o.can.createSetup ? [{ key: 'setup', label: 'File setup' }] : []),
   ];
@@ -35,7 +35,6 @@ export function ExchangePage() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">Health plan data files</Typography.Title>
-          <Typography.Text type="secondary">Member information files from health plans, return files to them, and the matches and checks in between.</Typography.Text>
         </div>
       </header>
       <Tabs activeKey={tab} onChange={(k) => go({ tab: k === 'overview' ? null : k, file: null })} items={items.map((i) => ({ key: i.key, label: i.label }))} />
@@ -61,9 +60,9 @@ function LogTab({ go, payers, initialStatus }: { go: (p: Record<string, string |
     <div className="cl-stack">
       <div className="exch-row-tight">
         <Input.Search allowClear placeholder="File number or name" onSearch={(v) => { setQ(v); setPage(1); }} aria-label="Search files" className="exch-search" />
-        <Select allowClear placeholder="Either direction" value={direction} onChange={(v) => { setDirection(v); setPage(1); }} options={Object.entries(DIRECTION).map(([value, label]) => ({ value, label }))} aria-label="Direction" className="exch-filter" />
-        <Select allowClear placeholder="Any plan" value={payerId} onChange={(v) => { setPayerId(v); setPage(1); }} options={payers} aria-label="Health plan" className="exch-filter" />
-        <Select allowClear placeholder="Any status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} aria-label="Status" className="exch-filter" />
+        <Select allowClear placeholder="Direction" value={direction} onChange={(v) => { setDirection(v); setPage(1); }} options={Object.entries(DIRECTION).map(([value, label]) => ({ value, label }))} aria-label="Direction" className="exch-filter" />
+        <Select allowClear placeholder="Health plan" value={payerId} onChange={(v) => { setPayerId(v); setPage(1); }} options={payers} aria-label="Health plan" className="exch-filter" />
+        <Select allowClear placeholder="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} aria-label="Status" className="exch-filter" />
       </div>
       {log.error ? <Alert type="error" showIcon title={errorText(log.error)} /> : (
         <div className="ss-list ss-list-embedded">
@@ -73,7 +72,7 @@ function LogTab({ go, payers, initialStatus }: { go: (p: Record<string, string |
               { title: 'File', dataIndex: 'number', onCell: () => ({ className: 'ss-cell-primary' }) },
               { title: 'Direction', dataIndex: 'direction', render: (v: string) => DIRECTION[v] ?? v, onCell: () => ({ 'data-label': 'Direction' }) as never },
               { title: 'Plan', dataIndex: 'payer_name', onCell: () => ({ 'data-label': 'Plan' }) as never },
-              { title: 'Kind', dataIndex: 'kind', onCell: () => ({ 'data-label': 'Kind' }) as never },
+              { title: 'File type', dataIndex: 'kind', onCell: () => ({ 'data-label': 'File type' }) as never },
               { title: 'Period', key: 'period', render: (_, r) => period(r.period_start, r.period_end), onCell: () => ({ 'data-label': 'Period' }) as never },
               { title: 'Rows', dataIndex: 'row_count', onCell: () => ({ 'data-label': 'Rows' }) as never },
               { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusTag status={v} />, onCell: () => ({ 'data-label': 'Status' }) as never },

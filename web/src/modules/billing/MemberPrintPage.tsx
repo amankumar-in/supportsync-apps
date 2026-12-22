@@ -16,7 +16,7 @@ export function MemberPrintPage() {
   const bill = useBilling<Superbill>(['superbill', superbill ?? '', from, to], superbill ? `/member-accounts/${superbill}/superbill?from=${from}&to=${to}` : null, { enabled: Boolean(superbill && from && to) });
   const title = superbill ? 'Superbill' : statement ? `Statement ${saved.data?.number ?? ''}` : 'Statement preview';
   return (
-    <BillingPage title={title} about={preview ? 'A preview. Nothing is saved or sent.' : undefined} actions={<Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}>
+    <BillingPage title={title} actions={<Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}>
       {statement && <Loaded query={saved} rows={8} title="Could not load this statement">{(s) => <StatementDoc c={s.content} number={s.number} />}</Loaded>}
       {preview && <Loaded query={draft} rows={8} title="Could not build the statement">{(c) => <StatementDoc c={c} />}</Loaded>}
       {superbill && <Loaded query={bill} rows={8} title="Could not build the superbill">{(b) => <SuperbillDoc b={b} />}</Loaded>}
@@ -53,7 +53,7 @@ export function StatementDoc({ c, number }: { c: StatementContent; number?: stri
         </table>
       )}
       <table className="bl-doc-table bl-doc-aging">
-        <caption>How old the balance is</caption>
+        <caption>Balance by age</caption>
         <thead><tr>{BUCKETS.map((b) => <th key={b} className="bl-num">{BUCKET_LABEL[b]}</th>)}</tr></thead>
         <tbody><tr>{BUCKETS.map((b) => <td key={b} className="bl-num">{formatMoney(c.aging[b] ?? 0)}</td>)}</tr></tbody>
       </table>
@@ -71,18 +71,18 @@ export function StatementDoc({ c, number }: { c: StatementContent; number?: stri
 function SuperbillDoc({ b }: { b: Superbill }) {
   return (
     <article className="bl-doc bl-printable" aria-label="Superbill">
-      {b.note && <Alert type="info" showIcon className="bl-no-print ss-gap-bottom" title={`${b.left_out} service${b.left_out === 1 ? ' is' : 's are'} not on this superbill`} description={b.note} />}
+      {b.note && <Alert type="info" showIcon className="bl-no-print ss-gap-bottom" title={`${b.left_out} service${b.left_out === 1 ? '' : 's'} not on this superbill`} description={b.note} />}
       <header className="bl-doc-head">
         <div><strong className="bl-doc-agency">{b.agency.name}</strong>{b.agency.address && <div>{b.agency.address}</div>}{b.agency.phone && <div>{b.agency.phone}</div>}<div>NPI {b.agency.npi ?? 'not on file'} · Tax ID {b.agency.tax_id ?? 'not on file'}</div></div>
-        <div className="bl-doc-meta"><div className="bl-doc-title">Superbill</div><div>{formatDate(b.from)} to {formatDate(b.to)}</div><div>Made {formatDate(b.made_on)}</div></div>
+        <div className="bl-doc-meta"><div className="bl-doc-title">Superbill</div><div>{formatDate(b.from)} to {formatDate(b.to)}</div><div>Created {formatDate(b.made_on)}</div></div>
       </header>
       <address className="bl-doc-to"><div>{b.member.name}</div>{b.member.date_of_birth && <div>Date of birth {formatDate(b.member.date_of_birth)}</div>}</address>
-      <p>An itemized record of services you paid for yourself. You can send it to your health plan to ask for repayment; whether the plan repays is the plan’s decision.</p>
+      <p>This is an itemized record of services you paid for yourself. You can send it to your health plan to request reimbursement. The plan decides whether to reimburse you.</p>
       <table className="bl-doc-table">
-        <thead><tr><th>Date</th><th>Procedure code</th><th>Diagnosis codes</th><th>Place</th><th className="bl-num">Units</th><th>Provider</th><th className="bl-num">Charge</th><th className="bl-num">You paid</th></tr></thead>
+        <thead><tr><th>Date</th><th>Procedure code</th><th>Diagnosis codes</th><th>Place of service</th><th className="bl-num">Units</th><th>Provider</th><th className="bl-num">Charge</th><th className="bl-num">You paid</th></tr></thead>
         <tbody>
           {b.services.map((s) => <tr key={s.number}><td>{formatDate(s.service_date)}</td><td>{[s.code, ...s.modifiers].join(' ')}</td><td>{s.diagnoses.join(', ')}</td><td>{s.place_of_service ?? ''}</td><td className="bl-num">{s.units}</td><td>{s.provider ?? ''}{s.provider_npi ? ` (NPI ${s.provider_npi})` : ''}</td><td className="bl-num">{formatMoney(s.charge)}</td><td className="bl-num">{formatMoney(s.paid)}</td></tr>)}
-          {!b.services.length && <tr><td colSpan={8}>No self-pay service in these dates.</td></tr>}
+          {!b.services.length && <tr><td colSpan={8}>No self-pay services in this date range.</td></tr>}
         </tbody>
       </table>
       <dl className="bl-doc-totals"><dt>Total charges</dt><dd>{formatMoney(b.total_charges)}</dd><dt><strong>Total you paid</strong></dt><dd><strong>{formatMoney(b.total_paid)}</strong></dd></dl>

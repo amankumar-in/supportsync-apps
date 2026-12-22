@@ -61,31 +61,31 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
   const show = (next: CheckResult) => {
     setResult(next);
     refresh();
-    if (next.duplicate) message.info('This question was just asked. Showing that answer.');
+    if (next.duplicate) message.info('Duplicate request. Showing the earlier response.');
     window.setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100);
   };
 
   const run = async () => {
     setProblem(null);
-    if (!memberId) { setProblem('Choose a member first.'); return; }
+    if (!memberId) { setProblem('Member is required.'); return; }
     if (payer?.manual) { setManualOpen(true); return; }
     setBusy(true);
     try {
       show(await runCheck({ memberId, coverageId: chosenCoverage?.id ?? undefined, payerId: chosenCoverage ? undefined : payerId ?? undefined, serviceDate: date || undefined, serviceTypes: types.length ? types : undefined }));
     } catch (error) {
       if (error instanceof ApiError && error.code === 'manual_check') setManualOpen(true);
-      else setProblem(errorText(error, 'Could not run the check.'));
+      else setProblem(errorText(error, 'Could not run eligibility check.'));
     } finally { setBusy(false); }
   };
 
   const again = async () => {
     if (!result) return;
     setBusy(true);
-    try { show(await recheck(result.check.id)); } catch (error) { message.error(errorText(error, 'Could not run the check.')); } finally { setBusy(false); }
+    try { show(await recheck(result.check.id)); } catch (error) { message.error(errorText(error, 'Could not run eligibility check.')); } finally { setBusy(false); }
   };
 
   if (options.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (options.error) return <Alert type="error" showIcon title="Could not load the eligibility settings" description={errorText(options.error, 'Please try again.')} action={<Button size="small" onClick={() => void options.refetch()}>Try again</Button>} />;
+  if (options.error) return <Alert type="error" showIcon title="Could not load eligibility settings" description={errorText(options.error, 'Try again.')} action={<Button size="small" onClick={() => void options.refetch()}>Retry</Button>} />;
 
   const fromLink = Boolean(initialMemberId) && memberId === initialMemberId;
   const waitingForMember = fromLink && member.isLoading;
@@ -93,27 +93,27 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
   return (
     <Row gutter={[16, 16]}>
       <Col xs={24} xl={9}>
-        <Card title="Check coverage" className="elig-card">
-          {!canRun && <Alert type="info" showIcon className="ss-gap-bottom" title="Your role can read eligibility checks but cannot run them" description="Ask your agency administrator if you need to run checks." />}
+        <Card title="Check eligibility" className="elig-card">
+          {!canRun && <Alert type="info" showIcon className="ss-gap-bottom" title="Your role can’t run eligibility checks" description="Ask an administrator for access." />}
           <Form layout="vertical" onFinish={() => void run()} disabled={!canRun || busy} requiredMark={false}>
-            <Form.Item label="Member" required htmlFor="elig-member" extra="Search by name, Medi-Cal ID or phone.">
+            <Form.Item label="Member" required htmlFor="elig-member">
               {waitingForMember ? <Skeleton.Input active block /> : (
                 <LookupInput
-                  key={fromLink ? memberName || 'linked' : 'member'} id="elig-member" object="member" value={memberId ?? undefined} initialLabel={fromLink ? memberName || undefined : undefined} placeholder="Search members"
+                  key={fromLink ? memberName || 'linked' : 'member'} id="elig-member" object="member" value={memberId ?? undefined} initialLabel={fromLink ? memberName || undefined : undefined} placeholder="Member name, Medi-Cal ID, or phone"
                   onChange={(next) => { setMemberId(next); setCoverageId(null); setPayerId(null); setResult(null); setProblem(null); }}
                 />
               )}
             </Form.Item>
 
             {memberId && history.isLoading && <Skeleton active paragraph={{ rows: 2 }} title={false} />}
-            {memberId && history.error && <Alert type="warning" showIcon className="ss-gap-bottom" title="Could not load this member’s coverage" description={errorText(history.error, 'You can still run the check; the member’s first coverage will be used.')} />}
+            {memberId && history.error && <Alert type="warning" showIcon className="ss-gap-bottom" title="Could not load coverage" description={errorText(history.error, 'The check uses the first coverage on file.')} />}
             {memberId && history.data && coverages.length > 0 && (
-              <Form.Item label="Coverage to check" htmlFor="elig-coverage" extra={chosenCoverage ? <span>Last verified: {chosenCoverage.last_verified_on ? formatDate(chosenCoverage.last_verified_on) : 'never'} <ResultTextTag text={chosenCoverage.last_verified_result} /></span> : undefined}>
+              <Form.Item label="Coverage" htmlFor="elig-coverage" extra={chosenCoverage ? <span>Last verified: {chosenCoverage.last_verified_on ? formatDate(chosenCoverage.last_verified_on) : 'Never'} <ResultTextTag text={chosenCoverage.last_verified_result} /></span> : undefined}>
                 <Select
                   id="elig-coverage" value={coverageId ?? undefined} onChange={(next) => { setCoverageId(next); setResult(null); }}
                   options={coverages.map((c) => ({
                     value: c.id,
-                    label: `${c.payer_name ?? 'Payer not set'} · ${rankLabel(c.rank)}${c.member_number_text ? ` · ID ${c.member_number_text}` : ''}${coverageIsCurrent(c, date) ? '' : ' · not in force on this date'}`,
+                    label: `${c.payer_name ?? 'No payer'} · ${rankLabel(c.rank)}${c.member_number_text ? ` · ID ${c.member_number_text}` : ''}${coverageIsCurrent(c, date) ? '' : ' · Not in force on date'}`,
                   }))}
                 />
               </Form.Item>
@@ -121,13 +121,13 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
             {memberId && history.data && coverages.length === 0 && (
               <>
                 <Alert
-                  type="warning" showIcon className="ss-gap-bottom" title="No coverage is saved for this member"
-                  description="Add their coverage so checks are saved against it, or choose a payer below to ask using the member’s Medi-Cal ID."
+                  type="warning" showIcon className="ss-gap-bottom" title="No coverage on file"
+                  description="Add coverage, or select a payer to check with the Medi-Cal ID."
                   action={can('coverage.create') ? <Button size="small" icon={<PlusOutlined />} onClick={() => setAddCoverage(true)}>Add coverage</Button> : undefined}
                 />
-                <Form.Item label="Payer to ask" htmlFor="elig-payer">
+                <Form.Item label="Payer" htmlFor="elig-payer">
                   <Select
-                    id="elig-payer" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a payer" value={payerId ?? undefined} onChange={(next) => setPayerId(next ?? null)}
+                    id="elig-payer" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select payer" value={payerId ?? undefined} onChange={(next) => setPayerId(next ?? null)}
                     options={payers.map((p) => ({ value: p.id, label: p.name }))}
                   />
                 </Form.Item>
@@ -139,7 +139,7 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
                 <Form.Item label="Date of service" htmlFor="elig-date"><DateInput id="elig-date" value={date || undefined} onChange={(next) => setServiceDate(next)} /></Form.Item>
               </Col>
               <Col xs={24}>
-                <Form.Item label="Kind of service" htmlFor="elig-types" tooltip="What you want the payer to tell you about. “Health benefit plan coverage” asks the general question.">
+                <Form.Item label="Service type" htmlFor="elig-types">
                   <Select
                     id="elig-types" mode="multiple" maxCount={20} showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage"
                     value={types} onChange={(next) => setServiceTypes(next)}
@@ -150,29 +150,29 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
             </Row>
 
             {payer?.manual && (
-              <Alert type="info" showIcon className="ss-gap-bottom" title={`${payer.name} is checked by hand`} description="Look the member up with the payer, then record what you saw." />
+              <Alert type="info" showIcon className="ss-gap-bottom" title={`${payer.name} requires a manual check`} description="Look up the member with the payer, then record the result." />
             )}
             {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} role="alert" />}
             <Button type="primary" htmlType="submit" block size="large" loading={busy} disabled={!canRun || !memberId} icon={payer?.manual ? <FormOutlined /> : <SafetyCertificateOutlined />}>
-              {payer?.manual ? 'Record a check made by hand' : busy ? 'Asking the payer…' : 'Check coverage'}
+              {payer?.manual ? 'Record manual check' : busy ? 'Checking…' : 'Check eligibility'}
             </Button>
           </Form>
         </Card>
 
         {options.data?.simulator && (
           <Alert
-            type="warning" showIcon icon={<ExperimentOutlined />} className="ss-gap-top" title="Checks are answered by the simulator"
+            type="warning" showIcon icon={<ExperimentOutlined />} className="ss-gap-top" title="Simulated responses"
             description={
               <div className="elig-stack">
                 <span>{options.data.simulator.notice}</span>
                 <Collapse
                   size="small" ghost className="elig-sim-guide"
                   items={[{
-                    key: 'guide', label: 'Which test member gives which answer',
+                    key: 'guide', label: 'Test member scenarios',
                     children: (
                       <Table
                         size="small" pagination={false} rowKey="scenario" dataSource={options.data.simulator.guide} scroll={{ x: 'max-content' }}
-                        columns={[{ title: 'Answer', dataIndex: 'label' }, { title: 'Member ID ends in', dataIndex: 'memberIdEnding' }, { title: 'Or last name contains', dataIndex: 'lastNameContains' }]}
+                        columns={[{ title: 'Result', dataIndex: 'label' }, { title: 'Member ID suffix', dataIndex: 'memberIdEnding' }, { title: 'Last name contains', dataIndex: 'lastNameContains' }]}
                       />
                     ),
                   }]}
@@ -189,14 +189,14 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
             <Card className="elig-card"><ResultCard data={shown} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} /></Card>
           ) : (
             <Card className="elig-card elig-placeholder">
-              {busy ? <Skeleton active paragraph={{ rows: 6 }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span>Choose a member and select <strong>Check coverage</strong>.<br />The payer’s answer appears here in plain words.</span>} />}
+              {busy ? <Skeleton active paragraph={{ rows: 6 }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No eligibility result" />}
             </Card>
           )}
         </div>
         {memberId && can('eligibility_check.view') && (
-          <Card title="Earlier checks for this member" className="elig-card ss-gap-top" size="small">
+          <Card title="Check history" className="elig-card ss-gap-top" size="small">
             <MemberTimeline memberId={memberId} currentId={shown?.check.id} onOpen={onOpenCheck} limit={8} />
-            {(history.data?.checks.length ?? 0) > 8 && <Typography.Text type="secondary">Showing the latest 8. Open History to see them all.</Typography.Text>}
+            {(history.data?.checks.length ?? 0) > 8 && <Typography.Text type="secondary">Showing latest 8 · See History for all</Typography.Text>}
           </Card>
         )}
       </Col>

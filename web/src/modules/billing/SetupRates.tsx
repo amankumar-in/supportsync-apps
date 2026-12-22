@@ -46,26 +46,25 @@ function CopyToNewPeriod({ open, onClose, rates, contract }: { open: boolean; on
         if (pendingOf(made) || pendingOf(ended)) pending += 1;
         setDone((n) => n + 1);
       }
-      if (pending) message.info(`${count(pending, 'rate')} sent for approval. Each takes effect when a second person approves it in Billing setup, under Changes.`, 8);
-      else message.success(`${count(source.length, 'rate')} copied to the period starting ${formatDate(day)}. Now enter the new amounts.`);
+      if (pending) message.info(`${count(pending, 'rate')} pending approval in Billing setup, under Changes`, 8);
+      else message.success(`${count(source.length, 'rate')} copied · New period starts ${formatDate(day)}`);
       refresh(); close();
-    } catch (e) { setError(`${errorText(e)} Rows copied before this are saved; check the grid before trying again.`); refresh(); }
+    } catch (e) { setError(`${errorText(e)} Rows copied before the error are saved.`); refresh(); }
     finally { setBusy(false); }
   };
   return (
-    <Modal open={open} title="Copy rates to a new period" okText={busy ? `Copying ${done} of ${source.length}` : `Copy ${count(source.length, 'rate')}`} okButtonProps={{ disabled: !source.length || !amendment.trim(), loading: busy }} onOk={() => void run()} onCancel={close} destroyOnHidden>
-      <Typography.Paragraph type="secondary">Use this when the payer changes its rates from a date. Each rate in force is ended the day before, and a copy starts on the date you choose with the same amount. No amount is changed or guessed: once the copies are approved, edit each to the new amount from the amendment. To change one rate from a date, edit it instead and enter the new amount and the date it starts. Every change waits for a second person’s approval, and charges keep the rate in force on their date of service.</Typography.Paragraph>
+    <Modal open={open} title="Copy rates" okText={busy ? `Copying ${done} of ${source.length}` : `Copy ${count(source.length, 'rate')}`} okButtonProps={{ disabled: !source.length || !amendment.trim(), loading: busy }} onOk={() => void run()} onCancel={close} destroyOnHidden>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <label htmlFor="rates-new-start" className="bl-set-row-label">The new rates start on</label>
+      <label htmlFor="rates-new-start" className="bl-set-row-label">New period start date</label>
       <DatePicker id="rates-new-start" className="ss-full" value={start} onChange={setStart} format={{ format: 'MM/DD/YYYY', type: 'mask' }} />
-      <label htmlFor="rates-new-source" className="bl-set-row-label ss-gap-top">The contract amendment that sets these rates</label>
-      <Input id="rates-new-source" value={amendment} onChange={(e) => setAmendment(e.target.value)} maxLength={200} placeholder="Document and page, for example Amendment 3, page 2" />
+      <label htmlFor="rates-new-source" className="bl-set-row-label ss-gap-top">Source document</label>
+      <Input id="rates-new-source" value={amendment} onChange={(e) => setAmendment(e.target.value)} maxLength={200} placeholder="Document and page" />
       {day && (
         <div className="ss-gap-top">
           {source.length
-            ? <Alert type="info" showIcon title={`${count(source.length, 'rate')} will be ended on ${formatDate(dayjs(day).subtract(1, 'day').format('YYYY-MM-DD'))} and copied`} description={source.map((r) => [r.service_code, mods(r)].filter(Boolean).join(' ')).join(', ')} />
-            : <Alert type="warning" showIcon title="No rate is in force just before that date" description="Choose a date after the start of the current rates." />}
-          {already > 0 && <Alert type="warning" showIcon className="ss-gap-top" title={`${count(already, 'rate')} already ${already === 1 ? 'starts' : 'start'} on that date`} description="Copying again would make duplicates of those." />}
+            ? <Alert type="info" showIcon title={`${count(source.length, 'rate')} end on ${formatDate(dayjs(day).subtract(1, 'day').format('YYYY-MM-DD'))} and copy to the new period`} description={source.map((r) => [r.service_code, mods(r)].filter(Boolean).join(' ')).join(', ')} />
+            : <Alert type="warning" showIcon title="No rates in force before that date" description="Select a later start date." />}
+          {already > 0 && <Alert type="warning" showIcon className="ss-gap-top" title={`${count(already, 'rate')} already ${already === 1 ? 'starts' : 'start'} on that date`} description="Copying creates duplicates." />}
         </div>
       )}
     </Modal>
@@ -110,7 +109,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
     catch (error) {
       const first = (error as { errorFields?: Array<{ name: Array<string | number>; errors: string[] }> }).errorFields?.[0];
       if (first) form.scrollToField(first.name, { behavior: 'smooth', block: 'nearest', inline: 'center' });
-      message.error('Some cells in this row need attention. They are marked in red.');
+      message.error('Fix the highlighted cells.');
       return;
     }
     const values = {
@@ -129,8 +128,8 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
     finally { setBusy(false); }
   };
   const remove = (row: Rate) => modal.confirm({
-    title: `Remove the rate for ${[row.service_code, mods(row)].filter(Boolean).join(' ')}?`, okText: 'Remove', okButtonProps: { danger: true },
-    content: 'Use this only for a row entered by mistake. To stop a rate from a date, edit it and enter an end date instead: charges before that date keep their price.',
+    title: `Remove rate ${[row.service_code, mods(row)].filter(Boolean).join(' ')}?`, okText: 'Remove', okButtonProps: { danger: true },
+    content: 'Remove only rates entered in error. To end a rate, enter an end date.',
     onOk: async () => { try { const done = await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed as a row entered by mistake${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } }); const pending = pendingOf(done); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); } catch (e) { message.error(errorText(e)); } },
   });
   const onKey = (event: KeyboardEvent) => {
@@ -143,69 +142,69 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
   const cell = (r: Rate, name: string, input: ReactNode, shown: ReactNode, rules: object[] = [], valuePropName?: string) =>
     (isEditing(r) ? <Form.Item name={name} rules={rules} valuePropName={valuePropName} className="bl-set-cell">{input}</Form.Item> : shown);
   const yes = (on: unknown) => (on ? 'Yes' : <span className="bl-muted">No</span>);
-  const amountShown = (r: Rate) => (hasAmount(r.amount) ? <Money value={r.amount} strong /> : <Tooltip title="Charges that need this rate are held as “Rate not set”. No amount is ever filled in for you."><Tag color="orange" variant="filled">Rate not entered</Tag></Tooltip>);
+  const amountShown = (r: Rate) => (hasAmount(r.amount) ? <Money value={r.amount} strong /> : <Tooltip title="Charges that need this rate are held."><Tag color="orange" variant="filled">No rate</Tag></Tooltip>);
   const periodTag = (r: Rate) => { const p = periodOf(r); return p === 'current' ? null : <Tag variant="filled">{PERIOD_LABEL[p]}</Tag>; };
 
   const columns: ColumnsType<Rate> = [
-    { title: 'Code', key: 'code', fixed: phone ? undefined : 'left', width: 110, render: (_, r) => cell(r, 'service_code', <Input autoFocus aria-label="Service code" maxLength={7} placeholder="G9012" />, <Typography.Text strong className="bl-mono">{r.service_code}</Typography.Text>, [{ required: true, whitespace: true, message: 'Needed' }, { pattern: /^[A-Za-z0-9]{4,7}$/, message: 'Letters and digits' }]) },
+    { title: 'Code', key: 'code', fixed: phone ? undefined : 'left', width: 110, render: (_, r) => cell(r, 'service_code', <Input autoFocus aria-label="Service code" maxLength={7} placeholder="G9012" />, <Typography.Text strong className="bl-mono">{r.service_code}</Typography.Text>, [{ required: true, whitespace: true, message: 'Required.' }, { pattern: /^[A-Za-z0-9]{4,7}$/, message: 'Enter letters and digits.' }]) },
     {
       title: 'Modifiers', key: 'mods', width: 190,
       render: (_, r) => (isEditing(r)
-        ? <span className="bl-set-mods">{[1, 2, 3, 4].map((n) => <Form.Item key={n} name={`modifier_${n}`} rules={[{ pattern: /^[A-Za-z0-9]{2}$/, message: '2 characters' }]} className="bl-set-cell"><Input aria-label={`Modifier ${n}`} maxLength={2} /></Form.Item>)}</span>
+        ? <span className="bl-set-mods">{[1, 2, 3, 4].map((n) => <Form.Item key={n} name={`modifier_${n}`} rules={[{ pattern: /^[A-Za-z0-9]{2}$/, message: 'Enter 2 characters.' }]} className="bl-set-cell"><Input aria-label={`Modifier ${n}`} maxLength={2} /></Form.Item>)}</span>
         : <span className="bl-mono">{mods(r) || <span className="bl-muted">None</span>}</span>),
     },
-    { title: 'What it pays for', key: 'description', width: 260, render: (_, r) => cell(r, 'description', <Input aria-label="Description" maxLength={200} />, <span className="bl-set-wrap">{r.description || '—'}</span>) },
-    { title: 'Paid', key: 'basis', width: 190, render: (_, r) => cell(r, 'payment_basis', <PicklistInput picklist="payment_basis" />, pick('payment_basis', r.payment_basis), [{ required: true, message: 'Needed' }]) },
-    { title: <span className="bl-row">Rate {!contract.terms_confirmed && <NotConfirmedTag what="These rates" />}</span>, key: 'amount', width: 170, align: 'right', render: (_, r) => cell(r, 'amount', <InputNumber aria-label="Rate" className="ss-full" min={0} precision={2} prefix="$" placeholder="From the contract" />, amountShown(r)) },
-    { title: 'Billed charge', key: 'charge', width: 140, align: 'right', render: (_, r) => cell(r, 'charge_amount', <InputNumber aria-label="Billed charge" className="ss-full" min={0} precision={2} prefix="$" />, hasAmount(r.charge_amount) ? <Money value={r.charge_amount} /> : <Tooltip title="The rate is billed as the charge."><span className="bl-muted">Same as rate</span></Tooltip>) },
+    { title: 'Description', key: 'description', width: 260, render: (_, r) => cell(r, 'description', <Input aria-label="Description" maxLength={200} />, <span className="bl-set-wrap">{r.description || '—'}</span>) },
+    { title: 'Payment basis', key: 'basis', width: 190, render: (_, r) => cell(r, 'payment_basis', <PicklistInput picklist="payment_basis" />, pick('payment_basis', r.payment_basis), [{ required: true, message: 'Required.' }]) },
+    { title: <span className="bl-row">Rate {!contract.terms_confirmed && <NotConfirmedTag what="These rates" />}</span>, key: 'amount', width: 170, align: 'right', render: (_, r) => cell(r, 'amount', <InputNumber aria-label="Rate" className="ss-full" min={0} precision={2} prefix="$" placeholder="Contract rate" />, amountShown(r)) },
+    { title: 'Charge amount', key: 'charge', width: 140, align: 'right', render: (_, r) => cell(r, 'charge_amount', <InputNumber aria-label="Charge amount" className="ss-full" min={0} precision={2} prefix="$" />, hasAmount(r.charge_amount) ? <Money value={r.charge_amount} /> : <Tooltip title="Uses the rate"><span className="bl-muted">Same as rate</span></Tooltip>) },
     {
-      title: 'Where the contract says so', key: 'clause', width: 240,
-      render: (_, r) => cell(r, 'contract_clause', <Input aria-label="Contract document and page" maxLength={200} placeholder="Document and page" />, r.contract_clause ? <span className="bl-set-wrap">{r.contract_clause}</span> : <Typography.Text type="warning">No reference</Typography.Text>,
-        [() => ({ validator: (_: unknown, value: string | null) => (!(value ?? '').trim() ? Promise.reject(new Error('Needed: a second person checks the rate against it')) : Promise.resolve()) })]),
+      title: 'Contract clause', key: 'clause', width: 240,
+      render: (_, r) => cell(r, 'contract_clause', <Input aria-label="Contract document and page" maxLength={200} placeholder="Document and page" />, r.contract_clause ? <span className="bl-set-wrap">{r.contract_clause}</span> : <Typography.Text type="warning">None</Typography.Text>,
+        [() => ({ validator: (_: unknown, value: string | null) => (!(value ?? '').trim() ? Promise.reject(new Error('Contract clause is required.')) : Promise.resolve()) })]),
     },
-    { title: 'Staff', key: 'staff', width: 150, render: (_, r) => cell(r, 'staff_classification', <PicklistInput picklist="staff_classification" />, pick('staff_classification', r.staff_classification) || <span className="bl-muted">Any</span>) },
-    { title: 'Phone or video', key: 'telehealth', width: 110, render: (_, r) => cell(r, 'telehealth', <Switch aria-label="Phone or video" checkedChildren="Yes" unCheckedChildren="No" />, yes(r.telehealth), [], 'checked') },
+    { title: 'Staff classification', key: 'staff', width: 150, render: (_, r) => cell(r, 'staff_classification', <PicklistInput picklist="staff_classification" />, pick('staff_classification', r.staff_classification) || <span className="bl-muted">Any</span>) },
+    { title: 'Telehealth', key: 'telehealth', width: 110, render: (_, r) => cell(r, 'telehealth', <Switch aria-label="Telehealth" checkedChildren="Yes" unCheckedChildren="No" />, yes(r.telehealth), [], 'checked') },
     { title: 'Outreach', key: 'outreach', width: 100, render: (_, r) => cell(r, 'outreach', <Switch aria-label="Outreach" checkedChildren="Yes" unCheckedChildren="No" />, yes(r.outreach), [], 'checked') },
-    { title: 'Most units a day', key: 'day', width: 120, align: 'right', render: (_, r) => cell(r, 'max_units_per_day', <InputNumber aria-label="Most units a day" className="ss-full" min={1} precision={0} />, r.max_units_per_day ?? <span className="bl-muted">No limit</span>) },
-    { title: 'Most units a month', key: 'month', width: 130, align: 'right', render: (_, r) => cell(r, 'max_units_per_month', <InputNumber aria-label="Most units a month" className="ss-full" min={1} precision={0} />, r.max_units_per_month ?? <span className="bl-muted">No limit</span>) },
-    { title: 'From', key: 'from', width: 150, render: (_, r) => cell(r, 'effective_from', <DateInput />, <span className="bl-nowrap">{formatDate(r.effective_from)}</span>, [{ required: true, message: 'Needed' }]) },
+    { title: 'Maximum units per day', key: 'day', width: 120, align: 'right', render: (_, r) => cell(r, 'max_units_per_day', <InputNumber aria-label="Maximum units per day" className="ss-full" min={1} precision={0} />, r.max_units_per_day ?? <span className="bl-muted">No limit</span>) },
+    { title: 'Maximum units per month', key: 'month', width: 130, align: 'right', render: (_, r) => cell(r, 'max_units_per_month', <InputNumber aria-label="Maximum units per month" className="ss-full" min={1} precision={0} />, r.max_units_per_month ?? <span className="bl-muted">No limit</span>) },
+    { title: 'Effective from', key: 'from', width: 150, render: (_, r) => cell(r, 'effective_from', <DateInput />, <span className="bl-nowrap">{formatDate(r.effective_from)}</span>, [{ required: true, message: 'Required.' }]) },
     {
-      title: 'To', key: 'to', width: 170,
-      render: (_, r) => cell(r, 'effective_to', <DateInput />, <span className="bl-row bl-nowrap">{formatDate(r.effective_to) || <span className="bl-muted">No end</span>}{periodTag(r)}</span>,
-        [({ getFieldValue }: { getFieldValue: (name: string) => unknown }) => ({ validator: (_: unknown, value: string | null) => (!value || !getFieldValue('effective_from') || value >= String(getFieldValue('effective_from')) ? Promise.resolve() : Promise.reject(new Error('Before the start'))) })]),
+      title: 'Effective to', key: 'to', width: 170,
+      render: (_, r) => cell(r, 'effective_to', <DateInput />, <span className="bl-row bl-nowrap">{formatDate(r.effective_to) || <span className="bl-muted">None</span>}{periodTag(r)}</span>,
+        [({ getFieldValue }: { getFieldValue: (name: string) => unknown }) => ({ validator: (_: unknown, value: string | null) => (!value || !getFieldValue('effective_from') || value >= String(getFieldValue('effective_from')) ? Promise.resolve() : Promise.reject(new Error('Must be on or after Effective from.'))) })]),
     },
     ...(canEdit || canAdd || canDelete ? [{
       title: '', key: 'actions', fixed: 'right' as const, width: 130,
       render: (_: unknown, r: Rate) => (isEditing(r) ? (
         <span className="bl-row bl-nowrap">
-          <Tooltip title="Save (Enter)"><Button type="primary" size="small" icon={<CheckOutlined />} loading={busy} aria-label="Save this rate" onClick={() => void save(false)} /></Tooltip>
+          <Tooltip title="Save (Enter)"><Button type="primary" size="small" icon={<CheckOutlined />} loading={busy} aria-label="Save rate" onClick={() => void save(false)} /></Tooltip>
           <Tooltip title="Cancel (Esc)"><Button size="small" icon={<CloseOutlined />} aria-label="Cancel" onClick={cancel} /></Tooltip>
         </span>
       ) : (
         <span className="bl-row bl-nowrap">
-          {canEdit && <Tooltip title="Edit"><Button type="text" size="small" icon={<EditOutlined />} disabled={editing !== null} aria-label={`Edit the rate for ${r.service_code} ${mods(r)}`} onClick={() => start(r)} /></Tooltip>}
-          {canAdd && <Tooltip title="Add a row like this one"><Button type="text" size="small" icon={<CopyOutlined />} disabled={editing !== null} aria-label={`Copy the rate for ${r.service_code} ${mods(r)}`} onClick={() => { start(null); form.setFieldsValue({ ...r, id: undefined, amount: null, charge_amount: null, contract_clause: null }); }} /></Tooltip>}
-          {canDelete && <Tooltip title="Remove"><Button type="text" size="small" danger icon={<DeleteOutlined />} disabled={editing !== null} aria-label={`Remove the rate for ${r.service_code} ${mods(r)}`} onClick={() => remove(r)} /></Tooltip>}
+          {canEdit && <Tooltip title="Edit"><Button type="text" size="small" icon={<EditOutlined />} disabled={editing !== null} aria-label={`Edit rate ${r.service_code} ${mods(r)}`} onClick={() => start(r)} /></Tooltip>}
+          {canAdd && <Tooltip title="Duplicate"><Button type="text" size="small" icon={<CopyOutlined />} disabled={editing !== null} aria-label={`Duplicate rate ${r.service_code} ${mods(r)}`} onClick={() => { start(null); form.setFieldsValue({ ...r, id: undefined, amount: null, charge_amount: null, contract_clause: null }); }} /></Tooltip>}
+          {canDelete && <Tooltip title="Remove"><Button type="text" size="small" danger icon={<DeleteOutlined />} disabled={editing !== null} aria-label={`Remove rate ${r.service_code} ${mods(r)}`} onClick={() => remove(r)} /></Tooltip>}
         </span>
       )),
     }] : []),
   ];
 
-  if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load the rates" />;
+  if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load rates" />;
   return (
     <div>
-      {noRate > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${count(noRate, 'rate')} in force ${noRate === 1 ? 'has' : 'have'} no amount`} description="Charges that need one of these rates are held as “Rate not set” and are left out of money totals. Enter each amount from the signed contract." />}
+      {noRate > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${count(noRate, 'rate')} in force ${noRate === 1 ? 'has' : 'have'} no amount`} description="Charges that need these rates are held and excluded from totals." />}
       <div className="bl-toolbar">
         <Segmented
           value={show} onChange={(v) => setShow(v as Period | 'all')}
-          options={[{ value: 'current', label: `In force (${counts.current})` }, { value: 'future', label: `Starts later (${counts.future})` }, { value: 'ended', label: `Ended (${counts.ended})` }, { value: 'all', label: `All (${all.length})` }]}
+          options={[{ value: 'current', label: `Current (${counts.current})` }, { value: 'future', label: `Future (${counts.future})` }, { value: 'ended', label: `Ended (${counts.ended})` }, { value: 'all', label: `All (${all.length})` }]}
         />
-        <Input.Search className="bl-search" allowClear placeholder="Code or words" aria-label="Search rates" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input.Search className="bl-search" allowClear placeholder="Code or description" aria-label="Search rates" value={search} onChange={(e) => setSearch(e.target.value)} />
         <span className="ss-toolbar-spacer" />
         <Button icon={<DownloadOutlined />} disabled={!visible.length} onClick={exportCsv}>Export CSV</Button>
-        {canAdd && <Button icon={<UploadOutlined />} disabled={editing !== null} onClick={() => setImportOpen(true)}>Import from CSV</Button>}
-        {canAdd && canEdit && <Button icon={<CopyOutlined />} disabled={editing !== null || !all.length} onClick={() => setCopyOpen(true)}>Copy to a new period</Button>}
-        {canAdd && <Button type="primary" icon={<PlusOutlined />} disabled={editing !== null} onClick={() => start(null)}>Add a rate</Button>}
+        {canAdd && <Button icon={<UploadOutlined />} disabled={editing !== null} onClick={() => setImportOpen(true)}>Import CSV</Button>}
+        {canAdd && canEdit && <Button icon={<CopyOutlined />} disabled={editing !== null || !all.length} onClick={() => setCopyOpen(true)}>Copy rates</Button>}
+        {canAdd && <Button type="primary" icon={<PlusOutlined />} disabled={editing !== null} onClick={() => start(null)}>Add rate</Button>}
       </div>
       {phone ? (
         <div className="bl-card-list">
@@ -213,11 +212,11 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
             <div className="bl-card-item" key={r.id}>
               <div className="bl-card-item-head"><Typography.Text strong className="bl-mono">{[r.service_code, mods(r)].filter(Boolean).join(' ')}</Typography.Text>{amountShown(r)}</div>
               <span>{r.description}</span>
-              <span className="bl-hint">{pick('payment_basis', r.payment_basis)} · {formatDate(r.effective_from)} to {formatDate(r.effective_to) || 'no end'} {periodTag(r)}</span>
+              <span className="bl-hint">{pick('payment_basis', r.payment_basis)} · {formatDate(r.effective_from)} – {formatDate(r.effective_to) || 'No end date'} {periodTag(r)}</span>
               {!contract.terms_confirmed && <span><NotConfirmedTag what="These rates" /></span>}
             </div>
           ))}
-          {!query.isLoading && !visible.length && <NothingHere text={all.length ? 'No rate matches' : 'No rates entered for this contract'} />}
+          {!query.isLoading && !visible.length && <NothingHere text={all.length ? 'No matching rates' : 'No rates'} />}
         </div>
       ) : (
         <Form form={form} component={false}>
@@ -225,13 +224,12 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
             <Table<Rate>
               className="bl-table bl-set-rates" size="small" rowKey="id" loading={query.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
               pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} rowClassName={(r) => (isEditing(r) ? 'bl-set-row-editing' : periodOf(r) === 'ended' ? 'bl-set-row-ended' : '')}
-              locale={{ emptyText: <NothingHere text={all.length ? 'No rate matches. Try “All”.' : 'No rates entered for this contract. Charges under it are held as “Rate not set” until rates are entered.'}>{canAdd && !all.length && <Button type="primary" icon={<PlusOutlined />} onClick={() => start(null)}>Add the first rate</Button>}</NothingHere> }}
+              locale={{ emptyText: <NothingHere text={all.length ? 'No matching rates' : 'No rates'}>{canAdd && !all.length && <Button type="primary" icon={<PlusOutlined />} onClick={() => start(null)}>Add rate</Button>}</NothingHere> }}
             />
           </div>
         </Form>
       )}
-      {editing && <Typography.Text type="secondary" className="bl-hint">Tab moves between cells. Enter saves{editing === NEW ? ' and starts another row' : ''}. Esc cancels.</Typography.Text>}
-      {!editing && <Typography.Text type="secondary" className="bl-hint">A charge uses the rate in force on its date of service. Changing a rate never changes a claim that was already sent. To change a rate from a date, edit it and enter the new amount and the date it starts. Every rate change waits for a second person’s approval under Changes.</Typography.Text>}
+      {!editing && <Typography.Text type="secondary" className="bl-hint">A second person must approve every rate change under Changes.</Typography.Text>}
       <CopyToNewPeriod open={copyOpen} onClose={() => setCopyOpen(false)} rates={all} contract={contract} />
       <SetupRatesImport open={importOpen} onClose={() => setImportOpen(false)} contract={contract} />
     </div>

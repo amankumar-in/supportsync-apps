@@ -13,7 +13,7 @@ import { createRecord, pendingOf, type Contract, type Rate } from './setupData';
 
 dayjs.extend(customParseFormat);
 
-export const RATE_CSV_HEADER = ['Code', 'Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'Description', 'Staff', 'Phone or video', 'Outreach', 'Paid', 'Rate', 'Billed charge', 'Most units a day', 'Most units a month', 'From', 'To', 'Contract reference'];
+export const RATE_CSV_HEADER = ['Code', 'Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'Description', 'Staff classification', 'Telehealth', 'Outreach', 'Payment basis', 'Rate', 'Charge amount', 'Maximum units per day', 'Maximum units per month', 'Effective from', 'Effective to', 'Contract clause'];
 export const rateCsvRow = (r: Rate): Array<string | number | null> => [r.service_code, r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4, r.description, r.staff_classification, r.telehealth ? 'Yes' : 'No', r.outreach ? 'Yes' : 'No', r.payment_basis,
   r.amount && Number(r.amount) > 0 ? Number(r.amount) : null, r.charge_amount, r.max_units_per_day, r.max_units_per_month, r.effective_from, r.effective_to, r.contract_clause];
 
@@ -42,10 +42,10 @@ const readYes = (text: string) => /^(y|yes|true|1)$/i.test(text);
 function readRates(text: string, picklist: (key: string) => Picklist | undefined, contractId: string): { rows: Parsed[]; problem: string | null } {
   if (!text.trim()) return { rows: [], problem: null };
   const cells = parseCsv(text);
-  if (cells.length < 2) return { rows: [], problem: 'The file needs a header row and at least one rate.' };
+  if (cells.length < 2) return { rows: [], problem: 'Add a header row and at least one rate.' };
   const header = cells[0]!.map((h) => COLUMNS[norm(h)] ?? null);
-  const NEEDED: Record<string, string> = { service_code: 'Code', amount: 'Rate', effective_from: 'From', contract_clause: 'Contract reference' };
-  for (const [needed, title] of Object.entries(NEEDED)) if (!header.includes(needed)) return { rows: [], problem: `The file has no “${title}” column. Download the template to see the columns.` };
+  const NEEDED: Record<string, string> = { service_code: 'Code', amount: 'Rate', effective_from: 'Effective from', contract_clause: 'Contract clause' };
+  for (const [needed, title] of Object.entries(NEEDED)) if (!header.includes(needed)) return { rows: [], problem: `Missing column “${title}”. Download the template.` };
   const choose = (list: string, raw: string): string | null | undefined => {
     if (!raw) return null;
     const options = picklist(list)?.options ?? [];
@@ -57,41 +57,41 @@ function readRates(text: string, picklist: (key: string) => Picklist | undefined
     const errors: string[] = [];
     const values: Record<string, unknown> = { contract_id: contractId };
     const code = (raw.service_code ?? '').toUpperCase();
-    if (!/^[A-Z0-9]{4,7}$/.test(code)) errors.push('The code is missing or not a service code.');
+    if (!/^[A-Z0-9]{4,7}$/.test(code)) errors.push('Enter a valid procedure code.');
     values.service_code = code;
     for (const n of [1, 2, 3, 4]) {
       const m = (raw[`modifier_${n}`] ?? '').toUpperCase();
-      if (m && !/^[A-Z0-9]{2}$/.test(m)) errors.push(`Modifier ${n} must be 2 characters.`);
+      if (m && !/^[A-Z0-9]{2}$/.test(m)) errors.push(`Modifier ${n}: enter 2 characters.`);
       values[`modifier_${n}`] = m || null;
     }
     values.description = raw.description || null;
     const staff = choose('staff_classification', raw.staff_classification ?? '');
-    if (staff === undefined) errors.push('Staff must be Clinical, Non-clinical or empty.');
+    if (staff === undefined) errors.push('Staff classification must be Clinical, Non-clinical, or blank.');
     values.staff_classification = staff ?? null;
     values.telehealth = readYes(raw.telehealth ?? ''); values.outreach = readYes(raw.outreach ?? '');
     const basis = raw.payment_basis ? choose('payment_basis', raw.payment_basis) : 'per_unit';
-    if (!basis) errors.push('“Paid” is not one of the ways a rate can be paid.');
+    if (!basis) errors.push('Payment basis is not valid.');
     values.payment_basis = basis;
     const amount = readMoney(raw.amount ?? '');
-    if (amount === undefined) errors.push('The rate is not a dollar amount.');
-    else if (amount === null || amount === 0) errors.push('The rate is empty. A rate is never loaded without its amount.');
+    if (amount === undefined) errors.push('Enter a valid rate amount.');
+    else if (amount === null || amount === 0) errors.push('Rate is required.');
     values.amount = amount;
     const charge = readMoney(raw.charge_amount ?? '');
-    if (charge === undefined) errors.push('The billed charge is not a dollar amount.');
+    if (charge === undefined) errors.push('Enter a valid charge amount.');
     values.charge_amount = charge ?? null;
     for (const key of ['max_units_per_day', 'max_units_per_month']) {
       const t = raw[key] ?? '';
-      if (t && !/^\d+$/.test(t)) errors.push(`${key === 'max_units_per_day' ? 'Most units a day' : 'Most units a month'} must be a whole number.`);
+      if (t && !/^\d+$/.test(t)) errors.push(`${key === 'max_units_per_day' ? 'Maximum units per day' : 'Maximum units per month'} must be a whole number.`);
       values[key] = t && /^\d+$/.test(t) ? Number(t) : null;
     }
     const from = readDate(raw.effective_from ?? '');
-    if (!from) errors.push('“From” needs a date such as 2027-01-01 or 01/01/2027.');
+    if (!from) errors.push('Effective from must be a date, such as 2027-01-01 or 01/01/2027.');
     values.effective_from = from;
     const to = readDate(raw.effective_to ?? '');
-    if (to === undefined) errors.push('“To” is not a date.');
-    else if (to && from && to < from) errors.push('“To” is before “From”.');
+    if (to === undefined) errors.push('Effective to must be a date.');
+    else if (to && from && to < from) errors.push('Effective to is before Effective from.');
     values.effective_to = to ?? null;
-    if (!raw.contract_clause) errors.push('No contract reference. Say which document and page gives this rate.');
+    if (!raw.contract_clause) errors.push('Contract clause is required.');
     values.contract_clause = raw.contract_clause || null;
     return { row: index + 2, values, errors };
   });
@@ -114,7 +114,7 @@ export function SetupRatesImport({ open, onClose, contract }: { open: boolean; o
   const loaded = Object.values(results).filter((r) => r === 'ok').length;
   const finished = parsed.rows.length > 0 && Object.keys(results).length === parsed.rows.length;
   const close = () => { setText(''); setFileName(null); setResults({}); onClose(); };
-  const template = () => saveCsv('rates-template.csv', RATE_CSV_HEADER, [['G0000', 'U1', '', '', '', 'Example row: replace it with your own', 'Clinical', 'No', 'No', 'per_unit', '', '', '', '', contract.effective_from, '', 'Contract document name, page number']]);
+  const template = () => saveCsv('rates-template.csv', RATE_CSV_HEADER, [['G0000', 'U1', '', '', '', 'Example', 'Clinical', 'No', 'No', 'per_unit', '', '', '', '', contract.effective_from, '', 'Document and page']]);
   const run = async () => {
     setBusy(true);
     const next: Record<number, 'ok' | string> = { ...results };
@@ -128,30 +128,30 @@ export function SetupRatesImport({ open, onClose, contract }: { open: boolean; o
     setBusy(false);
     refresh();
     const failed = Object.values(next).filter((r) => r !== 'ok').length;
-    if (failed) message.warning(`${count(failed, 'row')} could not be loaded. The reason is beside each one.`);
-    else { if (pending) message.info(`${count(pending, 'rate')} sent for approval. They take effect when a second person approves them in Billing setup, under Changes.`, 8); else message.success(`${count(parsed.rows.length, 'rate')} loaded`); close(); }
+    if (failed) message.warning(`${count(failed, 'row')} not loaded`);
+    else { if (pending) message.info(`${count(pending, 'rate')} pending approval in Billing setup, under Changes`, 8); else message.success(`${count(parsed.rows.length, 'rate')} loaded`); close(); }
   };
 
   return (
     <Modal
-      open={open} width={920} title={`Import rates into ${contract.name}`} onCancel={close} destroyOnHidden
+      open={open} width={920} title={`Import rates: ${contract.name}`} onCancel={close} destroyOnHidden
       footer={[
-        <Button key="template" icon={<DownloadOutlined />} onClick={template}>Download the template</Button>,
+        <Button key="template" icon={<DownloadOutlined />} onClick={template}>Download template</Button>,
         <Button key="cancel" onClick={close}>{finished ? 'Close' : 'Cancel'}</Button>,
-        <Button key="go" type="primary" loading={busy} disabled={!parsed.rows.length || bad > 0 || (finished && loaded === parsed.rows.length)} onClick={() => void run()}>{loaded ? 'Try the failed rows again' : `Load ${count(parsed.rows.length, 'rate')}`}</Button>,
+        <Button key="go" type="primary" loading={busy} disabled={!parsed.rows.length || bad > 0 || (finished && loaded === parsed.rows.length)} onClick={() => void run()}>{loaded ? 'Retry failed rows' : `Load ${count(parsed.rows.length, 'rate')}`}</Button>,
       ]}
     >
       <div className="bl-stack-tight">
-        <Typography.Text type="secondary">One row for each rate. Every row needs its amount and a contract reference (the document and page the amount comes from). If any row has a problem, nothing is loaded: fix the file and choose it again.</Typography.Text>
+        <Typography.Text type="secondary">Each row needs a rate and a contract clause. If any row has an error, nothing is loaded.</Typography.Text>
         <Upload.Dragger accept=".csv,text/csv" maxCount={1} showUploadList={false} beforeUpload={(file) => { void readFileText(file).then((t) => { setText(t); setFileName(file.name); setResults({}); }).catch((e) => message.error(errorText(e))); return false; }}>
           <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-          <p className="ant-upload-text">{fileName ? `${fileName} is loaded. Drop another file to replace it.` : 'Drop a CSV file here, or click to choose one'}</p>
+          <p className="ant-upload-text">{fileName ? `${fileName} loaded` : 'Drop a CSV file here, or select a file'}</p>
         </Upload.Dragger>
-        <Input.TextArea className="bl-paste" aria-label="Or paste the rows here" placeholder="Or paste the rows here, with the header row first" autoSize={{ minRows: 2, maxRows: 5 }} value={text} onChange={(e) => { setText(e.target.value); setFileName(null); setResults({}); }} />
-        {parsed.problem && <Alert type="error" showIcon title="This file cannot be read as rates" description={parsed.problem} />}
+        <Input.TextArea className="bl-paste" aria-label="Paste CSV rows" placeholder="Paste CSV rows with a header row" autoSize={{ minRows: 2, maxRows: 5 }} value={text} onChange={(e) => { setText(e.target.value); setFileName(null); setResults({}); }} />
+        {parsed.problem && <Alert type="error" showIcon title="Can’t read file" description={parsed.problem} />}
         {parsed.rows.length > 0 && (bad
-          ? <Alert type="error" showIcon title={`${count(bad, 'row')} of ${parsed.rows.length} ${bad === 1 ? 'has' : 'have'} a problem, so nothing will be loaded`} description="Fix the rows marked below in the file, then choose it again." />
-          : !finished && <Alert type="success" showIcon title={`${count(parsed.rows.length, 'rate')} ready to load`} description="Check the amounts against the contract before loading. Loading adds rows; it does not change or end the rates already here." />)}
+          ? <Alert type="error" showIcon title={`${count(bad, 'row')} of ${parsed.rows.length} ${bad === 1 ? 'has' : 'have'} errors. Nothing will be loaded.`} />
+          : !finished && <Alert type="success" showIcon title={`${count(parsed.rows.length, 'rate')} ready to load`} description="Loading adds rates. It doesn’t change or end existing rates." />)}
         {parsed.rows.length > 0 && (
           <Table<Parsed>
             size="small" rowKey="row" dataSource={parsed.rows} pagination={{ pageSize: 8, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }}
@@ -159,8 +159,8 @@ export function SetupRatesImport({ open, onClose, contract }: { open: boolean; o
               { title: 'Row', dataIndex: 'row', width: 60 },
               { title: 'Code', render: (_, r) => <span className="bl-mono">{[r.values.service_code, r.values.modifier_1, r.values.modifier_2, r.values.modifier_3, r.values.modifier_4].filter(Boolean).join(' ')}</span> },
               { title: 'Rate', align: 'right', render: (_, r) => (typeof r.values.amount === 'number' && r.values.amount > 0 ? <span className="ss-num">${r.values.amount.toFixed(2)}</span> : '—') },
-              { title: 'From', render: (_, r) => String(r.values.effective_from ?? '—') },
-              { title: 'Contract reference', render: (_, r) => String(r.values.contract_clause ?? '—') },
+              { title: 'Effective from', render: (_, r) => String(r.values.effective_from ?? '—') },
+              { title: 'Contract clause', render: (_, r) => String(r.values.contract_clause ?? '—') },
               {
                 title: 'Result',
                 render: (_, r) => (r.errors.length ? <div className="bl-set-wrap">{r.errors.map((e) => <div key={e}><Typography.Text type="danger">{e}</Typography.Text></div>)}</div>

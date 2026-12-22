@@ -36,7 +36,7 @@ export function TwoStepCard() {
         setStep({ kind: 'codes', codes: r.backupCodes });
       }
       form.resetFields();
-    } catch (e) { void message.error(errorText(e, 'The password is not right.')); } finally { setBusy(false); }
+    } catch (e) { void message.error(errorText(e, 'Incorrect password.')); } finally { setBusy(false); }
   };
   const confirm = async (values: { code: string }) => {
     if (step?.kind !== 'scan') return;
@@ -46,7 +46,7 @@ export function TwoStepCard() {
       setStep({ kind: 'codes', codes: step.codes });
       void session.refetch(); void client.invalidateQueries({ queryKey: ['meta'] });
       void message.success('Two-step verification is on');
-    } catch (e) { void message.error(errorText(e, 'That code is not right. Enter the current code from the app.')); } finally { setBusy(false); }
+    } catch (e) { void message.error(errorText(e, 'Incorrect code. Enter the current code from your authenticator app.')); } finally { setBusy(false); }
   };
   const secret = step?.kind === 'scan' ? new URL(step.uri).searchParams.get('secret') ?? '' : '';
   const codesText = step?.kind === 'codes' ? step.codes.join('\n') : '';
@@ -57,43 +57,42 @@ export function TwoStepCard() {
 
   return (
     <Card title="Two-step verification" extra={enabled ? <Tag color="green" icon={<SafetyCertificateOutlined />}>On</Tag> : <Tag>Off</Tag>}>
-      {params.get('required') && !enabled && <Alert type="warning" showIcon className="ss-gap-bottom" title="Your agency requires two-step verification" description="Set it up below to keep using SupportSync." />}
-      <Typography.Paragraph type="secondary">Signing in asks for a code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or similar) after your password.</Typography.Paragraph>
+      {params.get('required') && !enabled && <Alert type="warning" showIcon className="ss-gap-bottom" title="Two-step verification is required" description="Set it up to keep using SupportSync." />}
       {enabled ? (
         <Space wrap>
-          <Button onClick={() => setStep({ kind: 'password', purpose: 'codes' })}>Make new backup codes</Button>
+          <Button onClick={() => setStep({ kind: 'password', purpose: 'codes' })}>Generate backup codes</Button>
           <Button danger onClick={() => setStep({ kind: 'password', purpose: 'disable' })}>Turn off</Button>
         </Space>
       ) : <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={() => setStep({ kind: 'password', purpose: 'enable' })} loading={session.isPending}>Set up two-step verification</Button>}
 
-      <Modal open={step?.kind === 'password'} title={step?.kind === 'password' ? (step.purpose === 'enable' ? 'Set up two-step verification' : step.purpose === 'disable' ? 'Turn off two-step verification' : 'Make new backup codes') : ''} okText="Continue" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setStep(null)} destroyOnHidden>
+      <Modal open={step?.kind === 'password'} title={step?.kind === 'password' ? (step.purpose === 'enable' ? 'Set up two-step verification' : step.purpose === 'disable' ? 'Turn off two-step verification' : 'Generate backup codes') : ''} okText="Continue" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setStep(null)} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void withPassword(v)} requiredMark={false}>
-          <Form.Item name="password" label="Your password" rules={[{ required: true, message: 'Enter your password.' }]} extra={step?.kind === 'password' && step.purpose === 'codes' ? 'Your old backup codes stop working.' : undefined}><Input.Password autoComplete="current-password" autoFocus /></Form.Item>
+          <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Password is required.' }]} extra={step?.kind === 'password' && step.purpose === 'codes' ? 'Your old backup codes stop working.' : undefined}><Input.Password autoComplete="current-password" autoFocus /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={step?.kind === 'scan'} title="Scan with your authenticator app" footer={null} onCancel={() => setStep(null)} destroyOnHidden width={520}>
+      <Modal open={step?.kind === 'scan'} title="Set up authenticator app" footer={null} onCancel={() => setStep(null)} destroyOnHidden width={520}>
         {step?.kind === 'scan' && (
           <>
             <div className="sec-qr">
               <QRCode value={step.uri} size={176} />
               <div>
-                <Typography.Paragraph>1. Open your authenticator app and add an account by scanning this code.</Typography.Paragraph>
-                <Typography.Paragraph>Can’t scan? Enter this key instead:</Typography.Paragraph>
+                <Typography.Paragraph>1. Scan this code with your authenticator app.</Typography.Paragraph>
+                <Typography.Paragraph>Can’t scan? Enter this key:</Typography.Paragraph>
                 <Typography.Paragraph copyable={{ text: secret }} className="sec-secret">{secret.replace(/(.{4})/g, '$1 ').trim()}</Typography.Paragraph>
               </div>
             </div>
-            <Typography.Paragraph>2. Enter the 6-digit code the app shows.</Typography.Paragraph>
+            <Typography.Paragraph>2. Enter the 6-digit code from the app.</Typography.Paragraph>
             <Form layout="inline" onFinish={(v) => void confirm(v)}>
-              <Form.Item name="code" rules={[{ required: true, message: 'Enter the code.' }, { pattern: /^\s*\d{3}\s?\d{3}\s*$/, message: 'Enter the 6 digits.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="123 456" aria-label="Verification code" autoFocus /></Form.Item>
+              <Form.Item name="code" rules={[{ required: true, message: 'Verification code is required.' }, { pattern: /^\s*\d{3}\s?\d{3}\s*$/, message: 'Enter a valid 6-digit code.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="123 456" aria-label="Verification code" autoFocus /></Form.Item>
               <Button type="primary" htmlType="submit" loading={busy}>Turn on</Button>
             </Form>
           </>
         )}
       </Modal>
 
-      <Modal open={step?.kind === 'codes'} title="Save your backup codes" footer={<Button type="primary" onClick={() => setStep(null)}>I saved them</Button>} onCancel={() => setStep(null)} destroyOnHidden>
-        <Typography.Paragraph>If you lose your phone, each of these codes signs you in once. Keep them somewhere safe, like a password manager.</Typography.Paragraph>
+      <Modal open={step?.kind === 'codes'} title="Backup codes" footer={<Button type="primary" onClick={() => setStep(null)}>Done</Button>} onCancel={() => setStep(null)} destroyOnHidden>
+        <Typography.Paragraph>Each code signs you in once if you lose your phone. Store them in a password manager.</Typography.Paragraph>
         <div className="sec-codes">{step?.kind === 'codes' && step.codes.map((c) => <span key={c}>{c}</span>)}</div>
         <Space><Button icon={<CopyOutlined />} onClick={() => { void navigator.clipboard.writeText(codesText); void message.success('Copied'); }}>Copy</Button><Button icon={<DownloadOutlined />} onClick={downloadCodes}>Download</Button></Space>
       </Modal>

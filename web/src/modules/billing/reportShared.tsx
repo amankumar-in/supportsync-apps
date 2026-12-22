@@ -47,18 +47,18 @@ export function PeriodPicker({ from, to, onChange }: { from: string; to: string;
     <div className="bl-rep-period">
       <Select
         aria-label="Period" className="bl-rep-preset" value={preset ?? 'custom'}
-        options={[...PRESETS.map((p) => ({ value: p.value, label: p.label })), ...(preset ? [] : [{ value: 'custom', label: 'Chosen dates' }])]}
+        options={[...PRESETS.map((p) => ({ value: p.value, label: p.label })), ...(preset ? [] : [{ value: 'custom', label: 'Custom' }])]}
         onChange={(key) => { if (key !== 'custom') onChange(...presetRange(key)); }}
       />
       <DatePicker.RangePicker
-        aria-label="From and to dates" allowClear={false} format="MM/DD/YYYY" value={[dayjs(from), dayjs(to)]}
+        aria-label="Date range" allowClear={false} format="MM/DD/YYYY" value={[dayjs(from), dayjs(to)]}
         onChange={(range) => { if (range?.[0] && range[1]) onChange(range[0].format(DAY), range[1].format(DAY)); }}
       />
     </div>
   );
 }
 
-/** One report: what it shows, its choices, an export button and the content. */
+/** One report: title, filters, an export button and the content. */
 export function ReportCard({ title, about, controls, onExport, exportLabel = 'Export CSV', children }: { title: string; about?: ReactNode; controls?: ReactNode; onExport?: (() => void) | null; exportLabel?: string; children: ReactNode }) {
   return (
     <Card className="bl-rep-card" size="small">
@@ -112,7 +112,7 @@ export function StackBar({ parts, total, name }: { parts: BarPart[]; total?: num
 }
 export function Legend({ items }: { items: Array<{ tone: string; label: string }> }) {
   return (
-    <ul className="bl-rep-legend" aria-label="What the colors mean">
+    <ul className="bl-rep-legend" aria-label="Legend">
       {items.map((item) => <li key={item.label}><svg viewBox="0 0 10 10" className="bl-rep-swatch" aria-hidden="true"><rect className={`bl-rep-fill-${item.tone}`} width="10" height="10" rx="2" /></svg>{item.label}</li>)}
     </ul>
   );
@@ -142,7 +142,7 @@ export function ColumnChart({ rows, series, name, format }: { rows: Array<{ labe
           );
         })}
       </svg>
-      <figcaption className="bl-hint">Tallest column: {format(max)}. The table below has every number.</figcaption>
+      <figcaption className="bl-hint">Maximum: {format(max)}</figcaption>
       <Legend items={series.map((s) => ({ tone: s.tone, label: s.label }))} />
     </figure>
   );

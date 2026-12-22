@@ -611,3 +611,4 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .md-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .md-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 600px) { .md-line { grid-template-columns: 20px minmax(0, 1fr); } .md-time { grid-column: 2; } .md-icon { grid-row: 1 / span 2; } .md-what { grid-column: 2; white-space: normal; } .md-tags { grid-column: 2; justify-content: flex-start; } }
+.clp-notes { margin: 0; padding-left: 18px; display: grid; gap: 2px; }

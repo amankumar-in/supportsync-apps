@@ -187,6 +187,12 @@ function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddA
       {(goal.core_services ?? []).length > 0 && <div className="clp-meta"><span className="clp-cap">ECM core services</span>{(goal.core_services ?? []).map((s) => <Tag key={s} variant="filled">{label('ecm_core_service', s)}</Tag>)}</div>}
       {goal.diagnosis_id && <div className="clp-meta"><span className="clp-cap">Diagnosis</span><span>{goal._labels?.diagnosis_id ?? 'On problem list'}</span></div>}
 
+      {(goal.notes ?? []).length > 0 && (
+        <section>
+          <div className="clp-sub">Notes</div>
+          <ul className="clp-notes">{(goal.notes ?? []).slice(0, 8).map((n) => <li key={n.id}><Link to={`/notes/${n.id}`}>{n.number}</Link> · {formatDate(n.service_date)}{n.progress_pct != null ? ` · ${n.progress_pct}%` : ''}{n.progress_note ? ` · ${n.progress_note}` : ''}</li>)}</ul>
+        </section>
+      )}
       {objectives.length > 0 && (
         <section>
           <div className="clp-sub">Objectives</div>

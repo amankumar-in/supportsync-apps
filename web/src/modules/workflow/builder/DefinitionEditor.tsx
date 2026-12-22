@@ -39,13 +39,13 @@ function SettingsModal({ detail, open, onClose }: { detail: Detail; open: boolea
   return (
     <Modal open={open} title="Workflow settings" okText="Save" onOk={() => void save()} confirmLoading={busy} onCancel={() => onClose(false)} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ name: d.name, description: d.description ?? '', programId: d.program_id ?? undefined, payerId: d.payer_id ?? undefined, autoStart: d.auto_start }}>
-        <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Give the workflow a name.' }, { min: 2, max: 120 }]}><Input /></Form.Item>
-        <Form.Item name="description" label="What it is for"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+        <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }, { min: 2, max: 120 }]}><Input /></Form.Item>
+        <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
         <Row gutter={12}>
-          <Col xs={24} sm={12}><Form.Item name="programId" label="Program" tooltip="Cases start on this workflow only for records in this program. Leave empty for any program."><LookupInput object="program" initialLabel={d.program_name ?? undefined} placeholder="Any program" /></Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item name="payerId" label="Health plan" tooltip="Leave empty for any plan."><LookupInput object="payer" initialLabel={d.payer_name ?? undefined} placeholder="Any plan" /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="programId" label="Program"><LookupInput object="program" initialLabel={d.program_name ?? undefined} placeholder="Program" /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="payerId" label="Health plan"><LookupInput object="payer" initialLabel={d.payer_name ?? undefined} placeholder="Health plan" /></Form.Item></Col>
         </Row>
-        <Form.Item name="autoStart" valuePropName="checked" className="ss-tight"><Checkbox>Start it automatically on each new record</Checkbox></Form.Item>
+        <Form.Item name="autoStart" valuePropName="checked" className="ss-tight"><Checkbox>Auto-start on new records</Checkbox></Form.Item>
       </Form>
     </Modal>
   );
@@ -99,7 +99,7 @@ export function DefinitionEditor() {
   const readOnly = mode !== 'draft';
   const apply = (next: WorkflowBody) => setBody(next);
   const failed = async (e: unknown) => {
-    message.error(e instanceof ApiError && e.fields.length ? `${e.message}` : errorText(e, 'Could not save the change.'));
+    message.error(e instanceof ApiError && e.fields.length ? `${e.message}` : errorText(e, 'Could not save changes.'));
     await client.invalidateQueries({ queryKey });
   };
 
@@ -164,7 +164,7 @@ export function DefinitionEditor() {
   if (isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
   if (error || !detail) {
     const status = error instanceof ApiError ? error.status : 500;
-    return <Result status={status === 404 ? '404' : 'warning'} title={status === 404 ? 'This workflow was not found' : 'Could not load this workflow'} subTitle={status === 404 ? 'It may have been removed, or the link may be wrong.' : errorText(error)} extra={<Space><Button onClick={() => void refetch()}>Try again</Button><Link to="/setup/workflows"><Button type="primary">Back to workflows</Button></Link></Space>} />;
+    return <Result status={status === 404 ? '404' : 'warning'} title={status === 404 ? 'Workflow not found' : 'Could not load workflow'} subTitle={status === 404 ? undefined : errorText(error)} extra={<Space><Button onClick={() => void refetch()}>Retry</Button><Link to="/setup/workflows"><Button type="primary">Back to workflows</Button></Link></Space>} />;
   }
   const d = { ...detail.definition, running: listRow?.running ?? detail.definition.running ?? 0, running_on_older_version: listRow?.running_on_older_version ?? detail.definition.running_on_older_version ?? 0, program_name: detail.definition.program_name ?? listRow?.program_name ?? null, payer_name: detail.definition.payer_name ?? listRow?.payer_name ?? null };
   const objectLabel = meta.objects.find((o) => o.key === d.subject_object)?.label ?? d.subject_object;
@@ -175,15 +175,15 @@ export function DefinitionEditor() {
       await api(`/api/workflow/definitions/${id}/draft`, { json: {} });
       await client.invalidateQueries({ queryKey });
       setViewing('draft');
-      message.success(detail.published ? `Draft started from version ${detail.published.version}. Running cases are not affected until you publish and apply it.` : 'Draft opened');
-    } catch (e) { message.error(errorText(e, 'Could not open a draft.')); } finally { setBusy(false); }
+      message.success(detail.published ? `Draft created from version ${detail.published.version}. Active cases are not affected until you publish and apply it.` : 'Draft created');
+    } catch (e) { message.error(errorText(e, 'Could not create draft.')); } finally { setBusy(false); }
   };
   const discardDraft = () => modal.confirm({
-    title: 'Discard the draft?', okText: 'Discard', okButtonProps: { danger: true },
-    content: detail.published ? `Every change since version ${detail.published.version} was published will be lost. The published version stays as it is.` : 'This workflow has never been published, so discarding the draft leaves it with no steps.',
+    title: 'Discard draft?', okText: 'Discard', okButtonProps: { danger: true },
+    content: detail.published ? `All changes since version ${detail.published.version} are lost. The published version is unchanged.` : 'This workflow was never published, so discarding the draft leaves it with no steps.',
     onOk: async () => {
       try { await api(`/api/workflow/definitions/${id}/draft`, { method: 'DELETE' }); setViewing(null); await refreshAll(); message.success('Draft discarded'); }
-      catch (e) { message.error(errorText(e, 'Could not discard the draft.')); }
+      catch (e) { message.error(errorText(e, 'Could not discard draft.')); }
     },
   });
   const exportJson = () => {
@@ -195,8 +195,8 @@ export function DefinitionEditor() {
     try {
       const parsed = await readWorkflowFile(file);
       modal.confirm({
-        title: 'Replace the draft with this file?', okText: 'Replace the draft',
-        content: `The file has ${parsed.body.steps.length} steps in ${parsed.body.phases.length} phases. Everything in the current draft is replaced. The published version and running cases are not touched.`,
+        title: 'Replace draft?', okText: 'Replace draft',
+        content: `The file has ${parsed.body.steps.length} steps in ${parsed.body.phases.length} phases. The current draft is replaced. The published version and active cases are unchanged.`,
         onOk: async () => {
           if (!detail.draft) await api(`/api/workflow/definitions/${id}/draft`, { json: {} });
           setSaving((n) => n + 1);
@@ -204,8 +204,8 @@ export function DefinitionEditor() {
             const result = await api<{ problems: string[] }>(`/api/workflow/definitions/${id}/draft`, { method: 'PUT', json: { body: parsed.body, notes: 'Imported from a file.' } });
             await client.invalidateQueries({ queryKey });
             setViewing('draft');
-            message.success(result.problems.length ? `Imported. ${result.problems.length} to fix before publishing.` : 'Imported into the draft');
-          } catch (e) { message.error(errorText(e, 'The file could not be imported.')); } finally { setSaving((n) => n - 1); }
+            message.success(result.problems.length ? `Imported. ${result.problems.length} ${result.problems.length === 1 ? 'issue' : 'issues'} to fix before publishing.` : 'Imported into draft');
+          } catch (e) { message.error(errorText(e, 'Could not import file.')); } finally { setSaving((n) => n - 1); }
         },
       });
     } catch (e) { message.error(errorText(e)); }
@@ -225,42 +225,41 @@ export function DefinitionEditor() {
         <div className="ss-record-title">
           <Tooltip title="Back to workflows"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back to workflows" onClick={() => navigate('/setup/workflows')} /></Tooltip>
           <div>
-            <Typography.Text type="secondary" className="ss-record-kind">Workflow for {objectLabel.toLowerCase()}s{d.program_name ? ` · ${d.program_name}` : ''}{d.payer_name ? ` · ${d.payer_name}` : ''}</Typography.Text>
+            <Typography.Text type="secondary" className="ss-record-kind">{objectLabel} workflow{d.program_name ? ` · ${d.program_name}` : ''}{d.payer_name ? ` · ${d.payer_name}` : ''}</Typography.Text>
             <Typography.Title level={3} className="ss-page-title">{d.name}</Typography.Title>
             <div className="wfb-chips wfb-head-chips">
-              {detail.published ? <Tooltip title={`Published ${formatDateTime(detail.published.publishedAt)}`}><Tag color="green" variant="filled" icon={<CheckCircleOutlined />}>Published v{detail.published.version}</Tag></Tooltip> : <Tag>Not published yet</Tag>}
-              {detail.draft && <Tooltip title={`Last changed ${formatDateTime(detail.draft.updatedAt)}`}><Tag color="gold" variant="filled" icon={<EditOutlined />}>Draft v{detail.draft.version}</Tag></Tooltip>}
+              {detail.published ? <Tooltip title={`Published ${formatDateTime(detail.published.publishedAt)}`}><Tag color="green" variant="filled" icon={<CheckCircleOutlined />}>Published v{detail.published.version}</Tag></Tooltip> : <Tag>Unpublished</Tag>}
+              {detail.draft && <Tooltip title={`Last modified ${formatDateTime(detail.draft.updatedAt)}`}><Tag color="gold" variant="filled" icon={<EditOutlined />}>Draft v{detail.draft.version}</Tag></Tooltip>}
               {d.status === 'archived' && <Tag>Archived</Tag>}
-              <Tag>{d.running} running</Tag>
+              <Tag>{d.running} active</Tag>
               {d.running_on_older_version > 0 && <Tag color="orange" variant="filled">{d.running_on_older_version} on an older version</Tag>}
-              {!readOnly && <Typography.Text type="secondary" className="wfb-save-state" aria-live="polite">{saving > 0 ? <><SyncOutlined spin /> Saving…</> : 'All changes saved'}</Typography.Text>}
+              {!readOnly && <Typography.Text type="secondary" className="wfb-save-state" aria-live="polite">{saving > 0 ? <><SyncOutlined spin /> Saving…</> : 'Saved'}</Typography.Text>}
             </div>
           </div>
         </div>
         <div className="ss-record-actions">
-          {versionOptions.length > 1 && <Select className="wfb-version-pick" aria-label="Version shown" value={mode ?? undefined} options={versionOptions} onChange={(value) => setViewing(value)} />}
-          {!detail.draft && <Button type="primary" icon={<EditOutlined />} loading={busy} onClick={() => void openDraft()}>{detail.published ? 'Edit (start a draft)' : 'Start a draft'}</Button>}
+          {versionOptions.length > 1 && <Select className="wfb-version-pick" aria-label="Version" value={mode ?? undefined} options={versionOptions} onChange={(value) => setViewing(value)} />}
+          {!detail.draft && <Button type="primary" icon={<EditOutlined />} loading={busy} onClick={() => void openDraft()}>Create draft</Button>}
           {detail.draft && mode === 'draft' && <Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setPublishOpen(true)}>Publish</Button>}
-          {d.running_on_older_version > 0 && detail.published && <Button icon={<SyncOutlined />} onClick={() => setApplyOpen(true)}>Apply to running cases</Button>}
+          {d.running_on_older_version > 0 && detail.published && <Button icon={<SyncOutlined />} onClick={() => setApplyOpen(true)}>Apply to active cases</Button>}
           <Dropdown trigger={['click']} menu={{ items: [
             { key: 'settings', icon: <SettingOutlined />, label: 'Workflow settings', onClick: () => setSettingsOpen(true) },
-            { key: 'export', icon: <ExportOutlined />, label: 'Export this version to a file', onClick: exportJson },
-            { key: 'import', icon: <ImportOutlined />, label: <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => importInto(file)}><span>Import a file into the draft</span></Upload> },
-            ...(detail.published ? [{ key: 'apply', icon: <SyncOutlined />, label: 'Apply the published version to running cases', onClick: () => setApplyOpen(true) }] : []),
-            ...(detail.draft ? [{ type: 'divider' as const }, { key: 'discard', danger: true, label: 'Discard the draft', onClick: discardDraft }] : []),
+            { key: 'export', icon: <ExportOutlined />, label: 'Export version', onClick: exportJson },
+            { key: 'import', icon: <ImportOutlined />, label: <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => importInto(file)}><span>Import into draft</span></Upload> },
+            ...(detail.published ? [{ key: 'apply', icon: <SyncOutlined />, label: 'Apply published version', onClick: () => setApplyOpen(true) }] : []),
+            ...(detail.draft ? [{ type: 'divider' as const }, { key: 'discard', danger: true, label: 'Discard draft', onClick: discardDraft }] : []),
           ] }}>
             <Button aria-label="More actions">More <DownOutlined /></Button>
           </Dropdown>
         </div>
       </header>
 
-      {small && <Alert type="info" showIcon className="ss-gap-bottom" title="The builder works best on a larger screen" description="You can read everything and edit steps here. Use a tablet or computer for the flow canvas and the phases board." />}
-      {readOnly && detail.draft && <Alert type="info" showIcon className="ss-gap-bottom" title={`You are looking at ${mode === 'published' ? 'the published version' : `version ${mode}`}. It cannot be changed.`} action={<Button size="small" onClick={() => setViewing('draft')}>Go to the draft</Button>} />}
-      {readOnly && !detail.draft && detail.published && <Alert type="info" showIcon className="ss-gap-bottom" title={`This is the published version (v${detail.published.version}). Start a draft to change it.`} description="Changes are made in a draft. Running cases keep their version until you publish and then apply the new one to them." action={<Button size="small" type="primary" loading={busy} onClick={() => void openDraft()}>Start a draft</Button>} />}
-      {!readOnly && problemCount > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" icon={<WarningOutlined />} title={`${problemCount} ${problemCount === 1 ? 'thing needs' : 'things need'} fixing before this draft can be published`} action={<Button size="small" onClick={() => setTab('problems')}>Show</Button>} />}
+      {readOnly && detail.draft && <Alert type="info" showIcon className="ss-gap-bottom" title={`Viewing ${mode === 'published' ? 'published version' : `version ${mode}`} (read-only)`} action={<Button size="small" onClick={() => setViewing('draft')}>Open draft</Button>} />}
+      {readOnly && !detail.draft && detail.published && <Alert type="info" showIcon className="ss-gap-bottom" title={`Published version (v${detail.published.version}). Create a draft to edit.`} action={<Button size="small" type="primary" loading={busy} onClick={() => void openDraft()}>Create draft</Button>} />}
+      {!readOnly && problemCount > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" icon={<WarningOutlined />} title={`${problemCount} ${problemCount === 1 ? 'issue' : 'issues'} to fix before publishing`} action={<Button size="small" onClick={() => setTab('problems')}>Show</Button>} />}
 
-      {!editor || !body ? (typeof mode === 'number' && older.error ? <Result status="warning" title="Could not load that version" subTitle={errorText(older.error)} /> : mode === null ? (
-        <Result title="This workflow has no steps yet" subTitle="Start a draft to add phases and steps." extra={<Button type="primary" loading={busy} onClick={() => void openDraft()}>Start a draft</Button>} />
+      {!editor || !body ? (typeof mode === 'number' && older.error ? <Result status="warning" title="Could not load version" subTitle={errorText(older.error)} /> : mode === null ? (
+        <Result title="No steps" extra={<Button type="primary" loading={busy} onClick={() => void openDraft()}>Create draft</Button>} />
       ) : <Skeleton active paragraph={{ rows: 8 }} />) : (
         <EditorContext.Provider value={editor}>
           <Tabs
@@ -271,12 +270,12 @@ export function DefinitionEditor() {
               { key: 'phases', label: 'Phases', children: <PhasesBoard /> },
               { key: 'steps', label: `Steps (${body.steps.length})`, children: <StepsTable /> },
               { key: 'clocks', label: `Deadlines (${body.clocks.length})`, children: <ClocksEditor /> },
-              { key: 'people', label: 'Who does what', children: <PeopleEditor /> },
-              { key: 'start', label: 'Starting points', children: <StartEditor /> },
-              { key: 'problems', label: <span>Problems <Badge count={problemCount} size="small" /> {soft.length > 0 && <Badge count={soft.length} size="small" color="var(--ant-color-warning)" />}</span>, children: <ProblemsList problems={problems} soft={soft} onTab={setTab} /> },
-              { key: 'compare', label: 'Versions and changes', children: <CompareView detail={detail} onView={(version) => setViewing(version)} /> },
-              { key: 'cases', label: `Running cases (${d.running})`, children: <InstancesList definitionId={id} latest={detail.published?.version ?? null} onApply={() => setApplyOpen(true)} /> },
-              { key: 'calendar', label: 'Calendar and settings', children: <CalendarSettingsPanel /> },
+              { key: 'people', label: 'Responsibilities', children: <PeopleEditor /> },
+              { key: 'start', label: 'Start rules', children: <StartEditor /> },
+              { key: 'problems', label: <span>Issues <Badge count={problemCount} size="small" /> {soft.length > 0 && <Badge count={soft.length} size="small" color="var(--ant-color-warning)" />}</span>, children: <ProblemsList problems={problems} soft={soft} onTab={setTab} /> },
+              { key: 'compare', label: 'Versions', children: <CompareView detail={detail} onView={(version) => setViewing(version)} /> },
+              { key: 'cases', label: `Active cases (${d.running})`, children: <InstancesList definitionId={id} latest={detail.published?.version ?? null} onApply={() => setApplyOpen(true)} /> },
+              { key: 'calendar', label: 'Calendar', children: <CalendarSettingsPanel /> },
             ]}
           />
           <StepPanel state={panel} onClose={() => { setPanel(null); if (params.get('step')) { const next = new URLSearchParams(params); next.delete('step'); setParams(next, { replace: true }); } }} />

@@ -10,7 +10,7 @@ import { UsersSetup } from './UsersSetup';
 
 function Guard({ permission, children }: { permission: string; children: React.ReactNode }) {
   const { can } = useMeta();
-  if (!can(permission)) return <Result status="403" title="Your role cannot open this part of Setup" subTitle="Ask your agency administrator if you need access." extra={<Link to="/"><Button type="primary">Go home</Button></Link>} />;
+  if (!can(permission)) return <Result status="403" title="Access denied" subTitle="You don't have permission to open this page. Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
   return <>{children}</>;
 }
 

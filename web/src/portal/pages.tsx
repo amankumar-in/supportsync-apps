@@ -450,7 +450,6 @@ export function BillsPage() {
   return (
     <>
       <h1 className="pt-hello">{t.bills}</h1>
-      <p className="pt-quiet">{t.billsLead}</p>
       <Card tone={b.balance ? 'do' : 'plain'}>
         {b.balance ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance)}</strong></p> : <p>{t.nothingOwed}</p>}
         {Boolean(b.credit) && <p className="pt-quiet">{t.credit(dollars(b.credit ?? 0))}</p>}

@@ -16,19 +16,18 @@ export function MyFixesPage() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">My billing fixes</Typography.Title>
-          <Typography.Text type="secondary">Services that cannot be billed until you correct something. Fix it on the record; the charge is checked again by itself.</Typography.Text>
         </div>
         <Button onClick={() => void q.refetch()}>Refresh</Button>
       </header>
-      {q.error && <Alert type="error" showIcon title="Your billing fixes could not be loaded." />}
+      {q.error && <Alert type="error" showIcon title="Could not load billing fixes" />}
       <Table<Fix>
         rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 760 }}
-        locale={{ emptyText: 'Nothing is waiting on you.' }}
+        locale={{ emptyText: 'No billing fixes' }}
         columns={[
           { title: 'Service date', dataIndex: 'service_date', width: 130, render: (v: string) => formatDate(v) },
           { title: 'Member', dataIndex: 'member_name', width: 200, render: (v: string | null, f) => (f.member_id ? <Link to={`/o/member/${f.member_id}`}>{v ?? 'Member'}</Link> : '') },
-          { title: 'What to fix', dataIndex: 'message' },
-          { title: 'Where', key: 'where', width: 200, render: (_: unknown, f) => (f.note_id ? <Link to={`/notes/${f.note_id}`}>Open note {f.note_number}</Link> : f.attempt_id ? <Link to={`/o/outreach_attempt/${f.attempt_id}`}>Open the outreach attempt</Link> : <Typography.Text type="secondary">Charge {f.line_number}</Typography.Text>) },
+          { title: 'Issue', dataIndex: 'message' },
+          { title: 'Go to', key: 'where', width: 200, render: (_: unknown, f) => (f.note_id ? <Link to={`/notes/${f.note_id}`}>Open note {f.note_number}</Link> : f.attempt_id ? <Link to={`/o/outreach_attempt/${f.attempt_id}`}>Open outreach attempt</Link> : <Typography.Text type="secondary">Charge {f.line_number}</Typography.Text>) },
         ]}
       />
     </div>

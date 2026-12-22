@@ -27,11 +27,11 @@ export function MemberAccountsPage() {
   const tab = (['accounts', 'statements', 'receipts', 'cards', 'till'] as TabKey[]).includes(params.get('tab') as TabKey) ? (params.get('tab') as TabKey) : 'accounts';
   const openMember = params.get('member');
   return (
-    <BillingPage title="Member accounts" about="What members owe the agency, the payments taken, and the day’s till. A Medi-Cal member is never billed for a covered service."
-      actions={query.data?.on && query.data.can_take ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setPaying({})}>Take a payment</Button> : undefined}>
+    <BillingPage title="Member accounts" about="Medi-Cal members can’t be billed for covered services."
+      actions={query.data?.on && query.data.can_take ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setPaying({})}>Take payment</Button> : undefined}>
       <Loaded query={query} rows={6} title="Could not load member accounts">
         {(data) => (!data.on ? (
-          <Alert type="info" showIcon title="Member billing is off" description={<>Nothing is billed to members and no payment can be taken. {data.can_set_up ? <>An administrator switches it on, and chooses what may be billed, in <Link to={`${paths.setup}?tab=member`}>Billing setup, under Member billing</Link>.</> : 'An administrator switches it on in Billing setup.'}</>} />
+          <Alert type="info" showIcon title="Member billing is off" description={data.can_set_up ? <>Turn on member billing in <Link to={`${paths.setup}?tab=member`}>Billing setup, under Member billing</Link>.</> : 'Ask an administrator to turn on member billing in Billing setup.'} />
         ) : (
           <>
             <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k })} destroyOnHidden items={[
@@ -54,18 +54,18 @@ function AccountsTab({ data, onOpen }: { data: Accounts; onOpen: (memberId: stri
   const [bucket, setBucket] = useState<string | undefined>();
   const rows = data.accounts.filter((a) => !bucket || a.bucket === bucket);
   return (
-    <Card size="small" title={`Members owe ${formatMoney(data.totals.owes)}${data.totals.unapplied ? ` · ${formatMoney(data.totals.unapplied)} held as credit` : ''}`}
-      extra={<Select allowClear className="bl-route-payer" placeholder="Any age" aria-label="Age of the oldest charge" value={bucket} onChange={setBucket} options={BUCKETS.map((b) => ({ value: b, label: BUCKET_LABEL[b] }))} />}>
+    <Card size="small" title={`Amount due ${formatMoney(data.totals.owes)}${data.totals.unapplied ? ` · Unapplied credit ${formatMoney(data.totals.unapplied)}` : ''}`}
+      extra={<Select allowClear className="bl-route-payer" placeholder="Aging" aria-label="Aging" value={bucket} onChange={setBucket} options={BUCKETS.map((b) => ({ value: b, label: BUCKET_LABEL[b] }))} />}>
       {rows.length ? (
         <Table size="small" rowKey="member_id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }} onRow={(a) => ({ onClick: () => onOpen(a.member_id) })} rowClassName={() => 'bl-row-click'}
           columns={[
             { title: 'Member', render: (_, a) => <>{a.name} <Typography.Text type="secondary">{a.number}</Typography.Text>{a.statement_hold && <Tag variant="filled" className="bl-tag-gap">Statements held</Tag>}</>, sorter: (x, y) => x.name.localeCompare(y.name) },
-            { title: 'Owes', align: 'right', render: (_, a) => <Money value={a.owes} strong />, sorter: (x, y) => x.owes - y.owes, defaultSortOrder: 'descend' },
-            { title: 'Credit', align: 'right', render: (_, a) => (a.unapplied_credit ? <Money value={a.unapplied_credit} /> : '') },
+            { title: 'Amount due', align: 'right', render: (_, a) => <Money value={a.owes} strong />, sorter: (x, y) => x.owes - y.owes, defaultSortOrder: 'descend' },
+            { title: 'Unapplied credit', align: 'right', render: (_, a) => (a.unapplied_credit ? <Money value={a.unapplied_credit} /> : '') },
             { title: 'Charges', align: 'right', dataIndex: 'charges' },
             { title: 'Oldest charge', render: (_, a) => (a.charges ? `${a.oldest_days} days (${BUCKET_LABEL[a.bucket]})` : ''), sorter: (x, y) => x.oldest_days - y.oldest_days },
           ]} />
-      ) : <NothingHere text={bucket ? 'No member has a balance of that age' : 'No member owes anything'} />}
+      ) : <NothingHere text={bucket ? 'No members in that aging bucket' : 'No member balances'} />}
     </Card>
   );
 }
@@ -86,48 +86,48 @@ function AccountDrawer({ memberId, onClose, onPay }: { memberId: string | null; 
   };
   return (
     <Drawer open={Boolean(memberId)} onClose={onClose} size="large" destroyOnHidden title={query.data ? `${query.data.member.name} · ${query.data.member.number}` : 'Member account'}
-      extra={query.data?.can_take && <Button type="primary" onClick={() => onPay(query.data!.member.id, query.data!.member.name)}>Take a payment</Button>}>
+      extra={query.data?.can_take && <Button type="primary" onClick={() => onPay(query.data!.member.id, query.data!.member.name)}>Take payment</Button>}>
       <Loaded query={query} rows={6} title="Could not load this account">
         {(a) => (
           <div className="bl-stack">
             <Descriptions size="small" column={3} items={[
-              { key: 'o', label: 'Owes', children: <Money value={a.owes} strong /> }, { key: 'c', label: 'Credit not applied', children: <Money value={a.unapplied_credit} /> }, { key: 'b', label: 'Balance', children: <Money value={a.balance} strong /> },
+              { key: 'o', label: 'Amount due', children: <Money value={a.owes} strong /> }, { key: 'c', label: 'Unapplied credit', children: <Money value={a.unapplied_credit} /> }, { key: 'b', label: 'Balance', children: <Money value={a.balance} strong /> },
               ...BUCKETS.filter((b) => a.aging[b]).map((b) => ({ key: b, label: BUCKET_LABEL[b], children: <Money value={a.aging[b]} /> })),
             ]} />
             <Space wrap>
-              <Link to={paths.record('member', a.member.id)}>Open the member’s record</Link>
-              <a href={printUrl({ preview: a.member.id })} target="_blank" rel="noreferrer">Preview a statement</a>
+              <Link to={paths.record('member', a.member.id)}>Open member record</Link>
+              <a href={printUrl({ preview: a.member.id })} target="_blank" rel="noreferrer">Preview statement</a>
               <Button size="small" onClick={() => setBill(true)}>Superbill</Button>
               {a.can_take && (a.member.statement_hold
-                ? <Button size="small" loading={busy === 'hold'} onClick={() => void choices(a, { hold: false })}>Take the statement hold off</Button>
-                : <Button size="small" onClick={() => setReason({ title: 'Hold statements for this member?', okText: 'Hold statements', about: 'No statement is made or sent for this member until the hold is taken off, for example for confidentiality or safety.', onSubmit: async (why) => { await billingPost(`/member-accounts/${a.member.id}/statement-choices`, { hold: true, reason: why }); refresh(); void message.success('Statements are held'); } })}>Hold statements</Button>)}
+                ? <Button size="small" loading={busy === 'hold'} onClick={() => void choices(a, { hold: false })}>Release statement hold</Button>
+                : <Button size="small" onClick={() => setReason({ title: 'Hold statements?', okText: 'Hold statements', about: 'No statement is created or sent for this member until you release the hold.', onSubmit: async (why) => { await billingPost(`/member-accounts/${a.member.id}/statement-choices`, { hold: true, reason: why }); refresh(); void message.success('Statements are held'); } })}>Hold statements</Button>)}
             </Space>
-            {a.member.statement_hold && <Alert type="warning" showIcon title="Statements are held for this member" description={a.member.statement_hold_reason ?? undefined} />}
+            {a.member.statement_hold && <Alert type="warning" showIcon title="Statements held" description={a.member.statement_hold_reason ?? undefined} />}
             <SuperbillDates open={bill} onClose={() => setBill(false)} memberId={a.member.id} />
             <ReasonModal request={reason} onClose={() => setReason(null)} />
             <section aria-label="Charges">
-              <Typography.Title level={5}>Charges the member owes on</Typography.Title>
+              <Typography.Title level={5}>Open charges</Typography.Title>
               {a.lines.length ? (
                 <Table size="small" rowKey="id" dataSource={a.lines} pagination={false} scroll={{ x: 'max-content' }}
                   columns={[
                     { title: 'Charge', render: (_, l) => <><span className="bl-code">{l.number}</span> {l.code ?? ''}</> },
                     { title: 'Date of service', render: (_, l) => formatDate(l.service_date) },
-                    { title: 'Kind', render: (_, l) => (l.self_pay ? CLASS_LABEL[l.financial_class ?? 'self_pay']?.split(' (')[0] : 'Member’s share') },
-                    { title: 'Member’s share', align: 'right', render: (_, l) => formatMoney(l.share) },
+                    { title: 'Type', render: (_, l) => (l.self_pay ? CLASS_LABEL[l.financial_class ?? 'self_pay']?.split(' (')[0] : 'Member’s share') },
+                    { title: 'Member responsibility', align: 'right', render: (_, l) => formatMoney(l.share) },
                     { title: 'Paid', align: 'right', render: (_, l) => formatMoney(l.paid_by_member) },
-                    { title: 'Owes', align: 'right', render: (_, l) => <Money value={l.owes} strong /> },
-                    { title: '', render: (_, l) => (a.can_take && a.unapplied_credit > 0.005 && l.owes > 0.005 ? <Button size="small" loading={busy === l.id} onClick={() => void putCredit(a, l.id, l.owes)}>Use credit</Button> : null) },
+                    { title: 'Amount due', align: 'right', render: (_, l) => <Money value={l.owes} strong /> },
+                    { title: '', render: (_, l) => (a.can_take && a.unapplied_credit > 0.005 && l.owes > 0.005 ? <Button size="small" loading={busy === l.id} onClick={() => void putCredit(a, l.id, l.owes)}>Apply credit</Button> : null) },
                   ]} />
-              ) : <Typography.Text type="secondary">Nothing is owed.</Typography.Text>}
+              ) : <Typography.Text type="secondary">No open charges</Typography.Text>}
             </section>
             {a.not_billable.length > 0 && (
-              <Alert type="info" showIcon title="Not billed to the member" description={<ul className="bl-ready-list">{a.not_billable.map((x) => <li key={x.id}><span className="bl-code">{x.number}</span> {formatDate(x.service_date)}, {formatMoney(x.amount)}: {x.why}</li>)}</ul>} />
+              <Alert type="info" showIcon title="Not billable to member" description={<ul className="bl-ready-list">{a.not_billable.map((x) => <li key={x.id}><span className="bl-code">{x.number}</span> {formatDate(x.service_date)}, {formatMoney(x.amount)}: {x.why}</li>)}</ul>} />
             )}
             <CardSection account={a} />
             <section aria-label="Receipts">
               <Typography.Title level={5}>Receipts</Typography.Title>
               <Loaded query={receipts} rows={2}>
-                {(list) => (list.receipts.length ? <ReceiptTable rows={list.receipts} onOpen={setReceipt} compact /> : <Typography.Text type="secondary">No payment has been taken from this member.</Typography.Text>)}
+                {(list) => (list.receipts.length ? <ReceiptTable rows={list.receipts} onOpen={setReceipt} compact /> : <Typography.Text type="secondary">No receipts</Typography.Text>)}
               </Loaded>
             </section>
             <ReceiptDrawer receipt={receipt} onClose={() => setReceipt(null)} canTake={a.can_take} />
@@ -144,12 +144,12 @@ function ReceiptTable({ rows, onOpen, compact }: { rows: Receipt[]; onOpen: (r: 
     <Table size="small" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }} onRow={(r) => ({ onClick: () => onOpen(r) })} rowClassName={() => 'bl-row-click'}
       columns={[
         { title: 'Receipt', render: (_, r) => <span className="bl-code">{r.number}</span> },
-        { title: 'Date', render: (_, r) => formatDate(r.received_on) },
+        { title: 'Date received', render: (_, r) => formatDate(r.received_on) },
         ...(compact ? [] : [{ title: 'Member', render: (_: unknown, r: Receipt) => r.member_name }]),
         { title: 'Amount', align: 'right' as const, render: (_, r) => <Money value={r.amount} muted={r.status === 'voided'} /> },
-        { title: 'Paid by', render: (_, r) => <><PickTag list="receipt_method" value={r.method} />{r.reference ? ` ${r.reference}` : ''}</> },
+        { title: 'Payment method', render: (_, r) => <><PickTag list="receipt_method" value={r.method} />{r.reference ? ` ${r.reference}` : ''}</> },
         { title: 'Status', render: (_, r) => <PickTag list="receipt_status" value={r.status} /> },
-        ...(compact ? [] : [{ title: 'Taken by', render: (_: unknown, r: Receipt) => (r.received_by ? personName(r.received_by) : '') }]),
+        ...(compact ? [] : [{ title: 'Received by', render: (_: unknown, r: Receipt) => (r.received_by ? personName(r.received_by) : '') }]),
       ]} />
   );
 }
@@ -165,19 +165,19 @@ function ReceiptsTab({ canTake }: { canTake: boolean }) {
   return (
     <Card size="small" title="Receipts">
       <div className="bl-filter-row">
-        <Input.Search allowClear className="bl-filter-grow" placeholder="Receipt number, check number or member name" aria-label="Search receipts" value={text} onChange={(e) => setText(e.target.value)} onSearch={(v) => setQ(v.trim())} />
-        <Select allowClear placeholder="Any status" aria-label="Status" className="bl-route-payer" value={status} onChange={setStatus} options={[['open', 'Not yet given to the member'], ['issued', 'Given to the member'], ['voided', 'Voided']].map(([value, label]) => ({ value, label }))} />
-        <Select allowClear placeholder="Any way of paying" aria-label="Paid by" className="bl-route-payer" value={method} onChange={setMethod} options={[['cash', 'Cash'], ['check', 'Check'], ['money_order', 'Money order'], ['card', 'Card'], ['bank', 'Bank transfer'], ['other', 'Other']].map(([value, label]) => ({ value, label }))} />
+        <Input.Search allowClear className="bl-filter-grow" placeholder="Receipt number, check number, or member" aria-label="Search receipts" value={text} onChange={(e) => setText(e.target.value)} onSearch={(v) => setQ(v.trim())} />
+        <Select allowClear placeholder="Status" aria-label="Status" className="bl-route-payer" value={status} onChange={setStatus} options={[['open', 'Open'], ['issued', 'Issued'], ['voided', 'Voided']].map(([value, label]) => ({ value, label }))} />
+        <Select allowClear placeholder="Payment method" aria-label="Payment method" className="bl-route-payer" value={method} onChange={setMethod} options={[['cash', 'Cash'], ['check', 'Check'], ['money_order', 'Money order'], ['card', 'Card'], ['bank', 'Bank transfer'], ['other', 'Other']].map(([value, label]) => ({ value, label }))} />
         <label className="bl-code-on">From <DateInput value={from ?? undefined} onChange={(d) => setFrom((d as string | null) ?? null)} /></label>
         <label className="bl-code-on">To <DateInput value={to ?? undefined} onChange={(d) => setTo((d as string | null) ?? null)} /></label>
       </div>
       <Loaded query={query} rows={5} title="Could not load receipts">
         {(list) => (list.receipts.length ? (
           <>
-            <Typography.Paragraph type="secondary">{list.count.toLocaleString()} receipt{list.count === 1 ? '' : 's'} standing, {formatMoney(list.total)} in all. Voided receipts are listed and not counted.</Typography.Paragraph>
+            <Typography.Paragraph type="secondary">{list.count.toLocaleString()} receipt{list.count === 1 ? '' : 's'} · {formatMoney(list.total)} total · Voided receipts excluded</Typography.Paragraph>
             <ReceiptTable rows={list.receipts} onOpen={setReceipt} />
           </>
-        ) : <NothingHere text={search.size ? 'No receipt matches' : 'No payment has been taken yet'} />)}
+        ) : <NothingHere text={search.size ? 'No matching receipts' : 'No receipts'} />)}
       </Loaded>
       <ReceiptDrawer receipt={receipt} onClose={() => setReceipt(null)} canTake={canTake} />
     </Card>
@@ -194,7 +194,7 @@ function TillTab({ canTake }: { canTake: boolean }) {
   const query = useBilling<Till>(['till', day ?? ''], `/till${day ? `?day=${day}` : ''}`);
   const cash = Number(Form.useWatch('cash', form) ?? 0); const check = Number(Form.useWatch('check', form) ?? 0); const order = Number(Form.useWatch('money_order', form) ?? 0);
   return (
-    <Loaded query={query} rows={5} title="Could not load the till">
+    <Loaded query={query} rows={5} title="Could not load till">
       {(till) => {
         const difference = Math.round((cash + check + order - till.expected_total) * 100) / 100;
         const close = async () => {
@@ -205,18 +205,18 @@ function TillTab({ canTake }: { canTake: boolean }) {
         };
         return (
           <div className="bl-stack">
-            <Card size="small" title={`Your till for ${formatDate(till.day)}`} extra={<label className="bl-code-on">Day <DateInput value={till.day} onChange={(d) => setDay((d as string | null) ?? null)} /></label>}>
+            <Card size="small" title={`Till · ${formatDate(till.day)}`} extra={<label className="bl-code-on">Date <DateInput value={till.day} onChange={(d) => setDay((d as string | null) ?? null)} /></label>}>
               <Descriptions size="small" column={4} items={[
                 { key: 'c', label: 'Cash', children: <Money value={till.expected.cash} /> }, { key: 'k', label: 'Checks', children: <Money value={till.expected.check} /> },
-                { key: 'm', label: 'Money orders', children: <Money value={till.expected.money_order} /> }, { key: 't', label: 'Receipts say', children: <Money value={till.expected_total} strong /> },
+                { key: 'm', label: 'Money orders', children: <Money value={till.expected.money_order} /> }, { key: 't', label: 'Expected total', children: <Money value={till.expected_total} strong /> },
               ]} />
               {till.receipts.length ? (
                 <Table size="small" rowKey="id" className="bl-gap-top" dataSource={till.receipts} pagination={false} scroll={{ x: 'max-content' }}
-                  columns={[{ title: 'Receipt', render: (_, r) => <span className="bl-code">{r.number}</span> }, { title: 'Paid by', render: (_, r) => <><PickTag list="receipt_method" value={r.method} />{r.reference ? ` ${r.reference}` : ''}</> }, { title: 'Amount', align: 'right', render: (_, r) => formatMoney(r.amount) }]} />
-              ) : <Typography.Paragraph type="secondary" className="bl-gap-top">You took no cash, check or money order on this day.</Typography.Paragraph>}
+                  columns={[{ title: 'Receipt', render: (_, r) => <span className="bl-code">{r.number}</span> }, { title: 'Payment method', render: (_, r) => <><PickTag list="receipt_method" value={r.method} />{r.reference ? ` ${r.reference}` : ''}</> }, { title: 'Amount', align: 'right', render: (_, r) => formatMoney(r.amount) }]} />
+              ) : <Typography.Paragraph type="secondary" className="bl-gap-top">No cash, check, or money order receipts</Typography.Paragraph>}
             </Card>
             {till.count ? (
-              <Card size="small" title={`Closed ${formatDateTime(till.count.closed_at)} · ${till.count.number}`} extra={till.can_reopen && <Button size="small" onClick={() => setReason({ title: 'Reopen this till?', okText: 'Reopen', about: 'A closed till takes no more cash, checks or money orders for its day. Reopen it to add or correct a receipt; it is then counted and closed again. The person who counted it cannot reopen it.', onSubmit: async (why) => { await billingPost(`/till/${till.count!.id}/reopen`, { reason: why }); refresh(); void message.success('Till reopened'); } })}>Reopen</Button>}>
+              <Card size="small" title={`Closed ${formatDateTime(till.count.closed_at)} · ${till.count.number}`} extra={till.can_reopen && <Button size="small" onClick={() => setReason({ title: 'Reopen till?', okText: 'Reopen', about: 'Reopening lets you add or correct receipts for this date. You must count and close the till again. The person who closed the till can’t reopen it.', onSubmit: async (why) => { await billingPost(`/till/${till.count!.id}/reopen`, { reason: why }); refresh(); void message.success('Till reopened'); } })}>Reopen</Button>}>
                 <Descriptions size="small" column={4} items={[
                   { key: 'c', label: 'Cash counted', children: <Money value={till.count.counted_cash} /> }, { key: 'k', label: 'Checks counted', children: <Money value={till.count.counted_check} /> },
                   { key: 'm', label: 'Money orders counted', children: <Money value={till.count.counted_money_order} /> },
@@ -225,17 +225,17 @@ function TillTab({ canTake }: { canTake: boolean }) {
                 ]} />
               </Card>
             ) : canTake ? (
-              <Card size="small" title="Count the till and close the day">
-                {till.reopened.length > 0 && <Alert type="info" showIcon className="ss-gap-bottom" title="This till was closed and reopened" description={till.reopened.map((r) => `${r.number}: ${r.explanation ?? ''}`).join(' ')} />}
+              <Card size="small" title="Close till">
+                {till.reopened.length > 0 && <Alert type="info" showIcon className="ss-gap-bottom" title="Till reopened" description={till.reopened.map((r) => `${r.number}: ${r.explanation ?? ''}`).join(' ')} />}
                 <Form form={form} layout="vertical" requiredMark={false} initialValues={{ cash: 0, check: 0, money_order: 0 }}>
                   <div className="bl-three">
                     <Form.Item name="cash" label="Cash counted"><InputNumber className="ss-full" prefix="$" min={0} precision={2} /></Form.Item>
                     <Form.Item name="check" label="Checks counted"><InputNumber className="ss-full" prefix="$" min={0} precision={2} /></Form.Item>
                     <Form.Item name="money_order" label="Money orders counted"><InputNumber className="ss-full" prefix="$" min={0} precision={2} /></Form.Item>
                   </div>
-                  <Typography.Paragraph>{difference === 0 ? 'The count matches the receipts.' : <>The count is <strong>{formatMoney(Math.abs(difference))} {difference > 0 ? 'over' : 'short of'}</strong> what the receipts say.</>}</Typography.Paragraph>
-                  {difference !== 0 && <Form.Item name="explanation" label="Explain the difference" rules={[{ required: true, whitespace: true, message: 'Explain the difference before closing' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} /></Form.Item>}
-                  <Space><Button type="primary" loading={busy} onClick={() => void close()}>Close the till</Button></Space>
+                  <Typography.Paragraph>{difference === 0 ? 'Difference: None' : <>Difference: <strong>{formatMoney(Math.abs(difference))} {difference > 0 ? 'over' : 'short'}</strong></>}</Typography.Paragraph>
+                  {difference !== 0 && <Form.Item name="explanation" label="Difference explanation" rules={[{ required: true, whitespace: true, message: 'Difference explanation is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} /></Form.Item>}
+                  <Space><Button type="primary" loading={busy} onClick={() => void close()}>Close till</Button></Space>
                 </Form>
               </Card>
             ) : null}
@@ -250,11 +250,11 @@ function TillTab({ canTake }: { canTake: boolean }) {
 function SuperbillDates({ open, onClose, memberId }: { open: boolean; onClose: () => void; memberId: string }) {
   const [from, setFrom] = useState<string | null>(null); const [to, setTo] = useState<string | null>(null);
   return (
-    <Modal open={open} onCancel={onClose} destroyOnHidden title="Superbill" okText="Open the superbill" okButtonProps={{ disabled: !from || !to || from > to }} onOk={() => { window.open(printUrl({ superbill: memberId, from: from!, to: to! }), '_blank', 'noopener'); onClose(); }}>
-      <Typography.Paragraph type="secondary">An itemized record of the services the member paid for themselves, with the codes a health plan asks for. Services billed to a plan and any Medi-Cal service are left off.</Typography.Paragraph>
+    <Modal open={open} onCancel={onClose} destroyOnHidden title="Superbill" okText="Open superbill" okButtonProps={{ disabled: !from || !to || from > to }} onOk={() => { window.open(printUrl({ superbill: memberId, from: from!, to: to! }), '_blank', 'noopener'); onClose(); }}>
+      <Typography.Paragraph type="secondary">Medi-Cal services and services billed to a plan are left off the superbill.</Typography.Paragraph>
       <div className="bl-two">
-        <label>Services from<DateInput value={from ?? undefined} onChange={(d) => setFrom((d as string | null) ?? null)} /></label>
-        <label>Through<DateInput value={to ?? undefined} onChange={(d) => setTo((d as string | null) ?? null)} /></label>
+        <label>Date of service from<DateInput value={from ?? undefined} onChange={(d) => setFrom((d as string | null) ?? null)} /></label>
+        <label>Date of service through<DateInput value={to ?? undefined} onChange={(d) => setTo((d as string | null) ?? null)} /></label>
       </div>
     </Modal>
   );

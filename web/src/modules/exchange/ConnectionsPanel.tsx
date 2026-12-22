@@ -30,10 +30,10 @@ export function ConnectionsPanel() {
     try { const r = await api<{ files: Array<{ name: string; result: string }> }>(`/api/edi/connections/${id}/collect`, { method: 'POST' }); message.success(r.files.length ? `${r.files.length} file${r.files.length === 1 ? '' : 's'} collected` : 'No new files'); await refresh(); }
     catch (e) { message.error((e as Error).message); } finally { setBusy(null); }
   };
-  if (q.error) return <Alert type="error" showIcon title="The connections could not be loaded." />;
+  if (q.error) return <Alert type="error" showIcon title="Could not load connections" />;
   return (
     <div className="exch-stack">
-      <Typography.Paragraph type="secondary">A direct connection with each payer is the main route; a clearinghouse is optional. Envelope IDs, test or production, and folders are set per payer, so adding a plan is setup, not code. Production stays off until the payer signs the trading partner agreement and certifies each transaction.</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">Production stays off until the payer signs the trading partner agreement and certifies each transaction.</Typography.Paragraph>
       {(q.data?.payers ?? []).map((p) => {
         const ids = [...new Set(p.transactions.map((t) => t.connectionId).filter(Boolean))] as string[];
         return (
@@ -42,29 +42,29 @@ export function ConnectionsPanel() {
               <Typography.Title level={5}>{p.payer}</Typography.Title>
               <Space wrap>
                 {ids.map((id) => <Button key={id} size="small" onClick={() => void open(id)}>Edit connection</Button>)}
-                {ids.map((id) => <Button key={`c-${id}`} size="small" loading={busy === id} onClick={() => void collect(id)}>Check the payer’s folder</Button>)}
-                {edit && <Button size="small" icon={<PlusOutlined />} onClick={() => setEditing({ payerId: p.payerId })}>Add a connection</Button>}
+                {ids.map((id) => <Button key={`c-${id}`} size="small" loading={busy === id} onClick={() => void collect(id)}>Collect files</Button>)}
+                {edit && <Button size="small" icon={<PlusOutlined />} onClick={() => setEditing({ payerId: p.payerId })}>Add connection</Button>}
               </Space>
             </div>
             <Table<Row>
               rowKey="transaction" size="small" pagination={false} dataSource={p.transactions} scroll={{ x: 720 }}
               columns={[
                 { title: 'Transaction', dataIndex: 'transaction', width: 230, render: (v: string) => option('edi_transaction', v)?.label ?? v },
-                { title: 'Route', dataIndex: 'route', width: 260, render: (v: string | null) => (v ? option('edi_route', v)?.label ?? v : <Typography.Text type="secondary">None</Typography.Text>) },
-                { title: 'Files', dataIndex: 'usage', width: 120, render: (v: string | null, r) => (v ? <Tag color={v === 'P' ? 'green' : 'default'} variant="filled">{v === 'P' ? 'Production' : r.route ? 'Test' : ''}</Tag> : null) },
-                { title: 'Still needed', dataIndex: 'missing', render: (v: string[], r) => (!r.route ? <Typography.Text type="secondary">Not set up</Typography.Text> : v.length ? <Typography.Text type="warning">{v.join('; ')}</Typography.Text> : <Typography.Text type="secondary">Ready</Typography.Text>) },
+                { title: 'Submission method', dataIndex: 'route', width: 260, render: (v: string | null) => (v ? option('edi_route', v)?.label ?? v : <Typography.Text type="secondary">None</Typography.Text>) },
+                { title: 'Mode', dataIndex: 'usage', width: 120, render: (v: string | null, r) => (v ? <Tag color={v === 'P' ? 'green' : 'default'} variant="filled">{v === 'P' ? 'Production' : r.route ? 'Test' : ''}</Tag> : null) },
+                { title: 'Missing', dataIndex: 'missing', render: (v: string[], r) => (!r.route ? <Typography.Text type="secondary">Not configured</Typography.Text> : v.length ? <Typography.Text type="warning">{v.join('; ')}</Typography.Text> : <Typography.Text type="secondary">Ready</Typography.Text>) },
               ]}
             />
           </section>
         );
       })}
-      {q.data && !q.data.payers.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No active payers yet." />}
+      {q.data && !q.data.payers.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No active payers" />}
       <section className="exch-card" aria-label="Recent transfers">
         <Typography.Title level={5}>Recent transfers</Typography.Title>
         <Table
-          rowKey={(r) => `${r.at}-${r.file_name}`} size="small" pagination={{ pageSize: 20, hideOnSinglePage: true }} dataSource={q.data?.recent ?? []} scroll={{ x: 760 }} locale={{ emptyText: 'Nothing has been sent or collected yet.' }}
+          rowKey={(r) => `${r.at}-${r.file_name}`} size="small" pagination={{ pageSize: 20, hideOnSinglePage: true }} dataSource={q.data?.recent ?? []} scroll={{ x: 760 }} locale={{ emptyText: 'No transfers' }}
           columns={[
-            { title: 'When', dataIndex: 'at', width: 170, render: (v: string) => formatDateTime(v) },
+            { title: 'Date and time', dataIndex: 'at', width: 170, render: (v: string) => formatDateTime(v) },
             { title: 'Direction', dataIndex: 'direction', width: 90, render: (v: string) => (v === 'out' ? 'Sent' : 'Received') },
             { title: 'Transaction', dataIndex: 'transaction', width: 160, render: (v: string) => option('edi_transaction', v)?.label ?? v },
             { title: 'File', dataIndex: 'file_name', width: 200 },
@@ -72,7 +72,7 @@ export function ConnectionsPanel() {
           ]}
         />
       </section>
-      {editing && <RecordForm object="exchange_connection" open record={editing.record} defaults={editing.payerId ? { payer_id: editing.payerId, route: 'sftp', usage: 'T' } : undefined} title={editing.record ? 'Edit the connection' : 'Add a trading partner connection'} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
+      {editing && <RecordForm object="exchange_connection" open record={editing.record} defaults={editing.payerId ? { payer_id: editing.payerId, route: 'sftp', usage: 'T' } : undefined} title={editing.record ? 'Edit connection' : 'Add trading partner connection'} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
     </div>
   );
 }

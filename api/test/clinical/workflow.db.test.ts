@@ -537,6 +537,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(Number(goal.progress_pct)).toBe(40);
       expect((goal.progress_log as Array<Record<string, unknown>>).at(-1)).toMatchObject({ note_id: note.id, progress_note: 'Application submitted.', progress_pct: 40 });
       expect((await notes.getNote(manager, note.id)).goals).toHaveLength(1);
+      // The link runs both ways: the plan shows, on the goal, the note that worked on it.
+      expect((await careplans.getCarePlan(manager, planId)).goals.find((g) => g.id === goalId)!.notes.map((n) => n.id)).toContain(note.id);
     });
 
     it('a change starts a new version; versions can be compared; approving it replaces the old one', async () => {

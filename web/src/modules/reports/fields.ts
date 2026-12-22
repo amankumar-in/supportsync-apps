@@ -97,4 +97,4 @@ export function filterTree(nodes: FieldNode[], text: string): FieldNode[] {
   return walk(nodes);
 }
 
-export const KIND_WORDS: Record<ValueKind, string> = { text: 'Text', number: 'Number', date: 'Date', yesno: 'Yes or no', choice: 'Choice', record: 'Linked record', person: 'Person', bucket: 'Ranges', other: 'Other' };
+export const KIND_WORDS: Record<ValueKind, string> = { text: 'Text', number: 'Number', date: 'Date', yesno: 'Checkbox', choice: 'Picklist', record: 'Lookup', person: 'User', bucket: 'Ranges', other: 'Other' };

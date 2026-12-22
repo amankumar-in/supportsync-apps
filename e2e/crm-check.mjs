@@ -28,7 +28,7 @@ await step('new lead with duplicate warning', async () => {
 await step('duplicate banner and merge', async () => {
   await page.getByText(/may be the same lead/).waitFor({ timeout: 8000 });
   await page.screenshot({ path: 'shots/crm_dup_banner.png' });
-  await page.getByRole('button', { name: /Compare and merge/ }).first().click();
+  await page.getByRole('button', { name: /^Merge$/ }).first().click();
   await page.getByRole('button', { name: 'Merge records' }).waitFor();
   await page.screenshot({ path: 'shots/crm_merge.png' });
   await page.getByRole('button', { name: 'Merge records' }).click();

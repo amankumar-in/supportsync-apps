@@ -4,7 +4,7 @@
 import { ArrowRightOutlined, BranchesOutlined, CheckSquareOutlined, ClockCircleOutlined, FileTextOutlined, FlagOutlined, HourglassOutlined, PlusOutlined } from '@ant-design/icons';
 import { Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, type Connection, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react';
 import '@xyflow/react/style.css';
-import { App, Button, Empty, Input, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Empty, Input, Select, Space, Tag } from 'antd';
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { describeConditions } from '../shared/ConditionEditor';
 import { SOURCE_LABELS, type StepDef, type WorkflowBody } from '../types';
@@ -35,10 +35,10 @@ const StepBox = memo(function StepBox({ data, selected }: NodeProps<StepNode>) {
       <Handle type="target" position={Position.Left} className="wfb-handle" />
       <div className="wfb-node-title"><span className="wfb-node-icon" title={KIND_WORDS[step.kind]}>{KIND_ICON[step.kind]}</span><span className="wfb-node-text">{step.title}</span></div>
       <div className="wfb-node-meta">
-        <span className="wfb-node-role">{role ?? (step.informational ? 'For information' : 'Nobody responsible')}</span>
+        <span className="wfb-node-role">{role ?? (step.informational ? 'Informational' : 'No responsible role')}</span>
         {step.deadline && <ClockCircleOutlined title="Has a deadline" />}
-        {flagged && <span className="wfb-node-flag" title="Not confirmed with the plan">?</span>}
-        {exits.length > 0 && <span className="wfb-node-exit" title={`Leads to: ${exits.join(', ')}`}><ArrowRightOutlined /></span>}
+        {flagged && <span className="wfb-node-flag" title="Not confirmed">?</span>}
+        {exits.length > 0 && <span className="wfb-node-exit" title={`Next: ${exits.join(', ')}`}><ArrowRightOutlined /></span>}
       </div>
       <Handle type="source" position={Position.Right} className="wfb-handle" />
     </div>
@@ -102,7 +102,7 @@ function buildLayout(body: WorkflowBody, shown: string[], subject: string, searc
   }
   for (const phase of phaseX) {
     const def = phases.find((p) => p.key === phase.key)!;
-    nodes.push({ id: `phase:${phase.key}`, type: 'phase', position: { x: phase.x, y: 0 }, width: phase.cols * COL - (COL - NODE_W), height: HEAD_H - 10, data: { title: `${def.n}. ${def.title}`, sub: def.mode === 'ongoing' ? 'Ongoing' : def.mode === 'repeatable' ? 'Can repeat' : undefined }, draggable: false, selectable: false, connectable: false, focusable: false, zIndex: -1, className: 'wfb-phase-node' });
+    nodes.push({ id: `phase:${phase.key}`, type: 'phase', position: { x: phase.x, y: 0 }, width: phase.cols * COL - (COL - NODE_W), height: HEAD_H - 10, data: { title: `${def.n}. ${def.title}`, sub: def.mode === 'ongoing' ? 'Ongoing' : def.mode === 'repeatable' ? 'Repeatable' : undefined }, draggable: false, selectable: false, connectable: false, focusable: false, zIndex: -1, className: 'wfb-phase-node' });
   }
   for (const step of steps) {
     const at = cell.get(step.key)!;
@@ -167,14 +167,14 @@ export function FlowCanvas() {
     const col = Math.max(0, Math.round((node.position.x - phase.x) / COL));
     const row = Math.max(0, Math.round((node.position.y - lane.y - LANE_PAD / 2) / ROW));
     if (col === (step.layout?.col ?? -1) && row === (step.layout?.row ?? 0) && lane.key === step.lane) { setNodes(layout.nodes); return; }
-    if (lane.key !== step.lane) message.info(`Moved to the lane “${body.lanes.find((l) => l.key === lane.key)?.name ?? lane.key}”.`);
+    if (lane.key !== step.lane) message.info(`Moved to lane “${body.lanes.find((l) => l.key === lane.key)?.name ?? lane.key}”`);
     void editor.savePart('steps', { ...step, lane: lane.key, layout: { col, row } });
   }, [body.lanes, body.steps, editor, layout, message]);
 
   const onConnect = useCallback((connection: Connection) => {
     const from = body.steps.find((s) => s.key === connection.source);
     if (!from || !connection.target || connection.source === connection.target || connection.target.includes(':')) return;
-    if (from.next.some((b) => b.to === connection.target)) { message.info('There is already an arrow between these steps. Click it to change it.'); return; }
+    if (from.next.some((b) => b.to === connection.target)) { message.info('These steps already have an arrow.'); return; }
     const next = [...from.next, { to: connection.target, kind: 'flow' as const }];
     void editor.savePart('steps', { ...from, next }).then((ok) => { if (ok) setBranch({ step: from.key, index: next.length - 1 }); });
   }, [body.steps, editor, message]);
@@ -183,8 +183,8 @@ export function FlowCanvas() {
     <div className="wfb-legend" aria-label="Legend">
       {(Object.keys(KIND_WORDS) as StepDef['kind'][]).map((kind) => <span key={kind} className="wfb-legend-item"><span className={`wfb-legend-dot wfb-node-${kind}`}>{KIND_ICON[kind]}</span>{KIND_WORDS[kind]}</span>)}
       <span className="wfb-legend-item"><span className="wfb-legend-line" />Next</span>
-      <span className="wfb-legend-item"><span className="wfb-legend-line wfb-legend-loop" />Goes back</span>
-      <span className="wfb-legend-item"><span className="wfb-legend-line wfb-legend-ref" />Refers to</span>
+      <span className="wfb-legend-item"><span className="wfb-legend-line wfb-legend-loop" />Loop back</span>
+      <span className="wfb-legend-item"><span className="wfb-legend-line wfb-legend-ref" />Reference</span>
       <span className="wfb-legend-item"><span className="wfb-node-flag">?</span>{SOURCE_LABELS.TV.text}</span>
     </div>
   );
@@ -193,7 +193,7 @@ export function FlowCanvas() {
     <div className="wfb-flow-wrap">
       <div className="wfb-bar">
         <Select
-          mode="multiple" allowClear maxTagCount="responsive" className="wfb-phase-filter" placeholder="All phases" aria-label="Phases shown" value={phaseFilter} onChange={setPhaseFilter}
+          mode="multiple" allowClear maxTagCount="responsive" className="wfb-phase-filter" placeholder="Phases" aria-label="Phases shown" value={phaseFilter} onChange={setPhaseFilter}
           options={sortedPhases.map((p) => ({ value: p.key, label: `${p.n}. ${p.title} (${body.steps.filter((s) => s.phase === p.key).length})` }))} showSearch={{ optionFilterProp: 'label' }}
         />
         {phaseFilter.length === 1 && (
@@ -203,13 +203,13 @@ export function FlowCanvas() {
           </Space.Compact>
         )}
         {phaseFilter.length > 0 && <Button type="link" onClick={() => setPhaseFilter([])}>Show all {body.steps.length} steps</Button>}
-        <Input.Search allowClear className="wfb-flow-search" placeholder="Highlight steps" aria-label="Highlight steps" onChange={(e) => setSearch(e.target.value)} />
+        <Input.Search allowClear className="wfb-flow-search" placeholder="Search steps" aria-label="Search steps" onChange={(e) => setSearch(e.target.value)} />
         <span className="ss-toolbar-spacer" />
-        {!readOnly && <Tooltip title="Adds a step to the first phase shown"><Button icon={<PlusOutlined />} onClick={() => editor.newStep({ phase: shown[0] ?? body.phases[0]?.key ?? '' })}>Add step here</Button></Tooltip>}
+        {!readOnly && <Button icon={<PlusOutlined />} onClick={() => editor.newStep({ phase: shown[0] ?? body.phases[0]?.key ?? '' })}>Add step</Button>}
       </div>
       {legend}
-      {!layout.nodes.some((n) => n.type === 'step') ? <Empty description="No steps in the phases shown.">{!readOnly && <Button type="primary" icon={<PlusOutlined />} onClick={() => editor.newStep({ phase: shown[0] })}>Add the first step</Button>}</Empty> : (
-        <div className="wfb-flow" role="application" aria-label="Workflow chart. Every step is also listed under the Steps tab.">
+      {!layout.nodes.some((n) => n.type === 'step') ? <Empty description="No steps">{!readOnly && <Button type="primary" icon={<PlusOutlined />} onClick={() => editor.newStep({ phase: shown[0] })}>Add step</Button>}</Empty> : (
+        <div className="wfb-flow" role="application" aria-label="Workflow chart">
           <ReactFlow<AnyNode, Edge>
             key={shown.join(',')}
             nodes={nodes} edges={layout.edges} nodeTypes={nodeTypes} forceColorMode={colorMode} onNodesChange={onNodesChange}
@@ -225,10 +225,7 @@ export function FlowCanvas() {
           </ReactFlow>
         </div>
       )}
-      <Typography.Paragraph type="secondary" className="wfb-flow-hint">
-        {readOnly ? 'Click a step or an arrow to read it.' : 'Click a step to edit it. Drag a step to move it to another column or lane. Drag from the dot on a step’s right edge to another step to add an arrow; click an arrow to change or remove it. Everything here can also be done from the Steps tab with the keyboard.'}
-        {shown.length < body.phases.length && <> <Tag>Showing {shown.length} of {body.phases.length} phases</Tag></>}
-      </Typography.Paragraph>
+      {shown.length < body.phases.length && <Tag>Showing {shown.length} of {body.phases.length} phases</Tag>}
       <BranchModal target={branch} onClose={() => setBranch(null)} />
     </div>
   );

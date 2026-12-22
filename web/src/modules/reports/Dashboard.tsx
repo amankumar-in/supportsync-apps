@@ -50,10 +50,10 @@ export function DashboardFilterBar({ value, onChange }: { value: DashboardFilter
           onChange={(range) => set({ date: [range?.[0]?.format('YYYY-MM-DD') ?? null, range?.[1]?.format('YYYY-MM-DD') ?? null] })}
         />
       )}
-      {(options.data?.programs.length ?? 0) > 0 && <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount={1} placeholder="All programs" aria-label="Program" value={value.program ?? []} onChange={(program) => set({ program })} options={pick(options.data?.programs)} showSearch={{ optionFilterProp: 'label' }} />}
-      {(options.data?.payers.length ?? 0) > 0 && <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount={1} placeholder="All payers" aria-label="Payer" value={value.payer ?? []} onChange={(payer) => set({ payer })} options={pick(options.data?.payers)} showSearch={{ optionFilterProp: 'label' }} />}
-      <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount={1} placeholder="All care managers" aria-label="Care manager" value={value.careManager ?? []} onChange={(careManager) => set({ careManager })} options={[{ value: 'me', label: 'Me' }, ...pick(options.data?.people)]} showSearch={{ optionFilterProp: 'label' }} />
-      {(options.data?.teams.length ?? 0) > 0 && <Select className="ss-dash-filter" allowClear placeholder="All teams" aria-label="Team" value={value.team ?? undefined} onChange={(team) => set({ team: team ?? null })} options={pick(options.data?.teams)} />}
+      {(options.data?.programs.length ?? 0) > 0 && <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount={1} placeholder="Program" aria-label="Program" value={value.program ?? []} onChange={(program) => set({ program })} options={pick(options.data?.programs)} showSearch={{ optionFilterProp: 'label' }} />}
+      {(options.data?.payers.length ?? 0) > 0 && <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount={1} placeholder="Payer" aria-label="Payer" value={value.payer ?? []} onChange={(payer) => set({ payer })} options={pick(options.data?.payers)} showSearch={{ optionFilterProp: 'label' }} />}
+      <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount={1} placeholder="Care manager" aria-label="Care manager" value={value.careManager ?? []} onChange={(careManager) => set({ careManager })} options={[{ value: 'me', label: 'Me' }, ...pick(options.data?.people)]} showSearch={{ optionFilterProp: 'label' }} />
+      {(options.data?.teams.length ?? 0) > 0 && <Select className="ss-dash-filter" allowClear placeholder="Team" aria-label="Team" value={value.team ?? undefined} onChange={(team) => set({ team: team ?? null })} options={pick(options.data?.teams)} />}
     </div>
   );
 }
@@ -65,9 +65,9 @@ function TasksWidget() {
   const allowed = can('task.view') && Boolean(getObject('task'));
   const tasks = useRecords('task', { filters: [{ field: 'assignee_id', op: 'in', value: ['me'] }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, allowed);
   const today = agencyToday();
-  if (!allowed) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Your role does not include tasks" />;
+  if (!allowed) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No access to tasks" />;
   if (tasks.isLoading) return <Skeleton active />;
-  if (!tasks.data?.records.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing waiting on you" />;
+  if (!tasks.data?.records.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />;
   return (
     <List
       size="small" dataSource={tasks.data.records}
@@ -96,7 +96,7 @@ function WidgetBody({ widget, filters, refreshSeconds, onDrill }: { widget: Widg
       <div className={isChart(type) || type === 'gauge' || type === 'metric' ? 'ss-widget-visual' : 'ss-widget-scroll'}>
         <ReportVisual result={run.data} definition={definition} type={type === 'table' && !run.data.rowGroups.length && !run.data.colGroups.length ? 'metric' : type} height={height - (run.data.notApplied.length ? 22 : 0)} onDrill={(target) => onDrill(target, source)} />
       </div>
-      {run.data.notApplied.length > 0 && <Typography.Text type="secondary" className="ss-widget-note">Not limited by {run.data.notApplied.join(', ')}</Typography.Text>}
+      {run.data.notApplied.length > 0 && <Typography.Text type="secondary" className="ss-widget-note">Not filtered by {run.data.notApplied.join(', ')}</Typography.Text>}
     </div>
   );
 }
@@ -144,7 +144,7 @@ function WidgetDialog({ open, initial, onCancel, onSave }: { open: boolean; init
     const id = initial?.id ?? `w${crypto.randomUUID().slice(0, 8)}`;
     if (kind === 'report') return onSave({ id, kind, title: title.trim() || undefined, reportId, chart });
     if (kind === 'text') return onSave({ id, kind, title: title.trim() || undefined, text, w: initial?.w ?? 6, h: initial?.h ?? 2 });
-    if (kind === 'tasks') return onSave({ id, kind, title: title.trim() || 'My next tasks' });
+    if (kind === 'tasks') return onSave({ id, kind, title: title.trim() || 'My tasks' });
     const numeric = numbers.find((f) => f.key === field);
     const base = initial?.definition?.object === object ? initial.definition : emptyDefinition(object);
     const definition: ReportDefinition = {
@@ -152,40 +152,40 @@ function WidgetDialog({ open, initial, onCancel, onSave }: { open: boolean; init
       measures: [{ id: 'value', fn, field: fn === 'count' ? undefined : field, label: title.trim() || undefined, format: numeric?.type === 'currency' ? 'currency' : numeric?.type === 'percent' ? 'percent' : undefined }],
       chart: base.rows.length ? base.chart : { type: 'metric' },
     };
-    return onSave({ id, kind: base.rows.length ? 'report' : 'metric', title: title.trim() || `${fn === 'count' ? 'Number of' : fn === 'sum' ? 'Total' : 'Average'} ${fn === 'count' ? current!.plural.toLowerCase() : numeric?.label.toLowerCase() ?? ''}`, definition, compare, w: initial?.w ?? 3, h: initial?.h ?? 2 });
+    return onSave({ id, kind: base.rows.length ? 'report' : 'metric', title: title.trim() || (fn === 'count' ? `${current!.plural} (count)` : `${numeric?.label ?? ''} (${fn === 'sum' ? 'sum' : 'average'})`), definition, compare, w: initial?.w ?? 3, h: initial?.h ?? 2 });
   };
 
   return (
-    <Modal open={open} title={initial ? 'Change widget' : 'Add a widget'} onCancel={onCancel} onOk={save} okText={initial ? 'Save widget' : 'Add widget'} okButtonProps={{ disabled: !ok }} width={720} destroyOnHidden>
+    <Modal open={open} title={initial ? 'Edit widget' : 'Add widget'} onCancel={onCancel} onOk={save} okText={initial ? 'Save' : 'Add'} okButtonProps={{ disabled: !ok }} width={720} destroyOnHidden>
       <Form layout="vertical">
-        <Form.Item label="What to show">
-          <Segmented block value={kind} onChange={(value) => setKind(value as typeof kind)} options={[{ value: 'report', label: 'A saved report' }, { value: 'metric', label: 'A quick number' }, { value: 'tasks', label: 'My tasks' }, { value: 'text', label: 'Text' }]} />
+        <Form.Item label="Widget type">
+          <Segmented block value={kind} onChange={(value) => setKind(value as typeof kind)} options={[{ value: 'report', label: 'Report' }, { value: 'metric', label: 'Metric' }, { value: 'tasks', label: 'My tasks' }, { value: 'text', label: 'Text' }]} />
         </Form.Item>
         {kind === 'report' && (
           <>
             <Form.Item label="Report" required>
-              <Select showSearch={{ optionFilterProp: 'label' }} value={reportId} onChange={setReportId} placeholder="Choose a report" loading={home.isLoading} options={reports.map((r) => ({ value: r.id, label: r.name }))} />
+              <Select showSearch={{ optionFilterProp: 'label' }} value={reportId} onChange={setReportId} placeholder="Select report" loading={home.isLoading} options={reports.map((r) => ({ value: r.id, label: r.name }))} />
             </Form.Item>
-            <Form.Item label="Show it as" help="Leave empty to use the chart saved with the report.">
-              <Select allowClear value={chart} onChange={setChart} placeholder="The report’s own chart" options={CHART_TYPES.map((c) => ({ value: c.value, label: c.label }))} />
+            <Form.Item label="Chart type">
+              <Select allowClear value={chart} onChange={setChart} placeholder="Report default" options={CHART_TYPES.map((c) => ({ value: c.value, label: c.label }))} />
             </Form.Item>
           </>
         )}
         {kind === 'metric' && (
           <>
-            <Form.Item label="Count or total" required>
+            <Form.Item label="Summary" required>
               <Space.Compact block>
-                <Select className="ss-dash-fn" value={fn} onChange={setFn} options={[{ value: 'count', label: 'Number of' }, { value: 'sum', label: 'Total of' }, { value: 'avg', label: 'Average of' }]} aria-label="How to work it out" />
-                {fn !== 'count' && <Select className="ss-full" value={field} onChange={setField} placeholder="Choose a number field" options={numbers.map((f) => ({ value: f.key, label: f.label }))} aria-label="Number field" />}
+                <Select className="ss-dash-fn" value={fn} onChange={setFn} options={[{ value: 'count', label: 'Count of' }, { value: 'sum', label: 'Sum of' }, { value: 'avg', label: 'Average of' }]} aria-label="Summary function" />
+                {fn !== 'count' && <Select className="ss-full" value={field} onChange={setField} placeholder="Select field" options={numbers.map((f) => ({ value: f.key, label: f.label }))} aria-label="Number field" />}
                 <Select className="ss-full" showSearch={{ optionFilterProp: 'label' }} value={object} onChange={(next) => { setObject(next); setField(undefined); setFilters([]); }} options={objects.map((o) => ({ value: o.key, label: fn === 'count' ? o.plural : `on ${o.plural.toLowerCase()}` }))} aria-label="Record type" />
               </Space.Compact>
             </Form.Item>
-            {current && <Form.Item label="Only count records where"><div className="ss-filters-inline"><FilterBuilder object={object} filters={filters} match={match} onChange={(next, nextMatch) => { setFilters(next); setMatch(nextMatch); }} /></div></Form.Item>}
-            <Form.Item label="Compare with the period before" help="Shows how much the number went up or down, using the dashboard’s period."><Switch checked={compare} onChange={setCompare} /></Form.Item>
+            {current && <Form.Item label="Filters"><div className="ss-filters-inline"><FilterBuilder object={object} filters={filters} match={match} onChange={(next, nextMatch) => { setFilters(next); setMatch(nextMatch); }} /></div></Form.Item>}
+            <Form.Item label="Compare with previous period"><Switch checked={compare} onChange={setCompare} /></Form.Item>
           </>
         )}
-        {kind === 'text' && <Form.Item label="Text" required><Input.TextArea rows={4} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder="A note, a heading or instructions for the team" /></Form.Item>}
-        <Form.Item label="Title" help={kind === 'report' ? 'Leave empty to use the report’s name.' : undefined}><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} /></Form.Item>
+        {kind === 'text' && <Form.Item label="Text" required><Input.TextArea rows={4} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} /></Form.Item>}
+        <Form.Item label="Title"><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -197,15 +197,15 @@ function SettingsDialog({ open, dashboard, definition, onCancel, onSave }: { ope
   const visibility = Form.useWatch('visibility', form);
   const roles = (home.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name }));
   return (
-    <Modal open={open} title="Dashboard settings" onCancel={onCancel} onOk={() => form.submit()} okText="Save settings" destroyOnHidden>
+    <Modal open={open} title="Dashboard settings" onCancel={onCancel} onOk={() => form.submit()} okText="Save" destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ name: dashboard.name, description: dashboard.description, visibility: dashboard.visibility, sharedRoles: dashboard.shared_roles, defaultRoles: dashboard.default_roles, refresh: definition.refreshSeconds ? Math.round(definition.refreshSeconds / 60) : null }}
         onFinish={(v) => onSave({ name: v.name, description: v.description || null, visibility: v.visibility, sharedRoles: v.sharedRoles ?? [], defaultRoles: v.visibility === 'shared' ? v.defaultRoles ?? [] : [], refreshSeconds: v.refresh ? v.refresh * 60 : null })}>
-        <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Give the dashboard a name.' }]}><Input maxLength={120} /></Form.Item>
+        <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
         <Form.Item name="description" label="Description"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
-        <Form.Item name="visibility" label="Who can open it"><Segmented options={[{ value: 'private', label: 'Only me' }, { value: 'shared', label: 'Shared' }]} /></Form.Item>
-        {visibility === 'shared' && <Form.Item name="sharedRoles" label="Share with these roles" help="Leave empty to share with everyone who can open reports."><Select mode="multiple" allowClear options={roles} placeholder="Everyone who can open reports" /></Form.Item>}
-        {visibility === 'shared' && home.data?.can.customize && <Form.Item name="defaultRoles" label="Home dashboard for these roles" help="People in these roles see this dashboard on their home page unless they pin another one."><Select mode="multiple" allowClear options={roles} placeholder="No role" /></Form.Item>}
-        <Form.Item name="refresh" label="Refresh automatically every (minutes)" help="Leave empty to refresh only when someone asks."><InputNumber min={1} max={1440} /></Form.Item>
+        <Form.Item name="visibility" label="Visibility"><Segmented options={[{ value: 'private', label: 'Private' }, { value: 'shared', label: 'Shared' }]} /></Form.Item>
+        {visibility === 'shared' && <Form.Item name="sharedRoles" label="Shared with roles"><Select mode="multiple" allowClear options={roles} placeholder="All roles" /></Form.Item>}
+        {visibility === 'shared' && home.data?.can.customize && <Form.Item name="defaultRoles" label="Home page for roles"><Select mode="multiple" allowClear options={roles} placeholder="No role" /></Form.Item>}
+        <Form.Item name="refresh" label="Auto-refresh (minutes)"><InputNumber min={1} max={1440} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -296,13 +296,13 @@ export function DashboardView({ dashboard, embedded, onChanged, extraActions }: 
         size="small" className={`ss-widget ss-widget-${widget.kind}`} title={<span className="ss-widget-title">{editing && !phone && <DragOutlined className="ss-widget-handle" aria-hidden />}{link ? <Link to={link}>{title}</Link> : title}</span>}
         extra={editing ? (
           <Dropdown trigger={['click']} menu={{ items: [
-            ...(widget.kind !== 'tasks' ? [{ key: 'edit', label: 'Change what it shows', icon: <EditOutlined />, onClick: () => setDialog({ widget }) }] : []),
+            ...(widget.kind !== 'tasks' ? [{ key: 'edit', label: 'Edit widget', icon: <EditOutlined />, onClick: () => setDialog({ widget }) }] : []),
             { key: 'left', label: 'Move earlier', onClick: () => move(widget.id, -1) }, { key: 'right', label: 'Move later', onClick: () => move(widget.id, 1) },
             { key: 'wider', label: 'Wider', onClick: () => resizeBy(widget.id, 1, 0) }, { key: 'narrower', label: 'Narrower', onClick: () => resizeBy(widget.id, -1, 0) },
             { key: 'taller', label: 'Taller', onClick: () => resizeBy(widget.id, 0, 1) }, { key: 'shorter', label: 'Shorter', onClick: () => resizeBy(widget.id, 0, -1) },
             { type: 'divider' as const }, { key: 'remove', label: 'Remove', danger: true, icon: <DeleteOutlined />, onClick: () => removeWidget(widget.id) },
           ] }}>
-            <Button size="small" type="text" icon={<SettingOutlined />} aria-label={`Change the widget ${typeof title === 'string' ? title : ''}`} />
+            <Button size="small" type="text" icon={<SettingOutlined />} aria-label={`Edit widget ${typeof title === 'string' ? title : ''}`} />
           </Dropdown>
         ) : null}
       >
@@ -320,26 +320,25 @@ export function DashboardView({ dashboard, embedded, onChanged, extraActions }: 
         <DashboardFilterBar value={filters} onChange={setFilters} />
         <span className="ss-toolbar-spacer" />
         <Space wrap className="ss-dash-actions">
-          <Tooltip title={`Numbers as of ${dayjs(refreshed).format('h:mm A')}${refreshSeconds ? ` · refreshes every ${Math.round(refreshSeconds / 60)} min` : ''}`}>
-            <Button icon={<ReloadOutlined />} onClick={refresh} aria-label="Refresh the numbers">{screens.lg ? `Updated ${fromNow(refreshed)}` : null}</Button>
+          <Tooltip title={`As of ${dayjs(refreshed).format('h:mm A')}${refreshSeconds ? ` · Refreshes every ${Math.round(refreshSeconds / 60)} min` : ''}`}>
+            <Button icon={<ReloadOutlined />} onClick={refresh} aria-label="Refresh">{screens.lg ? `Updated ${fromNow(refreshed)}` : null}</Button>
           </Tooltip>
-          {!editing && <Tooltip title={full ? 'Leave full screen' : 'Full screen (for a wall display)'}><Button icon={full ? <FullscreenExitOutlined /> : <FullscreenOutlined />} onClick={toggleFull} aria-label={full ? 'Leave full screen' : 'Full screen'} /></Tooltip>}
+          {!editing && <Tooltip title={full ? 'Exit full screen' : 'Full screen'}><Button icon={full ? <FullscreenExitOutlined /> : <FullscreenOutlined />} onClick={toggleFull} aria-label={full ? 'Exit full screen' : 'Full screen'} /></Tooltip>}
           {!editing && !full && can('data.export') && <Tooltip title="Download as PDF"><Button icon={<DownloadOutlined />} aria-label="Download as PDF" onClick={() => void download(`/api/dashboards/${dashboard.id}/export`, { filters }).catch((error: Error) => message.error(error.message))} /></Tooltip>}
           {!full && dashboard.canChange && !editing && <Button icon={<EditOutlined />} onClick={() => { setDraft(dashboard.definition); setEditing(true); }}>{phone ? null : 'Edit'}</Button>}
           {editing && (
             <>
               <Button icon={<PlusOutlined />} onClick={() => setDialog({ widget: null })}>Add widget</Button>
               <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>{phone ? null : 'Settings'}</Button>
-              <Button icon={<CloseOutlined />} onClick={() => modal.confirm({ title: 'Leave without saving?', content: 'Your changes to this dashboard will be lost.', okText: 'Leave', cancelText: 'Keep editing', onOk: () => { setDraft(dashboard.definition); setEditing(false); } })}>Cancel</Button>
+              <Button icon={<CloseOutlined />} onClick={() => modal.confirm({ title: 'Discard changes?', content: 'Unsaved changes will be lost.', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { setDraft(dashboard.definition); setEditing(false); } })}>Cancel</Button>
               <Button type="primary" icon={<CheckOutlined />} loading={saving} onClick={() => void saveLayout()}>Save</Button>
             </>
           )}
           {!editing && !full && extraActions}
         </Space>
       </div>
-      {editing && <Alert className="ss-tight" type="info" showIcon title={phone ? 'Use each widget’s settings button to move, resize or remove it.' : 'Drag a widget by its title to move it and by its corner to resize it. The settings button on each widget does the same from the keyboard.'} />}
       {!widgets.length ? (
-        <Empty className="ss-dash-empty" description="This dashboard has no widgets yet.">{dashboard.canChange && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(true); setDialog({ widget: null }); }}>Add a widget</Button>}</Empty>
+        <Empty className="ss-dash-empty" description="No widgets">{dashboard.canChange && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(true); setDialog({ widget: null }); }}>Add widget</Button>}</Empty>
       ) : phone ? (
         <div className="ss-dash-stack">{widgets.map((widget) => <div key={widget.id} className={`ss-dash-stack-item ss-dash-h-${Math.min(widget.h, 8)}`}>{card(widget)}</div>)}</div>
       ) : (
@@ -378,7 +377,7 @@ export function DashboardView({ dashboard, embedded, onChanged, extraActions }: 
 
 function WidgetTitle({ widget }: { widget: WidgetSpec }) {
   const saved = useSavedReport(widget.reportId);
-  return <>{saved.data?.name ?? (widget.kind === 'tasks' ? 'My next tasks' : widget.kind === 'text' ? 'Note' : 'Widget')}</>;
+  return <>{saved.data?.name ?? (widget.kind === 'tasks' ? 'My tasks' : widget.kind === 'text' ? 'Note' : 'Widget')}</>;
 }
 
 export { periodLabel };

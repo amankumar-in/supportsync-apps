@@ -16,15 +16,6 @@ import { AdjustmentLine, AgeTag, codeText, DeadlineTag, errorText, label, LoadEr
 import type { Claim, ClaimDetail, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 
-const TYPE_ABOUT: Record<string, string> = {
-  rejection: 'The claim was turned back before the payer processed it. Nothing was decided about payment. Fix what is named and send the same claim again.',
-  denial: 'The payer processed the claim and decided not to pay this amount. It stays owed until it is corrected, appealed, billed to another payer or written off with approval.',
-  underpayment: 'The payer paid less than the rate on your contract. Dispute the difference, or correct the rate if the contract changed.',
-  overpayment: 'The payer paid more than the rate on your contract. Money that is not yours must go back by the return-by date.',
-  no_response: 'The payer has not answered this claim in the expected time. Check its status with the payer and write down what you learn.',
-  appeal: 'An appeal is waiting for the payer’s decision.', dispute: 'A payment dispute is waiting for the payer’s decision.',
-};
-
 function CodeMeaning({ code }: { code: CodeRef }) {
   const lookup = useReference(code.list, code.code);
   const found = lookup.data?.codes.find((c) => c.code.toUpperCase() === code.code.toUpperCase());
@@ -33,7 +24,7 @@ function CodeMeaning({ code }: { code: CodeRef }) {
       <Tag className="bl-code">{code.shown}</Tag>
       <span>
         <Typography.Text type="secondary">{code.kind}: </Typography.Text>
-        {lookup.isLoading ? 'Looking up…' : found?.description ?? 'This code is not in the loaded national list.'}
+        {lookup.isLoading ? 'Looking up…' : found?.description ?? 'Code not in national list'}
       </span>
     </div>
   );
@@ -42,19 +33,17 @@ function CodeMeaning({ code }: { code: CodeRef }) {
 /** What a correction looks like for this claim. A claim the payer has on file is never sent again as a new claim. */
 function correctionFor(claim: Claim | undefined, related: ClaimDetail['related']): { kind: 'open' | 'return' | 'replace' | 'none'; label: string; about: string; to?: string } {
   if (!claim) return { kind: 'none', label: '', about: '' };
-  if (claim.status === 'draft') return { kind: 'open', label: 'Open the draft claim', about: 'The claim is back in draft. Fix it, approve it and put it in a new batch.', to: paths.claim(claim.id) };
-  if (claim.status === 'approved') return { kind: 'open', label: 'Open the claim', about: 'The claim is approved and waiting to be sent.', to: paths.claim(claim.id) };
-  if (claim.status === 'rejected') return { kind: 'return', label: 'Return the claim to draft and fix it', about: 'A rejected claim never reached the payer’s system, so the same claim is corrected and sent again. Its first submission stays on the history.' };
+  if (claim.status === 'draft') return { kind: 'open', label: 'Open draft claim', about: 'Claim returned to draft', to: paths.claim(claim.id) };
+  if (claim.status === 'approved') return { kind: 'open', label: 'Open claim', about: 'Claim approved, awaiting submission', to: paths.claim(claim.id) };
+  if (claim.status === 'rejected') return { kind: 'return', label: 'Return claim to draft', about: '' };
   if (claim.status === 'superseded') {
     const next = related.find((c) => c.relation === 'replacement' && c.status !== 'voided');
-    return next ? { kind: 'open', label: `Open the corrected claim ${next.number}`, about: 'This claim was already replaced by a corrected claim.', to: paths.claim(next.id) } : { kind: 'none', label: '', about: 'This claim was already replaced.' };
+    return next ? { kind: 'open', label: `Open corrected claim ${next.number}`, about: 'Claim already replaced', to: paths.claim(next.id) } : { kind: 'none', label: '', about: 'Claim already replaced' };
   }
-  if (claim.status === 'voided') return { kind: 'none', label: '', about: 'This claim was voided, so it cannot be corrected.' };
+  if (claim.status === 'voided') return { kind: 'none', label: '', about: 'Claim voided' };
   return {
-    kind: 'replace', label: 'Start a corrected claim',
-    about: claim.payer_claim_number
-      ? `The payer has this claim on file as ${claim.payer_claim_number}. The correction goes out as a replacement that names that number. It is never sent as a new claim.`
-      : 'The correction goes out as a replacement of this claim. The original stays on file as sent.',
+    kind: 'replace', label: 'Create corrected claim',
+    about: claim.payer_claim_number ? `Replacement of payer claim ${claim.payer_claim_number}` : '',
   };
 }
 
@@ -117,7 +106,7 @@ function Detail({ item }: { item: WorkItem }) {
     if (!claim) return;
     if (correction.kind === 'return') {
       setReason({
-        title: `Return ${claim.number} to draft`, about: correction.about, okText: 'Return to draft and open', label: 'What needs fixing? (kept in the history)',
+        title: `Return ${claim.number} to draft`, about: correction.about, okText: 'Return to draft', label: 'Reason',
         onSubmit: async (why) => {
           await billingPost(`/claims/${claim.id}/return-to-draft`, { reason: why });
           await addLog('corrected_claim', `Returned ${claim.number} to draft to fix it: ${why}`);
@@ -126,7 +115,7 @@ function Detail({ item }: { item: WorkItem }) {
       });
     } else if (correction.kind === 'replace') {
       setReason({
-        title: `Start a corrected claim for ${claim.number}`, about: correction.about, okText: 'Create the corrected claim', label: 'What is being corrected? (kept in the history)',
+        title: `Create corrected claim for ${claim.number}`, about: correction.about, okText: 'Create corrected claim', label: 'Reason',
         onSubmit: async (why) => {
           const result = await billingPost<{ claim: Claim }>(`/claims/${claim.id}/replace`, { reason: why });
           await addLog('corrected_claim', `Started corrected claim ${result.claim.number} to replace ${claim.number}: ${why}`);
@@ -139,28 +128,27 @@ function Detail({ item }: { item: WorkItem }) {
   const facts: Array<[string, ReactNode]> = [
     ['Claim', can('claim.view') ? <Link to={paths.claim(item.claim_id)}>{label(item, 'claim_id', 'Open claim')}</Link> : label(item, 'claim_id')],
     ...(claim ? [['Claim status', <PickTag key="s" list="claim_status" value={claim.status} />] as [string, ReactNode]] : []),
-    ...(claim?.payer_claim_number ? [['Payer’s claim number', <span key="p" className="bl-mono">{claim.payer_claim_number}</span>] as [string, ReactNode]] : []),
+    ...(claim?.payer_claim_number ? [['Payer claim number', <span key="p" className="bl-mono">{claim.payer_claim_number}</span>] as [string, ReactNode]] : []),
     ['Member', item.member_id ? <Link to={paths.record('member', item.member_id)}>{label(item, 'member_id')}</Link> : '—'],
     ['Payer', item.payer_id ? <Link to={paths.record('payer', item.payer_id)}>{label(item, 'payer_id')}</Link> : '—'],
-    ...(item.service_line_id ? [['Charge', <Link key="c" to={`${paths.charges}?charge=${item.service_line_id}`}>{label(item, 'service_line_id', 'Open charge')}{charge ? `, ${formatDate(charge.service_date)}, ${codeText(charge)}` : ''}</Link>] as [string, ReactNode]] : []),
-    ...(remitLine ? [['Remittance', <Link key="r" to={paths.remittance(remitLine.remittance_id)}>Open the remittance</Link>] as [string, ReactNode]] : []),
+    ...(item.service_line_id ? [['Charge', <Link key="c" to={`${paths.charges}?charge=${item.service_line_id}`}>{label(item, 'service_line_id', 'Open charge')}{charge ? ` · ${formatDate(charge.service_date)} · ${codeText(charge)}` : ''}</Link>] as [string, ReactNode]] : []),
+    ...(remitLine ? [['Remittance', <Link key="r" to={paths.remittance(remitLine.remittance_id)}>Open remittance</Link>] as [string, ReactNode]] : []),
     ['Received', item.received_on ? <span className="bl-row">{formatDate(item.received_on)} <AgeTag since={item.received_on} /></span> : '—'],
   ];
 
   return (
     <div className="bl-stack">
       <div className="bl-fu-summary">
-        <div><span className="bl-hint">Amount at stake</span><div className="bl-fu-amount"><Money value={item.amount} strong /></div></div>
-        <div><span className="bl-hint">Act by</span><div><DeadlineTag date={item.deadline} warnDays={14} /></div></div>
-        <div><span className="bl-hint">Assigned to</span><div>{item.assignee_id ? label(item, 'assignee_id') : <Tag variant="filled">Nobody yet</Tag>}</div></div>
-        <div><span className="bl-hint">Check again on</span><div>{item.follow_up_on ? formatDate(item.follow_up_on) : '—'}</div></div>
+        <div><span className="bl-hint">Amount</span><div className="bl-fu-amount"><Money value={item.amount} strong /></div></div>
+        <div><span className="bl-hint">Deadline</span><div><DeadlineTag date={item.deadline} warnDays={14} /></div></div>
+        <div><span className="bl-hint">Assigned to</span><div>{item.assignee_id ? label(item, 'assignee_id') : <Tag variant="filled">Unassigned</Tag>}</div></div>
+        <div><span className="bl-hint">Next follow-up</span><div>{item.follow_up_on ? formatDate(item.follow_up_on) : '—'}</div></div>
       </div>
       {item.deadline_basis && open && <Typography.Paragraph className="bl-fu-about">{String(item.deadline_basis)}</Typography.Paragraph>}
-      <Typography.Paragraph type="secondary" className="bl-fu-about">{TYPE_ABOUT[item.type] ?? ''}</Typography.Paragraph>
 
-      <Section title="What the payer said">
+      <Section title="Payer response">
         <div className="bl-stack-tight">
-          <Typography.Paragraph className="bl-fu-reason">{item.payer_reason_text || 'The payer gave no wording.'}</Typography.Paragraph>
+          <Typography.Paragraph className="bl-fu-reason">{item.payer_reason_text || 'No payer reason given'}</Typography.Paragraph>
           {codes.length > 0 && <div className="bl-stack-tight">{codes.map((code) => <CodeMeaning key={`${code.list}-${code.code}`} code={code} />)}</div>}
           {!codes.length && item.payer_reason_codes && <span className="bl-mono">{item.payer_reason_codes}</span>}
           {remitLine && (
@@ -168,43 +156,43 @@ function Detail({ item }: { item: WorkItem }) {
               <dt>Billed</dt><dd><Money value={remitLine.billed} /></dd>
               <dt>Allowed</dt><dd><Money value={remitLine.allowed} /></dd>
               <dt>Paid</dt><dd><Money value={remitLine.paid} /></dd>
-              {remitLine.expected != null && <><dt>Contract rate gives</dt><dd><Money value={remitLine.expected} /></dd></>}
+              {remitLine.expected != null && <><dt>Contract rate</dt><dd><Money value={remitLine.expected} /></dd></>}
               {(remitLine.adjustments ?? []).length > 0 && <><dt>Adjustments</dt><dd>{(remitLine.adjustments ?? []).map((a, i) => <AdjustmentLine key={i} adjustment={a} />)}</dd></>}
             </dl>
           )}
         </div>
       </Section>
 
-      <Section title="Suggested next step">
+      <Section title="Suggested action">
         <div className="bl-stack-tight">
-          <div className="bl-row"><Typography.Text type="secondary">Category:</Typography.Text> <PickTag list="denial_root_cause" value={item.root_cause} fallback="Not set" /></div>
-          <Typography.Paragraph className="bl-fu-reason">{item.suggestion || 'No suggestion is on file for this reason code.'}</Typography.Paragraph>
-          <span className="bl-hint">{work?.playbook.length ? `From your agency’s playbook${work.playbook.some((e) => e.payerSpecific) ? ' for this payer' : ''}.` : 'From the standard advice for this reason code. Your agency can write its own per payer in the denial playbook.'} It is not written by AI, and it never changes a claim by itself. {can('denial_playbook.view') && <Link to="/o/denial_playbook">Open the playbook</Link>}</span>
+          <div className="bl-row"><Typography.Text type="secondary">Root cause:</Typography.Text> <PickTag list="denial_root_cause" value={item.root_cause} fallback="None" /></div>
+          <Typography.Paragraph className="bl-fu-reason">{item.suggestion || 'No suggestion'}</Typography.Paragraph>
+          <span className="bl-hint">{work?.playbook.length ? `Agency playbook${work.playbook.some((e) => e.payerSpecific) ? ' (payer-specific)' : ''}` : 'Standard guidance'} · Not AI-generated {can('denial_playbook.view') && <Link to="/o/denial_playbook">Open playbook</Link>}</span>
         </div>
       </Section>
 
       {['denial', 'underpayment', 'dispute', 'appeal'].includes(item.type) && (
-        <Section title="Ways forward and their last days">
+        <Section title="Options and deadlines">
           {workQuery.isLoading && <Skeleton active paragraph={{ rows: 2 }} title={false} />}
-          {workQuery.error ? <LoadError error={workQuery.error} onRetry={() => void workQuery.refetch()} title="Could not load the dates" /> : null}
+          {workQuery.error ? <LoadError error={workQuery.error} onRetry={() => void workQuery.refetch()} title="Could not load deadlines" /> : null}
           {work && <WaysForward work={work} canSetup={can('payer_contract.view')} />}
         </Section>
       )}
       {work && (work.steps.length > 0 || item.status === 'appealed') && (
-        <Section title="Disputes and appeals sent">
+        <Section title="Appeals and disputes">
           <StepsSent work={work} canEdit={canEdit} today={today} onAck={setAck} onDecision={setDecision} />
-          {(item.overturned ?? 0) > 0 && <div className="bl-hint">The payer has agreed to pay {money(Number(item.overturned))} in all. {money(work.paid)} is posted so far.</div>}
+          {(item.overturned ?? 0) > 0 && <div className="bl-hint">Overturned {money(Number(item.overturned))} · Posted {money(work.paid)}</div>}
         </Section>
       )}
 
       <Section title="Claim and service">
         <dl className="bl-kv">{facts.map(([name, value]) => <div key={name} className="bl-fu-merge-row"><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
         {claimQuery.isLoading && <Skeleton active paragraph={{ rows: 1 }} title={false} />}
-        {claimQuery.error ? <LoadError error={claimQuery.error} onRetry={() => void claimQuery.refetch()} title="Could not load the claim" /> : null}
+        {claimQuery.error ? <LoadError error={claimQuery.error} onRetry={() => void claimQuery.refetch()} title="Could not load claim" /> : null}
       </Section>
 
       {open && (
-        <Section title="What do you want to do?">
+        <Section title="Actions">
           <div className="bl-stack-tight">
             {correction.about && ['rejection', 'denial', 'underpayment', 'no_response'].includes(item.type) && <Typography.Text type="secondary">{correction.about}</Typography.Text>}
             <div className="bl-row">
@@ -212,32 +200,32 @@ function Detail({ item }: { item: WorkItem }) {
               {(correction.kind === 'return' || correction.kind === 'replace') && item.type !== 'overpayment' && (
                 can('billing.submit')
                   ? <Button type="primary" icon={<ToolOutlined />} onClick={startCorrection}>{correction.label}</Button>
-                  : <Button disabled icon={<ToolOutlined />} title="Your role cannot correct and resend claims.">{correction.label}</Button>
+                  : <Button disabled icon={<ToolOutlined />} title="Your role can’t correct claims.">{correction.label}</Button>
               )}
-              {item.type !== 'rejection' && <Button icon={<FileTextOutlined />} onClick={() => setLetter(true)}>{item.type === 'underpayment' ? 'Write a dispute letter' : 'Write an appeal or dispute letter'}</Button>}
-              {item.type !== 'rejection' && <Link to={`/billing/follow-up/${item.id}/packet`}><Button icon={<FileTextOutlined />}>Assemble the packet</Button></Link>}
-              {canEdit && item.type !== 'rejection' && !work?.open && <Button onClick={() => setAppeal(item.type === 'underpayment' ? 'dispute' : 'appeal')}>Record a dispute or an appeal as sent</Button>}
-              {canEdit && work?.open && <Button onClick={() => setDecision(work.open)}>Record the payer’s decision</Button>}
-              {canEdit && work?.noteId && <Button onClick={() => setAmending(true)}>Ask the note’s author for an amendment</Button>}
+              {item.type !== 'rejection' && <Button icon={<FileTextOutlined />} onClick={() => setLetter(true)}>{item.type === 'underpayment' ? 'Write dispute letter' : 'Write appeal letter'}</Button>}
+              {item.type !== 'rejection' && <Link to={`/billing/follow-up/${item.id}/packet`}><Button icon={<FileTextOutlined />}>Create appeal packet</Button></Link>}
+              {canEdit && item.type !== 'rejection' && !work?.open && <Button onClick={() => setAppeal(item.type === 'underpayment' ? 'dispute' : 'appeal')}>Record appeal or dispute</Button>}
+              {canEdit && work?.open && <Button onClick={() => setDecision(work.open)}>Record decision</Button>}
+              {canEdit && work?.noteId && <Button onClick={() => setAmending(true)}>Request note amendment</Button>}
               {can('billing.post') && ['denial', 'underpayment', 'rejection', 'no_response'].includes(item.type) && (
-                <Button icon={<StopOutlined />} onClick={() => setWriteOff(item.service_line_id ? { serviceLineId: item.service_line_id, label: `the balance on ${label(item, 'service_line_id', 'this charge')}`, balance: charge?.balance ?? item.amount } : { claimId: item.claim_id, label: `the balance on ${label(item, 'claim_id', 'this claim')}`, balance: claim?.balance ?? item.amount })}>Ask to write off</Button>
+                <Button icon={<StopOutlined />} onClick={() => setWriteOff(item.service_line_id ? { serviceLineId: item.service_line_id, label: `the balance on ${label(item, 'service_line_id', 'this charge')}`, balance: charge?.balance ?? item.amount } : { claimId: item.claim_id, label: `the balance on ${label(item, 'claim_id', 'this claim')}`, balance: claim?.balance ?? item.amount })}>Request write-off</Button>
               )}
-              {canEdit && <Button icon={<CheckCircleOutlined />} onClick={() => setResolving(true)}>Close with an outcome</Button>}
+              {canEdit && <Button icon={<CheckCircleOutlined />} onClick={() => setResolving(true)}>Close with outcome</Button>}
             </div>
           </div>
         </Section>
       )}
       {!open && (
         <Alert
-          type="success" showIcon title={`Closed${item.resolved_at ? ` on ${formatDate(item.resolved_at)}` : ''}${item.outcome ? `: ${item.outcome}` : ''}`}
-          description={<>{item.close_cause ? <>Root cause: <PickTag list="denial_close_cause" value={String(item.close_cause)} />. </> : null}{item.recovered ? `Recovered ${money(item.recovered)}.` : null}</>}
+          type="success" showIcon title={`Closed${item.resolved_at ? ` · ${formatDate(item.resolved_at)}` : ''}${item.outcome ? ` · ${item.outcome}` : ''}`}
+          description={<>{item.close_cause ? <>Root cause: <PickTag list="denial_close_cause" value={String(item.close_cause)} /> </> : null}{item.recovered ? `Recovered ${money(item.recovered)}` : null}</>}
           action={canEdit ? <Button size="small" icon={<UndoOutlined />} loading={busy === 'status'} onClick={() => setReason({ title: `Reopen ${item.number}`, okText: 'Reopen', onSubmit: async (why) => { await billingPost(`/follow-up/${item.id}/reopen`, { reason: why }); refresh(); } })}>Reopen</Button> : undefined}
         />
       )}
 
-      <Section title="Owner and dates">
+      <Section title="Assignment and dates">
         <Form layout="vertical" className="bl-fu-fields" disabled={!canEdit}>
-          <Form.Item label="Assigned to"><UserInput value={item.assignee_id ?? undefined} onChange={(value) => void save({ assignee_id: value ?? null }, value ? 'Assigned' : 'Assignment removed')} /></Form.Item>
+          <Form.Item label="Assigned to"><UserInput value={item.assignee_id ?? undefined} onChange={(value) => void save({ assignee_id: value ?? null }, value ? 'Assigned' : 'Unassigned')} /></Form.Item>
           <Form.Item label="Status">
             <Select
               value={item.status} disabled={!canEdit || !open} onChange={(value) => void save({ status: value }, 'Status changed')}
@@ -245,20 +233,20 @@ function Detail({ item }: { item: WorkItem }) {
             />
           </Form.Item>
           <Form.Item label="Priority"><PicklistInput picklist="priority" value={item.priority ?? undefined} onChange={(value) => void save({ priority: value ?? 'normal' }, 'Priority changed')} /></Form.Item>
-          <Form.Item label="Check again on"><DateInput value={item.follow_up_on ?? undefined} onChange={(value) => void save({ follow_up_on: value }, value ? 'Follow-up date set' : 'Follow-up date removed')} /></Form.Item>
-          <Form.Item label="Act by (deadline)" extra={item.deadline ? undefined : 'Not worked out from the contract. Enter the payer’s date by hand if you know it.'}><DateInput value={item.deadline ?? undefined} onChange={(value) => void save({ deadline: value }, 'Deadline changed')} /></Form.Item>
-          <Form.Item label="Category" extra="What the payer’s reason code points to. The root cause is chosen when the item closes."><PicklistInput picklist="denial_root_cause" value={item.root_cause ?? undefined} onChange={(value) => void save({ root_cause: value }, 'Category changed')} /></Form.Item>
+          <Form.Item label="Next follow-up"><DateInput value={item.follow_up_on ?? undefined} onChange={(value) => void save({ follow_up_on: value }, value ? 'Next follow-up set' : 'Next follow-up cleared')} /></Form.Item>
+          <Form.Item label="Deadline" extra={item.deadline ? undefined : 'No deadline rule on the contract'}><DateInput value={item.deadline ?? undefined} onChange={(value) => void save({ deadline: value }, 'Deadline changed')} /></Form.Item>
+          <Form.Item label="Root cause"><PicklistInput picklist="denial_root_cause" value={item.root_cause ?? undefined} onChange={(value) => void save({ root_cause: value }, 'Root cause changed')} /></Form.Item>
         </Form>
         {(item.appeal_reference || item.recovered) && (
           <dl className="bl-kv">
-            {item.appeal_reference && <><dt>Appeal or dispute reference</dt><dd className="bl-mono">{item.appeal_reference}</dd></>}
-            {item.recovered ? <><dt>Recovered so far</dt><dd><Money value={item.recovered} /></dd></> : null}
+            {item.appeal_reference && <><dt>Appeal reference</dt><dd className="bl-mono">{item.appeal_reference}</dd></>}
+            {item.recovered ? <><dt>Recovered</dt><dd><Money value={item.recovered} /></dd></> : null}
           </dl>
         )}
       </Section>
 
-      <Section title="Files">
-        <RecordFiles object="work_item" id={item.id} label={item.number} emptyText="Attach what supports this item: the payer’s letter, proof of timely filing, the authorization notice. These are listed in the packet." />
+      <Section title="Documents">
+        <RecordFiles object="work_item" id={item.id} label={item.number} emptyText="No documents" />
       </Section>
 
       <Section title="Work log">
@@ -267,18 +255,18 @@ function Detail({ item }: { item: WorkItem }) {
             form={logForm} layout="vertical" className="bl-fu-log-form" initialValues={{ action: 'note' }} requiredMark={false}
             onFinish={async (values) => {
               setBusy('log');
-              try { await addLog(values.action, values.text); logForm.resetFields(); message.success('Added to the log'); }
+              try { await addLog(values.action, values.text); logForm.resetFields(); message.success('Added to log'); }
               catch (e) { message.error(errorText(e)); }
               finally { setBusy(null); }
             }}
           >
-            <Form.Item name="action" label="What did you do?"><Select options={ACTIONS.map((a) => ({ value: a.value, label: a.label }))} /></Form.Item>
-            <Form.Item name="text" label="Details" rules={[{ required: true, whitespace: true, message: 'Write what happened.' }]}><Input.TextArea rows={2} maxLength={1000} placeholder="Who you spoke to, what they said, any reference number" /></Form.Item>
-            <Button htmlType="submit" type="primary" loading={busy === 'log'}>Add to the log</Button>
+            <Form.Item name="action" label="Action"><Select options={ACTIONS.map((a) => ({ value: a.value, label: a.label }))} /></Form.Item>
+            <Form.Item name="text" label="Comments" rules={[{ required: true, whitespace: true, message: 'Comments are required.' }]}><Input.TextArea rows={2} maxLength={1000} placeholder="Contact, response, reference number" /></Form.Item>
+            <Button htmlType="submit" type="primary" loading={busy === 'log'}>Add to log</Button>
           </Form>
         )}
         {log.length === 0
-          ? <Typography.Text type="secondary">Nothing has been logged yet.</Typography.Text>
+          ? <Typography.Text type="secondary">No log entries</Typography.Text>
           : <Timeline className="bl-fu-log" items={log.map((entry, index) => ({ key: index, content: <div><Typography.Text strong>{entry.what}</Typography.Text>{entry.who && <Typography.Text type="secondary"> · {entry.who} · {entry.when}</Typography.Text>}<div className="ss-longtext">{entry.text}</div></div> }))} />}
       </Section>
 

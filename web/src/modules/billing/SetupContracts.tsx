@@ -19,11 +19,11 @@ function ContractDetail({ id, onBack, readOnly }: { id: string; onBack: () => vo
   const pick = usePickLabel();
   const query = useRecord('payer_contract', id);
   const [tab, setTab] = useState('rates');
-  const back = <Button type="link" icon={<ArrowLeftOutlined />} className="bl-set-back" onClick={onBack}>All payer contracts</Button>;
+  const back = <Button type="link" icon={<ArrowLeftOutlined />} className="bl-set-back" onClick={onBack}>Payer contracts</Button>;
   if (query.isLoading) return <>{back}<Skeleton active paragraph={{ rows: 8 }} /></>;
   if (query.error || !query.data) {
     const status = query.error instanceof ApiError ? query.error.status : 0;
-    return <>{back}{status === 404 ? <Result status="404" title="This contract was not found" subTitle="It may have been deleted, or the link may be wrong." /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this contract" />}</>;
+    return <>{back}{status === 404 ? <Result status="404" title="Contract not found" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this contract" />}</>;
   }
   const contract = query.data as Contract;
   const period = periodOf(contract);
@@ -33,7 +33,7 @@ function ContractDetail({ id, onBack, readOnly }: { id: string; onBack: () => vo
       <div className="bl-set-contract-head">
         <div className="bl-grow">
           <Typography.Title level={4} className="bl-section-title">{contract.name}</Typography.Title>
-          <Typography.Text type="secondary">{label(contract, 'payer_id', 'No payer')} · {label(contract, 'program_id', 'Every program')} · {formatDate(contract.effective_from)} to {formatDate(contract.effective_to) || 'no end date'}</Typography.Text>
+          <Typography.Text type="secondary">{label(contract, 'payer_id', 'No payer')} · {label(contract, 'program_id', 'All programs')} · {formatDate(contract.effective_from)} – {formatDate(contract.effective_to) || 'No end date'}</Typography.Text>
         </div>
         <span className="bl-row">
           {period !== 'current' && <Tag variant="filled">{PERIOD_LABEL[period]}</Tag>}
@@ -42,8 +42,8 @@ function ContractDetail({ id, onBack, readOnly }: { id: string; onBack: () => vo
         </span>
       </div>
       <dl className="bl-kv bl-set-summary">
-        <dt>Units</dt><dd>{pick('unit_rule', contract.unit_rule) || 'No unit rule chosen'} {!contract.terms_confirmed && contract.unit_rule ? <NotConfirmedTag what="This unit rule" /> : null}</dd>
-        <dt>Filing</dt><dd>{filingSentence(contract)} {!contract.terms_confirmed && filingShort(contract) ? <NotConfirmedTag what="These filing terms" /> : null}</dd>
+        <dt>Unit rule</dt><dd>{pick('unit_rule', contract.unit_rule) || 'None'} {!contract.terms_confirmed && contract.unit_rule ? <NotConfirmedTag what="This unit rule" /> : null}</dd>
+        <dt>Timely filing limit</dt><dd>{filingSentence(contract)} {!contract.terms_confirmed && filingShort(contract) ? <NotConfirmedTag what="These filing terms" /> : null}</dd>
         {contract.terms_confirmed && contract.confirmation_reference ? <><dt>Confirmed</dt><dd>{contract.confirmation_reference}</dd></> : null}
       </dl>
       <Tabs
@@ -73,21 +73,21 @@ export function SetupContracts({ contractId, onOpen, readOnly }: { contractId: s
   return (
     <div className="bl-stack">
       <div className="bl-row-spread">
-        <Typography.Text type="secondary" className="bl-grow">What each payer agreed to for a program: the rates, how units are counted and when claims are due. Nothing here is built in or copied from another payer; every value comes from the signed contract.</Typography.Text>
-        {canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add a contract</Button>}
+        <span className="bl-grow" />
+        {canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add contract</Button>}
       </div>
-      {unconfirmed > 0 && <Alert type="warning" showIcon title={`${unconfirmed} active ${unconfirmed === 1 ? 'contract has' : 'contracts have'} terms that are not confirmed`} description="Charges and claims under them carry a warning until someone checks the terms against the signed contract and switches on the confirmation." />}
+      {unconfirmed > 0 && <Alert type="warning" showIcon title={`${unconfirmed} active ${unconfirmed === 1 ? 'contract' : 'contracts'} with unconfirmed terms`} description="Charges and claims carry a warning until the terms are confirmed against the signed contract." />}
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load payer contracts" /> : !query.isLoading && !rows.length ? (
-        <NothingHere text="No payer contract yet. Charges are held as “Rate not set” until a contract and its rates are entered.">{canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add a contract</Button>}</NothingHere>
+        <NothingHere text="No payer contracts">{canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add contract</Button>}</NothingHere>
       ) : phone ? (
         <div className="bl-card-list">
           {rows.map((c) => (
             <div className="bl-card-item" key={c.id}>
               <div className="bl-card-item-head">{open(c)}{confirmedTag(c)}</div>
               <dl className="bl-kv">
-                <dt>Payer</dt><dd>{label(c, 'payer_id')}</dd><dt>Program</dt><dd>{label(c, 'program_id', 'Every program')}</dd>
-                <dt>In force</dt><dd>{formatDate(c.effective_from)} to {formatDate(c.effective_to) || 'no end date'}</dd>
-                <dt>Units</dt><dd>{pick('unit_rule', c.unit_rule) || 'Not chosen'}</dd><dt>Filing</dt><dd>{filingShort(c) ?? 'Deadline not entered'}</dd>
+                <dt>Payer</dt><dd>{label(c, 'payer_id')}</dd><dt>Program</dt><dd>{label(c, 'program_id', 'All programs')}</dd>
+                <dt>Effective</dt><dd>{formatDate(c.effective_from)} – {formatDate(c.effective_to) || 'No end date'}</dd>
+                <dt>Unit rule</dt><dd>{pick('unit_rule', c.unit_rule) || 'None'}</dd><dt>Timely filing limit</dt><dd>{filingShort(c) ?? 'None'}</dd>
               </dl>
             </div>
           ))}
@@ -99,16 +99,16 @@ export function SetupContracts({ contractId, onOpen, readOnly }: { contractId: s
           columns={[
             { title: 'Contract', render: (_, c) => open(c) },
             { title: 'Payer', render: (_, c) => label(c, 'payer_id') },
-            { title: 'Program', render: (_, c) => label(c, 'program_id', 'Every program') },
-            { title: 'In force', render: (_, c) => { const p = periodOf(c); return <span className="bl-row bl-nowrap">{formatDate(c.effective_from)} to {formatDate(c.effective_to) || 'no end date'}{p !== 'current' && <Tag variant="filled">{PERIOD_LABEL[p]}</Tag>}</span>; } },
-            { title: 'Units', render: (_, c) => <span className="bl-set-wrap">{pick('unit_rule', c.unit_rule) || <Typography.Text type="warning">Not chosen</Typography.Text>}</span> },
-            { title: 'Claims are due', render: (_, c) => filingShort(c) ?? <Tag variant="filled">Deadline not entered</Tag> },
+            { title: 'Program', render: (_, c) => label(c, 'program_id', 'All programs') },
+            { title: 'Effective', render: (_, c) => { const p = periodOf(c); return <span className="bl-row bl-nowrap">{formatDate(c.effective_from)} – {formatDate(c.effective_to) || 'No end date'}{p !== 'current' && <Tag variant="filled">{PERIOD_LABEL[p]}</Tag>}</span>; } },
+            { title: 'Unit rule', render: (_, c) => <span className="bl-set-wrap">{pick('unit_rule', c.unit_rule) || <Typography.Text type="warning">None</Typography.Text>}</span> },
+            { title: 'Timely filing limit', render: (_, c) => filingShort(c) ?? <Tag variant="filled">None</Tag> },
             { title: 'Terms', render: (_, c) => confirmedTag(c) },
             { title: 'Status', render: (_, c) => <PickTag list="active_status" value={c.status ?? 'active'} /> },
           ]}
         />
       )}
-      <RecordForm object="payer_contract" open={adding} onClose={() => setAdding(false)} onSaved={(saved) => onOpen(saved.id)} title="New payer contract" />
+      <RecordForm object="payer_contract" open={adding} onClose={() => setAdding(false)} onSaved={(saved) => onOpen(saved.id)} title="Add payer contract" />
     </div>
   );
 }

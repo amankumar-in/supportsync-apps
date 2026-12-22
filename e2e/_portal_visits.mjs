@@ -1,4 +1,4 @@
-// The member app's Visits page: "I'm here", "Ask for an appointment", and joining a video visit without a second
+// The member app's Visits page: "I'm here", "Request an appointment", and joining a video visit without a second
 // sign-in. A fictional member is created, invited and set up for this run.
 import { chromium } from 'playwright';
 const live = process.argv.includes('--live'); const base = live ? process.env.LIVE_WEB_URL : 'http://localhost:5183'; const apiBase = live ? process.env.LIVE_API_URL : '';
@@ -28,8 +28,8 @@ await m.getByRole('button', { name: 'Sign in' }).click(); await m.getByLabel('Em
 await m.getByRole('link', { name: 'Visits' }).first().click(); await m.getByRole('button', { name: 'I’m here' }).waitFor();
 await m.screenshot({ path: 'shots/_portal_visits.png', fullPage: true });
 await m.getByRole('button', { name: 'I’m here' }).click(); await m.getByText('We know you are here.').first().waitFor(); console.log('said I\'m here: true');
-await m.getByRole('button', { name: 'Ask for an appointment' }).click(); await m.getByLabel('What is it for?').fill('Fictional: help with a housing form'); await m.getByLabel('Good days or times').fill('Mornings');
-await m.getByRole('button', { name: 'Send my request' }).click(); await m.getByText('Your care team will contact you to set a time.').first().waitFor(); console.log('asked for an appointment: true');
+await m.getByRole('button', { name: 'Request an appointment' }).click(); await m.getByLabel('What is it for?').fill('Fictional: help with a housing form'); await m.getByLabel('Good days or times').fill('Mornings');
+await m.getByRole('button', { name: 'Send request' }).click(); await m.getByText('Your care team will contact you to set a time.').first().waitFor(); console.log('asked for an appointment: true');
 await m.getByRole('button', { name: /video/i }).first().click(); await m.waitForURL(/\/visit\//); await m.getByText('Check your camera and sound').waitFor();
 console.log('joined from the app without typing a name: true | asked for a name:', await m.getByLabel('Your name').count());
 await m.screenshot({ path: 'shots/_portal_visit_join.png' });

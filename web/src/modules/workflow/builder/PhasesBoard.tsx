@@ -35,12 +35,12 @@ function StepCard({ step, index, count }: { step: StepDef; index: number; count:
   return (
     <div ref={dropRef} className={`wfb-card-slot${isOver ? ' wfb-card-slot-over' : ''}`}>
       <div ref={dragRef} className={`wfb-card wfb-node-${step.kind}${isDragging ? ' wfb-card-dragging' : ''}`}>
-        <button type="button" className="wfb-card-main" {...listeners} onClick={() => editor.openStep(step.key)} aria-label={`${KIND_WORDS[step.kind]}: ${step.title}. Press Enter to open.`}>
+        <button type="button" className="wfb-card-main" {...listeners} onClick={() => editor.openStep(step.key)} aria-label={`${KIND_WORDS[step.kind]}: ${step.title}`}>
           <span className="wfb-card-title">{step.title}</span>
           <span className="wfb-card-meta">
             <span>{KIND_WORDS[step.kind]}</span>{role && <span>· {role}</span>}{step.deadline && <ClockCircleOutlined title="Has a deadline" />}
-            {(!step.source.confirmed || step.source.labels.includes('TV')) && <Tooltip title="Not confirmed with the plan"><span className="wfb-node-flag">?</span></Tooltip>}
-            {body.phases.find((p) => p.key === step.phase)?.entry.includes(step.key) && <Tag className="wfb-tiny-tag">Phase starts here</Tag>}
+            {(!step.source.confirmed || step.source.labels.includes('TV')) && <Tooltip title="Not confirmed"><span className="wfb-node-flag">?</span></Tooltip>}
+            {body.phases.find((p) => p.key === step.phase)?.entry.includes(step.key) && <Tag className="wfb-tiny-tag">Phase start</Tag>}
           </span>
         </button>
         {!readOnly && (
@@ -75,7 +75,7 @@ function PhaseColumn({ phase, index, total, onEdit }: { phase: PhaseDef; index: 
     if (steps.length) { message.warning('Move or delete this phase’s steps first.'); return; }
     if (body.phases.length === 1) { message.warning('A workflow needs at least one phase.'); return; }
     modal.confirm({
-      title: `Delete the phase “${phase.title}”?`, okText: 'Delete phase', okButtonProps: { danger: true },
+      title: `Delete phase “${phase.title}”?`, okText: 'Delete phase', okButtonProps: { danger: true },
       onOk: () => editor.saveBody({ ...body, phases: body.phases.filter((p) => p.key !== phase.key).sort((a, b) => a.n - b.n).map((p, i) => ({ ...p, n: i + 1, leadsTo: p.leadsTo?.filter((k) => k !== phase.key), startsWith: p.startsWith === phase.key ? undefined : p.startsWith })) }),
     });
   };
@@ -85,8 +85,8 @@ function PhaseColumn({ phase, index, total, onEdit }: { phase: PhaseDef; index: 
         <div className="wfb-phase-title"><span className="wfb-phase-n">{phase.n}</span><Typography.Text strong ellipsis={{ tooltip: phase.title }}>{phase.title}</Typography.Text></div>
         {!readOnly && (
           <Dropdown trigger={['click']} menu={{ items: [
-            { key: 'edit', icon: <EditOutlined />, label: 'Rename or change', onClick: () => onEdit(phase) },
-            { key: 'add', icon: <PlusOutlined />, label: 'Add a step', onClick: () => editor.newStep({ phase: phase.key }) },
+            { key: 'edit', icon: <EditOutlined />, label: 'Edit', onClick: () => onEdit(phase) },
+            { key: 'add', icon: <PlusOutlined />, label: 'Add step', onClick: () => editor.newStep({ phase: phase.key }) },
             { key: 'left', icon: <ArrowLeftOutlined />, label: 'Move earlier', disabled: index === 0, onClick: () => shift(-1) },
             { key: 'right', icon: <ArrowRightOutlined />, label: 'Move later', disabled: index === total - 1, onClick: () => shift(1) },
             { type: 'divider' },
@@ -99,7 +99,7 @@ function PhaseColumn({ phase, index, total, onEdit }: { phase: PhaseDef; index: 
       <div className="wfb-chips wfb-phase-tags"><Tag color={phase.mode === 'ongoing' ? 'cyan' : phase.mode === 'repeatable' ? 'purple' : undefined} variant="filled">{MODE_WORDS[phase.mode]}</Tag><Typography.Text type="secondary">{steps.length} {steps.length === 1 ? 'step' : 'steps'}</Typography.Text></div>
       {phase.summary && <Typography.Paragraph type="secondary" ellipsis={{ rows: 2, tooltip: phase.summary }} className="wfb-phase-summary">{phase.summary}</Typography.Paragraph>}
       <div className="wfb-cards">
-        {steps.length === 0 ? <div className="ss-board-empty">No steps yet</div> : steps.map((step, i) => <StepCard key={step.key} step={step} index={i} count={steps.length} />)}
+        {steps.length === 0 ? <div className="ss-board-empty">No steps</div> : steps.map((step, i) => <StepCard key={step.key} step={step} index={i} count={steps.length} />)}
       </div>
       {!readOnly && <Button type="dashed" block icon={<PlusOutlined />} onClick={() => editor.newStep({ phase: phase.key })}>Add step</Button>}
     </section>
@@ -125,14 +125,14 @@ function PhaseModal({ phase, creating, onClose }: { phase: PhaseDef | null; crea
   return (
     <Modal open title={creating ? 'New phase' : `Phase ${phase.n}`} okText={creating ? 'Add phase' : 'Save'} onOk={() => void save()} confirmLoading={busy} onCancel={onClose} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ title: phase.title, summary: phase.summary ?? '', mode: phase.mode, entry: phase.entry, leadsTo: phase.leadsTo ?? [], startsWith: phase.startsWith }}>
-        <Form.Item name="title" label="Name" rules={[{ required: true, message: 'Give the phase a name.' }, { max: 200 }]}><Input autoFocus placeholder="For example: Outreach and engagement" /></Form.Item>
-        <Form.Item name="summary" label="What happens in this phase"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={3000} /></Form.Item>
-        <Form.Item name="mode" label="How it runs" extra="An ongoing routine lists what happens from now on: its steps are not ticked off and create no tasks. A phase that can repeat is started again when needed, for example at each reauthorization.">
+        <Form.Item name="title" label="Name" rules={[{ required: true, message: 'Name is required.' }, { max: 200 }]}><Input autoFocus /></Form.Item>
+        <Form.Item name="summary" label="Summary"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={3000} /></Form.Item>
+        <Form.Item name="mode" label="Run mode" extra="Steps in an ongoing phase are not ticked off and create no tasks.">
           <Select options={(Object.keys(MODE_WORDS) as PhaseDef['mode'][]).map((m) => ({ value: m, label: MODE_WORDS[m] }))} />
         </Form.Item>
-        {!creating && <Form.Item name="entry" label="Starts at" extra="The step (or steps) that become ready when the phase begins."><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} placeholder="Choose the first step" options={body.steps.filter((s) => s.phase === phase.key).map((s) => ({ value: s.key, label: s.title }))} /></Form.Item>}
-        <Form.Item name="leadsTo" label="Leads to"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} placeholder="The phase or phases that follow" options={others} /></Form.Item>
-        <Form.Item name="startsWith" label="Begins together with" tooltip="Starts at the same moment as another phase."><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="On its own" options={others} /></Form.Item>
+        {!creating && <Form.Item name="entry" label="Entry steps"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} placeholder="Select steps" options={body.steps.filter((s) => s.phase === phase.key).map((s) => ({ value: s.key, label: s.title }))} /></Form.Item>}
+        <Form.Item name="leadsTo" label="Next phases"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} placeholder="Select phases" options={others} /></Form.Item>
+        <Form.Item name="startsWith" label="Starts with"><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="None" options={others} /></Form.Item>
       </Form>
     </Modal>
   );

@@ -9,7 +9,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { Release } from './api';
 
-const STATUS: Record<string, { color: string; label: string }> = { requested: { color: 'gold', label: 'Waiting for approval' }, approved: { color: 'green', label: 'Approved' }, declined: { color: 'red', label: 'Declined' }, withdrawn: { color: 'default', label: 'Withdrawn' }, expired: { color: 'default', label: 'Out of date' } };
+const STATUS: Record<string, { color: string; label: string }> = { requested: { color: 'gold', label: 'Pending approval' }, approved: { color: 'green', label: 'Approved' }, declined: { color: 'red', label: 'Denied' }, withdrawn: { color: 'default', label: 'Withdrawn' }, expired: { color: 'default', label: 'Expired' } };
 
 /** The old Reports, Outside-sharing approvals address (now Approvals, Report releases). */
 export function ApprovalsPage() {
@@ -24,21 +24,20 @@ export function ReportReleases() {
   const [deciding, setDeciding] = useState<{ release: Release; approve: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
-  if (!can('reports.view')) return <div className="ss-page"><Result status="403" title="Your role does not include reports" /></div>;
+  if (!can('reports.view')) return <div className="ss-page"><Result status="403" title="Access denied" /></div>;
   const decide = async (values: { note?: string; expiresOn?: { format: (f: string) => string } | null }) => {
     if (!deciding) return;
     setSaving(true);
     try {
       await api(`/api/reports/releases/${deciding.release.id}/decide`, { json: { approve: deciding.approve, note: values.note || null, expiresOn: values.expiresOn ? values.expiresOn.format('YYYY-MM-DD') : null } });
-      message.success(deciding.approve ? 'Approved. The report can now be exported.' : 'Declined');
+      message.success(deciding.approve ? 'Approved' : 'Denied');
       setDeciding(null);
       await client.invalidateQueries({ queryKey: ['reports'] });
     } catch (error) { message.error((error as Error).message); } finally { setSaving(false); }
   };
   return (
     <div className="cl-stack">
-      <Typography.Paragraph type="secondary">A report flagged for external release can be exported only after a second person approves that version.</Typography.Paragraph>
-      {list.data && !list.data.canApprove && <Alert className="ss-gap-bottom" type="info" showIcon title="You see your own requests. Approvers need the Report release approval permission (Setup, Roles and permissions)." />}
+      {list.data && !list.data.canApprove && <Alert className="ss-gap-bottom" type="info" showIcon title="You can see only your own requests." />}
       <Card size="small">
         {list.isLoading ? <Skeleton active /> : list.error ? <Alert type="error" showIcon title={(list.error as Error).message} /> : !list.data?.releases.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No report release requests" /> : (
           <List
@@ -49,17 +48,17 @@ export function ReportReleases() {
                 <List.Item
                   actions={release.status === 'requested' && list.data.canApprove ? [
                     <Button key="approve" type="primary" size="small" icon={<CheckOutlined />} disabled={mine} onClick={() => { form.resetFields(); setDeciding({ release, approve: true }); }}>Approve</Button>,
-                    <Button key="decline" size="small" danger icon={<CloseOutlined />} disabled={mine} onClick={() => { form.resetFields(); setDeciding({ release, approve: false }); }}>Decline</Button>,
-                    ...(mine ? [<Typography.Text key="note" type="secondary">You asked for this, so someone else has to decide.</Typography.Text>] : []),
+                    <Button key="decline" size="small" danger icon={<CloseOutlined />} disabled={mine} onClick={() => { form.resetFields(); setDeciding({ release, approve: false }); }}>Deny</Button>,
+                    ...(mine ? [<Typography.Text key="note" type="secondary">You requested this. Another approver must decide.</Typography.Text>] : []),
                   ] : undefined}
                 >
                   <List.Item.Meta
                     title={<Space wrap><Link to={`/reports/${release.report_id}`}>{release.report_name}</Link><Tag color={STATUS[release.status]?.color}>{STATUS[release.status]?.label ?? release.status}</Tag><Typography.Text type="secondary">{release.number} · version {release.report_version}</Typography.Text></Space>}
-                    description={`Asked by ${release.requested_by_name ?? 'someone'} on ${formatDateTime(release.requested_at)} · numbers under ${release.threshold ?? 11} hidden`}
+                    description={`Requested by ${release.requested_by_name ?? 'Unknown'} on ${formatDateTime(release.requested_at)} · numbers under ${release.threshold ?? 11} hidden`}
                   />
-                  <div><Typography.Text strong>For:</Typography.Text> {release.recipient}</div>
-                  <div><Typography.Text strong>Why:</Typography.Text> {release.purpose}</div>
-                  {release.decided_at && <div><Typography.Text strong>{release.status === 'approved' ? 'Approved' : 'Decided'} by:</Typography.Text> {release.decided_by_name} on {formatDateTime(release.decided_at)}{release.decision_note ? `: ${release.decision_note}` : ''}{release.expires_on ? ` · ends ${formatDate(release.expires_on)}` : ''}</div>}
+                  <div><Typography.Text strong>Recipient:</Typography.Text> {release.recipient}</div>
+                  <div><Typography.Text strong>Purpose:</Typography.Text> {release.purpose}</div>
+                  {release.decided_at && <div><Typography.Text strong>{release.status === 'approved' ? 'Approved' : 'Decided'} by:</Typography.Text> {release.decided_by_name} on {formatDateTime(release.decided_at)}{release.decision_note ? `: ${release.decision_note}` : ''}{release.expires_on ? ` · expires ${formatDate(release.expires_on)}` : ''}</div>}
                   {release.status === 'approved' && <div><Typography.Text type="secondary">Exported {release.export_count ?? 0} {release.export_count === 1 ? 'time' : 'times'}{release.last_exported_at ? `, last on ${formatDateTime(release.last_exported_at)}` : ''}</Typography.Text></div>}
                 </List.Item>
               );
@@ -67,11 +66,11 @@ export function ReportReleases() {
           />
         )}
       </Card>
-      <Modal open={Boolean(deciding)} title={deciding?.approve ? `Approve “${deciding.release.report_name}” for ${deciding.release.recipient}?` : `Decline “${deciding?.release.report_name}”?`} okText={deciding?.approve ? 'Approve' : 'Decline'} okButtonProps={{ danger: !deciding?.approve }} confirmLoading={saving} onCancel={() => setDeciding(null)} onOk={() => form.submit()} destroyOnHidden>
+      <Modal open={Boolean(deciding)} title={deciding?.approve ? `Approve “${deciding.release.report_name}” for ${deciding.release.recipient}?` : `Deny “${deciding?.release.report_name}”?`} okText={deciding?.approve ? 'Approve' : 'Deny'} okButtonProps={{ danger: !deciding?.approve }} confirmLoading={saving} onCancel={() => setDeciding(null)} onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void decide(v)}>
-          {deciding?.approve && <Typography.Paragraph>Open the report first and check that it shows totals only and nothing that points to one person. Your approval covers this version; if the report changes it needs a new one.</Typography.Paragraph>}
-          <Form.Item name="note" label={deciding?.approve ? 'Note (optional)' : 'Why it is declined'} rules={deciding?.approve ? [] : [{ required: true, message: 'Say why the request is declined.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
-          {deciding?.approve && <Form.Item name="expiresOn" label="Approval ends on (optional)" help="After this date the report needs a new approval."><DatePicker format="MM/DD/YYYY" /></Form.Item>}
+          {deciding?.approve && <Typography.Paragraph>Approval applies to this version of the report only.</Typography.Paragraph>}
+          <Form.Item name="note" label={deciding?.approve ? 'Comments' : 'Reason'} rules={deciding?.approve ? [] : [{ required: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
+          {deciding?.approve && <Form.Item name="expiresOn" label="Expiration date"><DatePicker format="MM/DD/YYYY" /></Form.Item>}
         </Form>
       </Modal>
     </div>

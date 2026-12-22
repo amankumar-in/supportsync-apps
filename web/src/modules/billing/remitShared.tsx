@@ -17,8 +17,8 @@ export interface ParsedRemit {
 }
 
 export const KIND_WORDS: Record<string, string> = {
-  '999': 'a file acknowledgment (999). It says whether the payer could read a claim file',
-  '277ca': 'a claim acknowledgment (277CA). It says which claims the payer accepted for processing',
+  '999': 'File acknowledgment (999)',
+  '277ca': 'Claim acknowledgment (277CA)',
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -27,10 +27,10 @@ export const isMatched = (line: RemitLine) => Boolean(line.claim_id && line.serv
 
 /** Where a line stands, in words and color. */
 export function lineState(line: RemitLine): { key: 'unmatched' | 'reversed' | 'posted' | 'waiting'; label: string; color?: string } {
-  if (!isMatched(line)) return { key: 'unmatched', label: 'Not matched', color: 'orange' };
-  if (line.reversed) return { key: 'reversed', label: 'Posting undone' };
+  if (!isMatched(line)) return { key: 'unmatched', label: 'Unmatched', color: 'orange' };
+  if (line.reversed) return { key: 'reversed', label: 'Reversed' };
   if (line.posted) return { key: 'posted', label: 'Posted', color: 'green' };
-  return { key: 'waiting', label: 'Not posted yet', color: 'blue' };
+  return { key: 'waiting', label: 'Unposted', color: 'blue' };
 }
 export function LineStateTag({ line }: { line: RemitLine }) {
   const state = lineState(line);
@@ -39,9 +39,9 @@ export function LineStateTag({ line }: { line: RemitLine }) {
 }
 
 const RESULTS: Record<string, { label: string; color?: string }> = {
-  paid: { label: 'Paid as expected', color: 'green' }, underpaid: { label: 'Paid less than expected', color: 'orange' }, overpaid: { label: 'Paid more than expected', color: 'gold' },
-  partially_paid: { label: 'Partly paid', color: 'orange' }, denied: { label: 'Denied', color: 'red' }, zero_pay_encounter: { label: 'Reported only, nothing due', color: 'cyan' },
-  patient_responsibility: { label: 'Left to the member', color: 'orange' }, reversal: { label: 'Payment taken back', color: 'red' }, reversed: { label: 'Payment taken back', color: 'red' },
+  paid: { label: 'Paid', color: 'green' }, underpaid: { label: 'Underpaid', color: 'orange' }, overpaid: { label: 'Overpaid', color: 'gold' },
+  partially_paid: { label: 'Partially paid', color: 'orange' }, denied: { label: 'Denied', color: 'red' }, zero_pay_encounter: { label: 'Zero pay (encounter)', color: 'cyan' },
+  patient_responsibility: { label: 'Member responsibility', color: 'orange' }, reversal: { label: 'Reversal', color: 'red' }, reversed: { label: 'Reversal', color: 'red' },
 };
 /** What the payer decided on a line. Before posting it is read from the amounts. */
 export function decision(line: RemitLine): { label: string; color?: string } {
@@ -51,8 +51,8 @@ export function decision(line: RemitLine): { label: string; color?: string } {
   if (line.is_denial) return RESULTS.denied!;
   const paid = Number(line.paid ?? 0);
   const billed = Number(line.billed ?? 0);
-  if (paid === 0 && billed !== 0) return { label: 'Nothing paid', color: 'red' };
-  if (paid < billed) return { label: 'Paid in part', color: 'gold' };
+  if (paid === 0 && billed !== 0) return { label: 'Denied', color: 'red' };
+  if (paid < billed) return { label: 'Partially paid', color: 'gold' };
   return { label: 'Paid', color: 'green' };
 }
 export function DecisionTag({ line }: { line: RemitLine }) {
@@ -64,39 +64,39 @@ export function DecisionTag({ line }: { line: RemitLine }) {
 export function matchWords(line: RemitLine): { label: string; sure: 'high' | 'medium' | 'none'; note: string | null } {
   const note = line.match_note && !/^Posting reversed/i.test(line.match_note) ? line.match_note : null;
   if (!line.claim_id) return { label: 'No claim found', sure: 'none', note };
-  if (!line.service_line_id) return { label: 'Claim found, charge not matched', sure: 'none', note };
-  if (note && /^Matched by /i.test(note)) return { label: `${note} (by hand)`, sure: 'high', note: null };
-  if (line.line_control) return { label: `Matched by our charge number ${line.line_control}`, sure: 'high', note };
+  if (!line.service_line_id) return { label: 'Claim found · Charge not matched', sure: 'none', note };
+  if (note && /^Matched by /i.test(note)) return { label: `${note} (manual)`, sure: 'high', note: null };
+  if (line.line_control) return { label: `Matched by charge number ${line.line_control}`, sure: 'high', note };
   return { label: 'Matched by code and date of service', sure: 'medium', note };
 }
 export function MatchTag({ line }: { line: RemitLine }) {
   const match = matchWords(line);
-  const tag = <Tag color={match.sure === 'high' ? 'green' : match.sure === 'medium' ? 'gold' : 'orange'} variant="filled">{match.sure === 'high' ? 'Sure match' : match.sure === 'medium' ? 'Likely match' : 'Not matched'}</Tag>;
+  const tag = <Tag color={match.sure === 'high' ? 'green' : match.sure === 'medium' ? 'gold' : 'orange'} variant="filled">{match.sure === 'high' ? 'Exact match' : match.sure === 'medium' ? 'Probable match' : 'Unmatched'}</Tag>;
   return (
     <span className="bl-rem-match">
-      <Tooltip title={match.sure === 'medium' ? 'The payer did not send our charge number back, so the line was matched by its code, modifiers and date. Check it before posting.' : undefined}>{tag}</Tooltip>
-      <span className="bl-hint">{match.label}{match.note ? `. ${match.note}` : ''}</span>
+      <Tooltip title={match.sure === 'medium' ? 'Matched by code, modifiers, and date of service. Review before posting.' : undefined}>{tag}</Tooltip>
+      <span className="bl-hint">{match.label}{match.note ? ` · ${match.note}` : ''}</span>
     </span>
   );
 }
 
 /** Plain words for the provider-level adjustment codes that come up most (PLB segment). */
 const PLB_WORDS: Record<string, string> = {
-  WO: 'The payer took back an earlier overpayment from this payment.', L6: 'Interest the payer owed for paying late.', FB: 'A balance carried forward to or from another payment.',
-  '72': 'An authorized return of money.', CS: 'An adjustment the payer made to the payment as a whole.', IR: 'Money withheld for a tax authority.', AH: 'Money owed to the payer, taken from this payment.',
+  WO: 'Overpayment recovery', L6: 'Interest', FB: 'Forwarding balance',
+  '72': 'Authorized return', CS: 'Adjustment', IR: 'Tax withholding', AH: 'Amount owed to payer',
 };
-export const plbWords = (reason: string) => PLB_WORDS[reason] ?? 'An adjustment to the whole payment, not to one claim.';
+export const plbWords = (reason: string) => PLB_WORDS[reason] ?? 'Provider-level adjustment';
 
-export const METHODS: Record<string, string> = { ACH: 'Electronic funds transfer', CHK: 'Check', NON: 'No payment (notice only)', FWT: 'Wire transfer', BOP: 'Bank payment' };
+export const METHODS: Record<string, string> = { ACH: 'EFT', CHK: 'Check', NON: 'No payment', FWT: 'Wire transfer', BOP: 'Bank payment' };
 
 export function depositWords(remittance: Remittance): { text: string; tone: 'success' | 'warning' | 'info' } {
-  if (remittance.deposit_amount === null || remittance.deposit_amount === undefined) return { text: 'No bank deposit has been recorded for this payment yet.', tone: 'info' };
+  if (remittance.deposit_amount === null || remittance.deposit_amount === undefined) return { text: 'No deposit recorded', tone: 'info' };
   const variance = round2(Number(remittance.deposit_amount) - Number(remittance.total_paid));
   if (variance === 0) {
     return Number(remittance.unposted ?? 0) === 0
-      ? { text: 'The deposit equals the payment and everything is posted.', tone: 'success' }
-      : { text: 'The deposit equals the payment. Some of the payment is still waiting to be posted.', tone: 'warning' };
+      ? { text: 'Reconciled · Fully posted', tone: 'success' }
+      : { text: 'Deposit matches payment · Unposted lines remain', tone: 'warning' };
   }
   const amount = Math.abs(variance).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
-  return { text: variance > 0 ? `The bank received ${amount} more than this remittance says was paid.` : `The bank received ${amount} less than this remittance says was paid.`, tone: 'warning' };
+  return { text: variance > 0 ? `Deposit is ${amount} over the remittance` : `Deposit is ${amount} under the remittance`, tone: 'warning' };
 }

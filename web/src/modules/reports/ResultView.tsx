@@ -18,13 +18,13 @@ const CHARTS: ChartType[] = ['bar', 'column', 'stacked_bar', 'stacked_column', '
 export const isChart = (type: ChartType) => CHARTS.includes(type);
 
 export function MissingModule({ result }: { result: ReportResult }) {
-  return <Result status="info" title={result.missing?.message} subTitle="The report is ready and will fill in once that part of the product is switched on for your agency." />;
+  return <Result status="info" title={result.missing?.message} />;
 }
 
 export function ResultNotes({ result }: { result: ReportResult }) {
   return (
     <>
-      {result.suppressed && <Alert className="ss-tight" type="info" showIcon icon={<EyeInvisibleOutlined />} title={`External release: small cell suppression is on. Counts from 1 to ${(result.threshold ?? 11) - 1} are hidden, with complementary suppression so totals cannot reveal them. Record-level rows are not shown.`} />}
+      {result.suppressed && <Alert className="ss-tight" type="info" showIcon icon={<EyeInvisibleOutlined />} title={`External release: counts from 1 to ${(result.threshold ?? 11) - 1} are suppressed. Record-level rows are not shown.`} />}
       {result.warnings.map((warning) => <Alert key={warning} className="ss-tight" type="warning" showIcon title={warning} />)}
     </>
   );
@@ -49,9 +49,9 @@ export function MetricView({ result, measure, compact }: { result: ReportResult;
       {!compact && <span className="ss-metric-label">{meta?.label}</span>}
       {result.previous && (
         <span className="ss-metric-compare">
-          {change === null ? <Typography.Text type="secondary">{before === null || before === 0 ? 'Nothing in the period before' : 'Same as the period before'}</Typography.Text> : (
+          {change === null ? <Typography.Text type="secondary">{before === null || before === 0 ? 'No previous data' : 'No change'}</Typography.Text> : (
             <Tooltip title={`${formatMeasure(before, meta)} from ${formatDate(result.previous.from)} to ${formatDate(result.previous.to)}`}>
-              <Tag variant="filled" color={change === 0 ? 'default' : 'blue'} icon={change > 0 ? <ArrowUpOutlined /> : change < 0 ? <ArrowDownOutlined /> : undefined}>{Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}% {change > 0 ? 'up' : change < 0 ? 'down' : ''} on the period before</Tag>
+              <Tag variant="filled" color={change === 0 ? 'default' : 'blue'} icon={change > 0 ? <ArrowUpOutlined /> : change < 0 ? <ArrowDownOutlined /> : undefined}>{Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}% {change > 0 ? 'up' : change < 0 ? 'down' : ''} vs previous period</Tag>
             </Tooltip>
           )}
         </span>
@@ -66,7 +66,7 @@ export function GaugeView({ result, measure, target, size }: { result: ReportRes
   const cell = totalCell(result);
   const value = cell?.s ? null : cell?.v[index];
   const goal = target && target > 0 ? target : meta?.format === 'percent' ? 100 : null;
-  if (typeof value !== 'number') return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={cell?.s ? hiddenText(result.threshold) : 'Nothing to show yet'} />;
+  if (typeof value !== 'number') return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={cell?.s ? hiddenText(result.threshold) : 'No data'} />;
   if (!goal) return <MetricView result={result} measure={measure} />;
   const percent = Math.max(0, Math.min(100, (value / goal) * 100));
   return (
@@ -152,7 +152,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
                   return (
                     <td key={key} className={classes}>
                       {drillable
-                        ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show the ${cell.n} records behind this number`}>{text}</button>
+                        ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show ${cell.n} records`}>{text}</button>
                         : text}
                     </td>
                   );
@@ -243,10 +243,9 @@ export function DrillDrawer({ source, target, onClose }: { source: DrillSource; 
     <Drawer open={Boolean(target)} onClose={() => { setPaging({ page: 1, pageSize: 50 }); onClose(); }} size="large" title={target ? `Records: ${target.label}` : 'Records'} destroyOnHidden>
       {query.isLoading ? <Skeleton active /> : query.error ? <Alert type="error" showIcon title={(query.error as Error).message} /> : query.data?.details ? (
         <>
-          <Typography.Paragraph type="secondary">These are the records behind the number you chose. Open one to see or change it.</Typography.Paragraph>
           <DetailTable result={query.data} loading={query.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} />
         </>
-      ) : <Empty description="No records to show" />}
+      ) : <Empty description="No records" />}
     </Drawer>
   );
 }

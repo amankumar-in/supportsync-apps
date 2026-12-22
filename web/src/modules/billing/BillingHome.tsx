@@ -44,10 +44,10 @@ function Oldest({ row }: { row: QueueRow }) {
   if (!row.count || !row.oldest) return <span className="ss-empty">—</span>;
   if (row.key === 'deadline') {
     const left = -(days(row.oldest) ?? 0);
-    return <Tag color={left < 0 ? 'red' : 'orange'} variant="filled">{left < 0 ? `${count(-left, 'day')} past` : `due in ${count(left, 'day')}`}</Tag>;
+    return <Tag color={left < 0 ? 'red' : 'orange'} variant="filled">{left < 0 ? `${count(-left, 'day')} past` : `Due in ${count(left, 'day')}`}</Tag>;
   }
   const d = Math.max(0, days(row.oldest) ?? 0);
-  return <Tag color={d > 90 ? 'red' : d > 60 ? 'volcano' : d > 30 ? 'orange' : undefined} variant="filled">{d === 0 ? 'today' : count(d, 'day')}</Tag>;
+  return <Tag color={d > 90 ? 'red' : d > 60 ? 'volcano' : d > 30 ? 'orange' : undefined} variant="filled">{d === 0 ? 'Today' : count(d, 'day')}</Tag>;
 }
 
 interface AgingRow { id: string | null; name: string; '0_30': number; '31_60': number; '61_90': number; '91_120': number; over_120: number; total: number }
@@ -95,7 +95,7 @@ export function BillingHome() {
     { title: 'Oldest', key: 'oldest', render: (_, r) => <Oldest row={r} /> },
     ...(phone ? [] : [
       { title: 'Due soon / overdue', key: 'due', render: (_: unknown, r: QueueRow) => (r.dueSoon || r.overdue ? <Space size={4}>{r.dueSoon ? <Tag color="orange" variant="filled">{r.dueSoon} due soon</Tag> : null}{r.overdue ? <Tag color="red" variant="filled">{r.overdue} overdue</Tag> : null}</Space> : <span className="ss-empty">—</span>) },
-      { title: 'Usually worked by', key: 'owner', render: (_: unknown, r: QueueRow) => <span className="bl-hint">{r.owner}</span> },
+      { title: 'Owner', key: 'owner', render: (_: unknown, r: QueueRow) => <span className="bl-hint">{r.owner}</span> },
     ]),
     { title: '', key: 'go', render: (_, r) => <Link to={r.to} aria-label={`Open ${r.label}`}><RightOutlined /></Link> },
   ];
@@ -104,16 +104,16 @@ export function BillingHome() {
   return (
     <BillingPage
       title="Work queues" wide tag={d ? <TestModeTag mode={d.ediMode} /> : null}
-      about={queues.data ? `${count(open.length, 'queue')} with work · ${usd(atStake)} at stake outside ready to bill · as of ${queues.data.asOf}` : 'Billing work, queue by queue, in the order money moves.'}
+      about={queues.data ? `${count(open.length, 'queue')} with work · ${usd(atStake)} at stake excluding ready to bill · As of ${queues.data.asOf}` : undefined}
       actions={<Button icon={<ReloadOutlined />} onClick={() => { void queues.refetch(); void dash.refetch(); void aging.refetch(); }}>Refresh</Button>}
     >
       <div className="bl-toolbar">
         <Space><Switch size="small" checked={showEmpty} onChange={setShowEmpty} aria-label="Show empty queues" /><span>Show empty queues{empty ? ` (${empty})` : ''}</span></Space>
       </div>
-      {queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load the work queues" /> : phone ? (
+      {queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load work queues" /> : phone ? (
         <ul className="bl-wq-list" aria-label="Work queues">
           {queues.isLoading && <Skeleton active />}
-          {!queues.isLoading && !rows.length && <Typography.Text type="secondary">No queue has work in it.</Typography.Text>}
+          {!queues.isLoading && !rows.length && <Typography.Text type="secondary">No work queues</Typography.Text>}
           {rows.flatMap((r) => [r, ...(r.children ?? [])]).map((r) => (
             <li key={r.id} className={r.parent ? 'bl-wq-sub' : undefined}>
               <Link to={r.to} className="bl-wq-item">
@@ -128,33 +128,33 @@ export function BillingHome() {
         <Table<QueueRow>
           className="bl-table bl-wq" size="small" rowKey="id" loading={queues.isLoading} dataSource={rows} columns={columns} pagination={false} scroll={{ x: 'max-content' }}
           expandable={{ indentSize: 16 }}
-          locale={{ emptyText: <Typography.Text type="secondary">No queue has work in it. Turn on “Show empty queues” to see them all.</Typography.Text> }}
+          locale={{ emptyText: <Typography.Text type="secondary">No work queues</Typography.Text> }}
         />
       )}
 
       {canReports && (
         <>
           <div className="bl-row-spread ss-gap-top ss-gap-bottom">
-            <Typography.Title level={5} className="bl-section-title">Revenue cycle measures</Typography.Title>
+            <Typography.Title level={5} className="bl-section-title">Revenue cycle metrics</Typography.Title>
             <PeriodPicker from={from} to={to} onChange={(f, t) => set({ from: f, to: t })} />
           </div>
-          {dash.error ? <LoadError error={dash.error} onRetry={() => void dash.refetch()} title="Could not load the measures" /> : !d ? <Skeleton active paragraph={{ rows: 2 }} /> : (
+          {dash.error ? <LoadError error={dash.error} onRetry={() => void dash.refetch()} title="Could not load metrics" /> : !d ? <Skeleton active paragraph={{ rows: 2 }} /> : (
             <dl className="bl-kpis">
               <Kpi label="Days in A/R" value={d.daysInAr === null ? '—' : Number(d.daysInAr).toLocaleString('en-US', { maximumFractionDigits: 1 })} hint="Open balance ÷ average daily charges, last 90 days" />
-              <Kpi label="Clean claim rate" value={percent(d.cleanClaimRate)} hint="Passed every check the first time" />
-              <Kpi label="First-pass acceptance" value={percent(d.firstPassAcceptanceRate)} hint="Accepted for processing on the first try" />
-              <Kpi label="Denial rate" value={percent(d.denialRate)} hint="Lines denied in the period" />
-              <Kpi label="Days to payment" value={d.daysToPayment.median === null ? '—' : String(d.daysToPayment.median)} hint={d.daysToPayment.claims ? `Median of ${count(d.daysToPayment.claims, 'paid claim')}` : 'No paid claims yet'} />
-              <Kpi label="Open A/R" value={usd(d.aging.total)} hint="Owed on sent claims" />
+              <Kpi label="Clean claim rate" value={percent(d.cleanClaimRate)} hint="Passed scrub on first submission" />
+              <Kpi label="First-pass acceptance" value={percent(d.firstPassAcceptanceRate)} hint="Accepted on first submission" />
+              <Kpi label="Denial rate" value={percent(d.denialRate)} hint="Denied lines in the period" />
+              <Kpi label="Days to payment" value={d.daysToPayment.median === null ? '—' : String(d.daysToPayment.median)} hint={d.daysToPayment.claims ? `Median of ${count(d.daysToPayment.claims, 'paid claim')}` : 'No paid claims'} />
+              <Kpi label="Open A/R" value={usd(d.aging.total)} hint="Open balance on submitted claims" />
             </dl>
           )}
           <Row gutter={[16, 16]} className="ss-gap-top">
             <Col xs={24} xl={15}>
-              <Card size="small" title="Accounts receivable by payer and age (days since sent)" extra={<Link to={`${paths.reports}?tab=aging`}>Aging report</Link>}>
+              <Card size="small" title="A/R aging by payer (days since submission)" extra={<Link to={`${paths.reports}?tab=aging`}>Aging report</Link>}>
                 {aging.error ? <LoadError error={aging.error} onRetry={() => void aging.refetch()} /> : (
                   <Table<AgingRow>
                     size="small" className="bl-table" rowKey={(r) => r.id ?? r.name} pagination={false} loading={aging.isLoading} dataSource={aging.data?.rows ?? []} scroll={{ x: 'max-content' }}
-                    locale={{ emptyText: <Typography.Text type="secondary">Nothing is owed on sent claims.</Typography.Text> }}
+                    locale={{ emptyText: <Typography.Text type="secondary">No open A/R</Typography.Text> }}
                     columns={[
                       { title: 'Payer', key: 'name', render: (_, r) => r.name },
                       ...BUCKETS.map(([k, l]) => ({ title: l, key: k, align: 'right' as const, render: (_: unknown, r: AgingRow) => (Number(r[k]) ? <Money value={r[k]} /> : <span className="ss-empty">—</span>) })),
@@ -168,7 +168,7 @@ export function BillingHome() {
               <Card size="small" title="Top denial reasons" extra={<Link to={`${paths.reports}?tab=denials&from=${from}&to=${to}`}>Denials report</Link>}>
                 <Table
                   size="small" pagination={false} rowKey="code" dataSource={d?.topDenialReasons ?? []} className="bl-table" loading={!d}
-                  locale={{ emptyText: <Typography.Text type="secondary">No denials in this period.</Typography.Text> }}
+                  locale={{ emptyText: <Typography.Text type="secondary">No denials</Typography.Text> }}
                   columns={[
                     { title: 'Reason', key: 'r', render: (_, r) => <Tooltip title={r.meaning}><span className="bl-wq-reason"><Tag className="bl-code">{r.code}</Tag>{r.meaning}</span></Tooltip> },
                     { title: 'Lines', key: 'l', align: 'right', render: (_, r) => r.lines },

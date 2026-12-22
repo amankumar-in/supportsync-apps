@@ -23,36 +23,36 @@ export function DenialsReportTab() {
   const exportCsv = d && (d.topReasons.length || d.byPayer.length || d.rootCauses.length) ? () => saveCsv(csvName('denials', from, to), ['Section', 'Name', 'Meaning', 'Lines or items', 'Denied', 'Amount', 'Rate %', 'Recovered'], [
     ...d.topReasons.map((r) => ['Payer reason', r.code, r.meaning, r.lines, r.lines, r.amount, '', '']),
     ...d.byPayer.map((p) => ['Payer', p.name, '', p.lines, p.denied, '', p.denialRate ?? '', '']),
-    ...d.rootCauses.map((c) => ['Root cause', pick('denial_root_cause', c.root_cause) || 'Not set', '', c.items, '', c.amount, '', c.recovered]),
-    ['Rejections', 'Claims turned back before processing', '', d.rejections, '', '', '', ''],
+    ...d.rootCauses.map((c) => ['Root cause', pick('denial_root_cause', c.root_cause) || 'None', '', c.items, '', c.amount, '', c.recovered]),
+    ['Rejections', 'Claims rejected before adjudication', '', d.rejections, '', '', '', ''],
   ]) : null;
 
   return (
     <div className="bl-stack">
-      <ReportCard title="Denials" about={`Lines payers decided from ${formatDate(from)} to ${formatDate(to)}. Lines paid nothing under a case rate are not denials.`} onExport={exportCsv}>
-        <Loaded query={report} title="Could not load the denial report">
+      <ReportCard title="Denials" onExport={exportCsv}>
+        <Loaded query={report} title="Could not load denial report">
           {(r) => (
             <div className="bl-stack">
               <Stats items={[
-                { label: 'Denial rate by lines', value: percent(r.denialRate), hint: `${r.linesDenied} of ${count(r.linesAdjudicated, 'line')} decided` },
+                { label: 'Denial rate by lines', value: percent(r.denialRate), hint: `${r.linesDenied} of ${count(r.linesAdjudicated, 'line')} adjudicated` },
                 { label: 'Denial rate by amount', value: percent(r.denialRateByAmount), hint: <><Money value={r.amountDenied} /> denied</> },
-                { label: 'Clean claim rate', value: clean.data ? percent(clean.data.cleanClaimRate) : '…', hint: clean.data ? `${clean.data.clean} of ${count(clean.data.decided, 'decided claim')} paid with no rejection or denial` : undefined },
-                { label: 'Accepted the first time', value: clean.data ? percent(clean.data.firstPassAcceptanceRate) : '…', hint: clean.data ? `of ${count(clean.data.submitted, 'claim')} sent` : undefined },
-                { label: 'Rejections', value: r.rejections, hint: <Link to={`${paths.followUp}?type=rejection`}>Open the rejections</Link> },
+                { label: 'Clean claim rate', value: clean.data ? percent(clean.data.cleanClaimRate) : '…', hint: clean.data ? `${clean.data.clean} of ${count(clean.data.decided, 'adjudicated claim')}` : undefined },
+                { label: 'First-pass acceptance rate', value: clean.data ? percent(clean.data.firstPassAcceptanceRate) : '…', hint: clean.data ? `of ${count(clean.data.submitted, 'claim')} submitted` : undefined },
+                { label: 'Rejections', value: r.rejections, hint: <Link to={`${paths.followUp}?type=rejection`}>View rejections</Link> },
               ]} />
               <Alert type="info" showIcon title={r.note} description={clean.data?.note} />
 
               <div>
-                <Typography.Title level={5} className="bl-rep-subtitle">Top reasons payers gave</Typography.Title>
+                <Typography.Title level={5} className="bl-rep-subtitle">Top denial reasons</Typography.Title>
                 <Table
                   size="small" rowKey="code" dataSource={r.topReasons} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No denials in this period" /> }}
                   columns={[
                     { title: 'Code', render: (_, row) => <span className="bl-code">{row.code}</span> },
-                    { title: 'What the payer said', dataIndex: 'meaning', render: (text: string) => <span className="bl-rep-wrap">{text}</span> },
+                    { title: 'Description', dataIndex: 'meaning', render: (text: string) => <span className="bl-rep-wrap">{text}</span> },
                     { title: 'Share', width: 140, render: (_, row) => <StackBar name={`${row.code} share of denied amount`} total={r.amountDenied || row.amount} parts={[{ key: 'a', label: 'Denied', value: row.amount, tone: 'bad' }]} /> },
                     { title: 'Lines', align: 'right', dataIndex: 'lines' },
                     { title: 'Amount', align: 'right', render: (_, row) => <Money value={row.amount} strong /> },
-                    { title: '', render: () => <Link to={`${paths.followUp}?type=denial`}>Work these</Link> },
+                    { title: '', render: () => <Link to={`${paths.followUp}?type=denial`}>View denials</Link> },
                   ]}
                 />
               </div>
@@ -61,10 +61,10 @@ export function DenialsReportTab() {
                 <div>
                   <Typography.Title level={5} className="bl-rep-subtitle">By payer</Typography.Title>
                   <Table
-                    size="small" rowKey="id" dataSource={r.byPayer} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No decided lines in this period" /> }}
+                    size="small" rowKey="id" dataSource={r.byPayer} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No adjudicated lines in this period" /> }}
                     columns={[
                       { title: 'Payer', render: (_, row) => <Link to={paths.record('payer', row.id)}>{row.name}</Link> },
-                      { title: 'Lines decided', align: 'right', dataIndex: 'lines' },
+                      { title: 'Lines adjudicated', align: 'right', dataIndex: 'lines' },
                       { title: 'Denied', align: 'right', dataIndex: 'denied' },
                       { title: 'Denial rate', align: 'right', render: (_, row) => percent(row.denialRate) },
                     ]}
@@ -73,12 +73,12 @@ export function DenialsReportTab() {
                 <div>
                   <Typography.Title level={5} className="bl-rep-subtitle">Root causes</Typography.Title>
                   <Table
-                    size="small" rowKey={(row) => row.root_cause ?? 'none'} dataSource={r.rootCauses} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No denial follow-up items in this period" /> }}
+                    size="small" rowKey={(row) => row.root_cause ?? 'none'} dataSource={r.rootCauses} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No denial items in this period" /> }}
                     columns={[
-                      { title: 'Cause', render: (_, row) => pick('denial_root_cause', row.root_cause) || 'Not set yet' },
+                      { title: 'Root cause', render: (_, row) => pick('denial_root_cause', row.root_cause) || 'None' },
                       { title: 'Items', align: 'right', dataIndex: 'items' },
                       { title: 'Closed', align: 'right', dataIndex: 'closed' },
-                      { title: 'At stake', align: 'right', render: (_, row) => <Money value={row.amount} /> },
+                      { title: 'Amount', align: 'right', render: (_, row) => <Money value={row.amount} /> },
                       { title: 'Recovered', align: 'right', render: (_, row) => <Money value={row.recovered} /> },
                     ]}
                   />
@@ -99,12 +99,12 @@ export function HoldsReportTab() {
   const report = useReport<HoldsReport>('holds');
   const h = report.data;
   const any = new Map((h?.byAnyReason ?? []).map((r) => [r.reason, r.charges]));
-  const exportCsv = h?.byFirstReason.length ? () => saveCsv(csvName('holds'), ['Reason', 'Charges (main reason)', 'Charges (any reason)', 'Amount', 'Oldest service date', 'Oldest, days'],
+  const exportCsv = h?.byFirstReason.length ? () => saveCsv(csvName('holds'), ['Reason', 'Charges (main reason)', 'Charges (any reason)', 'Amount', 'Oldest date of service', 'Oldest (days)'],
     h.byFirstReason.map((r) => [pick('hold_reason', r.reason), r.charges, any.get(r.reason) ?? r.charges, r.amount, r.oldest_service, r.oldestDays])) : null;
   return (
-    <ReportCard title="Charges on hold, by reason" about={h ? `What is stopping charges from being billed as of ${formatDate(h.asOf)}.` : undefined} onExport={exportCsv}>
+    <ReportCard title="Charges on hold" about={h ? `As of ${formatDate(h.asOf)}` : undefined} onExport={exportCsv}>
       <Loaded query={report} title="Could not load holds">
-        {(r) => (!r.byFirstReason.length ? <NothingHere text="Nothing is on hold" /> : (
+        {(r) => (!r.byFirstReason.length ? <NothingHere text="No charges on hold" /> : (
           <div className="bl-stack">
             <Stats items={[{ label: 'Charges on hold', value: r.total }, { label: 'Amount on hold', value: <Money value={r.amount} /> }]} />
             <Table<HoldRow>
@@ -113,9 +113,9 @@ export function HoldsReportTab() {
                 { title: 'Reason', render: (_, row) => <Link to={`${paths.charges}?status=held&hold=${row.reason}`}>{pick('hold_reason', row.reason)}</Link> },
                 { title: 'Share', width: 140, render: (_, row) => <StackBar name={`${pick('hold_reason', row.reason)} share of held charges`} total={r.total} parts={[{ key: 'a', label: 'Charges', value: row.charges, tone: 'warn' }]} /> },
                 { title: 'Charges', align: 'right', dataIndex: 'charges' },
-                { title: 'With this reason at all', align: 'right', render: (_, row) => any.get(row.reason) ?? row.charges },
+                { title: 'With this reason', align: 'right', render: (_, row) => any.get(row.reason) ?? row.charges },
                 { title: 'Amount', align: 'right', render: (_, row) => <Money value={row.amount} /> },
-                { title: 'Oldest service', render: (_, row) => formatDate(row.oldest_service) },
+                { title: 'Oldest date of service', render: (_, row) => formatDate(row.oldest_service) },
                 { title: 'Oldest', align: 'right', render: (_, row) => (row.oldestDays === null ? '—' : count(row.oldestDays, 'day')) },
               ]}
             />

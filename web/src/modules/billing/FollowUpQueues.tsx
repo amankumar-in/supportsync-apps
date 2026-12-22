@@ -34,7 +34,7 @@ export function WriteOffsQueue() {
   const [error, setError] = useState<string | null>(null);
   const [reject, setReject] = useState<ReasonRequest | null>(null);
 
-  if (!allowed) return <Alert type="info" showIcon title="Your role cannot see write-off and refund requests" description="Ask your agency administrator if you need access." />;
+  if (!allowed) return <Alert type="info" showIcon title="Your role can’t see write-off and refund requests" description="Ask an administrator for access." />;
   const approve = async () => {
     if (!approving) return;
     setBusy(true); setError(null);
@@ -47,22 +47,22 @@ export function WriteOffsQueue() {
   };
   const actions = (row: LedgerEntry, canApprove: boolean) => {
     const own = row.requested_by === meta.user.id;
-    if (!canApprove) return <Typography.Text type="secondary">{own ? 'You asked for this. Waiting for an approver.' : 'Waiting for an approver'}</Typography.Text>;
-    if (own && twoPeople) return <Typography.Text type="secondary">You asked for this, so someone else must decide.</Typography.Text>;
+    if (!canApprove) return <Typography.Text type="secondary">{own ? 'Requested by you · Pending approver' : 'Pending approver'}</Typography.Text>;
+    if (own && twoPeople) return <Typography.Text type="secondary">A second person must decide</Typography.Text>;
     return (
       <span className="bl-row">
         <Button size="small" type="primary" icon={<CheckOutlined />} onClick={() => { setError(null); setApproving(row); }}>Approve</Button>
-        <Button size="small" danger icon={<CloseOutlined />} onClick={() => setReject({ title: `Do not approve ${row.number}`, about: 'The balance stays owed and the person who asked sees your reason.', okText: 'Do not approve', danger: true, label: 'Why not? (shown to the person who asked)', onSubmit: async (why) => { await billingPost(`/write-offs/${row.id}/reject`, { note: why }); message.success('Request turned down'); refresh(); } })}>Do not approve</Button>
+        <Button size="small" danger icon={<CloseOutlined />} onClick={() => setReject({ title: `Deny ${row.number}`, okText: 'Deny', danger: true, label: 'Reason', onSubmit: async (why) => { await billingPost(`/write-offs/${row.id}/reject`, { note: why }); message.success('Request denied'); refresh(); } })}>Deny</Button>
       </span>
     );
   };
 
   return (
     <div className="bl-stack">
-      <Alert type="info" showIcon title={twoPeople ? 'Write-offs and refunds need two people' : 'The single-person exception is on'} description={twoPeople ? 'A write-off takes a balance out of what the agency expects to collect, and a refund pays money back to a member. One person asks; a different person with write-off rights decides. Nothing changes until it is approved.' : 'Your agency approved letting one person ask for and approve these. Every decision is still recorded with the person and time.'} />
+      <Alert type="info" showIcon title={twoPeople ? 'Write-offs and refunds need a second approver' : 'Single-approver exception is on'} description={twoPeople ? undefined : 'Every decision is still recorded with the person and time.'} />
       <Loaded query={query} title="Could not load write-off requests">
         {(data) => {
-          if (!data.requests.length) return <NothingHere text="No write-offs or refunds are waiting for approval" />;
+          if (!data.requests.length) return <NothingHere text="No pending write-offs or refunds" />;
           if (phone) {
             return (
               <div className="bl-card-list">
@@ -70,7 +70,7 @@ export function WriteOffsQueue() {
                   <div key={row.id} className="bl-card-item">
                     <div className="bl-card-item-head"><Typography.Text strong>{row.number}</Typography.Text><Money value={Math.abs(Number(row.amount ?? 0))} strong /></div>
                     <ClaimLink id={row.claim_id} />
-                    <span>{row.type === 'refund' ? <Tag variant="filled">Refund to the member</Tag> : <PickTag list="write_off_reason" value={row.write_off_reason} />} asked by {personName(row.requested_by) || 'someone'} on {formatDate(row.created_at)}</span>
+                    <span>{row.type === 'refund' ? <Tag variant="filled">Member refund</Tag> : <PickTag list="write_off_reason" value={row.write_off_reason} />} · Requested by {personName(row.requested_by) || 'Someone'} · {formatDate(row.created_at)}</span>
                     {row.notes && <Typography.Text type="secondary" className="ss-longtext">{row.notes}</Typography.Text>}
                     {actions(row, data.canApprove)}
                   </div>
@@ -85,18 +85,18 @@ export function WriteOffsQueue() {
                 { title: 'Request', dataIndex: 'number' },
                 { title: 'Claim', render: (_, row) => <ClaimLink id={row.claim_id} /> },
                 { title: 'Amount', align: 'right', render: (_, row) => <Money value={Math.abs(Number(row.amount ?? 0))} strong /> },
-                { title: 'What', render: (_, row) => (row.type === 'refund' ? <Tag variant="filled">Refund to the member</Tag> : <><Tag variant="filled">Write-off</Tag><PickTag list="write_off_reason" value={row.write_off_reason} /></>) },
-                { title: 'Note', dataIndex: 'notes', render: (value: string | null) => <Typography.Text className="ss-cell-text" ellipsis={{ tooltip: value }}>{value ?? ''}</Typography.Text> },
-                { title: 'Asked by', render: (_, row) => `${personName(row.requested_by) || 'Someone'}, ${formatDate(row.created_at)}` },
-                { title: 'Decide', render: (_, row) => actions(row, data.canApprove) },
+                { title: 'Type', render: (_, row) => (row.type === 'refund' ? <Tag variant="filled">Member refund</Tag> : <><Tag variant="filled">Write-off</Tag><PickTag list="write_off_reason" value={row.write_off_reason} /></>) },
+                { title: 'Notes', dataIndex: 'notes', render: (value: string | null) => <Typography.Text className="ss-cell-text" ellipsis={{ tooltip: value }}>{value ?? ''}</Typography.Text> },
+                { title: 'Requested by', render: (_, row) => `${personName(row.requested_by) || 'Someone'} · ${formatDate(row.created_at)}` },
+                { title: 'Decision', render: (_, row) => actions(row, data.canApprove) },
               ]}
             />
           );
         }}
       </Loaded>
       <Modal open={Boolean(approving)} title={`Approve ${approving?.type === 'refund' ? 'refund' : 'write-off'} ${approving?.number ?? ''}`} okText={`Approve ${approving ? money(Math.abs(Number(approving.amount ?? 0))) : ''}`} okButtonProps={{ loading: busy }} onOk={() => void approve()} onCancel={() => { setApproving(null); setNote(''); }} destroyOnHidden>
-        <Typography.Paragraph>{approving?.type === 'refund' ? 'I reviewed this request. The member paid more than they owe and the refund follows our policy.' : 'I reviewed this request. The balance cannot be collected and writing it off follows our policy.'}</Typography.Paragraph>
-        <Typography.Paragraph type="secondary">Approving posts the entry to the ledger under your name. It can only be undone with a reversing entry.</Typography.Paragraph>
+        <Typography.Paragraph>{approving?.type === 'refund' ? 'I reviewed this refund request and it follows agency policy.' : 'I reviewed this write-off request and it follows agency policy.'}</Typography.Paragraph>
+        <Typography.Paragraph type="secondary">Approving posts to the ledger under your name. Only a reversing entry can undo it.</Typography.Paragraph>
         {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
         <Input.TextArea aria-label="Note (optional)" rows={2} maxLength={500} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
       </Modal>
@@ -122,30 +122,29 @@ export function OverpaymentsQueue() {
   const canEdit = can('overpayment_case.edit');
   const defaults = useMemo(() => ({ status: 'open' }), []);
 
-  if (!allowed) return <Alert type="info" showIcon title="Your role cannot see overpayments" description="Ask your agency administrator if you need access." />;
+  if (!allowed) return <Alert type="info" showIcon title="Your role can’t see overpayments" description="Ask an administrator for access." />;
   const canApproveReturn = can('billing.write_off') || can('setup.agency');
   const approveReturn = async (row: RecordRow) => {
-    try { await billingPost(`/overpayments/${row.id}/approve-return`, {}); message.success(`Return of ${money(Math.abs(Number(row.amount ?? 0)))} approved. Someone else can now record that it was sent.`); refresh(); }
+    try { await billingPost(`/overpayments/${row.id}/approve-return`, {}); message.success(`Return of ${money(Math.abs(Number(row.amount ?? 0)))} approved`); refresh(); }
     catch (e) { message.error(errorText(e)); }
   };
   // Money goes back to a payer only after a second person approved it (BILL-275).
   const approval = (row: RecordRow) => (row.approved_by
     ? <span className="bl-hint">Return approved by {label(row, 'approved_by')}</span>
-    : canApproveReturn && OPEN_CASES.includes(String(row.status)) ? <Button size="small" onClick={() => void approveReturn(row)}>Approve the return</Button> : <span className="bl-hint">Return not approved yet</span>);
-  const open = (row: RecordRow) => <Button size="small" onClick={() => setEditing(row)}>{canEdit && OPEN_CASES.includes(String(row.status)) ? 'Work the case' : 'Open'}</Button>;
+    : canApproveReturn && OPEN_CASES.includes(String(row.status)) ? <Button size="small" onClick={() => void approveReturn(row)}>Approve return</Button> : <span className="bl-hint">Return not approved</span>);
+  const open = (row: RecordRow) => <Button size="small" onClick={() => setEditing(row)}>{canEdit && OPEN_CASES.includes(String(row.status)) ? 'Open case' : 'Open'}</Button>;
   return (
     <div className="bl-stack">
       <Alert
-        type="warning" showIcon title="Money that is not the agency’s must go back by the return-by date"
-        description="The return-by date is counted from the day the overpayment was found, using your agency’s return window. The agency writes and sends the notice and the money itself. Each case shows what the notice must contain, who approved it, and the proof of return."
+        type="warning" showIcon title="Overpayments must be returned by the return-by date"
       />
       <div className="bl-row-spread">
-        <Segmented value={show} onChange={(value) => { setShow(value as 'open' | 'closed'); setPage(1); }} options={[{ value: 'open', label: 'Open cases' }, { value: 'closed', label: 'Returned or closed' }]} />
-        {can('overpayment_case.create') && <Button type="primary" icon={<FlagOutlined />} onClick={() => setAdding(true)}>Flag a possible overpayment</Button>}
+        <Segmented value={show} onChange={(value) => { setShow(value as 'open' | 'closed'); setPage(1); }} options={[{ value: 'open', label: 'Open cases' }, { value: 'closed', label: 'Closed' }]} />
+        {can('overpayment_case.create') && <Button type="primary" icon={<FlagOutlined />} onClick={() => setAdding(true)}>Flag overpayment</Button>}
       </div>
       <Loaded query={query} title="Could not load overpayments">
         {(data) => {
-          if (!data.records.length) return <NothingHere text={show === 'open' ? 'No open overpayment cases' : 'No returned or closed cases yet'} />;
+          if (!data.records.length) return <NothingHere text={show === 'open' ? 'No open overpayment cases' : 'No closed cases'} />;
           if (phone) {
             return (
               <div className="bl-card-list">
@@ -153,7 +152,7 @@ export function OverpaymentsQueue() {
                   <div key={row.id} className="bl-card-item">
                     <div className="bl-card-item-head"><Link to={paths.record('overpayment_case', row.id)}>{String(row.number)}</Link><Money value={row.amount} strong /></div>
                     <span className="bl-row"><PickTag list="overpayment_status" value={row.status} /><PickTag list="overpayment_cause" value={row.cause} /></span>
-                    <span>{label(row, 'payer_id', 'Payer not set')}{row.claim_id ? <> · <Link to={paths.claim(String(row.claim_id))}>{label(row, 'claim_id')}</Link></> : null}</span>
+                    <span>{label(row, 'payer_id', 'No payer')}{row.claim_id ? <> · <Link to={paths.claim(String(row.claim_id))}>{label(row, 'claim_id')}</Link></> : null}</span>
                     <span>Return by: {show === 'open' ? <DeadlineTag date={row.return_by as string | null} warnDays={14} /> : formatDate(row.return_by) || '—'}</span>
                     {show === 'open' && approval(row)}
                     {open(row)}
@@ -171,20 +170,20 @@ export function OverpaymentsQueue() {
                 { title: 'Status', render: (_, row) => <PickTag list="overpayment_status" value={row.status} /> },
                 { title: 'Cause', render: (_, row) => <PickTag list="overpayment_cause" value={row.cause} /> },
                 { title: 'Amount', align: 'right', render: (_, row) => <Money value={Math.abs(Number(row.amount ?? 0))} strong /> },
-                { title: 'Taken back by payer', align: 'right', render: (_, row) => <Money value={row.recouped} muted={!row.recouped} /> },
+                { title: 'Recouped', align: 'right', render: (_, row) => <Money value={row.recouped} muted={!row.recouped} /> },
                 { title: 'Claim', render: (_, row) => (row.claim_id ? <Link to={paths.claim(String(row.claim_id))}>{label(row, 'claim_id')}</Link> : <span className="ss-empty">—</span>) },
                 { title: 'Payer', render: (_, row) => label(row, 'payer_id') },
-                { title: 'Found on', render: (_, row) => formatDate(row.identified_on) },
+                { title: 'Identified', render: (_, row) => formatDate(row.identified_on) },
                 { title: 'Return by', render: (_, row) => (show === 'open' ? <DeadlineTag date={row.return_by as string | null} warnDays={14} /> : formatDate(row.return_by)) },
-                { title: 'Assigned to', render: (_, row) => (row.assignee_id ? label(row, 'assignee_id') : <Tag variant="filled">Nobody yet</Tag>) },
-                ...(show === 'open' ? [{ title: 'Second person', render: (_: unknown, row: RecordRow) => approval(row) }] : []),
+                { title: 'Assigned to', render: (_, row) => (row.assignee_id ? label(row, 'assignee_id') : <Tag variant="filled">Unassigned</Tag>) },
+                ...(show === 'open' ? [{ title: 'Second approver', render: (_: unknown, row: RecordRow) => approval(row) }] : []),
                 { title: '', render: (_, row) => open(row) },
               ]}
             />
           );
         }}
       </Loaded>
-      <RecordForm object="overpayment_case" open={adding} onClose={() => setAdding(false)} defaults={defaults} title="Flag a possible overpayment" onSaved={() => refresh()} />
+      <RecordForm object="overpayment_case" open={adding} onClose={() => setAdding(false)} defaults={defaults} title="Flag overpayment" onSaved={() => refresh()} />
       <OverpaymentCaseDrawer caseId={editing ? editing.id : null} onClose={() => setEditing(null)} />
     </div>
   );

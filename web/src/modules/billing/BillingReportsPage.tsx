@@ -17,20 +17,20 @@ export function BillingReportsPage() {
   if (!can('reports.view') || !can('claim.view')) return <NoAccess what="see billing reports" />;
   return (
     <BillingPage
-      title="Billing reports" about="Each number opens the claims or charges behind it. Exports contain member information: handle them as health records."
+      title="Billing reports" about="Exports contain member health information."
       actions={USES_PERIOD.includes(tab) ? <PeriodPicker from={from} to={to} onChange={(f, t) => set({ from: f, to: t })} /> : undefined}
     >
       <Tabs
         activeKey={tab} onChange={(key) => set({ tab: key })} destroyOnHidden
         items={[
-          { key: 'aging', label: 'Owed by age', children: <AgingReportTab /> },
+          { key: 'aging', label: 'A/R aging', children: <AgingReportTab /> },
           { key: 'denials', label: 'Denials', children: <DenialsReportTab /> },
           { key: 'appeals', label: 'Appeals and write-offs', children: <AppealsReportTab /> },
           { key: 'unbilled', label: 'Unbilled charges', children: <UnbilledReportTab /> },
           { key: 'payments', label: 'Payments by month', children: <PaymentsReportTab /> },
-          { key: 'authorizations', label: 'Authorization use', children: <AuthorizationsReportTab /> },
-          { key: 'productivity', label: 'Productivity by staff', children: <ProductivityReportTab /> },
-          { key: 'holds', label: 'Holds by reason', children: <HoldsReportTab /> },
+          { key: 'authorizations', label: 'Authorization utilization', children: <AuthorizationsReportTab /> },
+          { key: 'productivity', label: 'Productivity', children: <ProductivityReportTab /> },
+          { key: 'holds', label: 'Holds', children: <HoldsReportTab /> },
         ]}
       />
     </BillingPage>

@@ -29,21 +29,20 @@ export function BillingCompare({ fileId }: { fileId: string }) {
         <Typography.Title level={5} className="exch-panel-title">Compare with billing</Typography.Title>
         {allowed && <Button loading={query.isFetching} onClick={() => (asked ? void query.refetch() : setAsked(true))}>{asked ? 'Compare again' : 'Compare'}</Button>}
       </div>
-      <Typography.Paragraph type="secondary">The contacts this file reports and the services billed for the same period come from one service record, so they should match. This lists where they do not. It changes nothing in the file or in billing.</Typography.Paragraph>
-      {!allowed && <Alert type="info" showIcon title="Your role cannot see charges or claims" description="Ask a billing specialist to run this comparison." />}
+      {!allowed && <Alert type="info" showIcon title="Your role can’t see charges or claims" description="Ask a billing specialist to run this comparison." />}
       {query.isLoading && asked && <Skeleton active paragraph={{ rows: 3 }} title={false} />}
-      {query.error ? <Alert type="error" showIcon title="Could not compare" description={errorText(query.error)} /> : null}
+      {query.error ? <Alert type="error" showIcon title="Could not run comparison" description={errorText(query.error)} /> : null}
       {r && !r.canCompare && <Alert type="info" showIcon title={r.why ?? 'Nothing to compare'} />}
       {r?.canCompare && (
         <>
           <dl className="exch-compare-facts">
             <div><dt>Contacts reported</dt><dd>{r.totals.reported}</dd></div>
-            <div><dt>Billed and sent</dt><dd>{r.totals.billedAndSent}</dd></div>
+            <div><dt>Billed and submitted</dt><dd>{r.totals.billedAndSent}</dd></div>
             <div><dt>Reported, not billable</dt><dd>{r.totals.notBillable}</dd></div>
             <div><dt>Differences</dt><dd>{r.totals.differences}</dd></div>
           </dl>
           {r.totals.differences === 0
-            ? <Alert type="success" showIcon title="The file and billing tell the same story" description={`Every contact reported for ${formatDate(r.periodStart)} to ${formatDate(r.periodEnd)} is billed and sent, or is marked not billable.`} />
+            ? <Alert type="success" showIcon title="File matches billing" description={`${formatDate(r.periodStart)} – ${formatDate(r.periodEnd)}: all reported contacts are billed and submitted or marked not billable.`} />
             : (
               <>
                 <div className="exch-compare-codes">{r.byCode.map((c) => <Tag key={c.code} variant="filled" color={c.code.startsWith('billed') ? 'purple' : 'gold'}>{c.label}: {c.count}</Tag>)}</div>
@@ -51,7 +50,7 @@ export function BillingCompare({ fileId }: { fileId: string }) {
                   size="small" defaultActiveKey={r.members.slice(0, 1).map((m) => m.memberId)}
                   items={r.members.map((m) => ({
                     key: m.memberId,
-                    label: <span>{m.member} {!m.inFile && <Tag variant="filled">Not in this file</Tag>}<Typography.Text type="secondary"> · {m.differences.length} {m.differences.length === 1 ? 'difference' : 'differences'}{m.inFile ? ` · ${m.reported} reported, ${m.billedAndSent} billed and sent` : ''}</Typography.Text></span>,
+                    label: <span>{m.member} {!m.inFile && <Tag variant="filled">Not in this file</Tag>}<Typography.Text type="secondary"> · {m.differences.length} {m.differences.length === 1 ? 'difference' : 'differences'}{m.inFile ? ` · ${m.reported} reported · ${m.billedAndSent} billed and submitted` : ''}</Typography.Text></span>,
                     children: (
                       <ul className="exch-compare-list">
                         {m.differences.map((d, i) => (

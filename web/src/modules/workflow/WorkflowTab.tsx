@@ -33,17 +33,17 @@ function StartWorkflow({ open, available, recordId, onClose }: { open: boolean; 
       message.success('Workflow started');
       refresh();
       onClose();
-    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not start the workflow.'); } finally { setBusy(false); }
+    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not start workflow.'); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} title="Start a workflow" onCancel={onClose} onOk={() => void start()} okText="Start" okButtonProps={{ disabled: !definitionId }} confirmLoading={busy} destroyOnHidden>
+    <Modal open={open} title="Start workflow" onCancel={onClose} onOk={() => void start()} okText="Start" okButtonProps={{ disabled: !definitionId }} confirmLoading={busy} destroyOnHidden>
       <Form layout="vertical">
         <Form.Item label="Workflow">
-          <Select value={definitionId} onChange={(value) => { setDefinitionId(value); setAtStep(undefined); }} options={available.map((a) => ({ value: a.definitionId, label: a.name }))} placeholder="Choose a workflow" />
+          <Select value={definitionId} onChange={(value) => { setDefinitionId(value); setAtStep(undefined); }} options={available.map((a) => ({ value: a.definitionId, label: a.name }))} placeholder="Select workflow" />
         </Form.Item>
         {builder && steps.length > 0 && (
-          <Form.Item label="Start part-way through (optional)" extra="For a case that is already under way. Earlier steps are marked as skipped. Leave empty to let the workflow work out where the case is.">
-            <Select allowClear showSearch={{ optionFilterProp: 'label' }} value={atStep} onChange={setAtStep} placeholder="From the beginning" options={steps.map((s) => ({ value: s.key, label: s.title }))} />
+          <Form.Item label="Start at step" extra="Earlier steps are marked skipped.">
+            <Select allowClear showSearch={{ optionFilterProp: 'label' }} value={atStep} onChange={setAtStep} placeholder="First step" options={steps.map((s) => ({ value: s.key, label: s.title }))} />
           </Form.Item>
         )}
       </Form>
@@ -59,7 +59,7 @@ function StepCard({ step, timeline, actions, canEdit, onOpen, phaseTitle }: { st
       <div className="wf-step-card-top">
         {decision && <span className="wf-question-mark" aria-hidden>?</span>}
         <div className="wf-step-card-main">
-          {decision && <Typography.Text type="secondary" className="wf-eyebrow">A decision is needed</Typography.Text>}
+          {decision && <Typography.Text type="secondary" className="wf-eyebrow">Decision</Typography.Text>}
           <button type="button" className="wf-link-button wf-step-title" onClick={() => onOpen(step.id)}>{step.title}</button>
           <div className="wf-step-card-meta">
             <StatusTag status={step.status} />
@@ -71,12 +71,12 @@ function StepCard({ step, timeline, actions, canEdit, onOpen, phaseTitle }: { st
         </div>
       </div>
       <dl className="wf-step-facts">
-        <div><dt>Owner</dt><dd>{step.owner?.name ?? <span className="ss-empty">Nobody yet</span>}{step.roleLabel && <Typography.Text type="secondary"> · {step.roleLabel}</Typography.Text>}</dd></div>
+        <div><dt>Owner</dt><dd>{step.owner?.name ?? <span className="ss-empty">Unassigned</span>}{step.roleLabel && <Typography.Text type="secondary"> · {step.roleLabel}</Typography.Text>}</dd></div>
         <div><dt>Due</dt><dd><DueCell dueDate={step.dueDate} daysLeft={step.daysLeft} overdue={step.overdue} deadline={step.deadline} /></dd></div>
         {phaseTitle && <div><dt>Phase</dt><dd>{phaseTitle}</dd></div>}
       </dl>
       {step.blockedReason && <Alert type="error" showIcon title={step.blockedReason} className="wf-step-note" />}
-      {step.waitingFor && <Typography.Paragraph type="secondary" className="wf-step-note">Waiting for: {step.waitingFor}</Typography.Paragraph>}
+      {step.waitingFor && <Typography.Paragraph type="secondary" className="wf-step-note">Pending: {step.waitingFor}</Typography.Paragraph>}
       {step.skipReason && <Typography.Paragraph type="secondary" className="wf-step-note">Skipped: {step.skipReason}</Typography.Paragraph>}
       <StepButtons step={step} actions={actions} canEdit={canEdit} canOverride={timeline.canOverride} onDetails={() => onOpen(step.id)} />
     </article>
@@ -119,7 +119,7 @@ function PhaseStrip({ phases, selected, onSelect }: { phases: PhaseView[]; selec
     if (list && current) list.scrollLeft = Math.max(0, current.offsetLeft - list.offsetLeft - (list.clientWidth - current.clientWidth) / 2);
   }, []);
   return (
-    <ol className="wf-phases" aria-label="Phases of this workflow" ref={strip}>
+    <ol className="wf-phases" aria-label="Phases" ref={strip}>
       {phases.map((phase) => {
         const state = phase.mode === 'ongoing' ? 'routine' : phase.status;
         return (
@@ -131,10 +131,10 @@ function PhaseStrip({ phases, selected, onSelect }: { phases: PhaseView[]; selec
               <span className="wf-phase-n">{phase.n}</span>
               <span className="wf-phase-title">{phase.title}</span>
               <span className="wf-phase-foot">
-                {phase.mode === 'ongoing' ? <span className="wf-phase-note">Standing routine</span> : (
+                {phase.mode === 'ongoing' ? <span className="wf-phase-note">Ongoing</span> : (
                   <>
                     <Progress percent={phase.percent ?? 0} size="small" showInfo={false} status={phase.counts.overdue ? 'exception' : phase.status === 'done' ? 'success' : 'normal'} aria-label={`${phase.percent ?? 0} percent complete`} />
-                    <span className="wf-phase-note">{phase.status === 'done' ? 'Done' : phase.status === 'active' ? `${phase.percent ?? 0}% · now` : phase.mode === 'repeatable' ? 'Starts when needed' : 'Not started'}</span>
+                    <span className="wf-phase-note">{phase.status === 'done' ? 'Done' : phase.status === 'active' ? `${phase.percent ?? 0}% · Current` : phase.mode === 'repeatable' ? 'On demand' : 'Not started'}</span>
                   </>
                 )}
               </span>
@@ -197,16 +197,16 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
   const selectPhase = (key: string | null) => { setPhaseKey(key); if (key) setView('steps'); };
 
   const menu = [
-    ...(available.length && canEdit ? [{ key: 'start', icon: <PlayCircleOutlined />, label: 'Start another workflow', onClick: () => setStartOpen(true) }] : []),
-    ...(can('setup.customize') ? [{ key: 'builder', label: <Link to={`/setup/workflows/${inst.definitionId}`}>Open this workflow in Setup</Link> }] : []),
-    ...(active && timeline.canOverride && canEdit ? [{ type: 'divider' as const }, { key: 'cancel', icon: <StopOutlined />, danger: true, label: 'Stop this workflow', onClick: () => setCancelOpen(true) }] : []),
+    ...(available.length && canEdit ? [{ key: 'start', icon: <PlayCircleOutlined />, label: 'Start workflow', onClick: () => setStartOpen(true) }] : []),
+    ...(can('setup.customize') ? [{ key: 'builder', label: <Link to={`/setup/workflows/${inst.definitionId}`}>Open in Setup</Link> }] : []),
+    ...(active && timeline.canOverride && canEdit ? [{ type: 'divider' as const }, { key: 'cancel', icon: <StopOutlined />, danger: true, label: 'Stop workflow', onClick: () => setCancelOpen(true) }] : []),
   ];
 
   const stepTable = (
     <Table<StepView>
       rowKey="id" size="small" dataSource={filtered} scroll={{ x: 'max-content' }}
       pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false, showTotal: (total) => `${total} steps` }}
-      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No steps match your search or filters" /> }}
+      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No steps" /> }}
       rowClassName={(s) => (s.status === 'not_started' ? 'wf-row-muted' : s.overdue ? 'wf-row-overdue' : '')}
       columns={[
         {
@@ -223,7 +223,7 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
             </div>
           ),
         },
-        { title: 'Who', key: 'who', width: 200, render: (_, s) => <>{s.owner?.name ?? s.roleLabel ?? <span className="ss-empty">—</span>}{s.owner && s.roleLabel && <div><Typography.Text type="secondary">{s.roleLabel}</Typography.Text></div>}{!s.owner && <div><Typography.Text type="secondary">{s.laneName}</Typography.Text></div>}</> },
+        { title: 'Owner', key: 'who', width: 200, render: (_, s) => <>{s.owner?.name ?? s.roleLabel ?? <span className="ss-empty">—</span>}{s.owner && s.roleLabel && <div><Typography.Text type="secondary">{s.roleLabel}</Typography.Text></div>}{!s.owner && <div><Typography.Text type="secondary">{s.laneName}</Typography.Text></div>}</> },
         { title: 'Status', key: 'status', width: 120, render: (_, s) => <><StatusTag status={s.status} />{s.outcome && <div><Typography.Text type="secondary">{s.outcome}</Typography.Text></div>}</> },
         { title: 'Due', key: 'due', width: 220, render: (_, s) => (['done', 'skipped'].includes(s.status) ? (s.completedAt ? <Typography.Text type="secondary">{formatDate(s.completedAt)}</Typography.Text> : <span className="ss-empty">—</span>) : s.dueDate || s.deadline ? <DueCell compact dueDate={s.dueDate} daysLeft={s.daysLeft} overdue={s.overdue} deadline={s.deadline} /> : <span className="ss-empty">—</span>) },
         { title: <span className="ss-sr-only">Actions</span>, key: 'actions', render: (_, s) => (s.routine || s.informational ? null : <StepButtons size="small" step={s} actions={actions} canEdit={canEdit && active} canOverride={timeline.canOverride} />) },
@@ -239,56 +239,56 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
           <div className="wf-head-title">
             {picker ?? <Typography.Title level={5} className="wf-title">{inst.definitionName}</Typography.Title>}
             <Tag>Version {inst.version}</Tag>
-            {inst.status === 'completed' && <Tag color="success">Finished</Tag>}
+            {inst.status === 'completed' && <Tag color="success">Completed</Tag>}
             {inst.status === 'cancelled' && <Tag color="error">Stopped</Tag>}
           </div>
           <Typography.Text type="secondary">
-            {currentPhase ? `Phase ${currentPhase.n} of ${timeline.phases.length}: ${currentPhase.title}. ` : ''}{doneCount} of {allSteps.length} steps finished. Started {formatDate(inst.startedAt)}.
-            {inst.memberId && object !== 'member' && <> <Link to={`/o/member/${inst.memberId}`}>Open the member</Link></>}
+            {currentPhase ? `Phase ${currentPhase.n} of ${timeline.phases.length}: ${currentPhase.title} · ` : ''}{doneCount} of {allSteps.length} steps done · Started {formatDate(inst.startedAt)}
+            {inst.memberId && object !== 'member' && <> <Link to={`/o/member/${inst.memberId}`}>Open member</Link></>}
           </Typography.Text>
         </div>
         <div className="wf-head-actions">
-          <Tooltip title="Reload"><Button icon={<ReloadOutlined />} aria-label="Reload the workflow" onClick={refresh} /></Tooltip>
-          {menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button aria-label="More workflow actions">More <DownOutlined /></Button></Dropdown>}
+          <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={refresh} /></Tooltip>
+          {menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button aria-label="More actions">More <DownOutlined /></Button></Dropdown>}
         </div>
       </header>
 
       {inst.status === 'cancelled' && <Alert type="error" showIcon className="ss-gap-bottom" title="This workflow was stopped" description={inst.cancelledReason ?? undefined} />}
       {inst.newerVersionAvailable && (
         <Alert
-          type="info" showIcon className="ss-gap-bottom" title={`A newer version (${inst.latestVersion}) of this workflow has been published`}
-          description={<>This case stays on version {inst.version} until an administrator applies the new one. {can('setup.customize') && <Link to={`/setup/workflows/${inst.definitionId}`}>Review and apply it in Setup</Link>}</>}
+          type="info" showIcon className="ss-gap-bottom" title={`Version ${inst.latestVersion} available`}
+          description={<>This case stays on version {inst.version} until an administrator applies the update. {can('setup.customize') && <Link to={`/setup/workflows/${inst.definitionId}`}>Review in Setup</Link>}</>}
         />
       )}
-      {timeline.overdue.length > 0 && <Alert type="error" showIcon className="ss-gap-bottom" title={`${timeline.overdue.length} ${timeline.overdue.length === 1 ? 'step is' : 'steps are'} overdue`} description={timeline.overdue.map((s) => s.title).slice(0, 3).join(' · ')} action={<Button size="small" onClick={() => setView('now')}>Show</Button>} />}
+      {timeline.overdue.length > 0 && <Alert type="error" showIcon className="ss-gap-bottom" title={`${timeline.overdue.length} ${timeline.overdue.length === 1 ? 'step' : 'steps'} overdue`} description={timeline.overdue.map((s) => s.title).slice(0, 3).join(' · ')} action={<Button size="small" onClick={() => setView('now')}>Show</Button>} />}
 
       <PhaseStrip phases={timeline.phases} selected={phaseKey} onSelect={selectPhase} />
       {phase && (
         <div className="wf-phase-panel">
           <div className="wf-phase-panel-head">
             <Typography.Text strong>Phase {phase.n}: {phase.title}</Typography.Text>
-            <Tag>{phase.mode === 'ongoing' ? 'Standing routine' : phase.mode === 'repeatable' ? 'Can run more than once' : 'Runs once'}</Tag>
+            <Tag>{phase.mode === 'ongoing' ? 'Ongoing' : phase.mode === 'repeatable' ? 'Repeatable' : 'Once'}</Tag>
             {phase.run > 1 && <Tag>Round {phase.run}</Tag>}
             <span className="ss-toolbar-spacer" />
-            {phase.canStart && canEdit && active && <Button size="small" type="primary" icon={<PlayCircleOutlined />} onClick={() => startPhase(phase)}>Start this phase</Button>}
-            <Button size="small" type="link" onClick={() => setPhaseKey(null)}>Show all phases</Button>
+            {phase.canStart && canEdit && active && <Button size="small" type="primary" icon={<PlayCircleOutlined />} onClick={() => startPhase(phase)}>Start phase</Button>}
+            <Button size="small" type="link" onClick={() => setPhaseKey(null)}>All phases</Button>
           </div>
           {phase.summary && <Typography.Paragraph type="secondary" className="wf-phase-summary" ellipsis={{ rows: 2, expandable: 'collapsible' }}>{phase.summary}</Typography.Paragraph>}
-          <Typography.Text type="secondary">{phase.mode === 'ongoing' ? `${phase.counts.total} routine steps. They are listed for reference and are not ticked off.` : `${phase.counts.done} done, ${phase.counts.skipped} skipped, ${phase.counts.open} open${phase.counts.overdue ? `, ${phase.counts.overdue} overdue` : ''} of ${phase.counts.total}.`}</Typography.Text>
+          <Typography.Text type="secondary">{phase.mode === 'ongoing' ? `${phase.counts.total} routine steps` : `${phase.counts.done} done · ${phase.counts.skipped} skipped · ${phase.counts.open} open${phase.counts.overdue ? ` · ${phase.counts.overdue} overdue` : ''} · ${phase.counts.total} total`}</Typography.Text>
         </div>
       )}
 
       <Segmented
         className="wf-views" value={view} onChange={(value) => setView(value as View)}
-        options={[{ value: 'now', label: `Now${timeline.current.length ? ` (${timeline.current.length})` : ''}` }, { value: 'steps', label: 'All steps' }, { value: 'deadlines', label: 'Deadlines' }, { value: 'history', label: 'History' }, { value: 'about', label: 'About' }]}
+        options={[{ value: 'now', label: `Now${timeline.current.length ? ` (${timeline.current.length})` : ''}` }, { value: 'steps', label: 'All steps' }, { value: 'deadlines', label: 'Deadlines' }, { value: 'history', label: 'History' }, { value: 'about', label: 'Reference' }]}
       />
 
       {view === 'now' && (
         <div className="wf-now">
-          <section aria-label="Steps to do now">
-            <Typography.Title level={5} className="wf-section-title">To do now</Typography.Title>
+          <section aria-label="To do">
+            <Typography.Title level={5} className="wf-section-title">To do</Typography.Title>
             {timeline.current.length === 0 ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={active ? 'Nothing is waiting on a person right now.' : 'This workflow is no longer running.'} />
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={active ? 'No steps due' : 'Workflow not running'} />
             ) : <div className="wf-step-cards">{timeline.current.map((s) => <StepCard key={s.id} step={s} timeline={timeline} actions={actions} canEdit={canEdit && active} onOpen={setOpenStep} phaseTitle={`${phaseOf.get(s.phase)?.n}. ${phaseOf.get(s.phase)?.title}`} />)}</div>}
           </section>
           <div className="wf-now-side">
@@ -299,10 +299,10 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
                 ))}</ul>
               </Card>
             )}
-            <Card size="small" title="Coming up" className="wf-side-card"><DatedList items={timeline.upcoming} onOpen={setOpenStep} definitions={timeline.labelDefinitions} empty="No confirmed deadlines are coming up." /></Card>
+            <Card size="small" title="Upcoming" className="wf-side-card"><DatedList items={timeline.upcoming} onOpen={setOpenStep} definitions={timeline.labelDefinitions} empty="No upcoming deadlines" /></Card>
             {timeline.notConfirmed.length > 0 && (
-              <Card size="small" title="Dates not confirmed with the plan" className="wf-side-card">
-                <Typography.Paragraph type="secondary">These are guidance only. They are never counted as late.</Typography.Paragraph>
+              <Card size="small" title="Unconfirmed dates" className="wf-side-card">
+                <Typography.Paragraph type="secondary">Guidance only. Never counted as late.</Typography.Paragraph>
                 <DatedList items={timeline.notConfirmed} onOpen={setOpenStep} definitions={timeline.labelDefinitions} empty="" />
               </Card>
             )}
@@ -314,16 +314,16 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
         <div>
           <div className="wf-filters">
             <Input className="wf-filter-search" allowClear prefix={<SearchOutlined />} placeholder="Search steps, roles or people" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search steps" />
-            <Select className="wf-filter" allowClear placeholder="Any phase" value={phaseKey ?? undefined} onChange={(value) => setPhaseKey(value ?? null)} options={timeline.phases.map((p) => ({ value: p.key, label: `${p.n}. ${p.title}` }))} popupMatchSelectWidth={360} aria-label="Phase" />
-            <Select className="wf-filter" allowClear placeholder="Anyone’s part" value={lane} onChange={setLane} options={timeline.lanes.map((l) => ({ value: l.key, label: l.name }))} aria-label="Whose part" />
-            <Select className="wf-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Any status" value={statuses} onChange={setStatuses} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))} aria-label="Status" />
-            <Button type={mineOnly ? 'primary' : 'default'} ghost={mineOnly} aria-pressed={mineOnly} onClick={() => setMineOnly(!mineOnly)}>Only mine</Button>
-            {(term || phaseKey || lane || statuses.length > 0 || mineOnly) && <Button type="link" onClick={() => { setSearch(''); setPhaseKey(null); setLane(undefined); setStatuses([]); setMineOnly(false); }}>Clear</Button>}
+            <Select className="wf-filter" allowClear placeholder="Phase" value={phaseKey ?? undefined} onChange={(value) => setPhaseKey(value ?? null)} options={timeline.phases.map((p) => ({ value: p.key, label: `${p.n}. ${p.title}` }))} popupMatchSelectWidth={360} aria-label="Phase" />
+            <Select className="wf-filter" allowClear placeholder="Lane" value={lane} onChange={setLane} options={timeline.lanes.map((l) => ({ value: l.key, label: l.name }))} aria-label="Lane" />
+            <Select className="wf-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Status" value={statuses} onChange={setStatuses} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))} aria-label="Status" />
+            <Button type={mineOnly ? 'primary' : 'default'} ghost={mineOnly} aria-pressed={mineOnly} onClick={() => setMineOnly(!mineOnly)}>My steps</Button>
+            {(term || phaseKey || lane || statuses.length > 0 || mineOnly) && <Button type="link" onClick={() => { setSearch(''); setPhaseKey(null); setLane(undefined); setStatuses([]); setMineOnly(false); }}>Clear filters</Button>}
           </div>
-          {screens.md ? stepTable : filtered.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No steps match your search or filters" /> : (
+          {screens.md ? stepTable : filtered.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No steps" /> : (
             <>
               <div className="wf-step-cards">{filtered.slice(0, 40).map((s) => <StepCard key={s.id} step={s} timeline={timeline} actions={actions} canEdit={canEdit && active && !s.routine && !s.informational} onOpen={setOpenStep} />)}</div>
-              {filtered.length > 40 && <Typography.Paragraph type="secondary" className="ss-gap-top">Showing the first 40 of {filtered.length} steps. Search or filter to narrow the list.</Typography.Paragraph>}
+              {filtered.length > 40 && <Typography.Paragraph type="secondary" className="ss-gap-top">Showing first 40 of {filtered.length} steps</Typography.Paragraph>}
             </>
           )}
         </div>
@@ -331,16 +331,16 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
 
       {view === 'deadlines' && (
         <div>
-          {!timeline.holidayListSetUp && <Alert type="info" showIcon className="ss-gap-bottom" title="No holiday list is set" description="Deadlines counted in business days skip weekends only until the agency adds its holidays." />}
+          {!timeline.holidayListSetUp && <Alert type="info" showIcon className="ss-gap-bottom" title="No holiday calendar" description="Business-day deadlines skip weekends only until holidays are added." />}
           <Table
             rowKey="key" size="small" dataSource={timeline.clocks} pagination={false} scroll={{ x: 'max-content' }}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="This workflow has no deadlines" /> }}
+            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No deadlines" /> }}
             columns={[
               { title: 'Deadline', key: 'name', width: 320, render: (_, c) => <><Typography.Text strong>{c.name}</Typography.Text><div><Typography.Text type="secondary">{c.text}</Typography.Text></div></> },
-              { title: 'Length', key: 'amount', width: 170, render: (_, c) => (c.amount === null ? <span className="ss-empty">Not a fixed number</span> : `${amountText(c.amount, c.unit)} ${c.direction}`) },
+              { title: 'Length', key: 'amount', width: 170, render: (_, c) => (c.amount === null ? <span className="ss-empty">Variable</span> : `${amountText(c.amount, c.unit)} ${c.direction}`) },
               { title: 'Source', key: 'label', width: 240, render: (_, c) => <span className="wf-chips"><SourceChips labels={[c.label]} definitions={timeline.labelDefinitions} />{(!c.confirmed || c.display === 'not_confirmed') && <NotConfirmedTag />}</span> },
-              { title: 'Whose', key: 'party', width: 150, render: (_, c) => PARTY_TEXT[c.party ?? 'agency'] ?? c.party },
-              { title: 'Date on this case', key: 'date', width: 160, render: (_, c) => (c.confirmed && c.date ? formatDate(c.date) : <span className="ss-empty">{c.confirmed ? 'Not running yet' : 'No date: not confirmed'}</span>) },
+              { title: 'Responsible party', key: 'party', width: 150, render: (_, c) => PARTY_TEXT[c.party ?? 'agency'] ?? c.party },
+              { title: 'Due date', key: 'date', width: 160, render: (_, c) => (c.confirmed && c.date ? formatDate(c.date) : <span className="ss-empty">{c.confirmed ? 'Not started' : 'Not confirmed'}</span>) },
               { title: 'Step', key: 'step', render: (_, c) => { const s = c.step ? allSteps.find((x) => x.key === c.step) : undefined; return s ? <button type="button" className="wf-link-button" onClick={() => setOpenStep(s.id)}>{s.title}</button> : <span className="ss-empty">—</span>; } },
             ]}
           />
@@ -348,28 +348,28 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
       )}
 
       {view === 'history' && (
-        history.isLoading ? <Skeleton active /> : history.error ? <Empty description={history.error instanceof Error ? history.error.message : 'Could not load the history.'}><Button onClick={() => void history.refetch()}>Try again</Button></Empty> : (
+        history.isLoading ? <Skeleton active /> : history.error ? <Empty description={history.error instanceof Error ? history.error.message : 'Could not load history.'}><Button onClick={() => void history.refetch()}>Retry</Button></Empty> : (
           <>
             <EventList events={history.data?.events ?? []} showStep={(key) => titles.get(key)} />
-            {(history.data?.events.length ?? 0) >= historyLimit && <Button onClick={() => setHistoryLimit(1000)}>Show older entries</Button>}
+            {(history.data?.events.length ?? 0) >= historyLimit && <Button onClick={() => setHistoryLimit(1000)}>Show older</Button>}
           </>
         )
       )}
 
       {view === 'about' && (
         <div className="wf-about">
-          <Typography.Title level={5} className="wf-section-title">What the labels mean</Typography.Title>
+          <Typography.Title level={5} className="wf-section-title">Labels</Typography.Title>
           <ul className="wf-plain-list">
             {(Array.isArray(timeline.labelDefinitions) ? timeline.labelDefinitions.map((d) => [d.key, d.description] as const) : Object.entries(timeline.labelDefinitions ?? {})).map(([key, text]) => (
               <li key={key}><SourceChips labels={[key as StepView['labels'][number]]} /> {text}</li>
             ))}
           </ul>
           {timeline.responsibilities.some((r) => r.needsSetup) && (
-            <Alert type="warning" showIcon className="ss-gap-bottom" title="Some roles are unassigned" description={`Until people are named, this work goes to the supervisor: ${timeline.responsibilities.filter((r) => r.needsSetup).map((r) => r.label).join(', ')}.`} />
+            <Alert type="warning" showIcon className="ss-gap-bottom" title="Some roles are unassigned" description={`Until people are assigned, this work goes to the supervisor: ${timeline.responsibilities.filter((r) => r.needsSetup).map((r) => r.label).join(', ')}.`} />
           )}
           {timeline.notes.length > 0 && (
             <>
-              <Typography.Title level={5} className="wf-section-title">Notes on this workflow</Typography.Title>
+              <Typography.Title level={5} className="wf-section-title">Notes</Typography.Title>
               <ul className="wf-plain-list">{timeline.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
             </>
           )}
@@ -379,9 +379,9 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
       {actions.element}
       <StepDrawer stepId={openStep} onClose={() => setOpenStep(null)} actions={actions} canEdit={canEdit && active} definitions={timeline.labelDefinitions} />
       <StartWorkflow open={startOpen} available={available} recordId={recordId} onClose={() => setStartOpen(false)} />
-      <Modal open={cancelOpen} title="Stop this workflow?" okText="Stop workflow" okButtonProps={{ danger: true, disabled: cancelReason.trim().length < 3 }} onCancel={() => setCancelOpen(false)} onOk={() => void cancel()} destroyOnHidden>
-        <Typography.Paragraph>Open steps close and their tasks are cancelled. What was already done stays on the record. This is a supervisor action and is recorded with your reason.</Typography.Paragraph>
-        <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason" aria-label="Reason for stopping the workflow" />
+      <Modal open={cancelOpen} title="Stop workflow?" okText="Stop workflow" okButtonProps={{ danger: true, disabled: cancelReason.trim().length < 3 }} onCancel={() => setCancelOpen(false)} onOk={() => void cancel()} destroyOnHidden>
+        <Typography.Paragraph>Open steps close and their tasks are cancelled. Completed work stays on the record.</Typography.Paragraph>
+        <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason" aria-label="Reason" />
       </Modal>
     </div>
   );
@@ -394,13 +394,13 @@ export function WorkflowTab({ object, recordId }: { object: string; recordId: st
   const [startOpen, setStartOpen] = useState(false);
 
   if (isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (error || !data) return <Result status="warning" title="Could not load the workflow" subTitle={error instanceof Error ? error.message : undefined} extra={<Button onClick={() => void refetch()}>Try again</Button>} />;
+  if (error || !data) return <Result status="warning" title="Could not load workflow" subTitle={error instanceof Error ? error.message : undefined} extra={<Button onClick={() => void refetch()}>Retry</Button>} />;
   if (!data.workflows.length) {
     return (
       <>
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data.available.length ? 'No workflow is running on this record yet.' : 'No workflow is set up for this kind of record yet.'}>
-          {data.available.length > 0 && can(`${object}.edit`) && <Button type="primary" icon={<PlayCircleOutlined />} onClick={() => setStartOpen(true)}>Start a workflow</Button>}
-          {!data.available.length && can('setup.customize') && <Link to="/setup/workflows"><Button>Set up workflows</Button></Link>}
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={'No workflows'}>
+          {data.available.length > 0 && can(`${object}.edit`) && <Button type="primary" icon={<PlayCircleOutlined />} onClick={() => setStartOpen(true)}>Start workflow</Button>}
+          {!data.available.length && can('setup.customize') && <Link to="/setup/workflows"><Button>Workflow setup</Button></Link>}
         </Empty>
         <StartWorkflow open={startOpen} available={data.available} recordId={recordId} onClose={() => setStartOpen(false)} />
       </>
@@ -411,7 +411,7 @@ export function WorkflowTab({ object, recordId }: { object: string; recordId: st
   const picker = sorted.length > 1 ? (
     <Select
       className="wf-instance-picker" value={timeline.instance.id} onChange={setInstanceId} aria-label="Workflow" popupMatchSelectWidth={false}
-      options={sorted.map((t) => ({ value: t.instance.id, label: `${t.instance.definitionName}${t.instance.status === 'active' ? '' : t.instance.status === 'completed' ? ' (finished)' : ' (stopped)'}` }))}
+      options={sorted.map((t) => ({ value: t.instance.id, label: `${t.instance.definitionName}${t.instance.status === 'active' ? '' : t.instance.status === 'completed' ? ' (completed)' : ' (stopped)'}` }))}
     />
   ) : null;
   return <TimelineView key={timeline.instance.id} timeline={timeline} object={object} recordId={recordId} available={data.available} picker={picker} />;

@@ -20,15 +20,15 @@ function OverviewTiles({ onGo }: { onGo: (params: Record<string, string>) => voi
   const overview = useOverview();
   if (!can('eligibility_check.view')) return null;
   if (overview.isLoading) return <Skeleton active paragraph={{ rows: 1 }} title={false} />;
-  if (overview.error || !overview.data) return <Alert type="warning" showIcon className="ss-gap-bottom" title="Could not load the overview" description={errorText(overview.error, 'The rest of the page still works.')} />;
+  if (overview.error || !overview.data) return <Alert type="warning" showIcon className="ss-gap-bottom" title="Could not load overview" description={errorText(overview.error, 'Try again.')} />;
   const o = overview.data;
   const tiles: Tile[] = [
-    { key: 'verified', title: 'Verified', value: o.verified, hint: `of ${o.coverages} active coverages, checked in the last ${o.recheckDays} days`, tone: 'good' },
-    { key: 'not_verified', title: 'Not verified', value: o.not_verified, hint: `not checked in the last ${o.recheckDays} days`, tone: o.not_verified ? 'warn' : undefined, go: { tab: 'batches', start: 'unverified' } },
-    { key: 'never', title: 'Never checked', value: o.never_checked, hint: 'coverage with no check at all', tone: o.never_checked ? 'warn' : undefined, go: { tab: 'batches', start: 'unverified' } },
-    { key: 'problems', title: 'Not active at last check', value: o.problems, hint: 'coverage the payer did not confirm', tone: o.problems ? 'bad' : undefined, go: { tab: 'history', show: 'problems' } },
-    { key: 'changes', title: 'Changes found', value: o.changes_30_days, hint: 'checks in the last 30 days that found a change', go: { tab: 'history', show: 'changes' } },
-    { key: 'unanswered', title: 'Not answered', value: o.unanswered_7_days, hint: 'checks in the last 7 days the payer refused or did not answer', tone: o.unanswered_7_days ? 'warn' : undefined, go: { tab: 'history', show: 'unanswered' } },
+    { key: 'verified', title: 'Verified', value: o.verified, hint: `of ${o.coverages} active coverages · checked within ${o.recheckDays} days`, tone: 'good' },
+    { key: 'not_verified', title: 'Not verified', value: o.not_verified, hint: `not checked within ${o.recheckDays} days`, tone: o.not_verified ? 'warn' : undefined, go: { tab: 'batches', start: 'unverified' } },
+    { key: 'never', title: 'Never verified', value: o.never_checked, hint: 'no eligibility check on file', tone: o.never_checked ? 'warn' : undefined, go: { tab: 'batches', start: 'unverified' } },
+    { key: 'problems', title: 'Inactive at last check', value: o.problems, hint: 'payer did not confirm coverage', tone: o.problems ? 'bad' : undefined, go: { tab: 'history', show: 'problems' } },
+    { key: 'changes', title: 'Changes found', value: o.changes_30_days, hint: 'checks with changes, last 30 days', go: { tab: 'history', show: 'changes' } },
+    { key: 'unanswered', title: 'No response', value: o.unanswered_7_days, hint: 'rejected or unanswered, last 7 days', tone: o.unanswered_7_days ? 'warn' : undefined, go: { tab: 'history', show: 'unanswered' } },
   ];
   return <StatLine items={tiles.map((tile) => ({ label: tile.title.toLowerCase(), value: tile.value, tone: tile.tone === 'good' ? undefined : tile.tone, hint: tile.hint, onClick: tile.go ? () => onGo(tile.go!) : undefined }))} />;
 }
@@ -60,18 +60,17 @@ export function EligibilityPage() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">Eligibility</Typography.Title>
-          <Typography.Text type="secondary">Ask a payer whether a member is covered on a date, and for what.</Typography.Text>
         </div>
       </header>
-      {options.data?.simulator && tab !== 'check' && <Alert type="warning" showIcon banner className="ss-gap-bottom" title="Simulated answers" description={options.data.simulator.notice} />}
+      {options.data?.simulator && tab !== 'check' && <Alert type="warning" showIcon banner className="ss-gap-bottom" title="Simulated responses" description={options.data.simulator.notice} />}
       <OverviewTiles onGo={(go) => update({ show: null, start: null, ...go })} />
       <Tabs
         activeKey={tab} onChange={(key) => update({ tab: key, show: null, start: null, batch: null })} destroyOnHidden
         items={[
-          { key: 'check', label: 'Check coverage', children: <CheckPanel key={params.get('member') ?? 'none'} initialMemberId={params.get('member')} onOpenCheck={openCheck} /> },
+          { key: 'check', label: 'Check eligibility', children: <CheckPanel key={params.get('member') ?? 'none'} initialMemberId={params.get('member')} onOpenCheck={openCheck} /> },
           { key: 'history', label: 'History', children: <HistoryTab preset={(show === 'changes' || show === 'unanswered' || show === 'problems' ? show : null) as HistoryPreset} onOpenCheck={openCheck} /> },
-          ...(can('eligibility_batch.view') ? [{ key: 'batches', label: 'Check many members', children: <BatchesTab startKind={start} onStartHandled={clearStart} batchId={batchId} onOpenBatch={(id) => update({ batch: id })} onOpenCheck={openCheck} /> }] : []),
-          ...(can('eligibility.run') ? [{ key: 'read', label: 'Read a pasted message', children: <ParseTool /> }] : []),
+          ...(can('eligibility_batch.view') ? [{ key: 'batches', label: 'Batch checks', children: <BatchesTab startKind={start} onStartHandled={clearStart} batchId={batchId} onOpenBatch={(id) => update({ batch: id })} onOpenCheck={openCheck} /> }] : []),
+          ...(can('eligibility.run') ? [{ key: 'read', label: 'Parse message', children: <ParseTool /> }] : []),
         ]}
       />
       <CheckDrawer checkId={checkId} onClose={() => update({ check: null })} onOpenCheck={openCheck} />

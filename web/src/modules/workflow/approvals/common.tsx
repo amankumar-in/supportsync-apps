@@ -10,14 +10,14 @@ import { useInvalidateRecords } from '../../../lib/records';
 import type { ApprovalRequest } from '../types';
 
 export const REQUEST_STATUS: Record<ApprovalRequest['status'], { label: string; color: string }> = {
-  pending: { label: 'Waiting for approval', color: 'gold' }, approved: { label: 'Approved', color: 'green' }, rejected: { label: 'Rejected', color: 'red' }, recalled: { label: 'Taken back', color: 'default' },
+  pending: { label: 'Pending', color: 'gold' }, approved: { label: 'Approved', color: 'green' }, rejected: { label: 'Rejected', color: 'red' }, recalled: { label: 'Recalled', color: 'default' },
 };
 export function RequestStatusTag({ status }: { status: ApprovalRequest['status'] }) {
   const s = REQUEST_STATUS[status] ?? { label: status, color: 'default' };
   return <Tag color={s.color === 'default' ? undefined : s.color} variant="filled">{s.label}</Tag>;
 }
 
-export const SIGNATURE_NOTE = 'An approval records that someone agreed. It is never a signature on a plan form.';
+export const SIGNATURE_NOTE = 'An approval is not a signature on a plan form.';
 
 export function useApprovalsRefresh() {
   const client = useQueryClient();
@@ -48,7 +48,7 @@ export function DecisionModal({ request, decision, onClose }: { request: Approva
       setComment('');
       refresh();
       onClose();
-    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not save your decision.'); } finally { setBusy(false); }
+    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not save decision.'); } finally { setBusy(false); }
   };
   return (
     <Modal
@@ -56,8 +56,8 @@ export function DecisionModal({ request, decision, onClose }: { request: Approva
       title={request ? `${decision === 'approve' ? 'Approve' : 'Reject'}: ${request.process_name ?? 'request'} for ${request.record_label ?? 'this record'}` : ''}
       okText={decision === 'approve' ? 'Approve' : 'Reject'} okButtonProps={{ danger: decision === 'reject', disabled: decision === 'reject' && comment.trim().length < 2 }}
     >
-      {request?.comment && <Alert type="info" className="ss-gap-bottom" title={`${request.submitted_by_name} wrote`} description={request.comment} />}
-      <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={decision === 'approve' ? 'Comment (optional)' : 'Say what needs to change (required)'} aria-label="Comment" autoFocus />
+      {request?.comment && <Alert type="info" className="ss-gap-bottom" title={`Comments from ${request.submitted_by_name}`} description={request.comment} />}
+      <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={decision === 'approve' ? 'Comments' : 'Comments (required)'} aria-label="Comment" autoFocus />
       <Typography.Paragraph type="secondary" className="wf-approval-note">{SIGNATURE_NOTE}</Typography.Paragraph>
     </Modal>
   );
@@ -70,7 +70,7 @@ export function ApprovalChain({ request }: { request: ApprovalRequest }) {
     <Timeline
       className="wf-chain"
       items={[
-        { key: 'sent', icon: <CheckCircleOutlined />, content: <div><Typography.Text strong>Sent for approval</Typography.Text><div className="wf-event-meta">{request.submitted_by_name} · {formatDateTime(request.submitted_at)}</div>{request.comment && <div className="ss-longtext">{request.comment}</div>}</div> },
+        { key: 'sent', icon: <CheckCircleOutlined />, content: <div><Typography.Text strong>Submitted</Typography.Text><div className="wf-event-meta">{request.submitted_by_name} · {formatDateTime(request.submitted_at)}</div>{request.comment && <div className="ss-longtext">{request.comment}</div>}</div> },
         ...request.steps.map((step) => {
           const status = step.status;
           const icon = status === 'approved' ? <CheckCircleOutlined className="wf-ok" /> : status === 'rejected' ? <CloseCircleOutlined className="wf-bad" /> : status === 'pending' && request.status === 'pending' ? <ClockCircleOutlined className="wf-wait" /> : <MinusCircleOutlined />;
@@ -80,16 +80,16 @@ export function ApprovalChain({ request }: { request: ApprovalRequest }) {
             content: (
               <div>
                 <Typography.Text strong>{step.label}</Typography.Text>{' '}
-                <Typography.Text type="secondary">{status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : status === 'pending' && request.status === 'pending' ? (step.require === 'all' ? 'Everyone asked must approve' : 'Waiting for one of the people asked') : request.status === 'recalled' ? 'Taken back' : 'Not reached yet'}</Typography.Text>
+                <Typography.Text type="secondary">{status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : status === 'pending' && request.status === 'pending' ? (step.require === 'all' ? 'Pending: all approvers' : 'Pending: any one approver') : request.status === 'recalled' ? 'Recalled' : 'Not started'}</Typography.Text>
                 {step.decisions.map((d, index) => (
                   <div key={index} className="wf-decision"><Tag color={d.decision === 'approve' || d.decision === 'approved' ? 'green' : 'red'} variant="filled">{d.decision === 'approve' || d.decision === 'approved' ? 'Approved' : 'Rejected'}</Tag>{d.byName} · {formatDateTime(d.at)}{d.comment && <div className="ss-longtext">{d.comment}</div>}</div>
                 ))}
-                {status === 'pending' && request.status === 'pending' && waiting.length > 0 && <div className="wf-event-meta">Asked: {waiting.map((id) => personName(id)).join(', ')}</div>}
+                {status === 'pending' && request.status === 'pending' && waiting.length > 0 && <div className="wf-event-meta">Approvers: {waiting.map((id) => personName(id)).join(', ')}</div>}
               </div>
             ),
           };
         }),
-        ...(request.status === 'recalled' ? [{ key: 'recalled', icon: <MinusCircleOutlined />, content: <div><Typography.Text strong>Taken back by {request.submitted_by_name}</Typography.Text>{request.completed_at && <div className="wf-event-meta">{formatDateTime(request.completed_at)}</div>}</div> }] : []),
+        ...(request.status === 'recalled' ? [{ key: 'recalled', icon: <MinusCircleOutlined />, content: <div><Typography.Text strong>Recalled by {request.submitted_by_name}</Typography.Text>{request.completed_at && <div className="wf-event-meta">{formatDateTime(request.completed_at)}</div>}</div> }] : []),
       ]}
     />
   );

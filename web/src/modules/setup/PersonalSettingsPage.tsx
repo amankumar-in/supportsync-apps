@@ -19,17 +19,6 @@ const CalendarPreferences = lazy(() => import('../calendar/SettingsPage').then((
 const RegionPreferences = lazy(() => import('../calendar/SettingsPage').then((m) => ({ default: m.RegionPreferences })));
 const ConnectedAccounts = lazy(() => import('../calendar/SettingsPage').then((m) => ({ default: m.ConnectedAccounts })));
 
-const DESCRIPTIONS: Record<string, string> = {
-  profile: 'How your name and contact details appear to colleagues.',
-  security: 'Your password and the devices signed in to your account.',
-  notifications: 'Which alerts you get, and by in-app, email or browser notification.',
-  calendar: 'Default view, reminders, keyboard shortcuts, and sharing for your calendars.',
-  signature: 'Your email and message signature, and an out-of-office period with a colleague to cover.',
-  region: 'Time zone, time format and first day of the week.',
-  appearance: 'Light or dark theme and spacing on this device.',
-  accounts: 'Google Calendar and Microsoft Outlook connections.',
-};
-
 export function PersonalSettingsPage() {
   const { section } = useParams();
   const current = SETTINGS_SECTIONS.find((s) => s.key === section);
@@ -39,7 +28,6 @@ export function PersonalSettingsPage() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">{current.label}</Typography.Title>
-          <Typography.Text type="secondary">{DESCRIPTIONS[current.key]}</Typography.Text>
         </div>
       </header>
       <Suspense fallback={<Skeleton active />}>
@@ -70,7 +58,7 @@ function Profile() {
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
   if (isPending) return <Skeleton active />;
-  if (error || !data) return <Result status="warning" title="Your profile could not be loaded." extra={<Button onClick={() => void refetch()}>Try again</Button>} />;
+  if (error || !data) return <Result status="warning" title="Could not load profile" extra={<Button onClick={() => void refetch()}>Retry</Button>} />;
   const save = async (values: Partial<ProfileData>) => {
     setSaving(true);
     try {
@@ -83,26 +71,25 @@ function Profile() {
     <Space orientation="vertical" size={16} className="ss-full">
       <Card title="Personal details">
         <Form form={form} layout="vertical" initialValues={data} onFinish={(v) => void save(v)} requiredMark="optional" className="ss-settings-form">
-          <Form.Item name="name" label="Full name" rules={[{ required: true, message: 'Enter your full name.' }, { min: 2, message: 'Enter your full name.' }]}><Input maxLength={120} autoComplete="name" /></Form.Item>
-          <Form.Item name="preferred_name" label="Preferred name" extra="Shown to colleagues in chat and on the calendar."><Input maxLength={60} /></Form.Item>
+          <Form.Item name="name" label="Full name" rules={[{ required: true, message: 'Full name is required.' }, { min: 2, message: 'Enter a valid full name.' }]}><Input maxLength={120} autoComplete="name" /></Form.Item>
+          <Form.Item name="preferred_name" label="Preferred name"><Input maxLength={60} /></Form.Item>
           <Form.Item name="pronouns" label="Pronouns"><Select allowClear placeholder="Not shown" options={['she/her', 'he/him', 'they/them'].map((v) => ({ value: v, label: v }))} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
           <Space wrap>
             <Form.Item name="phone" label="Work phone"><Input maxLength={25} autoComplete="tel" inputMode="tel" /></Form.Item>
             <Form.Item name="extension" label="Extension"><Input maxLength={10} className="ss-input-short" /></Form.Item>
           </Space>
-          <Form.Item name="languages_spoken" label="Languages you speak with members" extra="Used by Find a time to match members who need a language."><Select mode="multiple" maxCount={10} placeholder="Choose languages" showSearch={{ optionFilterProp: 'label' }} options={(picklist('language')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item name="languages_spoken" label="Languages spoken"><Select mode="multiple" maxCount={10} placeholder="Select languages" showSearch={{ optionFilterProp: 'label' }} options={(picklist('language')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Button type="primary" htmlType="submit" loading={saving}>Save</Button>
         </Form>
       </Card>
       <Card title="Managed by your administrator">
         <Descriptions column={1} size="small" items={[
-          { key: 'email', label: 'Sign-in email', children: data.email },
+          { key: 'email', label: 'Email', children: data.email },
           { key: 'role', label: 'Role', children: data.role },
           { key: 'title', label: 'Job title', children: data.title ?? '—' },
           { key: 'cred', label: 'Credentials', children: data.credentials ?? '—' },
           { key: 'agency', label: 'Agency', children: data.agency },
         ]} />
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Credentials appear on notes and claims, so an administrator maintains them under Admin › Users and teams.</Typography.Paragraph>
       </Card>
     </Space>
   );
@@ -139,15 +126,15 @@ function Security() {
     <Space orientation="vertical" size={16} className="ss-full">
       <Card title="Change password">
         <Form form={form} layout="vertical" onFinish={(v) => void change(v)} requiredMark={false} className="ss-settings-form">
-          <Form.Item name="currentPassword" label="Current password" rules={[{ required: true, message: 'Enter your current password.' }]}><Input.Password autoComplete="current-password" /></Form.Item>
-          <Form.Item name="newPassword" label="New password" extra="At least 12 characters. Changing it signs out your other devices." rules={[{ required: true, message: 'Choose a new password.' }, { min: 12, message: 'Use at least 12 characters.' }]}><Input.Password autoComplete="new-password" /></Form.Item>
-          <Form.Item name="confirm" label="Confirm new password" dependencies={['newPassword']} rules={[{ required: true, message: 'Confirm the new password.' }, ({ getFieldValue }) => ({ validator: (_, value) => (!value || getFieldValue('newPassword') === value ? Promise.resolve() : Promise.reject(new Error('The passwords do not match.'))) })]}><Input.Password autoComplete="new-password" /></Form.Item>
+          <Form.Item name="currentPassword" label="Current password" rules={[{ required: true, message: 'Current password is required.' }]}><Input.Password autoComplete="current-password" /></Form.Item>
+          <Form.Item name="newPassword" label="New password" extra="Changing your password signs you out of other devices." rules={[{ required: true, message: 'New password is required.' }, { min: 12, message: 'Enter at least 12 characters.' }]}><Input.Password autoComplete="new-password" /></Form.Item>
+          <Form.Item name="confirm" label="Confirm new password" dependencies={['newPassword']} rules={[{ required: true, message: 'Confirm new password is required.' }, ({ getFieldValue }) => ({ validator: (_, value) => (!value || getFieldValue('newPassword') === value ? Promise.resolve() : Promise.reject(new Error('Passwords don\'t match.'))) })]}><Input.Password autoComplete="new-password" /></Form.Item>
           <Button type="primary" htmlType="submit" loading={busy}>Change password</Button>
         </Form>
       </Card>
       <TwoStepCard />
-      <Card title="Where you're signed in" extra={list.length > 1 ? <Button icon={<LogoutOutlined />} onClick={revokeOthers}>Sign out other devices</Button> : null}>
-        {sessions.isPending ? <Skeleton active /> : sessions.error ? <Alert type="error" showIcon title="Active sessions could not be loaded." /> : (
+      <Card title="Active sessions" extra={list.length > 1 ? <Button icon={<LogoutOutlined />} onClick={revokeOthers}>Sign out other devices</Button> : null}>
+        {sessions.isPending ? <Skeleton active /> : sessions.error ? <Alert type="error" showIcon title="Could not load active sessions." /> : (
           <List dataSource={list} renderItem={(s) => (
             <List.Item actions={s.current ? [<Tag key="this" color="green">This device</Tag>] : [<Button key="out" size="small" danger onClick={() => revoke(s)}>Sign out</Button>]}>
               <List.Item.Meta avatar={/iPhone|Android|iPad/.test(s.userAgent ?? '') ? <MobileOutlined /> : <DesktopOutlined />} title={deviceName(s.userAgent)}
@@ -155,7 +142,6 @@ function Security() {
             </List.Item>
           )} />
         )}
-        <Typography.Paragraph type="secondary" className="ss-gap-top">For HIPAA, you are signed out after 30 minutes without activity, and every session ends after 12 hours.</Typography.Paragraph>
       </Card>
     </Space>
   );
@@ -167,10 +153,10 @@ function Appearance() {
   return (
     <Card>
       <Form layout="vertical" className="ss-settings-form">
-        <Form.Item label="Theme" extra="Saved on this device.">
-          <Radio.Group value={settings.appearance} onChange={(e) => settings.setAppearance(e.target.value)} optionType="button" buttonStyle="solid" options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'Match my device' }]} />
+        <Form.Item label="Theme">
+          <Radio.Group value={settings.appearance} onChange={(e) => settings.setAppearance(e.target.value)} optionType="button" buttonStyle="solid" options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} />
         </Form.Item>
-        <Form.Item label="Spacing" extra="Compact fits more rows on screen.">
+        <Form.Item label="Spacing">
           <Radio.Group value={settings.compact ? 'compact' : 'comfortable'} onChange={(e) => settings.setCompact(e.target.value === 'compact')} optionType="button" buttonStyle="solid" options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
         </Form.Item>
       </Form>

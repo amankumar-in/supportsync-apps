@@ -46,20 +46,20 @@ export function SubmitForApprovalButton({ object, record }: { object: string; re
     setBusy(true);
     try {
       await api('/api/approvals/requests', { json: { process: chosen.id, recordId: record.id, comment: comment.trim() || null } });
-      message.success('Sent for approval');
+      message.success('Submitted for approval');
       setChosen(null); setComment('');
       refresh();
-    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not send this for approval.'); } finally { setBusy(false); }
+    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not submit for approval.'); } finally { setBusy(false); }
   };
   return (
     <>
       {open.length === 1
         ? <Button icon={<AuditOutlined />} onClick={() => setChosen(open[0]!)}>Submit for approval</Button>
         : <Dropdown trigger={['click']} menu={{ items: open.map((p) => ({ key: p.id, label: p.name, onClick: () => setChosen(p) })) }}><Button icon={<AuditOutlined />}>Submit for approval <DownOutlined /></Button></Dropdown>}
-      <Modal open={Boolean(chosen)} title={chosen ? `Submit for approval: ${chosen.name}` : ''} okText="Send for approval" onCancel={() => setChosen(null)} onOk={() => void submit()} confirmLoading={busy} destroyOnHidden>
+      <Modal open={Boolean(chosen)} title={chosen ? `Submit for approval: ${chosen.name}` : ''} okText="Submit" onCancel={() => setChosen(null)} onOk={() => void submit()} confirmLoading={busy} destroyOnHidden>
         {chosen?.description && <Typography.Paragraph>{chosen.description}</Typography.Paragraph>}
-        <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a note for the approver (optional)" aria-label="Note for the approver" />
-        <Typography.Paragraph type="secondary" className="wf-approval-note">While it waits, the fields under review cannot be changed. You can take the request back at any time. {SIGNATURE_NOTE}</Typography.Paragraph>
+        <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Comments" aria-label="Comments" />
+        <Typography.Paragraph type="secondary" className="wf-approval-note">Fields under review are locked until the request is decided or recalled. {SIGNATURE_NOTE}</Typography.Paragraph>
       </Modal>
     </>
   );
@@ -78,13 +78,13 @@ export function RecordApprovalBanner({ object, record }: { object: string; recor
   // The latest finished request per process is shown once, until a newer request replaces it.
   const latestDone = processes.data.map((p) => requests.data!.find((r) => r.process_id === p.id)).filter((r): r is ApprovalRequest => Boolean(r) && r!.status !== 'pending' && r!.status !== 'recalled' && !hidden.includes(r!.id));
   const recall = (request: ApprovalRequest) => modal.confirm({
-    title: 'Take this request back?', content: 'The approver is no longer asked, and the record can be changed again.', okText: 'Take back',
+    title: 'Recall request?', content: 'Approvers are no longer asked, and the record can be edited again.', okText: 'Recall',
     onOk: async () => {
-      try { await api(`/api/approvals/requests/${request.id}/recall`, { json: {} }); message.success('Request taken back'); refresh(); }
-      catch (error) { message.error(error instanceof Error ? error.message : 'Could not take the request back.'); }
+      try { await api(`/api/approvals/requests/${request.id}/recall`, { json: {} }); message.success('Request recalled'); refresh(); }
+      catch (error) { message.error(error instanceof Error ? error.message : 'Could not recall request.'); }
     },
   });
-  const locked = (request: ApprovalRequest) => (request.lock_fields.includes('*') ? 'The whole record is locked while it waits.' : request.lock_fields.length ? `Locked while it waits: ${request.lock_fields.map((key) => field(object, key)?.label ?? key).join(', ')}.` : '');
+  const locked = (request: ApprovalRequest) => (request.lock_fields.includes('*') ? 'Record locked' : request.lock_fields.length ? `Locked fields: ${request.lock_fields.map((key) => field(object, key)?.label ?? key).join(', ')}` : '');
   return (
     <div className="wf-approval-banners">
       {pending.map((request) => {
@@ -93,13 +93,13 @@ export function RecordApprovalBanner({ object, record }: { object: string; recor
         return (
           <Alert
             key={request.id} type="warning" showIcon icon={<AuditOutlined />}
-            title={`Waiting for approval: ${request.process_name ?? 'approval'}${request.steps.length > 1 && step ? ` (step ${request.current_step + 1} of ${request.steps.length}: ${step.label})` : ''}`}
-            description={<>Sent by {request.submitted_by_name} on {formatDateTime(request.submitted_at)}. {step?.approverIds.length ? `Asked: ${step.approverIds.map((id) => personName(id)).join(', ')}. ` : ''}{locked(request)} <Link to={`/approvals?request=${request.id}`}>See the request</Link></>}
+            title={`Pending approval: ${request.process_name ?? 'approval'}${request.steps.length > 1 && step ? ` (step ${request.current_step + 1} of ${request.steps.length}: ${step.label})` : ''}`}
+            description={<>Submitted by {request.submitted_by_name} · {formatDateTime(request.submitted_at)}{step?.approverIds.length ? ` · Approvers: ${step.approverIds.map((id) => personName(id)).join(', ')}` : ''}{locked(request) ? ` · ${locked(request)}` : ''} <Link to={`/approvals?request=${request.id}`}>View request</Link></>}
             action={(
               <Space wrap>
                 {mine && <Button size="small" type="primary" onClick={() => setDeciding({ request, decision: 'approve' })}>Approve</Button>}
                 {mine && <Button size="small" danger onClick={() => setDeciding({ request, decision: 'reject' })}>Reject</Button>}
-                {request.submitted_by === meta.user.id && <Button size="small" onClick={() => recall(request)}>Take back</Button>}
+                {request.submitted_by === meta.user.id && <Button size="small" onClick={() => recall(request)}>Recall</Button>}
               </Space>
             )}
           />
@@ -110,8 +110,8 @@ export function RecordApprovalBanner({ object, record }: { object: string; recor
         return (
           <Alert
             key={request.id} type={request.status === 'approved' ? 'success' : 'error'} showIcon closable={{ onClose: () => setHidden((ids) => [...ids, request.id]) }}
-            title={`${request.process_name ?? 'Approval'}: ${request.status === 'approved' ? 'approved' : 'rejected'}${last ? ` by ${last.byName}` : ''}${request.completed_at ? ` on ${formatDateTime(request.completed_at)}` : ''}`}
-            description={<>{last?.comment ? <span className="ss-longtext">“{last.comment}” </span> : null}{request.status === 'approved' ? SIGNATURE_NOTE : 'Make the changes asked for, then submit it again.'} <Link to={`/approvals?request=${request.id}`}>See the request</Link></>}
+            title={`${request.process_name ?? 'Approval'}: ${request.status === 'approved' ? 'Approved' : 'Rejected'}${last ? ` · ${last.byName}` : ''}${request.completed_at ? ` · ${formatDateTime(request.completed_at)}` : ''}`}
+            description={<>{last?.comment ? <span className="ss-longtext">“{last.comment}” </span> : null}{request.status === 'approved' ? SIGNATURE_NOTE : 'Edit the record and resubmit.'} <Link to={`/approvals?request=${request.id}`}>View request</Link></>}
           />
         );
       })}

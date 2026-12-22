@@ -132,23 +132,22 @@ export function ClaimPrintPage() {
   return (
     <BillingPage
       title="Print claims (CMS-1500)" wide
-      about={ids.length ? `${count(ids.length, 'claim')}. Payers that scan paper claims need the red pre-printed form; plain paper is for payers that accept a copy, and for your records.` : 'Choose claims on the Claims screen, then Print.'}
+      about={ids.length ? count(ids.length, 'claim') : undefined}
       actions={<Button type="primary" icon={<PrinterOutlined />} disabled={!ids.length || loading} onClick={() => window.print()}>Print</Button>}
     >
       <div className="bl-toolbar bl-no-print">
-        <Segmented value={mode} onChange={(v) => setMode(v as 'form' | 'plain')} options={[{ value: 'form', label: 'On pre-printed forms (text only)' }, { value: 'plain', label: 'On plain paper (with the boxes)' }]} aria-label="Paper" />
+        <Segmented value={mode} onChange={(v) => setMode(v as 'form' | 'plain')} options={[{ value: 'form', label: 'Red pre-printed form' }, { value: 'plain', label: 'Plain paper' }]} aria-label="Paper" />
         <Segmented value={dx} onChange={(v) => setDx(v as 4 | 12)} options={[{ value: 12, label: '12 diagnoses' }, { value: 4, label: '4 diagnoses' }]} aria-label="Diagnosis positions" />
         <Space wrap>
           <Select className="bl-filter" value={profile.name} onChange={setProfileName} aria-label="Printer" options={profiles.map((p) => ({ value: p.name, label: p.name }))} />
-          <span className="bl-hint">Move right</span><InputNumber size="small" value={profile.x} onChange={(v) => setOffset('x', v)} step={0.5} min={-20} max={20} suffix="mm" aria-label="Move right (mm)" />
-          <span className="bl-hint">Move down</span><InputNumber size="small" value={profile.y} onChange={(v) => setOffset('y', v)} step={0.5} min={-20} max={20} suffix="mm" aria-label="Move down (mm)" />
-          <Input size="small" className="bl-filter" placeholder="Name another printer" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New printer name" />
+          <span className="bl-hint">Horizontal offset</span><InputNumber size="small" value={profile.x} onChange={(v) => setOffset('x', v)} step={0.5} min={-20} max={20} suffix="mm" aria-label="Horizontal offset (mm)" />
+          <span className="bl-hint">Vertical offset</span><InputNumber size="small" value={profile.y} onChange={(v) => setOffset('y', v)} step={0.5} min={-20} max={20} suffix="mm" aria-label="Vertical offset (mm)" />
+          <Input size="small" className="bl-filter" placeholder="Printer name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New printer name" />
           <Button size="small" disabled={!newName.trim() || profiles.some((p) => p.name === newName.trim())} onClick={() => { const name = newName.trim(); setProfiles((all) => [...all, { name, x: 0, y: 0 }]); setProfileName(name); setNewName(''); }}>Add printer</Button>
         </Space>
       </div>
-      <Typography.Paragraph type="secondary" className="bl-no-print">Print one page on plain paper, hold it over a blank form against the light, and move the text until it sits in the boxes. The setting is kept for this printer on this computer. In the print dialog choose “Actual size” (100%), no headers or footers.</Typography.Paragraph>
-      {tooManyDx && <Alert className="bl-no-print ss-gap-bottom" type="warning" showIcon title="Some claims have more than 4 diagnoses. Only the first 4 print in this layout, and pointers to E–L are left out. Use 12 positions for these claims." />}
-      {failed && <LoadError error={failed.error} title="Some claims could not be loaded" />}
+      {tooManyDx && <Alert className="bl-no-print ss-gap-bottom" type="warning" showIcon title="Some claims have more than 4 diagnoses. Select 12 diagnoses to print them all." />}
+      {failed && <LoadError error={failed.error} title="Could not load some claims" />}
       {loading ? <Skeleton active /> : (
         <div className={`bl-sheets${mode === 'plain' ? ' bl-sheets-plain' : ''}`} ref={sheetsRef}>
           {results.map((r, i) => {
@@ -163,7 +162,7 @@ export function ClaimPrintPage() {
           })}
         </div>
       )}
-      {!ids.length && <Typography.Text type="secondary">No claims chosen.</Typography.Text>}
+      {!ids.length && <Typography.Text type="secondary">No claims selected</Typography.Text>}
     </BillingPage>
   );
 }

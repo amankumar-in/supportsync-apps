@@ -18,7 +18,7 @@ const STATE: Record<State, { label: string; color: string | undefined; icon: Rea
   works: { label: 'Working', color: 'green', icon: <CheckCircleFilled /> },
   off: { label: 'Not connected', color: 'orange', icon: <CloseCircleFilled /> },
   simulated: { label: 'Simulated', color: 'gold', icon: <ExperimentOutlined /> },
-  none: { label: 'Not built yet', color: undefined, icon: <MinusCircleFilled /> },
+  none: { label: 'Not available', color: undefined, icon: <MinusCircleFilled /> },
 };
 function StateTag({ state, label }: { state: State; label?: string }) {
   const meta = STATE[state];
@@ -55,39 +55,36 @@ function Identifiers({ data, canEdit }: { data: SettingsResponse; canEdit: boole
   const setMode = (mode: 'T' | 'P') => {
     if (mode === edi.usageIndicator) return;
     const apply = async () => {
-      try { await saveSettings({ edi: { usageIndicator: mode } }); message.success(mode === 'P' ? 'Claim files are now marked as production' : 'Claim files are now marked as tests'); refresh(); }
+      try { await saveSettings({ edi: { usageIndicator: mode } }); message.success(mode === 'P' ? 'Mode set to production' : 'Mode set to test'); refresh(); }
       catch (e) { message.error(errorText(e)); }
     };
     modal.confirm(mode === 'P' ? {
-      title: 'Mark claim files as production?', okText: 'Switch to production', okButtonProps: { danger: true }, cancelText: 'Stay on test files', onOk: apply,
-      content: 'From the next batch, every claim file tells the payer it is a real claim to be paid. Do this only after the payer or clearinghouse has approved your test files and your identifiers. Batches already made keep the mark they were made with.',
+      title: 'Switch to production?', okText: 'Switch to production', okButtonProps: { danger: true }, cancelText: 'Cancel', onOk: apply,
+      content: 'From the next batch, claim files are marked as production and payers pay them. Switch only after the payer or clearinghouse approves your test files. Existing batches keep their mark.',
     } : {
-      title: 'Mark claim files as tests again?', okText: 'Switch to test files', onOk: apply,
-      content: 'From the next batch, every claim file is marked as a test. A payer does not pay from a test file.',
+      title: 'Switch to test?', okText: 'Switch to test', onOk: apply,
+      content: 'Payers don’t pay claims in test files.',
     });
   };
 
   return (
     <>
-      <Card size="small" title={<span>Test or production <TestModeTag mode={edi.usageIndicator} /></span>}>
+      <Card size="small" title={<span>File mode <TestModeTag mode={edi.usageIndicator} /></span>}>
         <div className="bl-stack-tight">
-          <Typography.Text>Every electronic claim file carries a mark that says whether it is a test or a real claim. It starts as a test so nothing is paid by accident.</Typography.Text>
           <div><Segmented disabled={!canEdit} value={edi.usageIndicator} onChange={(v) => setMode(v as 'T' | 'P')} options={[{ value: 'T', label: 'Test files' }, { value: 'P', label: 'Production files' }]} /></div>
-          {edi.usageIndicator === 'T' && <span className="bl-hint">While this says “Test files”, payers will not pay from the files made here.</span>}
         </div>
       </Card>
-      <Card size="small" title="Your identifiers on electronic files">
-        <Typography.Paragraph type="secondary">The payer or clearinghouse issues these when you enroll to send electronic claims. Enter them exactly as issued. Nothing is filled in for you.</Typography.Paragraph>
-        {!edi.senderId && <Alert type="warning" showIcon className="ss-gap-bottom" title="No sender ID is entered" description="Electronic claim files cannot be made until the sender ID is entered." />}
+      <Card size="small" title="Submitter identifiers">
+        {!edi.senderId && <Alert type="warning" showIcon className="ss-gap-bottom" title="Sender ID is missing" description="Claim files can’t be created until a sender ID is entered." />}
         <Form form={form} layout="vertical" requiredMark="optional" disabled={!canEdit} onValuesChange={() => setDirty(true)} className="bl-set-form-grid">
-          <Form.Item name="senderId" label="Sender ID" extra="Up to 15 characters (ISA06)." rules={[{ max: 15, message: 'At most 15 characters.' }]}><Input autoComplete="off" /></Form.Item>
-          <Form.Item name="senderQualifier" label="Kind of sender ID" extra="Two characters, usually ZZ (ISA05)." rules={[{ required: true, len: 2, message: 'Two characters.' }]}><Input autoComplete="off" maxLength={2} /></Form.Item>
-          <Form.Item name="submitterName" label="Submitter name" extra="Usually the agency’s legal name." rules={[{ max: 60 }]}><Input autoComplete="off" /></Form.Item>
-          <Form.Item name="submitterId" label="Submitter ID" extra="Often the same as the sender ID." rules={[{ max: 80 }]}><Input autoComplete="off" /></Form.Item>
+          <Form.Item name="senderId" label="Sender ID" extra="ISA06, up to 15 characters" rules={[{ max: 15, message: 'Enter 15 characters or fewer.' }]}><Input autoComplete="off" /></Form.Item>
+          <Form.Item name="senderQualifier" label="Sender ID qualifier" extra="ISA05, usually ZZ" rules={[{ required: true, len: 2, message: 'Enter 2 characters.' }]}><Input autoComplete="off" maxLength={2} /></Form.Item>
+          <Form.Item name="submitterName" label="Submitter name" rules={[{ max: 60 }]}><Input autoComplete="off" /></Form.Item>
+          <Form.Item name="submitterId" label="Submitter ID" rules={[{ max: 80 }]}><Input autoComplete="off" /></Form.Item>
           <Form.Item name="contactName" label="Billing contact" rules={[{ max: 60 }]}><Input autoComplete="off" /></Form.Item>
           <Form.Item name="contactPhone" label="Contact phone" rules={[{ max: 20 }]}><Input autoComplete="off" inputMode="tel" /></Form.Item>
-          <Form.Item name="contactEmail" label="Contact email" rules={[{ type: 'email', message: 'Enter an email address.' }]}><Input autoComplete="off" inputMode="email" /></Form.Item>
-          <Form.Item name="transport" label="Usual way to send a batch" extra="The person sending can still choose another way.">
+          <Form.Item name="contactEmail" label="Contact email" rules={[{ type: 'email', message: 'Enter a valid email.' }]}><Input autoComplete="off" inputMode="email" /></Form.Item>
+          <Form.Item name="transport" label="Default submission method">
             <Select options={data.transports.map((t) => ({ value: t.key, label: t.ok ? t.label : `${t.label} (not set up)` }))} />
           </Form.Item>
         </Form>
@@ -105,20 +102,20 @@ function Payers({ canEditPayer }: { canEditPayer: boolean }) {
   const text = (v: unknown) => (v === null || v === undefined || v === '' ? '' : String(v));
   const gaps = (r: RecordRow) => {
     const out: string[] = [];
-    if (!r.claim_route) out.push('how claims are sent');
-    if (r.claim_route === 'edi_837p' && !r.payer_id) out.push('payer ID');
-    if (r.claim_route === 'edi_837p' && !r.edi_receiver_id) out.push('receiver ID');
+    if (!r.claim_route) out.push('submission method');
+    if (r.claim_route === 'edi_837p' && !r.payer_id) out.push('Payer ID');
+    if (r.claim_route === 'edi_837p' && !r.edi_receiver_id) out.push('Receiver ID');
     return out;
   };
-  const gapTag = (r: RecordRow) => { const g = gaps(r); return g.length ? <Tag color="orange" variant="filled">Missing: {g.join(', ')}</Tag> : <Tag color="green" variant="filled" icon={<CheckCircleFilled />}>Identifiers entered</Tag>; };
+  const gapTag = (r: RecordRow) => { const g = gaps(r); return g.length ? <Tag color="orange" variant="filled">Missing: {g.join(', ')}</Tag> : <Tag color="green" variant="filled" icon={<CheckCircleFilled />}>Complete</Tag>; };
   return (
-    <Card size="small" title="Payers: how each one receives claims">
-      <Typography.Paragraph type="secondary">Each payer has its own route and identifiers. Nothing is copied from one payer to another. SupportSync never signs in to a payer’s website and stores no payer password.</Typography.Paragraph>
+    <Card size="small" title="Payers">
+      <Typography.Paragraph type="secondary">SupportSync stores no payer portal passwords.</Typography.Paragraph>
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load payers" /> : phone ? (
         <div className="bl-card-list">
           {rows.map((r) => (
             <div className="bl-card-item" key={r.id}>
-              <div className="bl-card-item-head"><Link to={`/o/payer/${r.id}`}>{text(r.name)}</Link><PickTag list="claim_route" value={r.claim_route} fallback="Route not set" /></div>
+              <div className="bl-card-item-head"><Link to={`/o/payer/${r.id}`}>{text(r.name)}</Link><PickTag list="claim_route" value={r.claim_route} fallback="No route" /></div>
               <dl className="bl-kv"><dt>Payer ID</dt><dd className="bl-mono">{text(r.payer_id) || '—'}</dd><dt>Receiver ID</dt><dd className="bl-mono">{text(r.edi_receiver_id) || '—'}</dd></dl>
               {gapTag(r)}
             </div>
@@ -129,11 +126,11 @@ function Payers({ canEditPayer }: { canEditPayer: boolean }) {
           size="small" rowKey="id" loading={query.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Payer', render: (_, r) => <Link to={`/o/payer/${r.id}`}>{text(r.name)}</Link> },
-            { title: 'Kind', render: (_, r) => <PickTag list="payer_type" value={r.type} /> },
-            { title: 'Claims go by', render: (_, r) => <PickTag list="claim_route" value={r.claim_route} fallback="Not set" /> },
-            { title: 'Payer ID on claims', render: (_, r) => <span className="bl-mono">{text(r.payer_id) || '—'}</span> },
-            { title: 'Receiver ID on files', render: (_, r) => <span className="bl-mono">{text(r.edi_receiver_id) || '—'}</span> },
-            { title: 'Ready', render: (_, r) => gapTag(r) },
+            { title: 'Type', render: (_, r) => <PickTag list="payer_type" value={r.type} /> },
+            { title: 'Submission method', render: (_, r) => <PickTag list="claim_route" value={r.claim_route} fallback="None" /> },
+            { title: 'Payer ID', render: (_, r) => <span className="bl-mono">{text(r.payer_id) || '—'}</span> },
+            { title: 'Receiver ID', render: (_, r) => <span className="bl-mono">{text(r.edi_receiver_id) || '—'}</span> },
+            { title: 'Status', render: (_, r) => gapTag(r) },
             ...(canEditPayer ? [{ title: '', key: 'edit', render: (_: unknown, r: RecordRow) => <Button type="text" size="small" icon={<EditOutlined />} aria-label={`Edit ${text(r.name)}`} onClick={() => setEditing(r)}>Edit</Button> }] : []),
           ]}
         />
@@ -149,17 +146,17 @@ function Eligibility() {
   if (!can('eligibility_check.view') || query.isLoading || query.error || !query.data) return null;
   const transport = query.data.settings?.transport ?? '';
   const simulated = transport === 'simulator' || Boolean(query.data.simulator);
-  const names: Record<string, string> = { simulator: 'the built-in simulator', stedi: 'the Stedi clearinghouse', caqh_core: 'a direct connection to the payer', manual: 'checks made by hand on the payer’s portal' };
+  const names: Record<string, string> = { simulator: 'Built-in simulator', stedi: 'Stedi clearinghouse', caqh_core: 'Direct to payer (CAQH CORE)', manual: 'Manual checks on payer portal' };
   return (
     <>
-    <Line name="Eligibility checks (270 and 271)" state={simulated ? 'simulated' : transport === 'manual' ? 'off' : 'works'} stateLabel={transport === 'manual' ? 'By hand' : undefined}>
-      {simulated ? 'Coverage checks are answered by the built-in simulator with fictional answers. Nothing is sent to a payer.' : `Coverage checks use ${names[transport] ?? transport}.`} A payer can have its own setting. <Link to="/eligibility">Open eligibility</Link>
+    <Line name="Eligibility (270/271)" state={simulated ? 'simulated' : transport === 'manual' ? 'off' : 'works'} stateLabel={transport === 'manual' ? 'By hand' : undefined}>
+      {simulated ? 'Simulator with fictional responses. Nothing is sent to a payer.' : (names[transport] ?? transport)} · <Link to="/eligibility">Open Eligibility</Link>
     </Line>
-    <Line name="Direct to the payer (CAQH CORE)" state={transport === 'caqh_core' ? 'works' : 'off'} stateLabel={transport === 'caqh_core' ? undefined : 'Built, needs the payer’s account'}>
-      Coverage checks can go straight to a payer’s own real-time connection, with no clearinghouse between. Each payer needs its web address and the account it issues after its trading partner agreement is signed. Choose it for a payer on the payer’s eligibility settings.
+    <Line name="Direct to the payer (CAQH CORE)" state={transport === 'caqh_core' ? 'works' : 'off'} stateLabel={transport === 'caqh_core' ? undefined : 'Needs payer account'}>
+      Real-time eligibility directly with a payer. Needs the payer endpoint and trading partner account.
     </Line>
-    <Line name="Stedi clearinghouse" state={transport === 'stedi' ? 'works' : 'off'} stateLabel={transport === 'stedi' ? undefined : 'Optional'}>An optional route for payers with no direct connection. It needs the agency’s Stedi key and enrollment with each payer.</Line>
-    <Line name="Availity" state="none">No Availity connection is built. Payers reached only through Availity are checked by hand on its portal and recorded here.</Line>
+    <Line name="Stedi clearinghouse" state={transport === 'stedi' ? 'works' : 'off'} stateLabel={transport === 'stedi' ? undefined : 'Optional'}>Optional clearinghouse route. Needs a Stedi key and payer enrollment.</Line>
+    <Line name="Availity" state="none">Check eligibility on the Availity portal and record the result.</Line>
     </>
   );
 }
@@ -169,42 +166,43 @@ export function SetupConnections({ readOnly }: { readOnly: boolean }) {
   const query = useSettings();
   const canEdit = can('setup.agency') && !readOnly;
   return (
-    <Loaded query={query} rows={10} title="Could not load the connections">
+    <Loaded query={query} rows={10} title="Could not load connections">
       {(data) => {
         const transport = (key: string) => data.transports.find((t) => t.key === key);
         const stedi = transport('stedi'); const sftp = transport('sftp'); const manual = transport('download');
         return (
           <div className="bl-stack">
             <Alert
-              type="info" showIcon title="What is connected today"
-              description={`Claim files are made here and ${stedi?.ok ? 'can be sent through the Stedi clearinghouse or downloaded' : 'downloaded, then uploaded by a person to the payer or clearinghouse'}. Payer answers (999, 277CA and 835) are brought in by uploading or pasting the file. ${data.settings.edi.usageIndicator === 'T' ? 'Files are marked as tests.' : 'Files are marked as production.'}`}
+              type="info" showIcon title="Connection status"
+              description={`Submission: ${stedi?.ok ? 'Stedi clearinghouse or manual upload' : 'Manual upload'} · Acknowledgments and remittances: manual import · Mode: ${data.settings.edi.usageIndicator === 'T' ? 'Test' : 'Production'}`}
             />
-            <Card size="small" title="Sending claims">
-              <Line name="Download and upload by hand" state={manual?.ok === false ? 'off' : 'works'}>{manual?.message ?? 'Download the file, upload it to the payer or clearinghouse, then mark the batch as sent.'}</Line>
-              <Line name="Stedi clearinghouse" state={stedi?.ok ? 'works' : 'off'} stateLabel={stedi?.ok ? 'Key present, never run live' : undefined}>
-                {stedi?.message} {stedi?.ok ? 'This connection has been written but has not been run against the live service from this product. Send one test batch and confirm it arrived before relying on it.' : 'The connection is written but has never been run against the live service.'}
+            <Card size="small" title="Claim submission">
+              <Line name="Manual upload" state={manual?.ok === false ? 'off' : 'works'}>{manual?.message ?? 'Download the file, upload it to the payer or clearinghouse, then mark the batch as uploaded.'}</Line>
+              <Line name="Stedi clearinghouse" state={stedi?.ok ? 'works' : 'off'} stateLabel={stedi?.ok ? 'Key present, untested' : undefined}>
+                {stedi?.message} Not tested against the live service. Send a test batch before relying on it.
               </Line>
-              <Line name="Secure file transfer (SFTP)" state="none" stateLabel="Placeholder">{sftp?.message ?? 'Secure file transfer is not set up yet.'}</Line>
-              <Line name="Payer portal, paper CMS-1500 and invoice" state="works" stateLabel="Recorded by a person">A person types the claim into the payer’s portal from the worksheet, mails the printed form or sends the invoice, then records it on the claim with the payer’s confirmation number. SupportSync does not sign in to payer websites.</Line>
+              <Line name="SFTP" state="none" stateLabel="Not available">{sftp?.message ?? 'SFTP is not available.'}</Line>
+              <Line name="Portal, paper CMS-1500, invoice" state="works" stateLabel="Manual">Submit the claim outside SupportSync, then record the submission with the payer confirmation number.</Line>
             </Card>
-            <Card size="small" title="Receiving answers from payers">
-              <Line name="File acknowledgment (999), claim acknowledgment (277CA) and remittance (835)" state="works" stateLabel="Upload or paste">A person uploads or pastes each file under Batches and payer files, or Remittances. It is read, matched and applied once; the same file is refused a second time.</Line>
-              <Line name="Fetching answers automatically" state="none">Answer files are not collected from a clearinghouse or payer automatically yet.</Line>
-              <Line name="Claim status (276 and 277)" state="simulated">The question and the answer are built and stored on the claim. Until a payer or clearinghouse connection is signed, the answer comes from the built-in simulator; a status a person looks up can also be noted on the claim.</Line>
+            <Card size="small" title="Acknowledgments and remittances">
+              <Line name="999, 277CA, and 835" state="works" stateLabel="Manual import">Import each file under Batches or Remittances. A file can be imported once.</Line>
+              <Line name="Automatic retrieval" state="none">Not available</Line>
+              <Line name="Claim status (276/277)" state="simulated">Built-in simulator until a payer or clearinghouse connection is set up.</Line>
             </Card>
-            <Card size="small" title="Coverage checks"><Eligibility /></Card>
-            <Card size="small" title="Disputes and appeals">
-              <Line name="Dispute and appeal packets" state="works" stateLabel="Print or save as PDF">Each follow-up item assembles its packet: a cover sheet with an index, the letter, the claim as billed, the payer’s remittance for it, what was already sent, and the evidence a person chose. A person completes, signs and sends it, then records the date sent.</Line>
+            <Card size="small" title="Eligibility (270/271)"><Eligibility /></Card>
+            <Card size="small" title="Appeals">
+              <Line name="Appeal packets" state="works" stateLabel="Print or save as PDF">Each follow-up item can create a packet. A person signs and submits it.</Line>
             </Card>
             <Identifiers data={data} canEdit={canEdit} />
             <Payers canEditPayer={can('payer.edit') && !readOnly} />
-            <Card size="small" title="Not built yet">
+            <Card size="small" title="Not available">
               <ul className="bl-set-list">
-                <li>Institutional claims (837I and the UB-04 form). Professional claims (837P and CMS-1500) are built.</li>
-                <li>Sending attachments electronically (275).</li>
-                <li>Card payments, and printing and mailing member statements.</li>
-                <li>An Availity connection.</li>
-                <li>The DHCS invoice as a spreadsheet file. The invoice data is shown on the claim for copying.</li>
+                <li>Institutional claims (837I, UB-04)</li>
+                <li>Electronic attachments (275)</li>
+                <li>Live card processor (test processor only)</li>
+                <li>Statement mailing service (mail file export only)</li>
+                <li>Availity connection</li>
+                <li>DHCS invoice spreadsheet export</li>
               </ul>
             </Card>
           </div>

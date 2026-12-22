@@ -25,11 +25,11 @@ const PRESET: Record<Show, Filter[]> = {
   all: [],
 };
 const EMPTY: Record<Show, string> = {
-  prepared: 'No batch is waiting to be sent. Prepare one from approved claims.',
-  waiting: 'No sent batch is waiting for its file acknowledgment (999).',
-  acknowledged: 'No batch has been acknowledged yet.',
-  problems: 'No batch failed to send or was rejected.',
-  all: 'No batches yet. Approved electronic claims are grouped into a batch per payer, with one 837P file.',
+  prepared: 'No batches ready to send',
+  waiting: 'No batches awaiting a 999',
+  acknowledged: 'No acknowledged batches',
+  problems: 'No failed or rejected batches',
+  all: 'No batches',
 };
 
 export function BatchesPage() {
@@ -61,7 +61,7 @@ export function BatchesPage() {
   const approved = useRecords('claim', { filters: [{ field: 'status', op: 'eq', value: 'approved' }, { field: 'batch_id', op: 'is_empty' }, { field: 'form', op: 'ne', value: 'invoice' }], pageSize: 1 }, canView);
   const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, canView);
 
-  if (!canView) return <BillingPage title="Batches and payer files"><NoAccess what="see claim batches" /></BillingPage>;
+  if (!canView) return <BillingPage title="Batches"><NoAccess what="see claim batches" /></BillingPage>;
   const rows = (list.data?.records ?? []) as Batch[];
   const filtered = Boolean(search || payerId || range);
   const usage = settings.data?.settings.edi.usageIndicator;
@@ -72,43 +72,42 @@ export function BatchesPage() {
     { title: 'Payer', key: 'p', render: (_, b) => label(b, 'payer_id') },
     { title: 'Claims', key: 'c', align: 'right', render: (_, b) => b.claim_count ?? 0 },
     { title: 'Total charge', key: 't', align: 'right', render: (_, b) => <Money value={b.total_charge} /> },
-    { title: 'How it travels', key: 'tr', render: (_, b) => <PickTag list="billing_transport" value={b.transport} /> },
-    { title: 'Test or production', key: 'u', render: (_, b) => <TestModeTag mode={b.usage_indicator} /> },
+    { title: 'Submission method', key: 'tr', render: (_, b) => <PickTag list="billing_transport" value={b.transport} /> },
+    { title: 'Mode', key: 'u', render: (_, b) => <TestModeTag mode={b.usage_indicator} /> },
     { title: 'Prepared', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDate(b.created_at)}</span> },
-    { title: 'Sent', key: 'sent', render: (_, b) => (b.sent_at ? <span className="bl-nowrap">{formatDateTime(b.sent_at)} · {label(b, 'sent_by', '')}</span> : <span className="ss-empty">Not sent</span>) },
-    { title: 'Waiting', key: 'age', render: (_, b) => (b.status === 'transmitted' ? <AgeTag since={b.sent_at} /> : <span className="ss-empty">—</span>) },
-    { title: '999 result', key: '999', render: (_, b) => b.ack_999_result ?? <span className="ss-empty">—</span> },
+    { title: 'Submitted', key: 'sent', render: (_, b) => (b.sent_at ? <span className="bl-nowrap">{formatDateTime(b.sent_at)} · {label(b, 'sent_by', '')}</span> : <span className="ss-empty">Not submitted</span>) },
+    { title: 'Age', key: 'age', render: (_, b) => (b.status === 'transmitted' ? <AgeTag since={b.sent_at} /> : <span className="ss-empty">—</span>) },
+    { title: '999 acknowledgment', key: '999', render: (_, b) => b.ack_999_result ?? <span className="ss-empty">—</span> },
   ];
   const tab = (key: Show, text: string, n?: number, tone = 'var(--ant-color-text-tertiary)') => ({ key, label: <span>{text} {n ? <Badge count={n} size="small" color={tone} /> : null}</span> });
 
   return (
     <BillingPage
-      title="Batches and payer files" wide tag={<TestModeTag mode={usage} />}
-      about="Approved electronic claims go to each payer in a batch: one checked 837P file, stored with its fingerprint and never changed. Send it, then bring in the payer’s acknowledgments."
+      title="Batches" wide tag={<TestModeTag mode={usage} />}
       actions={(
         <>
-          {can('billing.post') && <Button icon={<CloudUploadOutlined />} onClick={() => setImporting(true)}>Bring in a 999 or 277CA</Button>}
-          {canSubmit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setPreparing(true)} disabled={!approved.data?.total}>Prepare a batch{approved.data?.total ? ` (${approved.data.total} approved)` : ''}</Button>}
+          {can('billing.post') && <Button icon={<CloudUploadOutlined />} onClick={() => setImporting(true)}>Import acknowledgment</Button>}
+          {canSubmit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setPreparing(true)} disabled={!approved.data?.total}>Create batch{approved.data?.total ? ` (${approved.data.total} approved)` : ''}</Button>}
         </>
       )}
     >
-      {usage === 'T' && <Alert type="warning" showIcon className="ss-gap-bottom" title="Claim files are marked as tests" description="A payer will not pay from a test file. An administrator switches to production in Billing setup, under Connections, once the payer has approved test files." />}
+      {usage === 'T' && <Alert type="warning" showIcon className="ss-gap-bottom" title="Test files" description="Payers don’t pay claims in test files. An administrator switches to production in Billing setup, under Connections." />}
       <Tabs
         activeKey={show} onChange={(k) => { setParams((p) => { const n = new URLSearchParams(p); if (k === 'all') n.delete('show'); else n.set('show', k); return n; }); setPage(1); }}
-        items={[tab('all', 'All'), tab('prepared', 'Ready to send', counts.prepared), tab('waiting', 'Sent, waiting for 999', counts.waiting), tab('acknowledged', 'Acknowledged'), tab('problems', 'Problems', counts.problems, 'var(--ant-color-error)')]}
+        items={[tab('all', 'All'), tab('prepared', 'Ready to send', counts.prepared), tab('waiting', 'Awaiting 999', counts.waiting), tab('acknowledged', 'Acknowledged'), tab('problems', 'Errors', counts.problems, 'var(--ant-color-error)')]}
       />
       <div className="bl-toolbar">
-        <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Batch number or file name" aria-label="Search batches" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Batch or file name" aria-label="Search batches" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         <FilterFold active={[payerId, range].filter(Boolean).length}>
-        <Select allowClear className="bl-filter" placeholder="Any payer" aria-label="Payer" value={payerId} onChange={(v) => { setPayerId(v); setPage(1); }} showSearch={{ optionFilterProp: 'label' }} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
+        <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payerId} onChange={(v) => { setPayerId(v); setPage(1); }} showSearch={{ optionFilterProp: 'label' }} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
         <DatePicker.RangePicker aria-label="Prepared between" format="MM/DD/YYYY" placeholder={['Prepared from', 'Prepared to']} value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(d) => { setRange(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : null); setPage(1); }} />
         </FilterFold>
-        <Button icon={<ReloadOutlined />} aria-label="Reload the list" onClick={() => void list.refetch()} />
+        <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void list.refetch()} />
         {filtered && <Button type="link" onClick={() => { setSearch(''); setPayerId(undefined); setRange(null); }}>Clear filters</Button>}
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load batches" /> : phone ? (
         <div className="bl-card-list">
-          {!list.isLoading && !rows.length && <NothingHere text={filtered ? 'No batches match these filters.' : EMPTY[show]} />}
+          {!list.isLoading && !rows.length && <NothingHere text={filtered ? 'No matching batches' : EMPTY[show]} />}
           {rows.map((b) => (
             <Link key={b.id} to={paths.batch(b.id)} className="bl-card-item">
               <div className="bl-card-item-head"><Typography.Text strong>{b.number}</Typography.Text><Money value={b.total_charge} strong /></div>
@@ -117,13 +116,13 @@ export function BatchesPage() {
               <span className="bl-hint">{b.sent_at ? `Sent ${formatDateTime(b.sent_at)}` : `Prepared ${formatDate(b.created_at)}`}</span>
             </Link>
           ))}
-          {(list.data?.total ?? 0) > 25 && <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * 25 >= (list.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Next page</Button></Space>}
+          {(list.data?.total ?? 0) > 25 && <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * 25 >= (list.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Next</Button></Space>}
         </div>
       ) : (
         <Table
           className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
           onRow={(b) => ({ onDoubleClick: () => navigate(paths.batch(b.id)) })}
-          locale={{ emptyText: <NothingHere text={filtered ? 'No batches match these filters.' : EMPTY[show]} /> }}
+          locale={{ emptyText: <NothingHere text={filtered ? 'No matching batches' : EMPTY[show]} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'batch', 'batches') }}
         />
       )}
@@ -158,21 +157,20 @@ function PrepareBatchModal({ open, onClose, max }: { open: boolean; onClose: () 
     setBusy(true); setError(null);
     try {
       const { batch } = await billingPost<{ batch: Batch }>('/batches', { claimIds: picked.map((c) => c.id), transport: use });
-      refresh(); message.success(`Batch ${batch.number} prepared with ${count(picked.length, 'claim')}.`); close(); navigate(paths.batch(batch.id));
+      refresh(); message.success(`Batch ${batch.number} created · ${count(picked.length, 'claim')}`); close(); navigate(paths.batch(batch.id));
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} title="Prepare a batch" width={760} okText={`Prepare the file (${count(picked.length, 'claim')})`} okButtonProps={{ disabled: !picked.length, loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
+    <Modal open={open} title="Create batch" width={760} okText={`Create batch (${count(picked.length, 'claim')})`} okButtonProps={{ disabled: !picked.length, loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
       <div className="bl-stack">
-        <Typography.Paragraph type="secondary">One batch goes to one payer. The 837P file is built and checked against the national format; if it fails, nothing is prepared. Preparing does not send anything.</Typography.Paragraph>
         {error && <Alert type="error" showIcon title={error} />}
-        {claims.isLoading ? <Typography.Text>Loading approved claims…</Typography.Text> : !all.length ? <NothingHere text="No approved electronic claims are waiting for a batch." /> : (
+        {claims.isLoading ? <Typography.Text>Loading…</Typography.Text> : !all.length ? <NothingHere text="No approved claims ready for a batch" /> : (
           <>
             <Space wrap>
               <Select className="bl-filter-wide" aria-label="Payer" value={payer} onChange={(v) => { setPayerId(v); setChosen([]); }} options={[...byPayer.entries()].map(([id, g]) => ({ value: id, label: `${g.name} (${g.claims.length})` }))} />
-              <Select className="bl-filter-wide" aria-label="How the file travels" value={use} onChange={setTransport} options={transports.map((t) => ({ value: t.key, label: `${t.label}${t.ok ? '' : ' (not set up)'}`, disabled: !t.ok }))} />
+              <Select className="bl-filter-wide" aria-label="Submission method" value={use} onChange={setTransport} options={transports.map((t) => ({ value: t.key, label: `${t.label}${t.ok ? '' : ' (not set up)'}`, disabled: !t.ok }))} />
             </Space>
-            {group.length > max && <Alert type="info" showIcon title={`A batch holds at most ${max} claims. The oldest ${max} are chosen; make another batch for the rest.`} />}
+            {group.length > max && <Alert type="info" showIcon title={`Maximum ${max} claims per batch. The oldest ${max} are selected.`} />}
             <Table
               className="bl-table" size="small" rowKey="id" pagination={false} dataSource={group} scroll={{ y: 320, x: 'max-content' }}
               rowSelection={{ selectedRowKeys: picked.map((c) => c.id), onChange: (keys) => setChosen((keys as string[]).slice(0, max)) }}
@@ -180,7 +178,7 @@ function PrepareBatchModal({ open, onClose, max }: { open: boolean; onClose: () 
                 { title: 'Claim', key: 'n', render: (_, c) => c.number },
                 { title: 'Member', key: 'm', render: (_, c) => label(c, 'member_id') },
                 { title: 'Service dates', key: 'd', render: (_, c) => `${formatDate(c.service_from)}${c.service_to && c.service_to !== c.service_from ? ` – ${formatDate(c.service_to)}` : ''}` },
-                { title: 'Checks', key: 's', render: (_, c) => <ScrubTag claim={c} /> },
+                { title: 'Scrub', key: 's', render: (_, c) => <ScrubTag claim={c} /> },
                 { title: 'Total', key: 't', align: 'right', render: (_, c) => <Money value={c.total_charge} /> },
               ]}
             />

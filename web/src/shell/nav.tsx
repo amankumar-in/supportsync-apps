@@ -38,10 +38,10 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', object: 'authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }] },
   { key: 'referrals', label: 'Referrals', icon: <Icons.ShareAltOutlined />, pages: [
-    { label: 'Incoming', path: '/referrals', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Lead capture forms', path: '/crm/lead-forms' },
+    { label: 'Incoming', path: '/referrals', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', keywords: 'lead capture website forms' },
   ] },
   { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, pages: [
-    { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Assessments', path: '/forms' }, { label: 'Completed forms', path: '/forms/responses' }, { label: 'Care plans', object: 'care_plan' },
+    { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Assessments', path: '/forms' }, { label: 'Form responses', path: '/forms/responses' }, { label: 'Care plans', object: 'care_plan' },
     { label: 'Group sessions', object: 'group_session' }, { label: 'Transitions of care', path: '/clinical/hospital-follow-ups' }, { label: 'Supervision and review', path: '/supervision' },
     { label: 'Consents', object: 'consent' }, { label: 'E-prescribing', path: '/clinical/e-prescribing' },
   ] },
@@ -50,42 +50,42 @@ const AREAS: AreaDef[] = [
     { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Member accounts', path: '/billing/member-accounts', permission: 'feature.member_billing' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Grants', object: 'grant' },
     { label: 'Billing reports', path: '/billing/reports' },
   ] },
-  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Files', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent', object: 'document_send' }] },
+  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Documents', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent documents', object: 'document_send' }] },
   { key: 'reports', label: 'Reports', icon: <Icons.BarChartOutlined />, pages: [
     { label: 'Reports and dashboards', path: '/reports', also: ['/dashboards'] }, { label: 'Scheduled reports', path: '/reports/schedules' }, { label: 'ECM provider summary', path: '/reports/ecm-summary' },
   ] },
   { key: 'partners', label: 'Partners', icon: <Icons.ContactsOutlined />, pages: [
-    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign' }, { label: 'Posts', object: 'marketing_post' },
+    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign' }, { label: 'Marketing posts', object: 'marketing_post' },
   ] },
 ];
 
 /** Admin: the organization's configuration, for administrators only, with its own menu (like Salesforce Setup or Google Admin). */
 const ADMIN: AdminGroupDef[] = [
-  { key: 'organization', label: 'Organization', icon: <Icons.BankOutlined />, description: 'Agency profile, programs, sites, users, teams and roles.', pages: [
+  { key: 'organization', label: 'Organization', icon: <Icons.BankOutlined />, description: 'Agency profile, programs, sites, users, teams, roles', pages: [
     { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Users and teams', path: '/setup/users', keywords: 'staff employees invite accounts deactivate password reset teams' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
   ] },
-  { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined />, description: 'Scheduling rules, appointment types, rooms, holidays and shared calendars.', pages: [
+  { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined />, description: 'Scheduling rules, appointment types, rooms, holidays, calendars', pages: [
     { label: 'Scheduling rules', path: '/admin/scheduling', keywords: 'reminders cancellation policy booking rules no-show late cancel' }, { label: 'Video visits', path: '/admin/video-visits', keywords: 'telehealth video waiting room consent join link guests screen share' }, { label: 'Appointment types', object: 'appointment_type', keywords: 'visit types services durations' }, { label: 'Rooms and resources', object: 'schedule_resource', keywords: 'equipment vehicles locations' }, { label: 'Holidays', object: 'agency_holiday', keywords: 'closures days off federal holidays' }, { label: 'Calendars', path: '/o/calendar', object: 'calendar', keywords: 'shared calendars team calendars' },
   ] },
-  { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, description: 'Form and note templates, the goal and action library.', pages: [
-    { label: 'Forms and note templates', path: '/setup/forms', keywords: 'assessment builder progress notes questionnaires screening' }, { label: 'Goal and action library', path: '/care-plans/library', object: 'care_plan_template', keywords: 'care plan templates interventions goals' },
+  { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, description: 'Form and note templates, goal and intervention library', pages: [
+    { label: 'Forms and note templates', path: '/setup/forms', keywords: 'assessment builder progress notes questionnaires screening' }, { label: 'Goal and intervention library', path: '/care-plans/library', object: 'care_plan_template', keywords: 'care plan templates interventions goals actions' },
   ] },
-  { key: 'tasks', label: 'Tasks', icon: <Icons.CheckSquareOutlined />, description: 'To Do setup, team queues and task templates.', pages: [
-    { label: 'To Do setup', path: '/admin/todo', keywords: 'task statuses categories colors subjects member required to-do configuration' }, { label: 'Team queues', path: '/admin/todo?tab=queues', keywords: 'team queue pool intake queue members' }, { label: 'Task templates', path: '/admin/todo?tab=templates', keywords: 'task template checklist due' },
+  { key: 'tasks', label: 'Tasks', icon: <Icons.CheckSquareOutlined />, description: 'To do setup, team queues, task templates', pages: [
+    { label: 'To do setup', path: '/admin/todo', keywords: 'task statuses categories colors subjects member required to-do configuration' }, { label: 'Team queues', path: '/admin/todo?tab=queues', keywords: 'team queue pool intake queue members' }, { label: 'Task templates', path: '/admin/todo?tab=templates', keywords: 'task template checklist due' },
   ] },
-  { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, description: 'Billing setup and payer contracts. Payers and service codes are under Billing.', pages: [
+  { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, description: 'Billing setup, payer contracts', pages: [
     { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', keywords: 'rates fee schedule contracts reimbursement' },
   ] },
-  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, description: 'Document templates and required documents.', pages: [{ label: 'Document templates', object: 'document_template', keywords: 'letters forms consent templates' }, { label: 'Required documents', object: 'document_requirement', keywords: 'checklist compliance documents' }] },
-  { key: 'communication', label: 'Communication', icon: <Icons.MessageOutlined />, description: 'Message templates, texting and email providers.', pages: [{ label: 'Message templates', path: '/messages/templates', keywords: 'SMS text email templates' }, { label: 'Texting and email', path: '/setup/messaging', keywords: 'twilio SMTP sender phone numbers email provider' }] },
-  { key: 'automation', label: 'Automation', icon: <Icons.ApartmentOutlined />, description: 'Workflows, automation rules and approval processes.', pages: [
+  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, description: 'Document templates, required documents', pages: [{ label: 'Document templates', object: 'document_template', keywords: 'letters forms consent templates' }, { label: 'Required documents', object: 'document_requirement', keywords: 'checklist compliance documents' }] },
+  { key: 'communication', label: 'Communication', icon: <Icons.MessageOutlined />, description: 'Message templates, SMS and email providers', pages: [{ label: 'Message templates', path: '/messages/templates', keywords: 'SMS text email templates' }, { label: 'SMS and email providers', path: '/setup/messaging', keywords: 'texting twilio SMTP sender phone numbers email provider' }] },
+  { key: 'automation', label: 'Automation', icon: <Icons.ApartmentOutlined />, description: 'Workflows, automation rules, approval processes', pages: [
     { label: 'Workflows', path: '/setup/workflows', keywords: 'processes pathways steps lifecycle' }, { label: 'Automation rules', path: '/setup/automation', keywords: 'rules triggers actions' }, { label: 'Approval processes', path: '/setup/approvals', keywords: 'co-sign sign-off supervisor approval' },
   ] },
-  { key: 'data', label: 'Data', icon: <Icons.DatabaseOutlined />, description: 'Record types and fields, picklists, health plan file setup.', pages: [
-    { label: 'Record types and fields', path: '/setup/objects', keywords: 'objects custom fields layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' },
+  { key: 'data', label: 'Data', icon: <Icons.DatabaseOutlined />, description: 'Object manager, picklists, health plan file setup', pages: [
+    { label: 'Object manager', path: '/setup/objects', keywords: 'record types objects custom fields page layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' },
   ] },
-  { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Security policy, two-step verification, sign-in history, audit trail and disclosure log.', pages: [
-    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Audit trail', path: '/setup/audit', keywords: 'logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
+  { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Security, audit log, disclosure log', pages: [
+    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
   ] },
 ];
 

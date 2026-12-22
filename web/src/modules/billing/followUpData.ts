@@ -8,29 +8,29 @@ export const OPEN_STATUSES = ['open', 'working', 'resubmitted', 'appealed'];
 export const CLOSED_STATUSES = ['resolved', 'written_off'];
 export const isOpen = (item: Pick<WorkItem, 'status'>) => !CLOSED_STATUSES.includes(item.status);
 
-export interface TabDef { key: string; label: string; about: string; filters: Filter[]; counts: (type: string, status: string) => boolean }
+export interface TabDef { key: string; label: string; filters: Filter[]; counts: (type: string, status: string) => boolean }
 const open: Filter = { field: 'status', op: 'in', value: OPEN_STATUSES };
 const ofType = (type: string): Filter => ({ field: 'type', op: 'eq', value: type });
 /** Rejections (before the payer processed the claim) and denials (after) are separate lists and separate counts. */
 export const TABS: TabDef[] = [
-  { key: 'open', label: 'All open', about: 'Everything that still needs work, soonest deadline first.', filters: [open], counts: (_t, s) => OPEN_STATUSES.includes(s) },
-  { key: 'rejection', label: 'Rejections', about: 'Claims turned back before the payer processed them. Fix the claim and send the same claim again.', filters: [open, ofType('rejection')], counts: (t, s) => t === 'rejection' && OPEN_STATUSES.includes(s) },
-  { key: 'denial', label: 'Denials', about: 'Lines the payer processed and decided not to pay. Correct, appeal or ask for a write-off.', filters: [open, ofType('denial')], counts: (t, s) => t === 'denial' && OPEN_STATUSES.includes(s) },
-  { key: 'underpayment', label: 'Underpayments', about: 'Lines paid below the rate on your contract.', filters: [open, ofType('underpayment')], counts: (t, s) => t === 'underpayment' && OPEN_STATUSES.includes(s) },
-  { key: 'overpayment', label: 'Overpayments', about: 'Lines paid above the rate on your contract. Money that must go back is tracked under “Overpayment cases”.', filters: [open, ofType('overpayment')], counts: (t, s) => t === 'overpayment' && OPEN_STATUSES.includes(s) },
-  { key: 'no_response', label: 'No response', about: 'Claims the payer has not answered in the expected time.', filters: [open, ofType('no_response')], counts: (t, s) => t === 'no_response' && OPEN_STATUSES.includes(s) },
-  { key: 'appealed', label: 'Appealed or disputed', about: 'Items waiting for the payer’s decision on an appeal or dispute.', filters: [{ field: 'status', op: 'eq', value: 'appealed' }], counts: (_t, s) => s === 'appealed' },
-  { key: 'resolved', label: 'Resolved', about: 'Finished items, kept for the record.', filters: [{ field: 'status', op: 'in', value: CLOSED_STATUSES }], counts: (_t, s) => CLOSED_STATUSES.includes(s) },
+  { key: 'open', label: 'Open', filters: [open], counts: (_t, s) => OPEN_STATUSES.includes(s) },
+  { key: 'rejection', label: 'Rejections', filters: [open, ofType('rejection')], counts: (t, s) => t === 'rejection' && OPEN_STATUSES.includes(s) },
+  { key: 'denial', label: 'Denials', filters: [open, ofType('denial')], counts: (t, s) => t === 'denial' && OPEN_STATUSES.includes(s) },
+  { key: 'underpayment', label: 'Underpayments', filters: [open, ofType('underpayment')], counts: (t, s) => t === 'underpayment' && OPEN_STATUSES.includes(s) },
+  { key: 'overpayment', label: 'Overpayments', filters: [open, ofType('overpayment')], counts: (t, s) => t === 'overpayment' && OPEN_STATUSES.includes(s) },
+  { key: 'no_response', label: 'No response', filters: [open, ofType('no_response')], counts: (t, s) => t === 'no_response' && OPEN_STATUSES.includes(s) },
+  { key: 'appealed', label: 'Appealed', filters: [{ field: 'status', op: 'eq', value: 'appealed' }], counts: (_t, s) => s === 'appealed' },
+  { key: 'resolved', label: 'Resolved', filters: [{ field: 'status', op: 'in', value: CLOSED_STATUSES }], counts: (_t, s) => CLOSED_STATUSES.includes(s) },
 ];
 export const tabOf = (key: string | null) => TABS.find((t) => t.key === key) ?? TABS[0]!;
 
 export interface WorklistFilters { q?: string; payer?: string; reason?: string; rootCause?: string; owner?: 'me' | 'none' | string; age?: string; deadline?: string }
 export const AGE_BANDS = [
-  { value: '0_30', label: '0 to 30 days old', from: 30, to: 0 }, { value: '31_60', label: '31 to 60 days old', from: 60, to: 31 },
-  { value: '61_90', label: '61 to 90 days old', from: 90, to: 61 }, { value: 'over_90', label: 'Over 90 days old', from: null, to: 91 },
+  { value: '0_30', label: '0–30 days', from: 30, to: 0 }, { value: '31_60', label: '31–60 days', from: 60, to: 31 },
+  { value: '61_90', label: '61–90 days', from: 90, to: 61 }, { value: 'over_90', label: 'Over 90 days', from: null, to: 91 },
 ];
 export const DEADLINES = [
-  { value: 'overdue', label: 'Deadline passed' }, { value: '7', label: 'Due in 7 days' }, { value: '14', label: 'Due in 14 days' }, { value: '30', label: 'Due in 30 days' }, { value: 'none', label: 'No deadline entered' },
+  { value: 'overdue', label: 'Overdue' }, { value: '7', label: 'Due in 7 days' }, { value: '14', label: 'Due in 14 days' }, { value: '30', label: 'Due in 30 days' }, { value: 'none', label: 'No deadline' },
 ];
 const day = (offset: number) => agencyDay().add(offset, 'day').format('YYYY-MM-DD');
 export function toFilters(f: WorklistFilters): Filter[] {
@@ -75,9 +75,9 @@ export function parseReasonCodes(text: string | null | undefined): CodeRef[] {
 // ----- Work log -----
 /** What a person did, for the log. Agencies see these as plain choices; the label is written into the log line. */
 export const ACTIONS = [
-  { value: 'note', label: 'Note', activity: 'note' }, { value: 'called_payer', label: 'Called the payer', activity: 'call' }, { value: 'portal_check', label: 'Checked the payer’s portal', activity: 'note' },
-  { value: 'sent_letter', label: 'Sent a letter or form', activity: 'letter' }, { value: 'emailed_payer', label: 'Emailed the payer', activity: 'email' }, { value: 'corrected_claim', label: 'Corrected the claim', activity: 'note' },
-  { value: 'asked_team', label: 'Asked the care team for a fix', activity: 'note' }, { value: 'payer_answer', label: 'Answer from the payer', activity: 'note' },
+  { value: 'note', label: 'Note', activity: 'note' }, { value: 'called_payer', label: 'Called the payer', activity: 'call' }, { value: 'portal_check', label: 'Checked payer portal', activity: 'note' },
+  { value: 'sent_letter', label: 'Sent letter or form', activity: 'letter' }, { value: 'emailed_payer', label: 'Emailed the payer', activity: 'email' }, { value: 'corrected_claim', label: 'Corrected the claim', activity: 'note' },
+  { value: 'asked_team', label: 'Requested fix from care team', activity: 'note' }, { value: 'payer_answer', label: 'Payer response', activity: 'note' },
 ] as const;
 export const logLine = (who: string, what: string, text: string) => `[${formatDateTime(new Date().toISOString())} · ${who} · ${what}] ${text.trim()}`;
 export const appendLog = (existing: string | null | undefined, line: string) => (existing?.trim() ? `${existing.trim()}\n${line}` : line);
@@ -104,24 +104,24 @@ export async function logAction(item: WorkItem, who: string, action: string, tex
   return saved;
 }
 
-export const OUTCOMES = ['Paid', 'Partially paid', 'Denial upheld, write-off approved', 'Withdrawn', 'Corrected and accepted', 'Money returned to the payer', 'No action needed'];
+export const OUTCOMES = ['Paid', 'Partially paid', 'Denial upheld · Written off', 'Withdrawn', 'Corrected and accepted', 'Refunded to payer', 'No action needed'];
 
 // ----- Letter -----
 export type LetterKind = 'appeal' | 'dispute' | 'reconsideration';
-export const LETTER_KINDS: Array<{ value: LetterKind; label: string; about: string }> = [
-  { value: 'appeal', label: 'Appeal of a denial', about: 'Asks the payer to overturn a decision not to pay.' },
-  { value: 'dispute', label: 'Payment dispute', about: 'Says the payer paid less than the contract rate and asks for the difference.' },
-  { value: 'reconsideration', label: 'Request to reprocess', about: 'Asks the payer to process the claim again after a correction or a payer error.' },
+export const LETTER_KINDS: Array<{ value: LetterKind; label: string }> = [
+  { value: 'appeal', label: 'Appeal' },
+  { value: 'dispute', label: 'Payment dispute' },
+  { value: 'reconsideration', label: 'Reconsideration' },
 ];
 export interface LetterFacts {
   agencyName: string; agencyAddress: string; agencyPhone: string; agencyNpi: string; senderName: string; senderTitle: string; payerName: string; memberName: string; memberId: string;
   claimNumber: string; payerClaimNumber: string; serviceDates: string; codes: string; billed: string; paid: string; amount: string; reasonCodes: string; reasonText: string; remittanceDate: string; today: string;
 }
 export const MERGE_FIELDS: Array<{ key: keyof LetterFacts; label: string }> = [
-  { key: 'today', label: 'Today’s date' }, { key: 'payerName', label: 'Payer' }, { key: 'memberName', label: 'Member name' }, { key: 'memberId', label: 'Member ID' }, { key: 'claimNumber', label: 'Our claim number' },
-  { key: 'payerClaimNumber', label: 'Payer’s claim number' }, { key: 'serviceDates', label: 'Dates of service' }, { key: 'codes', label: 'Service codes' }, { key: 'billed', label: 'Amount billed' }, { key: 'paid', label: 'Amount paid' },
-  { key: 'amount', label: 'Amount in question' }, { key: 'reasonCodes', label: 'Payer’s reason codes' }, { key: 'reasonText', label: 'Payer’s reason' }, { key: 'remittanceDate', label: 'Remittance date' },
-  { key: 'agencyName', label: 'Agency legal name' }, { key: 'agencyNpi', label: 'Agency NPI' }, { key: 'agencyAddress', label: 'Agency address' }, { key: 'agencyPhone', label: 'Agency phone' }, { key: 'senderName', label: 'Your name' }, { key: 'senderTitle', label: 'Your title' },
+  { key: 'today', label: 'Today’s date' }, { key: 'payerName', label: 'Payer' }, { key: 'memberName', label: 'Member name' }, { key: 'memberId', label: 'Member ID' }, { key: 'claimNumber', label: 'Claim number' },
+  { key: 'payerClaimNumber', label: 'Payer claim number' }, { key: 'serviceDates', label: 'Dates of service' }, { key: 'codes', label: 'Service codes' }, { key: 'billed', label: 'Amount billed' }, { key: 'paid', label: 'Amount paid' },
+  { key: 'amount', label: 'Amount in question' }, { key: 'reasonCodes', label: 'Payer reason codes' }, { key: 'reasonText', label: 'Payer reason' }, { key: 'remittanceDate', label: 'Remittance date' },
+  { key: 'agencyName', label: 'Agency legal name' }, { key: 'agencyNpi', label: 'Agency NPI' }, { key: 'agencyAddress', label: 'Agency address' }, { key: 'agencyPhone', label: 'Agency phone' }, { key: 'senderName', label: 'Sender name' }, { key: 'senderTitle', label: 'Sender title' },
 ];
 const BODY: Record<LetterKind, string> = {
   appeal: 'We are writing to appeal the denial of the claim below. We have reviewed the claim and the record of the service and believe it should be paid.\n\nReason given: {{reasonCodes}} {{reasonText}}\n\nWhy this decision should be changed:\n[Explain here in your own words. Name each document you are enclosing.]\n\nWe ask that the claim be reprocessed and paid at the contract rate.',

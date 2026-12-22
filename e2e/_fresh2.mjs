@@ -2,7 +2,7 @@
 import { open, state, save, base } from './_fresh_lib.mjs';
 const { b, p, ok, shot, errs } = await open();
 await p.goto(`${base}/referrals/${state.referralId}`); await p.waitForTimeout(2000);
-await p.getByRole('button', { name: 'Accept and open the case' }).click(); await p.waitForTimeout(1500); await shot('02-accept-dialog');
+await p.getByRole('button', { name: 'Accept referral' }).click(); await p.waitForTimeout(1500); await shot('02-accept-dialog');
 console.log('dialog:', (await p.locator('.ant-modal-content, .ant-drawer-content, .ant-popover-content').last().innerText().catch(() => '(none)')).replace(/\n+/g, ' | ').slice(0, 900));
 if (process.argv.includes('--go')) {
   const dialog = p.locator('.ant-modal-content').last();

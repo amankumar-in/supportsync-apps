@@ -2,7 +2,7 @@
 // and the unbilled charges it would affect. The person who asked cannot approve; they can withdraw.
 // Follows Waystar's and athenaOne's staged fee schedule and rule changes with approval (BILL-018, BILL-275, BILL-278).
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
-import { App, Button, Segmented, Space, Table, Typography } from 'antd';
+import { App, Button, Segmented, Space, Table } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -21,7 +21,7 @@ function Diff({ change }: { change: RecordRow }) {
   const object = String(change.object_key);
   const after = (change.after ?? {}) as Record<string, unknown>;
   const before = (change.before ?? {}) as Record<string, unknown>;
-  if (change.action === 'delete') return <span>End this rate from {formatDate(change.effective_date)}</span>;
+  if (change.action === 'delete') return <span>End rate · {formatDate(change.effective_date)}</span>;
   const keys = Object.keys(after).filter((k) => !SKIP.has(k) && !(k === 'contract_clause' && after[k] === change.source_reference) && (change.action !== 'update' || JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null)));
   // A rate changed from a later date is applied as a new rate from that date; the current one ends the day before.
   const startsLater = object === 'rate' && change.action === 'update' && keys.includes('effective_from') && String(after.effective_from ?? '') > String(before.effective_from ?? '');
@@ -30,7 +30,7 @@ function Diff({ change }: { change: RecordRow }) {
   return (
     <ul className="bl-plain-list">
       {shown.map((k) => <li key={k}><span className="bl-muted">{field(object, k)?.label ?? k}:</span> {change.action === 'update' ? <><span className="bl-was">{value(k, before)}</span> → </> : null}<strong>{value(k, after)}</strong></li>)}
-      {startsLater && <li>The current rate ends {formatDate(dayBefore(String(after.effective_from)))} and the new one starts {formatDate(after.effective_from)}</li>}
+      {startsLater && <li>Current rate ends {formatDate(dayBefore(String(after.effective_from)))} · New rate starts {formatDate(after.effective_from)}</li>}
     </ul>
   );
 }
@@ -46,30 +46,29 @@ export function SetupChanges() {
   const canApprove = can('setup.agency') || can('billing.write_off');
   const approve = async (c: RecordRow) => {
     setBusy(c.id);
-    try { await billingPost(`/changes/${c.id}/approve`, {}); message.success('Approved and applied.'); refresh(); }
+    try { await billingPost(`/changes/${c.id}/approve`, {}); message.success('Change approved'); refresh(); }
     catch (e) { message.error(errorText(e)); } finally { setBusy(null); }
   };
-  const reject = (c: RecordRow) => setReason({ title: c.requested_by === meta.user.id ? 'Withdraw this change' : 'Reject this change', okText: c.requested_by === meta.user.id ? 'Withdraw' : 'Reject', danger: true, onSubmit: async (why) => { await billingPost(`/changes/${c.id}/reject`, { note: why }); refresh(); } });
+  const reject = (c: RecordRow) => setReason({ title: c.requested_by === meta.user.id ? 'Withdraw change' : 'Reject change', okText: c.requested_by === meta.user.id ? 'Withdraw' : 'Reject', danger: true, onSubmit: async (why) => { await billingPost(`/changes/${c.id}/reject`, { note: why }); refresh(); } });
   const rows = (list.data?.records ?? []) as RecordRow[];
   return (
     <div className="bl-stack">
       <div className="bl-row-spread">
-        <Segmented value={state} onChange={(v) => setState(v as 'pending' | 'all')} options={[{ value: 'pending', label: 'Waiting for approval' }, { value: 'all', label: 'All changes' }]} aria-label="Which changes" />
+        <Segmented value={state} onChange={(v) => setState(v as 'pending' | 'all')} options={[{ value: 'pending', label: 'Pending approval' }, { value: 'all', label: 'All changes' }]} aria-label="Status" />
       </div>
-      <Typography.Text type="secondary">Changes to rates, contract terms, the billing provider and a payer’s route take effect only when a second person approves them. Each names its source document. A rate change applies by date of service: charges already submitted keep the price they were sent with.</Typography.Text>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} /> : (
         <Table
           className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} scroll={{ x: 1080 }}
-          locale={{ emptyText: <NothingHere text={state === 'pending' ? 'No changes are waiting for approval.' : 'No billing setup changes yet.'} /> }}
+          locale={{ emptyText: <NothingHere text={state === 'pending' ? 'No pending changes' : 'No changes'} /> }}
           columns={[
-            { title: 'Change', key: 'n', width: 280, render: (_, c) => (
+            { title: 'Request', key: 'n', width: 280, render: (_, c) => (
               <span className="bl-stack-tight">
                 <strong>{String(c.summary ?? '')}</strong>
-                <span>For services from {formatDate(c.effective_date)}</span>
-                <span className="bl-hint">{String(c.number)} · asked by {label(c, 'requested_by')} {formatDateTime(c.created_at)}</span>
+                <span>Effective {formatDate(c.effective_date)}</span>
+                <span className="bl-hint">{String(c.number)} · Requested by {label(c, 'requested_by')} · {formatDateTime(c.created_at)}</span>
               </span>
             ) },
-            { title: 'What changes', key: 'd', width: 360, render: (_, c) => { const i = (c.impact ?? {}) as { open?: number; onClaims?: number; note?: string }; return <span className="bl-stack-tight"><Diff change={c} /><span className="bl-hint">Affects {count(i.open ?? 0, 'charge')} not billed yet{i.onClaims ? ` and ${count(i.onClaims, 'charge')} on draft claims` : ''}.{i.note ? ` ${i.note}` : ''}</span></span>; } },
+            { title: 'Details', key: 'd', width: 360, render: (_, c) => { const i = (c.impact ?? {}) as { open?: number; onClaims?: number; note?: string }; return <span className="bl-stack-tight"><Diff change={c} /><span className="bl-hint">Affects {count(i.open ?? 0, 'unbilled charge')}{i.onClaims ? ` · ${count(i.onClaims, 'charge')} on draft claims` : ''}{i.note ? ` · ${i.note}` : ''}</span></span>; } },
             { title: 'Source', key: 's', width: 200, render: (_, c) => <span className="bl-set-wrap">{String(c.source_reference ?? '')}{c.source_document_id ? <> · <Link to={recordPath('document', String(c.source_document_id))}>{label(c, 'source_document_id', 'document')}</Link></> : null}</span> },
             { title: 'Status', key: 'st', width: 220, render: (_, c) => (
               <span className="bl-stack-tight">
@@ -77,8 +76,8 @@ export function SetupChanges() {
                 {c.decided_by ? <span className="bl-hint">{label(c, 'decided_by')} {formatDateTime(c.decided_at)}</span> : null}
                 {c.decision_note ? <span className="bl-hint">{String(c.decision_note)}</span> : null}
                 {c.status !== 'pending' ? null : c.requested_by === meta.user.id
-                  ? <Space size={4} wrap><span className="bl-hint">You asked for this</span><Button size="small" onClick={() => reject(c)}>Withdraw</Button></Space>
-                  : canApprove ? <Space size={4} wrap><Button size="small" type="primary" icon={<CheckOutlined />} loading={busy === c.id} onClick={() => void approve(c)}>Approve</Button><Button size="small" danger icon={<CloseOutlined />} onClick={() => reject(c)}>Reject</Button></Space> : <span className="bl-hint">An agency admin or billing manager approves this</span>}
+                  ? <Space size={4} wrap><span className="bl-hint">Requested by you</span><Button size="small" onClick={() => reject(c)}>Withdraw</Button></Space>
+                  : canApprove ? <Space size={4} wrap><Button size="small" type="primary" icon={<CheckOutlined />} loading={busy === c.id} onClick={() => void approve(c)}>Approve</Button><Button size="small" danger icon={<CloseOutlined />} onClick={() => reject(c)}>Reject</Button></Space> : <span className="bl-hint">Pending approver</span>}
               </span>
             ) },
           ]}

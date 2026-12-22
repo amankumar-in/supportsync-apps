@@ -8,7 +8,7 @@ import { GROUPS } from '../../shell/nav';
 
 interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: 'own' | 'team' | 'all'; system: boolean; people: number }
 interface Catalog { actions: string[]; objects: Array<{ key: string; label: string; group: string }>; special: Array<{ key: string; group: string; label: string }>; recordAccess: Array<{ key: string; label: string; description: string }> }
-const ACTION_LABEL: Record<string, string> = { view: 'See', create: 'Add', edit: 'Change', delete: 'Delete' };
+const ACTION_LABEL: Record<string, string> = { view: 'View', create: 'Create', edit: 'Edit', delete: 'Delete' };
 
 export function RolesSetup() {
   const { message, modal } = App.useApp();
@@ -41,7 +41,7 @@ export function RolesSetup() {
 
   const save = async () => {
     if (!draft) return;
-    if (draft.name.trim().length < 2) { message.error('Give the role a name.'); return; }
+    if (draft.name.trim().length < 2) { message.error('Role name is required.'); return; }
     setBusy(true);
     try {
       const body = { name: draft.name.trim(), description: draft.description || null, permissions: [...draft.permissions], recordAccess: draft.recordAccess };
@@ -49,16 +49,16 @@ export function RolesSetup() {
       else await api(`/api/setup/roles/${selected!.id}`, { method: 'PATCH', json: body });
       await client.invalidateQueries({ queryKey: ['setup-roles'] });
       await refresh();
-      message.success('Role saved. People with this role get the change the next time a page loads.');
+      message.success('Role saved');
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
-  const startNew = (from?: Role) => { setCreating(true); setSelectedId(null); setDraft({ name: from ? `${from.name} (copy)` : '', description: from?.description ?? '', permissions: new Set(from?.permissions ?? []), recordAccess: from?.record_access ?? 'own' }); };
-  const remove = (role: Role) => modal.confirm({ title: `Delete the role “${role.name}”?`, okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/setup/roles/${role.id}`, { method: 'DELETE' }); setSelectedId(null); await client.invalidateQueries({ queryKey: ['setup-roles'] }); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete.'); } } });
+  const startNew = (from?: Role) => { setCreating(true); setSelectedId(null); setDraft({ name: from ? `${from.name} (clone)` : '', description: from?.description ?? '', permissions: new Set(from?.permissions ?? []), recordAccess: from?.record_access ?? 'own' }); };
+  const remove = (role: Role) => modal.confirm({ title: `Delete role “${role.name}”?`, okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/setup/roles/${role.id}`, { method: 'DELETE' }); setSelectedId(null); await client.invalidateQueries({ queryKey: ['setup-roles'] }); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete.'); } } });
 
   return (
     <div className="ss-page">
       <header className="ss-page-head">
-        <div><Typography.Title level={3} className="ss-page-title">Roles and permissions</Typography.Title><Typography.Text type="secondary">A role decides what a person can see and do. Standard roles can be changed; you can also add your own.</Typography.Text></div>
+        <div><Typography.Title level={3} className="ss-page-title">Roles and permissions</Typography.Title></div>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => startNew()}>New role</Button>
       </header>
       <div className="ss-setup">
@@ -72,22 +72,22 @@ export function RolesSetup() {
             )}
           />
         </Card>
-        {!draft ? <Empty description="Choose a role" /> : (
+        {!draft ? <Empty description="Select a role" /> : (
           <div>
-            <Card title={creating ? 'New role' : selected?.name} extra={<Space>{selected && !creating && <Button icon={<CopyOutlined />} onClick={() => startNew(selected)}>Copy</Button>}{selected && !selected.system && !creating && <Button danger icon={<DeleteOutlined />} onClick={() => remove(selected)}>Delete</Button>}<Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save role</Button></Space>}>
+            <Card title={creating ? 'New role' : selected?.name} extra={<Space>{selected && !creating && <Button icon={<CopyOutlined />} onClick={() => startNew(selected)}>Clone</Button>}{selected && !selected.system && !creating && <Button danger icon={<DeleteOutlined />} onClick={() => remove(selected)}>Delete</Button>}<Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button></Space>}>
               <Form layout="vertical">
                 <Row gutter={16}>
                   <Col xs={24} md={10}><Form.Item label="Role name" required><Input value={draft.name} maxLength={80} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Form.Item></Col>
-                  <Col xs={24} md={14}><Form.Item label="What this role is for"><Input value={draft.description} maxLength={400} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Form.Item></Col>
+                  <Col xs={24} md={14}><Form.Item label="Description"><Input value={draft.description} maxLength={400} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Form.Item></Col>
                 </Row>
-                <Form.Item label="Which records they can open">
+                <Form.Item label="Record access">
                   <Radio.Group value={draft.recordAccess} onChange={(e) => setDraft({ ...draft, recordAccess: e.target.value })}>
                     <Space orientation="vertical">{(catalog.data?.recordAccess ?? []).map((r) => <Radio key={r.key} value={r.key}><strong>{r.label}</strong> <Typography.Text type="secondary">{r.description}</Typography.Text></Radio>)}</Space>
                   </Radio.Group>
                 </Form.Item>
               </Form>
             </Card>
-            <Card title="Records" className="ss-gap-top" loading={catalog.isLoading}>
+            <Card title="Object permissions" className="ss-gap-top" loading={catalog.isLoading}>
               <Collapse
                 defaultActiveKey={groups.slice(0, 3).map((g) => g.key)}
                 items={groups.map((group) => {
@@ -95,7 +95,7 @@ export function RolesSetup() {
                   const on = all.filter((k) => draft.permissions.has(k)).length;
                   return {
                     key: group.key,
-                    label: <Space>{group.label}<Tag>{on === 0 ? 'No access' : on === all.length ? 'Full access' : 'Some access'}</Tag></Space>,
+                    label: <Space>{group.label}<Tag>{on === 0 ? 'No access' : on === all.length ? 'Full access' : 'Partial access'}</Tag></Space>,
                     extra: <Space onClick={(e) => e.stopPropagation()}><Button size="small" type="link" onClick={() => toggle(all, true)}>All</Button><Button size="small" type="link" onClick={() => toggle(all, false)}>None</Button></Space>,
                     children: (
                       <Table size="small" className="ss-perm-grid" pagination={false} rowKey="key" dataSource={group.objects} scroll={{ x: 'max-content' }}
@@ -109,7 +109,7 @@ export function RolesSetup() {
                 })}
               />
             </Card>
-            <Card title="Other permissions" className="ss-gap-top" loading={catalog.isLoading}>
+            <Card title="System permissions" className="ss-gap-top" loading={catalog.isLoading}>
               {specialGroups.map((group) => (
                 <div key={group} className="ss-gap-bottom">
                   <Typography.Text strong>{group}</Typography.Text>

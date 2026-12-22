@@ -28,7 +28,7 @@ export function useRefreshWorkflows() {
   return () => client.invalidateQueries({ queryKey: ['workflow'] });
 }
 
-export const errorText = (error: unknown, fallback = 'Something went wrong. Please try again.') => (error instanceof Error && error.message ? error.message : fallback);
+export const errorText = (error: unknown, fallback = 'Something went wrong. Try again.') => (error instanceof Error && error.message ? error.message : fallback);
 
 /** A short key made from a title, unique among the keys already used. Keys are lowercase letters, numbers and underscores. */
 export function makeKey(title: string, taken: Iterable<string>, prefix = 's'): string {
@@ -53,27 +53,27 @@ export const UNIT_WORDS: Record<ClockUnit, [string, string]> = {
   calendar_days: ['calendar day', 'calendar days'], business_days: ['business day', 'business days'], working_days: ['working day', 'working days'], hours: ['hour', 'hours'],
   weeks: ['week', 'weeks'], months: ['month', 'months'], attempts: ['attempt', 'attempts'],
 };
-export const KIND_WORDS: Record<StepDef['kind'], string> = { action: 'Action', decision: 'Decision', document: 'Document', timer: 'Wait', milestone: 'Milestone' };
-export const MODE_WORDS: Record<PhaseDef['mode'], string> = { once: 'Runs once', ongoing: 'Ongoing routine', repeatable: 'Can repeat' };
-export const LANE_TYPE_WORDS: Record<Lane['type'], string> = { agency: 'Agency staff', system: 'SupportSync', payer: 'Health plan', regulator: 'Regulator', member: 'Member', partner: 'Partner' };
+export const KIND_WORDS: Record<StepDef['kind'], string> = { action: 'Action', decision: 'Decision', document: 'Document', timer: 'Timer', milestone: 'Milestone' };
+export const MODE_WORDS: Record<PhaseDef['mode'], string> = { once: 'Once', ongoing: 'Ongoing', repeatable: 'Repeatable' };
+export const LANE_TYPE_WORDS: Record<Lane['type'], string> = { agency: 'Agency staff', system: 'System', payer: 'Health plan', regulator: 'Regulator', member: 'Member', partner: 'Partner' };
 export const LABELS: SourceLabel[] = ['LAW', 'PLAN', 'AGENCY', 'SS', 'TV'];
 
 export function anchorWords(anchor: Anchor | null | undefined, body: WorkflowBody, options?: BuilderOptions): string {
-  if (!anchor) return 'a date that is not set';
+  if (!anchor) return 'no date set';
   switch (anchor.type) {
     case 'named': return (options?.anchors.find((a) => a.type === 'named' && a.name === anchor.name)?.label ?? anchor.name.replace(/_/g, ' ')).toLowerCase();
     case 'step_done': return `“${body.steps.find((s) => s.key === anchor.step)?.title ?? anchor.step}” is done`;
     case 'date_field': return `the date in ${anchor.path}`;
     case 'clock': return `the deadline “${body.clocks.find((c) => c.key === anchor.clock)?.name ?? anchor.clock}”`;
-    case 'previous_step_done': return 'the step before is done';
-    case 'step_available': return 'the step becomes ready';
-    default: return 'the workflow starts';
+    case 'previous_step_done': return 'previous step is done';
+    case 'step_available': return 'step is ready';
+    default: return 'workflow start';
   }
 }
 
 /** "30 calendar days after authorization decision" */
 export function ruleWords(rule: { amount?: number | null; unit?: ClockUnit; direction?: 'after' | 'before'; anchor?: Anchor | null }, body: WorkflowBody, options?: BuilderOptions): string {
-  if (rule.amount === null || rule.amount === undefined || !rule.unit) return 'No length set';
+  if (rule.amount === null || rule.amount === undefined || !rule.unit) return 'Not set';
   const words = UNIT_WORDS[rule.unit] ?? [rule.unit, rule.unit];
   return `${rule.amount} ${rule.amount === 1 ? words[0] : words[1]} ${rule.direction ?? 'after'} ${anchorWords(rule.anchor, body, options)}`;
 }
@@ -87,20 +87,20 @@ export function softChecks(body: WorkflowBody): Array<{ message: string; step?: 
   for (const rule of body.start ?? []) if (rule.step) incoming.add(rule.step);
   const resolvers = new Map(body.responsibilities.map((r) => [r.key, r]));
   for (const step of body.steps) {
-    if (!incoming.has(step.key) && !step.informational && !step.routine) out.push({ step: step.key, message: `“${step.title}” cannot be reached: no arrow, phase start or starting point leads to it.` });
+    if (!incoming.has(step.key) && !step.informational && !step.routine) out.push({ step: step.key, message: `“${step.title}” is unreachable. No arrow, phase start, or starting point leads to it.` });
     const needsPerson = !step.informational && !['auto', 'timer'].includes(step.completion.mode) && (step.completion.mode === 'manual' || step.completion.allowManual);
-    if (needsPerson && !step.role) out.push({ step: step.key, message: `“${step.title}” has nobody responsible, so no one gets a task for it.` });
-    if ((step.kind === 'decision' || step.exclusive) && step.next.some((b) => b.kind !== 'reference' && !b.label)) out.push({ step: step.key, message: `“${step.title}” is a decision with an unnamed outcome. Give every arrow a label.` });
+    if (needsPerson && !step.role) out.push({ step: step.key, message: `“${step.title}” has no responsible role, so no task is created.` });
+    if ((step.kind === 'decision' || step.exclusive) && step.next.some((b) => b.kind !== 'reference' && !b.label)) out.push({ step: step.key, message: `“${step.title}” is a decision with an unlabeled outcome. Label every arrow.` });
     if (!step.next.some((b) => b.kind !== 'reference') && !step.ends && !step.informational && !step.routine && body.phases.find((p) => p.key === step.phase)?.mode === 'once' && step.kind !== 'milestone') {
-      out.push({ step: step.key, message: `“${step.title}” leads nowhere. Add an arrow, or mark it as ending the phase or the workflow.` });
+      out.push({ step: step.key, message: `“${step.title}” has no next step. Add an arrow or mark it as an end step.` });
     }
   }
   for (const role of body.responsibilities) {
-    if (!role.resolve.length) out.push({ tab: 'people', message: `“${role.label}” has no rule for choosing a person.` });
-    else if (role.needsSetup) out.push({ tab: 'people', message: `“${role.label}” is marked as still needing set-up.` });
+    if (!role.resolve.length) out.push({ tab: 'people', message: `“${role.label}” has no assignment rule.` });
+    else if (role.needsSetup) out.push({ tab: 'people', message: `“${role.label}” still needs setup.` });
   }
   const used = new Set(body.steps.map((s) => s.role).filter(Boolean));
-  for (const key of used) if (key && !resolvers.has(key)) out.push({ tab: 'people', message: `A step names the responsibility “${key}”, which does not exist.` });
+  for (const key of used) if (key && !resolvers.has(key)) out.push({ tab: 'people', message: `A step uses undefined responsibility “${key}”.` });
   for (const phase of body.phases) if (!body.steps.some((s) => s.phase === phase.key)) out.push({ tab: 'phases', message: `Phase “${phase.title}” has no steps.` });
   return out;
 }

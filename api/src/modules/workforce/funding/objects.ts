@@ -29,15 +29,15 @@ definePicklist('funder_type', 'Funder type', [c('federal', 'Federal'), c('federa
 definePicklist('grant_status', 'Grant status', [c('draft', 'Draft', 'default'), c('active', 'Active', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true), c('declined', 'Declined', 'default', true), c('withdrawn', 'Withdrawn', 'default', true)], true);
 definePicklist('grant_duty_type', 'Deliverable type', [c('report', 'Report'), c('target', 'Target'), c('milestone', 'Milestone'), c('training', 'Training'), c('financial', 'Financial'), c('other', 'Other')]);
 definePicklist('grant_duty_status', 'Deliverable status', [c('open', 'Open', 'blue'), c('completed', 'Completed', 'green', true), c('waived', 'Waived', 'default', true)], true);
-definePicklist('grant_recurrence', 'Repeats', [c('none', 'Does not repeat'), c('monthly', 'Every month'), c('quarterly', 'Every quarter'), c('twice_yearly', 'Twice a year'), c('yearly', 'Every year')], true);
-definePicklist('grant_allocation_kind', 'How the service relates to the grant', [c('counts_toward', 'Counts toward (reported to the funder)', 'blue'), c('charged_to', 'Charged to (cost charged to the grant)', 'gold')], true);
+definePicklist('grant_recurrence', 'Recurrence', [c('none', 'Does not repeat'), c('monthly', 'Every month'), c('quarterly', 'Every quarter'), c('twice_yearly', 'Twice a year'), c('yearly', 'Every year')], true);
+definePicklist('grant_allocation_kind', 'Relation', [c('counts_toward', 'Counts toward (reported to the funder)', 'blue'), c('charged_to', 'Charged to (cost charged to the grant)', 'gold')], true);
 definePicklist('funding_flag_level', 'Flag level', [c('watch', 'Watch', 'gold'), c('review', 'Review', 'red')], true);
 definePicklist('funding_flag_status', 'Flag status', [c('open', 'Open', 'red'), c('resolved', 'Resolved', 'green', true), c('cleared', 'No longer applies', 'default', true)], true);
 definePicklist('funding_flag_resolution', 'Resolution', [c('allowed_by_terms', 'Allowed by the grant terms'), c('remove_from_grant', 'Remove from the grant count'), c('not_same_service', 'Not the same service'), c('escalate', 'Escalate to the Agency Admin')], true);
 definePicklist('funding_source_type', 'Funding source type', [c('medi_cal_plan', 'Medi-Cal plan'), c('grant', 'Grant'), c('agency_unfunded', 'Agency unfunded'), c('other', 'Other')], true);
 definePicklist('grant_document_status', 'Document status', [c('needed', 'Needed', 'default'), c('in_progress', 'Being prepared', 'blue'), c('ready', 'Ready', 'cyan'), c('submitted', 'Sent to the funder', 'green', true), c('not_needed', 'Not needed', 'default', true)]);
-definePicklist('grant_measure_source', 'Where the figure comes from', [c('typed', 'Typed by a person'), c('report', 'A saved report')], true);
-definePicklist('grant_spend_source', 'How it was entered', [c('manual', 'Typed by a person'), c('import', 'Imported from a file')], true);
+definePicklist('grant_measure_source', 'Value source', [c('typed', 'Typed by a person'), c('report', 'A saved report')], true);
+definePicklist('grant_spend_source', 'Source', [c('manual', 'Typed by a person'), c('import', 'Imported from a file')], true);
 
 type Grant = { id: string; status: string; name: string };
 async function grantOf(ctx: HookContext, id: unknown): Promise<Grant | null> {
@@ -65,20 +65,20 @@ const notNegative = (next: Record<string, unknown>, key: string, label: string) 
 
 defineObject({
   key: 'grant', label: 'Grant', plural: 'Grants', group: 'workforce', icon: 'gift', numberPrefix: 'GR', stageField: 'status', dateField: 'period_end', route: '/funding',
-  description: 'Funding the agency has been awarded: the funder, the period, the amount, the conditions and what must be delivered.',
+  description: 'Awarded grants',
   nameField: 'name',
   rowFilter: notForTrainees,
   fields: [
     text('name', 'Grant name', { required: true, searchable: true }), ref('funder_id', 'Funder', 'organization', { required: true }), pick('funder_type', 'Funder type', 'funder_type'),
-    text('grant_number', 'Grant or award number', { searchable: true }), pick('status', 'Status', 'grant_status', { default: 'draft', readOnly: true }),
-    date('period_start', 'Period starts', { required: true }), date('period_end', 'Period ends', { required: true }), money('award_amount', 'Award amount'),
-    ref('contact_id', 'Funder contact', 'contact'), user('manager_id', 'Grant manager', { default: '$me' }), ref('program_id', 'Program', 'program'), ref('opportunity_id', 'Came from opportunity', 'opportunity'),
-    area('restrictions', 'Restrictions and conditions', { help: 'What the money may and may not be used for, in the words of the award documents.' }), text('restrictions_source', 'Where the award says this', { help: 'Document and page or clause.' }),
-    bool('allows_payer_overlap', 'Terms allow services paid by a health plan to count toward totals', { help: 'Only tick this when the award documents say so. Services whose cost is charged to the grant are still flagged.' }),
-    text('overlap_clause', 'Clause that allows it', { visibleWhen: { field: 'allows_payer_overlap', in: [true] } }),
-    date('retention_end', 'Funder requires records kept until'), area('notes', 'Notes'),
-    ref('funding_source_id', 'Funding source', 'funding_source', { readOnly: true }), datetime('activated_at', 'Activated', { readOnly: true }), user('activated_by', 'Activated by', { readOnly: true }),
-    datetime('closed_at', 'Closed', { readOnly: true }), user('closed_by', 'Closed by', { readOnly: true }), text('status_reason', 'Reason for the last status change', { readOnly: true }),
+    text('grant_number', 'Award number', { searchable: true }), pick('status', 'Status', 'grant_status', { default: 'draft', readOnly: true }),
+    date('period_start', 'Period start', { required: true }), date('period_end', 'Period end', { required: true }), money('award_amount', 'Award amount'),
+    ref('contact_id', 'Funder contact', 'contact'), user('manager_id', 'Grant manager', { default: '$me' }), ref('program_id', 'Program', 'program'), ref('opportunity_id', 'Opportunity', 'opportunity'),
+    area('restrictions', 'Restrictions', { }), text('restrictions_source', 'Restrictions source', { }),
+    bool('allows_payer_overlap', 'Payer overlap allowed', { help: 'Select only when the award documents allow it. Services charged to the grant are still flagged.' }),
+    text('overlap_clause', 'Overlap clause', { visibleWhen: { field: 'allows_payer_overlap', in: [true] } }),
+    date('retention_end', 'Record retention end date'), area('notes', 'Notes'),
+    ref('funding_source_id', 'Funding source', 'funding_source', { readOnly: true }), datetime('activated_at', 'Activation date', { readOnly: true }), user('activated_by', 'Activated by', { readOnly: true }),
+    datetime('closed_at', 'Closed date', { readOnly: true }), user('closed_by', 'Closed by', { readOnly: true }), text('status_reason', 'Status reason', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Grant', columns: 2, fields: ['number', 'name', 'funder_id', 'funder_type', 'grant_number', 'status', 'period_start', 'period_end', 'award_amount', 'manager_id', 'contact_id', 'program_id', 'opportunity_id'] },
@@ -112,12 +112,12 @@ defineObject({
 
 defineObject({
   key: 'grant_budget_line', label: 'Budget line', plural: 'Budget lines', group: 'workforce', icon: 'calculator', hidden: true,
-  description: 'One line of a grant’s approved budget, typed from the award documents.',
+  description: 'Grant budget line',
   nameTemplate: '{code} {name}',
   rowFilter: notForTrainees,
   fields: [
-    ref('grant_id', 'Grant', 'grant', { required: true }), text('code', 'Line code', { maxLength: 30, searchable: true, help: 'A short code such as PERS or 5100. Spending files are matched by this code.' }), text('name', 'Budget line', { required: true, searchable: true }),
-    money('budgeted', 'Budgeted', { required: true }), text('source_clause', 'Where the award says this', { help: 'Document and page or clause.' }), area('notes', 'Notes'), num('position', 'Order'),
+    ref('grant_id', 'Grant', 'grant', { required: true }), text('code', 'Code', { maxLength: 30, searchable: true }), text('name', 'Name', { required: true, searchable: true }),
+    money('budgeted', 'Budgeted', { required: true }), text('source_clause', 'Source clause', { }), area('notes', 'Notes'), num('position', 'Order'),
   ],
   sections: [{ key: 'main', label: 'Budget line', columns: 2, fields: ['grant_id', 'code', 'name', 'budgeted', 'source_clause', 'position', 'notes'] }],
   listColumns: ['code', 'name', 'budgeted', 'source_clause', 'grant_id'],
@@ -143,14 +143,14 @@ defineObject({
 
 defineObject({
   key: 'grant_expense', label: 'Spending entry', plural: 'Spending', group: 'workforce', icon: 'dollar', hidden: true, dateField: 'spent_on',
-  description: 'Money spent against a grant budget line. Entered by a person or imported from the agency’s accounting file.',
+  description: 'Grant spending',
   nameTemplate: '{description}',
   rowFilter: notForTrainees,
   fields: [
     ref('grant_id', 'Grant', 'grant', { required: true }), ref('budget_line_id', 'Budget line', 'grant_budget_line', { required: true }), date('spent_on', 'Date', { required: true, default: '$today' }),
-    money('amount', 'Amount', { required: true, help: 'Use a minus sign for a refund or correction.' }), text('description', 'What it was for', { required: true, searchable: true }), text('vendor', 'Paid to'),
-    text('period', 'Period', { help: 'For example 2026-Q4 or March 2027.' }), text('reference', 'Accounting reference'), pick('source', 'How it was entered', 'grant_spend_source', { default: 'manual', readOnly: true }),
-    user('entered_by', 'Entered by', { default: '$me', readOnly: true }), text('import_batch', 'Import', { readOnly: true }),
+    money('amount', 'Amount', { required: true, help: 'Use a minus sign for a refund or correction.' }), text('description', 'Description', { required: true, searchable: true }), text('vendor', 'Vendor'),
+    text('period', 'Period', { }), text('reference', 'Reference'), pick('source', 'Source', 'grant_spend_source', { default: 'manual', readOnly: true }),
+    user('entered_by', 'Entered by', { default: '$me', readOnly: true }), text('import_batch', 'Import batch', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Spending', columns: 2, fields: ['grant_id', 'budget_line_id', 'spent_on', 'amount', 'description', 'vendor', 'period', 'reference', 'source', 'entered_by'] }],
   listColumns: ['spent_on', 'budget_line_id', 'description', 'vendor', 'amount', 'period', 'entered_by'],
@@ -171,20 +171,20 @@ defineObject({
 
 defineObject({
   key: 'grant_deliverable', label: 'Deliverable', plural: 'Deliverables', group: 'workforce', icon: 'flag', hidden: true, stageField: 'status', dateField: 'due_date',
-  description: 'Something the grant requires by a date: a report, a target, a milestone. Each one becomes a task for its owner.',
+  description: 'Grant deliverable',
   nameField: 'title',
   rowFilter: notForTrainees,
   fields: [
-    ref('grant_id', 'Grant', 'grant', { required: true }), text('title', 'Deliverable', { required: true, searchable: true }), pick('type', 'Type', 'grant_duty_type', { required: true, default: 'report' }),
-    date('due_date', 'Due date', { required: true, help: 'Typed from the award documents. The product never guesses a due date.' }), user('assignee_id', 'Owner', { required: true, default: '$me' }),
-    pick('recurrence', 'Repeats', 'grant_recurrence', { default: 'none' }), text('source_clause', 'Where the award says this', { help: 'Document and page or clause.' }), area('details', 'What is required'),
-    num('target_value', 'Target', { visibleWhen: { field: 'type', in: ['target'] } }), num('current_value', 'Count so far', { visibleWhen: { field: 'type', in: ['target'] }, help: 'The count to date, typed by a person. It is a count, not a forecast.' }),
-    text('measure_definition', 'How the target is counted', { visibleWhen: { field: 'type', in: ['target'] } }), date('value_as_of', 'Count as of', { visibleWhen: { field: 'type', in: ['target'] } }),
+    ref('grant_id', 'Grant', 'grant', { required: true }), text('title', 'Title', { required: true, searchable: true }), pick('type', 'Type', 'grant_duty_type', { required: true, default: 'report' }),
+    date('due_date', 'Due date', { required: true }), user('assignee_id', 'Owner', { required: true, default: '$me' }),
+    pick('recurrence', 'Recurrence', 'grant_recurrence', { default: 'none' }), text('source_clause', 'Source clause', { }), area('details', 'Requirements'),
+    num('target_value', 'Target', { visibleWhen: { field: 'type', in: ['target'] } }), num('current_value', 'Current value', { visibleWhen: { field: 'type', in: ['target'] } }),
+    text('measure_definition', 'Measure definition', { visibleWhen: { field: 'type', in: ['target'] } }), date('value_as_of', 'Value date', { visibleWhen: { field: 'type', in: ['target'] } }),
     pick('status', 'Status', 'grant_duty_status', { default: 'open', readOnly: true }), date('original_due_date', 'Original due date', { readOnly: true }),
-    text('extension_reason', 'Why the date changed', { readOnly: true }), text('extension_approval', 'Funder’s approval of the new date', { readOnly: true }),
-    date('delivered_on', 'Delivered on', { readOnly: true }), text('delivery_method', 'How it was delivered', { readOnly: true }), area('evidence', 'Evidence', { readOnly: true }),
-    ref('evidence_document_id', 'Evidence document', 'document', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('waived_reason', 'Why it was waived', { readOnly: true }),
-    ref('task_id', 'Task', 'task', { readOnly: true }), ref('previous_id', 'Earlier period', 'grant_deliverable', { readOnly: true }), json('history', 'History', { readOnly: true }),
+    text('extension_reason', 'Extension reason', { readOnly: true }), text('extension_approval', 'Extension approval', { readOnly: true }),
+    date('delivered_on', 'Delivery date', { readOnly: true }), text('delivery_method', 'Delivery method', { readOnly: true }), area('evidence', 'Evidence', { readOnly: true }),
+    ref('evidence_document_id', 'Evidence document', 'document', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('waived_reason', 'Waiver reason', { readOnly: true }),
+    ref('task_id', 'Task', 'task', { readOnly: true }), ref('previous_id', 'Previous period', 'grant_deliverable', { readOnly: true }), json('history', 'History', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Deliverable', columns: 2, fields: ['grant_id', 'title', 'type', 'due_date', 'assignee_id', 'recurrence', 'source_clause', 'details'] },
@@ -215,14 +215,14 @@ defineObject({
 
 defineObject({
   key: 'grant_measure', label: 'Required measure', plural: 'Required measures', group: 'workforce', icon: 'line-chart', hidden: true,
-  description: 'A figure the funder asks for, with its definition as the award states it. The figure is typed by a person or read from a saved report.',
+  description: 'Grant required measure',
   nameField: 'name',
   rowFilter: notForTrainees,
   fields: [
-    ref('grant_id', 'Grant', 'grant', { required: true }), text('name', 'Measure', { required: true, searchable: true }), area('definition', 'Definition', { help: 'How the funder defines it, in the award’s own words.' }),
-    text('source_clause', 'Where the award says this'), text('unit', 'Unit', { help: 'For example people, visits, percent.' }), num('target_value', 'Target'),
-    pick('value_source', 'Where the figure comes from', 'grant_measure_source', { default: 'typed' }), text('report_id', 'Saved report', { help: 'Chosen on the grant screen.' }), text('report_name', 'Report name', { readOnly: true }),
-    num('current_value', 'Figure so far'), date('value_as_of', 'Figure as of'), area('notes', 'Notes'),
+    ref('grant_id', 'Grant', 'grant', { required: true }), text('name', 'Measure', { required: true, searchable: true }), area('definition', 'Definition', { }),
+    text('source_clause', 'Source clause'), text('unit', 'Unit', { }), num('target_value', 'Target'),
+    pick('value_source', 'Value source', 'grant_measure_source', { default: 'typed' }), text('report_id', 'Saved report', { }), text('report_name', 'Report name', { readOnly: true }),
+    num('current_value', 'Current value'), date('value_as_of', 'Value date'), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Required measure', columns: 2, fields: ['grant_id', 'name', 'definition', 'source_clause', 'unit', 'target_value', 'value_source', 'current_value', 'value_as_of', 'notes'] }],
   listColumns: ['name', 'unit', 'target_value', 'current_value', 'value_as_of', 'value_source'],
@@ -231,14 +231,14 @@ defineObject({
 
 defineObject({
   key: 'grant_allocation', label: 'Grant service', plural: 'Grant services', group: 'workforce', icon: 'link', hidden: true, phi: true,
-  description: 'A service linked to a grant. “Counts toward” means it is reported to the funder; “charged to” means its cost is charged to the grant.',
+  description: 'Services linked to a grant',
   nameTemplate: '{kind}',
   rowFilter: notForTrainees,
   fields: [
-    ref('grant_id', 'Grant', 'grant', { required: true }), ref('service_line_id', 'Service', 'service_line', { required: true }), pick('kind', 'Relation', 'grant_allocation_kind', { required: true, default: 'counts_toward' }),
-    money('amount', 'Amount charged to the grant', { visibleWhen: { field: 'kind', in: ['charged_to'] } }), ref('budget_line_id', 'Budget line', 'grant_budget_line'), text('note', 'Note'),
+    ref('grant_id', 'Grant', 'grant', { required: true }), ref('service_line_id', 'Charge', 'service_line', { required: true }), pick('kind', 'Relation', 'grant_allocation_kind', { required: true, default: 'counts_toward' }),
+    money('amount', 'Amount charged', { visibleWhen: { field: 'kind', in: ['charged_to'] } }), ref('budget_line_id', 'Budget line', 'grant_budget_line'), text('note', 'Note'),
     date('service_date', 'Date of service', { readOnly: true }), user('allocated_by', 'Linked by', { default: '$me', readOnly: true }),
-    datetime('removed_at', 'Removed', { readOnly: true }), user('removed_by', 'Removed by', { readOnly: true }), text('removed_reason', 'Why it was removed', { readOnly: true }),
+    datetime('removed_at', 'Removed date', { readOnly: true }), user('removed_by', 'Removed by', { readOnly: true }), text('removed_reason', 'Removal reason', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Grant service', columns: 2, fields: ['grant_id', 'service_line_id', 'kind', 'amount', 'budget_line_id', 'note', 'service_date', 'allocated_by', 'removed_at', 'removed_by', 'removed_reason'] }],
   listColumns: ['service_line_id', 'service_date', 'kind', 'amount', 'allocated_by', 'removed_at'],
@@ -255,10 +255,10 @@ defineObject({
   nameTemplate: '{number}',
   rowFilter: notForTrainees,
   fields: [
-    ref('grant_id', 'Grant', 'grant', { readOnly: true }), ref('allocation_id', 'Grant service', 'grant_allocation', { readOnly: true }), ref('service_line_id', 'Service', 'service_line', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }),
-    pick('level', 'Level', 'funding_flag_level', { readOnly: true }), pick('status', 'Status', 'funding_flag_status', { default: 'open', readOnly: true }), text('message', 'Flag', { readOnly: true }), text('detail', 'What was found', { readOnly: true }),
-    datetime('raised_at', 'Raised', { readOnly: true }), pick('resolution', 'Resolution', 'funding_flag_resolution', { readOnly: true }), area('resolution_note', 'Reason', { readOnly: true }), text('clause', 'Clause of the grant terms', { readOnly: true }),
-    user('resolved_by', 'Resolved by', { readOnly: true }), datetime('resolved_at', 'Resolved', { readOnly: true }), json('history', 'History', { readOnly: true }),
+    ref('grant_id', 'Grant', 'grant', { readOnly: true }), ref('allocation_id', 'Grant allocation', 'grant_allocation', { readOnly: true }), ref('service_line_id', 'Charge', 'service_line', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }),
+    pick('level', 'Level', 'funding_flag_level', { readOnly: true }), pick('status', 'Status', 'funding_flag_status', { default: 'open', readOnly: true }), text('message', 'Flag', { readOnly: true }), text('detail', 'Detail', { readOnly: true }),
+    datetime('raised_at', 'Raised date', { readOnly: true }), pick('resolution', 'Resolution', 'funding_flag_resolution', { readOnly: true }), area('resolution_note', 'Reason', { readOnly: true }), text('clause', 'Grant clause', { readOnly: true }),
+    user('resolved_by', 'Resolved by', { readOnly: true }), datetime('resolved_at', 'Resolved date', { readOnly: true }), json('history', 'History', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Flag', columns: 2, fields: ['number', 'message', 'level', 'status', 'grant_id', 'service_line_id', 'claim_id', 'detail', 'raised_at', 'resolution', 'resolution_note', 'clause', 'resolved_by', 'resolved_at'] }],
   listColumns: ['number', 'level', 'status', 'grant_id', 'service_line_id', 'claim_id', 'raised_at', 'resolution', 'resolved_by'],
@@ -271,12 +271,12 @@ defineObject({
 
 defineObject({
   key: 'funding_source', label: 'Funding source', plural: 'Funding sources', group: 'workforce', icon: 'bank', hidden: true,
-  description: 'Who pays for a piece of work: a health plan, a grant, or the agency itself. A grant’s funding source is created when the grant is activated.',
+  description: 'Funding source',
   nameField: 'name',
   rowFilter: notForTrainees,
   fields: [
     text('name', 'Funding source', { required: true, searchable: true }), pick('type', 'Type', 'funding_source_type', { required: true, default: 'other' }), ref('payer_id', 'Payer', 'payer', { visibleWhen: { field: 'type', in: ['medi_cal_plan'] } }),
-    ref('grant_id', 'Grant', 'grant', { readOnly: true }), text('cost_code', 'Cost code'), bool('active', 'In use', { default: true }), bool('system_created', 'Created by the product', { readOnly: true }), text('notes', 'Notes'),
+    ref('grant_id', 'Grant', 'grant', { readOnly: true }), text('cost_code', 'Cost code'), bool('active', 'Active', { default: true }), bool('system_created', 'System created', { readOnly: true }), text('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Funding source', columns: 2, fields: ['name', 'type', 'payer_id', 'grant_id', 'cost_code', 'active', 'system_created', 'notes'] }],
   listColumns: ['name', 'type', 'payer_id', 'grant_id', 'cost_code', 'active'],
@@ -294,13 +294,13 @@ defineObject({
 
 defineObject({
   key: 'grant_document_item', label: 'Application document', plural: 'Application documents', group: 'workforce', icon: 'file-done', hidden: true, stageField: 'status', dateField: 'due_date',
-  description: 'One item of the checklist of documents a funder asks for with an application or an award. Do not attach anything that names a member.',
+  description: 'Grant application document',
   nameField: 'name',
   rowFilter: notForTrainees,
   fields: [
-    text('name', 'Document', { required: true, searchable: true }), ref('opportunity_id', 'Grant opportunity', 'opportunity'), ref('grant_id', 'Grant', 'grant'),
-    bool('required', 'Required by the funder', { default: true }), pick('status', 'Status', 'grant_document_status', { default: 'needed', required: true }), date('due_date', 'Needed by'), user('assignee_id', 'Who is preparing it', { default: '$me' }),
-    ref('document_id', 'File', 'document', { help: 'Upload the file on the Documents page, then choose it here. Do not include member information.' }), text('funder_reference', 'Where the funder asks for it', { help: 'Section or page of the funder’s instructions.' }), area('notes', 'Notes'), num('position', 'Order'),
+    text('name', 'Name', { required: true, searchable: true }), ref('opportunity_id', 'Grant opportunity', 'opportunity'), ref('grant_id', 'Grant', 'grant'),
+    bool('required', 'Required', { default: true }), pick('status', 'Status', 'grant_document_status', { default: 'needed', required: true }), date('due_date', 'Due date'), user('assignee_id', 'Assigned to', { default: '$me' }),
+    ref('document_id', 'Document', 'document', { help: 'Do not include member information.' }), text('funder_reference', 'Funder reference', { }), area('notes', 'Notes'), num('position', 'Order'),
   ],
   sections: [{ key: 'main', label: 'Application document', columns: 2, fields: ['name', 'opportunity_id', 'grant_id', 'required', 'status', 'due_date', 'assignee_id', 'document_id', 'funder_reference', 'notes'] }],
   listColumns: ['name', 'required', 'status', 'due_date', 'assignee_id', 'document_id'],

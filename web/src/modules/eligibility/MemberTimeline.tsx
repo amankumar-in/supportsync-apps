@@ -7,9 +7,9 @@ import { errorText, methodLabel, statusMeta, StatusTag } from './shared';
 export function MemberTimeline({ memberId, currentId, onOpen, limit }: { memberId: string; currentId?: string | null; onOpen?: (checkId: string) => void; limit?: number }) {
   const history = useMemberHistory(memberId);
   if (history.isLoading) return <Skeleton active paragraph={{ rows: 4 }} />;
-  if (history.error) return <Alert type="error" showIcon title="Could not load the history" description={errorText(history.error, 'Please try again.')} action={<Button size="small" onClick={() => void history.refetch()}>Try again</Button>} />;
+  if (history.error) return <Alert type="error" showIcon title="Could not load history" description={errorText(history.error, 'Try again.')} action={<Button size="small" onClick={() => void history.refetch()}>Retry</Button>} />;
   const checks = (history.data?.checks ?? []).slice(0, limit ?? 100);
-  if (!checks.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No eligibility checks yet for this member" />;
+  if (!checks.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No eligibility checks" />;
   return (
     <Timeline
       className="elig-timeline"
@@ -23,9 +23,9 @@ export function MemberTimeline({ memberId, currentId, onOpen, limit }: { memberI
             <div className={`elig-tl-item${check.id === currentId ? ' elig-tl-current' : ''}${changes.length ? ' elig-tl-changed' : ''}`}>
               <div className="elig-tl-head">
                 <StatusTag status={check.status} />
-                <Typography.Text strong>{check.payer_name ?? 'Payer not recorded'}</Typography.Text>
-                <Typography.Text type="secondary">for {formatDate(check.service_date)}</Typography.Text>
-                {check.id === currentId && <Tag variant="filled" color="blue">Showing now</Tag>}
+                <Typography.Text strong>{check.payer_name ?? 'No payer'}</Typography.Text>
+                <Typography.Text type="secondary">Date of service {formatDate(check.service_date)}</Typography.Text>
+                {check.id === currentId && <Tag variant="filled" color="blue">Current</Tag>}
               </div>
               {(check.headline || check.reject_reason) && <div>{check.headline || check.reject_reason}</div>}
               {changes.length > 0 && (
@@ -40,7 +40,7 @@ export function MemberTimeline({ memberId, currentId, onOpen, limit }: { memberI
               )}
               <div className="elig-tl-foot">
                 <Typography.Text type="secondary">
-                  {formatDateTime(check.run_at ?? check.created_at)} · {check.run_by_name ?? (check.run_by ? 'Someone no longer listed' : 'SupportSync (automatic)')} · {methodLabel(check.method)}
+                  {formatDateTime(check.run_at ?? check.created_at)} · {check.run_by_name ?? (check.run_by ? 'Former user' : 'SupportSync (automatic)')} · {methodLabel(check.method)}
                 </Typography.Text>
                 {onOpen && check.id !== currentId && <Button type="link" size="small" onClick={() => onOpen(check.id)} aria-label={`Open check ${check.number}`}>Open {check.number}</Button>}
               </div>

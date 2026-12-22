@@ -34,8 +34,7 @@ function windowFilters(field: string, asOf: string, bucket: AgingKey | null, end
 
 function DrillDrawer({ drill, report, onClose }: { drill: Drill | null; report: AgingReport; onClose: () => void }) {
   const byCharges = report.basis === 'service' || report.by === 'program';
-  const exactWindow = report.basis === 'service' || report.by === 'payer';
-  const key = report.by === 'program' ? 'program_id' : 'payer_id';
+    const key = report.by === 'program' ? 'program_id' : 'payer_id';
   const who: Filter = drill?.row.id ? { field: key, op: 'eq', value: drill.row.id } : { field: key, op: 'is_empty' };
   const claims = useRecords('claim', {
     filters: [who, { field: 'balance', op: 'gt', value: 0 }, { field: 'status', op: 'in', value: ['submitted', 'accepted', 'rejected', 'adjudicated'] }, { field: 'submitted_at', op: 'is_not_empty' }, ...windowFilters('submitted_at', report.asOf, drill?.bucket ?? null, true)],
@@ -45,23 +44,19 @@ function DrillDrawer({ drill, report, onClose }: { drill: Drill | null; report: 
     filters: [who, { field: 'balance', op: 'gt', value: 0 }, { field: 'status', op: 'in', value: ['on_claim', 'denied'] }, { field: 'claim_id', op: 'is_not_empty' }, ...(report.basis === 'service' ? windowFilters('service_date', report.asOf, drill?.bucket ?? null, false) : [])],
     sort: [{ field: 'service_date', dir: 'asc' }], pageSize: 100,
   }, Boolean(drill) && byCharges);
-  const bucketLabel = drill?.bucket ? report.buckets.find((b) => b.key === drill.bucket)?.label : 'all ages';
+  const bucketLabel = drill?.bucket ? report.buckets.find((b) => b.key === drill.bucket)?.label : 'All ages';
   const query = byCharges ? charges : claims;
   return (
     <Drawer open={Boolean(drill)} onClose={onClose} size="large" title={drill ? `${drill.row.name}: ${bucketLabel}` : ''} destroyOnHidden>
       {drill && (
         <div className="bl-stack">
-          <Typography.Text type="secondary">
-            {byCharges ? 'Charges on sent claims that still have a balance.' : 'Sent claims that still have a balance.'}
-            {drill.bucket && !exactWindow && ' Ages by date sent cannot be narrowed for a program here, so every open charge of the program is listed.'}
-          </Typography.Text>
           {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : byCharges ? (
             <Table<Charge>
               size="small" rowKey="id" loading={charges.isLoading} dataSource={(charges.data?.records ?? []) as Charge[]} pagination={false} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <NothingHere text="No open charges here" /> }}
+              locale={{ emptyText: <NothingHere text="No open charges" /> }}
               columns={[
                 { title: 'Charge', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{r.number}</Link> : r.number) },
-                { title: 'Service date', render: (_, r) => formatDate(r.service_date) },
+                { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
                 { title: 'Member', render: (_, r) => label(r, 'member_id') },
                 { title: 'Code', render: (_, r) => <span className="bl-code">{codeText(r)}</span> },
                 { title: 'Status', render: (_, r) => <PickTag list="line_status" value={r.status} /> },
@@ -71,11 +66,11 @@ function DrillDrawer({ drill, report, onClose }: { drill: Drill | null; report: 
           ) : (
             <Table<Claim>
               size="small" rowKey="id" loading={claims.isLoading} dataSource={(claims.data?.records ?? []) as Claim[]} pagination={false} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <NothingHere text="No open claims here" /> }}
+              locale={{ emptyText: <NothingHere text="No open claims" /> }}
               columns={[
                 { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.id)}>{r.number}</Link> },
                 { title: 'Member', render: (_, r) => label(r, 'member_id') },
-                { title: 'Sent', render: (_, r) => formatDate(r.submitted_at) },
+                { title: 'Submitted', render: (_, r) => formatDate(r.submitted_at) },
                 { title: 'Status', render: (_, r) => <PickTag list="claim_status" value={r.status} /> },
                 { title: 'Billed', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
                 { title: 'Balance', align: 'right', render: (_, r) => <Money value={r.balance} strong /> },
@@ -104,26 +99,26 @@ export function AgingReportTab() {
   return (
     <div className="bl-stack">
       <ReportCard
-        title="Money owed by payers, by age" about={data ? `Balances on sent claims as of ${formatDate(data.asOf)}. Click a number to see what is behind it.` : 'Balances on sent claims.'} onExport={exportCsv}
+        title="A/R aging" about={data ? `As of ${formatDate(data.asOf)}` : undefined} onExport={exportCsv}
         controls={(
           <>
             <Segmented aria-label="Group by" value={by} onChange={(value) => set({ by: String(value) })} options={[{ value: 'payer', label: 'By payer' }, { value: 'program', label: 'By program' }]} />
-            <Segmented aria-label="Age counted from" value={basis} onChange={(value) => set({ basis: String(value) })} options={[{ value: 'submission', label: 'From date sent' }, { value: 'service', label: 'From date of service' }]} />
+            <Segmented aria-label="Aging basis" value={basis} onChange={(value) => set({ basis: String(value) })} options={[{ value: 'submission', label: 'Date submitted' }, { value: 'service', label: 'Date of service' }]} />
           </>
         )}
       >
-        <Loaded query={report} title="Could not load the aging report">
-          {(r) => (!r.rows.length ? <NothingHere text="No payer owes anything on a sent claim" /> : (
+        <Loaded query={report} title="Could not load A/R aging">
+          {(r) => (!r.rows.length ? <NothingHere text="No open A/R" /> : (
             <>
               <Legend items={r.buckets.map((b) => ({ tone: TONES[b.key], label: b.label }))} />
               <Table<AgingRow>
                 className="bl-rep-table" size="small" rowKey={(row) => row.id ?? 'none'} dataSource={r.rows} pagination={false} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: r.by === 'program' ? 'Program' : 'Payer', fixed: 'left', render: (_, row) => <Button type="link" className="bl-rep-linkbutton" onClick={() => setDrill({ row, bucket: null })}>{row.name}</Button> },
-                  { title: 'Spread', width: 180, render: (_, row) => <StackBar name={`${row.name} by age`} total={row.total} parts={r.buckets.map((b) => ({ key: b.key, label: b.label, value: row[b.key], tone: TONES[b.key] }))} /> },
+                  { title: 'Distribution', width: 180, render: (_, row) => <StackBar name={`${row.name} by age`} total={row.total} parts={r.buckets.map((b) => ({ key: b.key, label: b.label, value: row[b.key], tone: TONES[b.key] }))} /> },
                   ...r.buckets.map((b) => ({
                     title: b.label, align: 'right' as const,
-                    render: (_: unknown, row: AgingRow) => (row[b.key] ? <Button type="link" className="bl-rep-linkbutton ss-num" aria-label={`${row.name}, ${b.label}: ${money(row[b.key])}. Show what is behind it.`} onClick={() => setDrill({ row, bucket: b.key })}>{money(row[b.key])}</Button> : <span className="ss-empty">—</span>),
+                    render: (_: unknown, row: AgingRow) => (row[b.key] ? <Button type="link" className="bl-rep-linkbutton ss-num" aria-label={`${row.name}, ${b.label}: ${money(row[b.key])}. View details.`} onClick={() => setDrill({ row, bucket: b.key })}>{money(row[b.key])}</Button> : <span className="ss-empty">—</span>),
                   })),
                   { title: 'Total', align: 'right', render: (_, row) => <Money value={row.total} strong /> },
                   { title: 'Claims', align: 'right', dataIndex: 'claims' },
@@ -146,17 +141,17 @@ export function AgingReportTab() {
         </Loaded>
       </ReportCard>
 
-      <ReportCard title="How fast money comes in" about="Days in AR is the money still owed divided by an average day of charges over the last 90 days.">
+      <ReportCard title="Collection metrics">
         <Loaded query={days} rows={2} title="Could not load days in AR">
           {(d) => (
             <>
-              <dl className="bl-money-strip" aria-label="How fast money comes in">
-                <div><dt>Days in AR</dt><dd>{d.daysInAr === null ? 'Not enough data yet' : d.daysInAr.toLocaleString('en-US', { maximumFractionDigits: 1 })} <span className="bl-hint">{money(d.outstanding)} owed</span></dd></div>
-                <div><dt>Charges, last 90 days</dt><dd>{money(d.chargesLast90Days)} <span className="bl-hint">{money(d.averageDailyCharges)} a day</span></dd></div>
-                <div><dt>Days to payment, middle claim</dt><dd>{d.daysToPayment.median === null ? 'Not enough data yet' : count(d.daysToPayment.median, 'day')}</dd></div>
-                <div><dt>Days to payment, 9 in 10 claims</dt><dd>{d.daysToPayment.p90 === null ? 'Not enough data yet' : `${count(d.daysToPayment.p90, 'day')} or less`}</dd></div>
+              <dl className="bl-money-strip" aria-label="Collection metrics">
+                <div><dt>Days in AR</dt><dd>{d.daysInAr === null ? 'Not enough data' : d.daysInAr.toLocaleString('en-US', { maximumFractionDigits: 1 })} <span className="bl-hint">{money(d.outstanding)} open A/R</span></dd></div>
+                <div><dt>Charges, last 90 days</dt><dd>{money(d.chargesLast90Days)} <span className="bl-hint">{money(d.averageDailyCharges)} per day</span></dd></div>
+                <div><dt>Days to payment (median)</dt><dd>{d.daysToPayment.median === null ? 'Not enough data' : count(d.daysToPayment.median, 'day')}</dd></div>
+                <div><dt>Days to payment (90th percentile)</dt><dd>{d.daysToPayment.p90 === null ? 'Not enough data' : count(d.daysToPayment.p90, 'day')}</dd></div>
               </dl>
-              <Typography.Text type="secondary" className="bl-hint">Days to payment are from {count(d.daysToPayment.claims, 'paid claim')}{d.daysToPayment.claims > 0 && d.daysToPayment.claims < 20 ? ', too few to rely on yet' : ''}.</Typography.Text>
+              <Typography.Text type="secondary" className="bl-hint">Based on {count(d.daysToPayment.claims, 'paid claim')}{d.daysToPayment.claims > 0 && d.daysToPayment.claims < 20 ? ' · Small sample' : ''}</Typography.Text>
             </>
           )}
         </Loaded>

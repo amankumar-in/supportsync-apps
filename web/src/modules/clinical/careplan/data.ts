@@ -11,6 +11,7 @@ export interface ActionRow extends RecordRow {
   care_team_member_id: string | null; frequency: string | null; start_date: string | null; due_date: string | null; status: string; completed_on: string | null; task_id: string | null; notes: string | null; position: number | null;
 }
 export interface GoalRow extends RecordRow {
+  notes?: Array<{ id: string; number: string; service_date: string; type: string; status: string; progress_note: string | null; progress_pct: number | null }>;
   care_plan_id: string; domain: string; problem: string | null; goal: string; member_words: string | null; specific: string | null; measurable: string | null; achievable: string | null; relevant: string | null; time_bound: string | null;
   start_date: string | null; target_date: string | null; status: string; progress_pct: number | null; priority: string | null; strengths: string | null; barriers: string | null; objectives: Objective[] | null;
   core_services: string[] | null; diagnosis_id: string | null; met_on: string | null; progress_log: ProgressEntry[] | null; position: number | null; interventions: ActionRow[];

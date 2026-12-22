@@ -27,61 +27,61 @@ export function CalendarSettingsPanel() {
   useEffect(() => { if (data) { setWorkweek(data.workweek); setHolidays(data.ownHolidays ?? []); setSettings(data.settings ?? {}); setDirty(false); } }, [data]);
 
   if (isLoading) return <Skeleton active />;
-  if (error || !data) return <Empty description={errorText(error, 'Could not load the calendar.')}><Button onClick={() => void refetch()}>Try again</Button></Empty>;
+  if (error || !data) return <Empty description={errorText(error, 'Could not load calendar.')}><Button onClick={() => void refetch()}>Retry</Button></Empty>;
   const touch = () => setDirty(true);
   const addHoliday = () => {
-    if (!newDate || !newName.trim()) { message.error('Choose the date and give the holiday a name.'); return; }
-    if (holidays.some((h) => h.date === newDate)) { message.error('That date is already on the list.'); return; }
+    if (!newDate || !newName.trim()) { message.error('Date and name are required.'); return; }
+    if (holidays.some((h) => h.date === newDate)) { message.error('That date is already a holiday.'); return; }
     setHolidays([...holidays, { date: newDate, name: newName.trim() }].sort((a, b) => a.date.localeCompare(b.date)));
     setNewDate(null); setNewName(''); touch();
   };
   const save = async () => {
-    if (!workweek.length) { message.error('Choose at least one working day.'); return; }
+    if (!workweek.length) { message.error('Select at least one working day.'); return; }
     setBusy(true);
     try {
       await api('/api/workflow/calendar', { method: 'PUT', json: { workweek: [...workweek].sort(), holidays, settings: { overrideRoles: settings.overrideRoles ?? [], defaultReminderDays: settings.defaultReminderDays ?? [], escalateAfterDays: settings.escalateAfterDays ?? 1 } } });
-      message.success('Calendar and settings saved');
+      message.success('Calendar settings saved');
       await client.invalidateQueries({ queryKey: ['workflow', 'calendar'] });
     } catch (e) { message.error(errorText(e, 'Could not save.')); } finally { setBusy(false); }
   };
   const shared = (data.holidays ?? []).filter((h) => !holidays.some((own) => own.date === h.date) && !(data.ownHolidays ?? []).some((own) => own.date === h.date));
   return (
     <>
-      <Alert type="info" showIcon className="ss-gap-bottom" title="These settings belong to your agency and apply to every workflow" description="They take effect straight away; they are not part of a draft." action={<Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button>} />
+      <Alert type="info" showIcon className="ss-gap-bottom" title="Applies to every workflow immediately. Not part of a draft." action={<Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button>} />
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={12}>
           <Card title="Working days and holidays">
-            {!data.holidayListSetUp && !holidays.length && <Alert type="warning" showIcon className="ss-gap-bottom" title="No holiday list set: only weekends are skipped" description="Deadlines counted in business days say so on each case until holidays are added." />}
+            {!data.holidayListSetUp && !holidays.length && <Alert type="warning" showIcon className="ss-gap-bottom" title="No holidays: only weekends are skipped" />}
             <Form layout="vertical">
               <Form.Item label="Working days"><Checkbox.Group value={workweek} onChange={(values) => { setWorkweek(values as number[]); touch(); }} options={DAYS.map((label, value) => ({ value, label }))} /></Form.Item>
-              <Form.Item label="Add a holiday">
+              <Form.Item label="Holiday">
                 <div className="wfb-inline">
                   <span className="wfb-holiday-date"><DateInput value={newDate ?? undefined} onChange={setNewDate} /></span>
-                  <Input className="wfb-grow" placeholder="Name, for example Thanksgiving" aria-label="Holiday name" value={newName} onChange={(e) => setNewName(e.target.value)} onPressEnter={addHoliday} maxLength={120} />
+                  <Input className="wfb-grow" placeholder="Name" aria-label="Holiday name" value={newName} onChange={(e) => setNewName(e.target.value)} onPressEnter={addHoliday} maxLength={120} />
                   <Button icon={<PlusOutlined />} onClick={addHoliday}>Add</Button>
                 </div>
               </Form.Item>
             </Form>
-            <List size="small" dataSource={holidays} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No holidays added here yet." /> }}
+            <List size="small" dataSource={holidays} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No holidays" /> }}
               renderItem={(h) => <List.Item actions={[<Button key="d" type="text" danger size="small" icon={<DeleteOutlined />} aria-label={`Remove ${h.name}`} onClick={() => { setHolidays(holidays.filter((x) => x.date !== h.date)); touch(); }} />]}><span><strong>{formatDate(h.date)}</strong> · {h.name}</span></List.Item>} />
             {shared.length > 0 && (
               <>
-                <Typography.Paragraph type="secondary" className="ss-gap-top">Also skipped, from the Holidays list in Scheduling:</Typography.Paragraph>
+                <Typography.Paragraph type="secondary" className="ss-gap-top">Also skipped (Scheduling holidays):</Typography.Paragraph>
                 <div className="wfb-chips">{shared.map((h) => <Tag key={h.date}>{formatDate(h.date)} · {h.name}</Tag>)}</div>
               </>
             )}
           </Card>
         </Col>
         <Col xs={24} xl={12}>
-          <Card title="Overrides, reminders and escalation">
+          <Card title="Overrides, reminders, and escalation">
             <Form layout="vertical">
-              <Form.Item label="Roles that may override a step" extra="Skip a step with a reason, reopen it, change its due date, or start a case in the middle. The supervisor named on a case can always do this for that case.">
+              <Form.Item label="Override roles">
                 <Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} value={settings.overrideRoles ?? []} onChange={(overrideRoles) => { setSettings({ ...settings, overrideRoles }); touch(); }} options={(options?.roles ?? []).map((r) => ({ value: r.key, label: r.name }))} />
               </Form.Item>
-              <Form.Item label="Usual reminders: days before a step is due" extra="Used when a step does not set its own. Type a number and press Enter.">
+              <Form.Item label="Default reminders (days before due)" extra="Press Enter after each number.">
                 <Select mode="tags" open={false} suffixIcon={null} tokenSeparators={[',', ' ']} value={(settings.defaultReminderDays ?? []).map(String)} onChange={(values: string[]) => { setSettings({ ...settings, defaultReminderDays: [...new Set(values.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 365))].sort((a, b) => b - a) }); touch(); }} />
               </Form.Item>
-              <Form.Item label="Tell the supervisor when a step is this many days late" extra="An agency setting, not a plan rule. Steps can set their own. Unconfirmed deadlines are never escalated.">
+              <Form.Item label="Escalate after (days late)" extra="Agency setting, not a plan rule. Unconfirmed deadlines are never escalated.">
                 <InputNumber min={0} max={365} value={settings.escalateAfterDays ?? 1} onChange={(value) => { setSettings({ ...settings, escalateAfterDays: value ?? 1 }); touch(); }} />
               </Form.Item>
             </Form>

@@ -23,7 +23,7 @@ function PayerDid({ line }: { line: RemitLine }) {
       {!adjustments.length && !line.remarks?.length && <span className="bl-muted">No adjustments</span>}
       {adjustments.map((a, i) => (denied && a.group !== 'PR' && !['45', '253'].includes(a.reason) ? (
         <div className="bl-adjustment" key={`${a.group}-${a.reason}-${i}`}>
-          <span>Not paid: <Money value={a.amount} strong /></span>
+          <span>Denied: <Money value={a.amount} strong /></span>
           <Tooltip title={a.groupMeaning ?? undefined}><Tag className="bl-code">{a.group}-{a.reason}</Tag></Tooltip>
           {a.meaning && <span className="bl-adjustment-meaning">{a.meaning}</span>}
         </div>
@@ -31,14 +31,14 @@ function PayerDid({ line }: { line: RemitLine }) {
       {(line.remarks ?? []).map((r) => (
         <div className="bl-adjustment" key={r.code}>
           <span>Remark</span><Tag className="bl-code">{r.code}</Tag>
-          <span className="bl-adjustment-meaning">{r.meaning ?? 'This remark code is not in the national list on file.'}</span>
+          <span className="bl-adjustment-meaning">{r.meaning ?? 'Unknown remark code'}</span>
         </div>
       ))}
     </div>
   );
 }
 
-const serviceText = (line: RemitLine) => [line.service_code, line.modifiers].filter(Boolean).join(' ') || 'No code given';
+const serviceText = (line: RemitLine) => [line.service_code, line.modifiers].filter(Boolean).join(' ') || 'No code';
 
 /** Match a line the system could not place to a claim and one of its charges. */
 function MatchModal({ line, payerId, onClose }: { line: RemitLine | null; payerId: string; onClose: () => void }) {
@@ -52,36 +52,35 @@ function MatchModal({ line, payerId, onClose }: { line: RemitLine | null; payerI
   const claim = useClaim(line ? chosen : null);
   const close = () => { setClaimId(null); setChargeId(null); setError(null); onClose(); };
   const submit = async () => {
-    if (!line || !chosen || !chargeId) { setError('Choose the claim and the charge this line pays.'); return; }
+    if (!line || !chosen || !chargeId) { setError('Claim and charge are required.'); return; }
     setBusy(true); setError(null);
-    try { await billingPost(`/remittance-lines/${line.id}/match`, { claimId: chosen, serviceLineId: chargeId }); message.success('Matched. The line is now waiting to be posted.'); refresh(); close(); }
+    try { await billingPost(`/remittance-lines/${line.id}/match`, { claimId: chosen, serviceLineId: chargeId }); message.success('Line matched'); refresh(); close(); }
     catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
   };
   return (
-    <Modal open={Boolean(line)} title="Match this line to a charge" okText="Match" okButtonProps={{ loading: busy, disabled: !chosen || !chargeId }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
+    <Modal open={Boolean(line)} title="Match line to charge" okText="Match" okButtonProps={{ loading: busy, disabled: !chosen || !chargeId }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
       {line && (
         <>
           <dl className="bl-kv ss-gap-bottom">
-            <dt>Name on the remittance</dt><dd>{line.patient_name ?? 'Not given'}</dd>
-            <dt>Claim number sent back</dt><dd className="bl-code">{line.claim_number_on_file ?? '—'}{line.payer_claim_number ? ` (payer’s number ${line.payer_claim_number})` : ''}</dd>
+            <dt>Name on remittance</dt><dd>{line.patient_name ?? '—'}</dd>
+            <dt>Claim number on remittance</dt><dd className="bl-code">{line.claim_number_on_file ?? '—'}{line.payer_claim_number ? ` (payer claim number ${line.payer_claim_number})` : ''}</dd>
             <dt>Service</dt><dd>{formatDate(line.service_date)} · {serviceText(line)}</dd>
-            <dt>Billed and paid</dt><dd>{money(line.billed)} billed, {money(line.paid)} paid</dd>
+            <dt>Billed / paid</dt><dd>{money(line.billed)} · {money(line.paid)}</dd>
           </dl>
           {line.match_note && <Alert type="info" showIcon className="ss-gap-bottom" title={line.match_note} />}
           {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
           <Form layout="vertical">
             <Form.Item label="Claim" required>
-              <LookupInput object="claim" value={chosen ?? undefined} initialLabel={line.claim_number_on_file ?? undefined} filters={[{ field: 'payer_id', op: 'eq', value: payerId }]} placeholder="Search by claim number or member" onChange={(v) => { setClaimId(v); setChargeId(null); }} />
+              <LookupInput object="claim" value={chosen ?? undefined} initialLabel={line.claim_number_on_file ?? undefined} filters={[{ field: 'payer_id', op: 'eq', value: payerId }]} placeholder="Claim number or member" onChange={(v) => { setClaimId(v); setChargeId(null); }} />
             </Form.Item>
-            <Form.Item label="Charge on that claim" required validateStatus={claim.error ? 'error' : undefined} help={claim.error ? errorText(claim.error) : undefined}>
+            <Form.Item label="Charge" required validateStatus={claim.error ? 'error' : undefined} help={claim.error ? errorText(claim.error) : undefined}>
               <Select
-                value={chargeId} onChange={setChargeId} disabled={!chosen} loading={claim.isLoading} placeholder={chosen ? 'Choose the charge' : 'Choose the claim first'}
-                options={(claim.data?.lines ?? []).map((c) => ({ value: c.id, label: `${c.number} · ${formatDate(c.service_date)} · ${codeText(c)} · billed ${money(c.charge)} · balance ${money(c.balance)}` }))}
+                value={chargeId} onChange={setChargeId} disabled={!chosen} loading={claim.isLoading} placeholder={chosen ? 'Select charge' : 'Select claim first'}
+                options={(claim.data?.lines ?? []).map((c) => ({ value: c.id, label: `${c.number} · ${formatDate(c.service_date)} · ${codeText(c)} · Billed ${money(c.charge)} · Balance ${money(c.balance)}` }))}
               />
             </Form.Item>
           </Form>
-          <Typography.Text type="secondary">Nothing is posted by matching. Post the line afterwards.</Typography.Text>
         </>
       )}
     </Modal>
@@ -116,41 +115,39 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
       const result = await billingPost<PostResult>(`/remittances/${remittance.id}/post`, { ...(lineIds ? { lineIds } : {}), ...(postingDate ? { postingDate } : {}) });
       const follow = result.denials + result.underpayments;
       notification.success({
-        title: result.posted ? `${count(result.posted, 'line')} posted` : 'Nothing was posted',
+        title: result.posted ? `${count(result.posted, 'line')} posted` : 'No lines posted',
         description: (
           <span>
-            {result.denials ? `${count(result.denials, 'denial')} and ` : ''}{result.underpayments ? `${count(result.underpayments, 'underpayment')} ` : ''}{follow ? <>went to <Link to={paths.followUp}>Denials and follow-up</Link>. </> : ''}
-            {result.unmatched ? `${count(result.unmatched, 'line')} still waiting for a match.` : ''}
-            {!follow && !result.unmatched ? 'The balances of the claims are up to date.' : ''}
+            {[result.denials ? count(result.denials, 'denial') : '', result.underpayments ? count(result.underpayments, 'underpayment') : ''].filter(Boolean).join(' · ')}{follow ? <> sent to <Link to={paths.followUp}>Denials and follow-up</Link></> : ''}{follow && result.unmatched ? ' · ' : ''}
+            {result.unmatched ? `${count(result.unmatched, 'line')} unmatched` : ''}
           </span>
         ),
       });
       setSelected([]); refresh();
-    } catch (e) { message.error(errorText(e, 'The lines could not be posted.')); }
+    } catch (e) { message.error(errorText(e, 'Could not post lines.')); }
     finally { setBusy(null); }
   };
   const undo = (line: RemitLine) => setReason({
-    title: `Undo the posting of ${chargeNumber(line)}?`, okText: 'Undo the posting', danger: true,
-    about: 'Opposite entries are written to the ledger and the charge’s balance goes back to what it was. The original entries stay in the history.',
-    placeholder: 'For example: posted to the wrong charge',
-    onSubmit: async (why) => { await billingPost(`/remittance-lines/${line.id}/reverse`, { reason: why }); message.success('The posting was undone.'); refresh(); },
+    title: `Reverse posting for ${chargeNumber(line)}?`, okText: 'Reverse posting', danger: true,
+    about: 'Reversing posts opposite ledger entries and restores the charge balance. The original entries stay in the history.',
+    placeholder: 'Posted to the wrong charge',
+    onSubmit: async (why) => { await billingPost(`/remittance-lines/${line.id}/reverse`, { reason: why }); message.success('Posting reversed'); refresh(); },
   });
 
   if (only === 'unmatched') {
-    if (!unmatched.length) return <NothingHere text="Every line on this remittance found its claim and charge." />;
+    if (!unmatched.length) return <NothingHere text="No unmatched lines" />;
     return (
       <div className="bl-stack-tight">
-        <Typography.Paragraph type="secondary">These lines could not be placed with certainty, so nothing was posted for them. Match each one to its claim and charge, then post it.</Typography.Paragraph>
         {unmatched.map((line) => (
           <div className="bl-card-item" key={line.id}>
             <div className="bl-card-item-head">
-              <Typography.Text strong>{line.patient_name ?? 'Name not given'} · {formatDate(line.service_date)} · {serviceText(line)}</Typography.Text>
+              <Typography.Text strong>{line.patient_name ?? 'No name'} · {formatDate(line.service_date)} · {serviceText(line)}</Typography.Text>
               <span>Billed <Money value={line.billed} /> · Paid <Money value={line.paid} strong /></span>
             </div>
-            <span className="bl-hint">Claim number sent back: <span className="bl-code">{line.claim_number_on_file ?? 'none'}</span>{line.payer_claim_number ? <> · payer’s number <span className="bl-code">{line.payer_claim_number}</span></> : null}</span>
+            <span className="bl-hint">Claim number on remittance: <span className="bl-code">{line.claim_number_on_file ?? '—'}</span>{line.payer_claim_number ? <> · Payer claim number <span className="bl-code">{line.payer_claim_number}</span></> : null}</span>
             <MatchTag line={line} />
             <PayerDid line={line} />
-            {canPost && <div><Button icon={<LinkOutlined />} onClick={() => setMatching(line)}>Match to a charge</Button></div>}
+            {canPost && <div><Button icon={<LinkOutlined />} onClick={() => setMatching(line)}>Match to charge</Button></div>}
           </div>
         ))}
         <MatchModal line={matching} payerId={remittance.payer_id} onClose={() => setMatching(null)} />
@@ -158,34 +155,34 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
     );
   }
 
-  if (!lines.length) return <NothingHere text={unmatched.length ? 'No line on this remittance has been matched yet. See “Waiting for a match”.' : 'This remittance has no claim lines.'} />;
+  if (!lines.length) return <NothingHere text={unmatched.length ? 'No matched lines' : 'No claim lines'} />;
 
   const columns: ColumnsType<RemitLine> = [
     { title: 'Charge', render: (_, l) => <span className="bl-nowrap"><Typography.Text strong>{chargeNumber(l)}</Typography.Text><br /><span className="bl-hint">{formatDate(l.service_date)} · <span className="bl-code">{serviceText(l)}</span></span></span> },
     { title: 'Billed', align: 'right', render: (_, l) => <Money value={l.billed} /> },
     { title: 'Allowed', align: 'right', render: (_, l) => <Money value={l.allowed} muted={l.allowed === null} /> },
     { title: 'Paid', align: 'right', render: (_, l) => <Money value={l.paid} strong /> },
-    { title: 'What the payer did', width: 300, render: (_, l) => <PayerDid line={l} /> },
+    { title: 'Payer action', width: 300, render: (_, l) => <PayerDid line={l} /> },
     { title: 'Match', width: 190, render: (_, l) => <MatchTag line={l} /> },
-    { title: 'Decision and posting', render: (_, l) => <span className="bl-rem-state"><DecisionTag line={l} /><LineStateTag line={l} />{l.posted_at && !l.reversed && <span className="bl-hint">{formatDate(l.posted_at)}</span>}</span> },
-    ...(canPost ? [{ title: '', render: (_: unknown, l: RemitLine) => (lineState(l).key === 'posted' ? <Tooltip title="Undo this posting with opposite ledger entries"><Button size="small" icon={<UndoOutlined />} onClick={() => undo(l)}>Undo</Button></Tooltip> : null) }] : []),
+    { title: 'Result', render: (_, l) => <span className="bl-rem-state"><DecisionTag line={l} /><LineStateTag line={l} />{l.posted_at && !l.reversed && <span className="bl-hint">{formatDate(l.posted_at)}</span>}</span> },
+    ...(canPost ? [{ title: '', render: (_: unknown, l: RemitLine) => (lineState(l).key === 'posted' ? <Button size="small" icon={<UndoOutlined />} onClick={() => undo(l)}>Reverse</Button> : null) }] : []),
   ];
 
   return (
     <div className="bl-rem-lines">
       {canPost && waiting.length > 0 && (
         <div className="ss-bulk-bar bl-no-print" role="region" aria-label="Posting">
-          <span className="bl-grow">{count(waiting.length, 'line')} waiting to be posted{phone ? '' : `. ${selectedWaiting.length ? `${selectedWaiting.length} ticked.` : 'Tick the lines you accept; lines left unticked stay waiting.'}`}</span>
+          <span className="bl-grow">{count(waiting.length, 'line')} unposted{phone ? '' : ` · ${selectedWaiting.length} selected`}</span>
           <span className="bl-hint">Posting date</span>
           <DatePicker
             className="bl-rem-postdate" aria-label="Posting date" placeholder="Today" format="MM/DD/YYYY" value={postingDate ? dayjs(postingDate) : null} maxDate={agencyDay()}
             onChange={(d) => setPostingDate(d ? d.format('YYYY-MM-DD') : null)}
           />
-          {!phone && <Button icon={<CheckOutlined />} disabled={!selectedWaiting.length} loading={busy === 'selected'} onClick={() => void post(selectedWaiting, 'selected')}>Post ticked ({selectedWaiting.length})</Button>}
-          <Button type="primary" loading={busy === 'all'} onClick={() => void post(null, 'all')}>Post all waiting</Button>
+          {!phone && <Button icon={<CheckOutlined />} disabled={!selectedWaiting.length} loading={busy === 'selected'} onClick={() => void post(selectedWaiting, 'selected')}>Post selected ({selectedWaiting.length})</Button>}
+          <Button type="primary" loading={busy === 'all'} onClick={() => void post(null, 'all')}>Post all</Button>
         </div>
       )}
-      {phone && canPost && waiting.length > 0 && <Alert type="info" showIcon title="Posting on a phone" description="You can post one claim at a time or everything here. Ticking single lines needs a larger screen." />}
+      {phone && canPost && waiting.length > 0 && <Alert type="info" showIcon title="Posting on a phone" description="Posting individual lines needs a larger screen." />}
       {groups.map(([claimId, claimLines]) => {
         const first = claimLines[0]!;
         const claimWaiting = claimLines.filter((l) => lineState(l).key === 'waiting');
@@ -194,9 +191,9 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
             key={claimId} size="small" className="bl-rem-claim-card"
             title={(
               <span className="bl-rem-claim-title">
-                {first.claim_id ? <Link to={paths.claim(first.claim_id)}>{first.claim_number_on_file ?? 'Open the claim'}</Link> : 'Claim'}
+                {first.claim_id ? <Link to={paths.claim(first.claim_id)}>{first.claim_number_on_file ?? 'Open claim'}</Link> : 'Claim'}
                 <Typography.Text type="secondary">{first.patient_name ?? ''}</Typography.Text>
-                {first.payer_claim_number && <span className="bl-hint">Payer’s number <span className="bl-code">{first.payer_claim_number}</span></span>}
+                {first.payer_claim_number && <span className="bl-hint">Payer claim number <span className="bl-code">{first.payer_claim_number}</span></span>}
                 {first.claimStatusMeaning && <Tooltip title={`Claim status code ${first.claim_status_code} on the remittance`}><Tag variant="filled">{first.claimStatusMeaning}</Tag></Tooltip>}
               </span>
             )}
@@ -207,11 +204,11 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
                 {claimLines.map((l) => (
                   <div className="bl-rem-phone-line" key={l.id}>
                     <div className="bl-card-item-head"><Typography.Text strong>{chargeNumber(l)} · {formatDate(l.service_date)}</Typography.Text><Money value={l.paid} strong /></div>
-                    <span className="bl-hint"><span className="bl-code">{serviceText(l)}</span> · billed {money(l.billed)}</span>
+                    <span className="bl-hint"><span className="bl-code">{serviceText(l)}</span> · Billed {money(l.billed)}</span>
                     <PayerDid line={l} />
                     <span className="bl-row"><DecisionTag line={l} /><LineStateTag line={l} /></span>
                     <MatchTag line={l} />
-                    {canPost && lineState(l).key === 'posted' && <div><Button size="small" icon={<UndoOutlined />} onClick={() => undo(l)}>Undo the posting</Button></div>}
+                    {canPost && lineState(l).key === 'posted' && <div><Button size="small" icon={<UndoOutlined />} onClick={() => undo(l)}>Reverse posting</Button></div>}
                   </div>
                 ))}
                 {canPost && claimWaiting.length > 0 && <Button loading={busy === claimId} onClick={() => void post(claimWaiting.map((l) => l.id), claimId)}>Post this claim ({count(claimWaiting.length, 'line')})</Button>}
@@ -222,7 +219,7 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
                 rowSelection={canPost && claimWaiting.length ? {
                   selectedRowKeys: selected.filter((id) => claimLines.some((l) => l.id === id)),
                   onChange: (keys) => setSelected((all) => [...all.filter((id) => !claimLines.some((l) => l.id === id)), ...(keys as string[])]),
-                  getCheckboxProps: (l) => ({ disabled: lineState(l).key !== 'waiting', 'aria-label': `Accept ${chargeNumber(l)}` }),
+                  getCheckboxProps: (l) => ({ disabled: lineState(l).key !== 'waiting', 'aria-label': `Select ${chargeNumber(l)}` }),
                 } : undefined}
               />
             )}

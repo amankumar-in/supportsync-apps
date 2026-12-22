@@ -69,7 +69,7 @@ export async function fetchText(path: string): Promise<{ text: string; sha256: s
   const response = await fetch(`${API_URL}${BASE}${path}`, { credentials: 'include', headers: agencyId ? { 'x-agency-id': agencyId } : {} });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { message?: string } | null;
-    throw new Error(body?.message ?? 'The file could not be loaded. Please try again.');
+    throw new Error(body?.message ?? 'Could not load file.');
   }
   return { text: await response.text(), sha256: response.headers.get('x-file-sha256') };
 }
