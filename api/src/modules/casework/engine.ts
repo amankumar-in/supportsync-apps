@@ -226,6 +226,8 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const { made, patch: standing } = await outreachState(ctx, episode);
   const patch: Record<string, unknown> = { outreach_attempts: made.n, outreach_in_person: made.in_person, ...standing, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
+  // A correction may take back the very contact the case shows as its last one. What is on file then says which day it is.
+  if (attempt.corrects_id) { const wrong = await getRecord(ctx, 'outreach_attempt', String(attempt.corrects_id), SYS); if (agencyDay(ctx, wrong.attempted_at) === day(episode.last_contact_on)) patch.last_contact_on = await (await import('./next-step.js')).lastContact(ctx, { ...episode, last_contact_on: null }); }
   if (String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
   if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';
   if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }

@@ -21,7 +21,7 @@ interface Row { id: string; program_id: string; payer_id: string | null; rule_ke
 const starting = (e: RuleEntry, type: string | undefined, first = startOf(e, type)): RuleValue => ({ key: e.key, label: e.label, value: first.value, text: ruleText(e, first.value), confirmed: false, from: 'start', sourceLabel: first.label, source: first.source, id: null, effective_from: null, effective_to: null, confirmed_on: null, confirmed_by: null });
 const recorded = (e: RuleEntry, r: Row): RuleValue => ({
   key: e.key, label: e.label, value: r.value, text: ruleText(e, r.value), confirmed: r.status === 'confirmed', from: r.payer_id ? 'plan' : 'program', sourceLabel: r.status === 'confirmed' ? 'PLAN' : 'AGENCY',
-  source: [r.source_document, r.source_edition, r.source_page].filter(Boolean).join(', ') || null, id: r.id, effective_from: r.effective_from, effective_to: r.effective_to, confirmed_on: r.confirmed_on, confirmed_by: r.confirmed_by,
+  source: [r.source_document, r.source_edition, r.source_page && (/^\d/.test(r.source_page) ? `page ${r.source_page}` : r.source_page)].filter(Boolean).join(', ') || null, id: r.id, effective_from: r.effective_from, effective_to: r.effective_to, confirmed_on: r.confirmed_on, confirmed_by: r.confirmed_by,
 });
 const COLUMNS = `r.id, r.program_id, r.payer_id, r.rule_key, r.value, r.status, r.source_document, r.source_edition, r.source_page, to_char(r.effective_from, 'YYYY-MM-DD') as effective_from, to_char(r.effective_to, 'YYYY-MM-DD') as effective_to, to_char(r.confirmed_on, 'YYYY-MM-DD') as confirmed_on, r.confirmed_by`;
 

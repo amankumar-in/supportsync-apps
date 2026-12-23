@@ -3,7 +3,7 @@
 // Show/hide, required, validation, calculated values and scores come from forms-eval.ts, the same code the server runs.
 import { WriteWithAi, type Place } from '../ai/WriteWithAi';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Grid, Input, InputNumber, Rate, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
+import { App, Button, Checkbox, Grid, Input, InputNumber, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';

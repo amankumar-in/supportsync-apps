@@ -223,6 +223,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
 - **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`. A number that differs by health plan is a line in
   `programs/rule-catalog.ts`, read with `ruleFor` and set on the program's Rules tab; whether the agency gives a service is `serviceOfCase`; places left are `capacityWarnings` (`programs/capacity.ts`), which warn and never stop.
+- **The program's part of a case** (transfer, custody, papers, deliveries, remediation, amendments) is the case's Program tab, read with one action (`show_case_program`, `programs/case-work.ts`). A short question there is `modules/programs/Ask.tsx`.
+  The closing page (`modules/programs/closing`) gets what is missing, and the section where it is recorded, from `gaps().todo` (`casework/closing.ts`). Two services that may cover the same work get one task for a person (`programs/overlap.ts`), never a denial.
 - **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.

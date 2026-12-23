@@ -38,7 +38,7 @@ export const DEFAULT_TASKS: Record<string, TemplateTask[]> = {
 /** What the state's guidance says about a change that may end ECM here. Shown as information; it creates nothing. */
 const INFORMATION: Record<string, string[]> = {
   plan_change: [
-    'State guidance: a new plan must automatically authorize ECM for a member who received ECM in the last 90 days of enrollment in the previous plan, under the conditions in the ECM Policy Guide. SupportSync creates no authorization for the new plan.',
+    'The new plan must authorize ECM by itself for a member who had it in the last 90 days with the old plan (DHCS ECM Policy Guide).',
     'A change of plan is a person’s decision to record: the payer on the case is never switched automatically, and nothing is copied from one plan’s forms to another’s.',
   ],
   provider_change: ['State guidance: plans are expected to put a requested change of ECM provider in place within 30 days.', 'A warm handoff shares information only with the member’s permission.'],

@@ -244,13 +244,15 @@ export function ab133Criteria(s: Subject): { managed_care: boolean; bh_services:
   return { managed_care: e.ab133_managed_care === true, bh_services: e.ab133_bh_services === true, ji_prerelease: e.ab133_ji_prerelease === true };
 }
 
+/** The one program a form is for, or null when it is for all. The plan's set says it for a form that does not. */
+export function formProgram(form: FormDef, owner: FormSet): string | null { const p = form.program ?? (owner.statewide || owner.key === 'state' ? null : owner.program); return p === 'any' ? null : p ?? null; }
 /** Why this form cannot be made for this case, or null when it can. */
 export function refusal(s: Subject, form: FormDef): string | null {
   if (!s.payer) return 'No payer is on this case, so the plan’s forms do not apply yet.';
   const owner = s.sets.find((set) => set.forms.some((f) => f.id === form.id));
   const plan = owner?.plan ?? s.set?.plan ?? 'the plan';
   if (!owner) return `This form does not apply to ${String(s.payer.name)}.`;
-  const forProgram = form.program ?? (owner.statewide || owner.key === 'state' ? null : owner.program === 'any' ? null : owner.program);
+  const forProgram = formProgram(form, owner);
   if (forProgram && s.program && forProgram !== s.program) return `This form is for ${programName(forProgram)}. The case is in ${programName(s.program)}.`;
   if (form.kind === 'consent' && !s.member) return 'Link the referral to a member first.';
   if (form.kind === 'consent' && form.consentType) {

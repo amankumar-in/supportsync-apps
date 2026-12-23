@@ -35,7 +35,6 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | Every question kind to a typed signature; offline and back; files; wrong dates, expired, closed, already sent; hand-over list and return (web, phone, dark) | Access code not used; recording audio only as a file |
 | `/my` to-do list and `/my/forms/:id` | 2026-12-23 | Signed in, opened, carried answers marked, sent (phone; web and dark earlier) | |
 | Member, Care, Assessments | 2026-12-23 | Assigned by hand, by booking and by time point; three groups (web light, phone dark) | |
-
 | `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
 | `/documents/signing` | 2026-12-23 | Menu, send to many, my signature, settings, request signature and their drop-downs (web, phone) | Dark seen on the phone list only |
 | `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
@@ -58,9 +57,10 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | List to Thank you, return to staff (phone) | The page keeps the light look on a dark device |
 | `/my` to-do list and `/my/forms/:id` | 2026-12-23 | The list and the form (web, phone; light, dark) | Sending from the member website not walked in a browser |
 | Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
-
 | `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
 | `/workforce/time` (My time card, Team, Staff time, Reports, Payroll files) | 2026-12-23 | Walked by hand: a day, add hours, add a row; web, phone, dark | The clock is one button, also on a phone |
 | `/workforce/time-off` with its five tabs | 2026-12-23 | Walked by hand: request, decide; web, phone, dark | |
 | `/admin/time-cards` (General, Staff) | 2026-12-23 | Web, phone | The other three tabs restyled, not looked at |
 | Object manager: `/setup/objects`, `/setup/objects/:object` with Fields, Page layout, List columns, Labels | 2026-12-23 | New and changed fields, formula test, total, dependent values, access by role, where used, change type, delete, restore, drag by mouse and keyboard, publish (web); every tab and the new field panel (phone); light and dark | Dragging by touch not tried on a real phone |
+| `/o/episode/:id`, Program tab | 2026-12-23 | ECM, Community Supports and asthma cases; custody and release, transfer, delivery, remediation and amendment dialogs (web, tablet, phone; light, phone dark) | Reentry program case seen only through its custody parts |
+| `/closing/:episode` | 2026-12-23 | From the decision to the closed case with a second person approving; discussion, reasons, handoff, reassign, short notice, plan's response, amendment (web, tablet, phone; light, phone dark) | Walked to the end with the plan's Form E, short notice, and a made-up answer; closed on its end date |

@@ -20,7 +20,7 @@ import { createDocumentFromBuffer, getDocument } from '../documents/files.js';
 import { readBlob } from '../documents/storage.js';
 import { notify } from '../messaging/notify.js';
 import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
-import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
+import { ab133Criteria, formProgram, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
 import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
 import { blankTasks } from '../clinical/assessment-tasks.js';
@@ -225,7 +225,7 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   const checks = new Map((await editionChecks()).map((c) => [`${c.form_set}/${c.form_id}`, c]));
   const kept = await storedBlanks();
   // A plan's forms for other programs are not of interest on this case.
-  const forms = subject.sets.flatMap((set) => set.forms.map((form) => ({ set, form }))).filter(({ form }) => (!ref.kind || f_kinds(ref.kind).includes(form.kind)) && form.kind !== ('reference' as string) && (!form.program || !subject.program || form.program === subject.program)).map(({ set, form }) => {
+  const forms = subject.sets.flatMap((set) => set.forms.map((form) => ({ set, form }))).filter(({ set, form }) => (!ref.kind || f_kinds(ref.kind).includes(form.kind)) && form.kind !== ('reference' as string) && (!subject.program || !formProgram(form, set) || formProgram(form, set) === subject.program)).map(({ set, form }) => {
     const versions = existing.filter((r) => r.form_set === set.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form));
     const check = checks.get(`${set.key}/${form.id}`);
     return {

@@ -36,8 +36,8 @@ export function Rules({ programId }: { programId: string }) {
       <DataTable<Rule> rowKey="key" dataSource={rows} pagination={false} opens={{ run: setOpen }} cards={['value', 'status']} locale={{ emptyText: <Nothing title="Every rule is confirmed" /> }} columns={[
         { title: 'Rule', key: 'rule', render: (_, r) => <><b>{r.label}</b><small className="pr-sub">{r.group}</small></> },
         { title: 'Value', key: 'value', render: (_, r) => <>{r.value === null ? <span className="pr-quiet">Not known</span> : r.text}{r.next && <small className="pr-sub">{r.next.value} from {formatDate(r.next.from)}</small>}</> },
-        ...(phone ? [] : [{ title: 'Source', key: 'source', render: (_: unknown, r: Rule) => <>{r.source ?? <span className="pr-quiet">None</span>}<small className="pr-sub">{r.from === 'plan' ? `For ${planName ?? 'this plan'}` : r.from === 'program' ? 'For every plan' : 'Starting value'}</small></> }]),
-        { title: 'Status', key: 'status', render: (_, r) => standing(r) },
+        ...(phone ? [] : [{ title: 'Source', key: 'source', render: (_: unknown, r: Rule) => <>{r.value === null ? null : <>{r.source ?? <span className="pr-quiet">None</span>}<small className="pr-sub">{r.from === 'plan' ? `For ${planName ?? 'this plan'}` : r.from === 'program' ? 'For every plan' : 'Starting value'}</small></>}</> }]),
+        { title: 'Status', key: 'status', render: (_, r) => (r.value !== null ? standing(r) : d.can_edit ? <Button type="link" size="small" className="pr-add" onClick={() => setOpen(r)}>Add value</Button> : null) },
       ]} />
       {open && <RulePanel rule={open} programId={programId} plan={plan ? { id: plan, name: planName ?? 'this plan' } : null} today={d.today} canEdit={d.can_edit} onClose={() => setOpen(null)} />}
     </>
