@@ -129,7 +129,7 @@ describe.skipIf(!url)('video visits', () => {
     const member = await connect(memberSeat.ticket);
     const hello = await member.until((m) => m.t === 'welcome');
     expect(hello).toMatchObject({ state: 'waiting', peers: [] });
-    expect(hello.waitingMessage).toMatch(/let you in shortly/);
+    expect(hello.waitingMessage).toMatch(/Thank you for joining/);
     // A second person waiting is never told about the first.
     const strangerSeat = await visits.publicJoin(room, { name: 'Somebody Else' });
     const stranger = await connect(strangerSeat.ticket);

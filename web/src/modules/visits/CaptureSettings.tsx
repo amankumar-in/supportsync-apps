@@ -122,6 +122,16 @@ function TagDialog({ rules: r, tag, onClose, send }: { rules: Rules; tag: { key:
 // ---------- Note drafts ----------
 
 const NONE = { id: 'none', name: 'Note without a template', sections: [{ key: 'narrative', label: 'Narrative' }, { key: 'member_response', label: 'Member response' }, { key: 'plan', label: 'Plan' }] };
+/** The summary a member may get after a visit, and who may approve its Spanish. Precedent: the after-visit summary of an EHR. It stands under "After the visit". */
+export function SummaryRules({ rules: r }: Pick<Props, 'rules'>) {
+  const save = useSave(); const s = r.scribe; const put = (x: Partial<Scribe>) => void save('save_draft_rules', x); const ready = r.capture.notes;
+  return (
+    <>
+      <SwitchRow label="Visit summary for the member" help={ready || s.memberSummary ? 'AI drafts it from the transcript. Staff approve it before it is sent.' : 'Requires AI note drafts, under Recording.'} disabled={!ready && !s.memberSummary} checked={s.memberSummary} onChange={(x) => put({ memberSummary: x })} />
+      {s.memberSummary && <Row label="Spanish reviewers" help="Staff who approve the Spanish version. Without one, the summary is sent in English only." htmlFor="vd-es" top><UserInput id="vd-es" multiple value={s.spanishReviewers} onChange={(v) => put({ spanishReviewers: (v as string[] | null) ?? [] })} /></Row>}
+    </>
+  );
+}
 export function DraftRules({ rules: r }: Props) {
   const save = useSave(); const send = useSend(); const s = r.scribe; const [edit, setEdit] = useState<Rules['templates'][number] | null>(null); const put = (x: Partial<Scribe>) => void save('save_draft_rules', x); const on = (id: string) => id === 'none' || !s.templates || s.templates.includes(id);
   return (
@@ -138,8 +148,7 @@ export function DraftRules({ rules: r }: Props) {
       </Section>
       <Section title="Suggestions">
         <Row label="Contact details" help="Staff confirm each one. Coverage, consent, and other protected fields are never suggested." htmlFor="vd-fields" top><Select id="vd-fields" mode="multiple" placeholder="None" value={s.fields} options={r.spoken_fields.map((f) => ({ value: f.key, label: f.label }))} showSearch={false} onChange={(v: string[]) => put({ fields: v })} /></Row>
-        <SwitchRow label="Health conditions mentioned" help="Listed for clinician review. AI never adds them to the record." checked={s.diagnoses} onChange={(x) => put({ diagnoses: x })} /><SwitchRow label="Visit summary for the member" help="Requires staff approval before it is sent." checked={s.memberSummary} onChange={(x) => put({ memberSummary: x })} />
-        {s.memberSummary && <Row label="Spanish reviewers" help="Staff your agency designates as qualified." htmlFor="vd-es" top><UserInput id="vd-es" multiple value={s.spanishReviewers} onChange={(v) => put({ spanishReviewers: (v as string[] | null) ?? [] })} /></Row>}
+        <SwitchRow label="Health conditions mentioned" help="Listed for clinician review. AI never adds them to the record." checked={s.diagnoses} onChange={(x) => put({ diagnoses: x })} />
       </Section>
       <Section title="Draft feedback"><Row label="Reasons" htmlFor="vd-why" stack><Select id="vd-why" mode="tags" className="ss-full" open={false} suffix={null} value={s.reasons} onChange={(v: string[]) => put({ reasons: v })} /></Row></Section>
       {edit && (

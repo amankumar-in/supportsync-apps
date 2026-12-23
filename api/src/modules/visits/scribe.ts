@@ -15,6 +15,7 @@ import { createRecord, getRecord, updateRecord } from '../../platform/engine.js'
 import { readerOf } from '../ai/generate.js';
 import { memberFor } from '../ai/write.js';
 import { processor } from '../assistant/provider.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import type { FormDefinition } from '../clinical/forms-eval.js';
 import { createTask } from '../clinical/common.js';
 import { publishedForm } from '../clinical/forms.js';
@@ -104,6 +105,7 @@ async function finish(reader: Ctx, c: Content, memberId: string | null): Promise
 }
 
 async function compose(ctx: Ctx, d: DraftRow, visit: VisitRow | null, words: { passages: Passage[]; simulated: boolean }, only?: { section: string; member: string | null; look: Look }): Promise<Content> {
+  if (leftover(ctx, words.simulated)) throw conflict(TEST_TEXT);
   const reader = readerOf(ctx); const s = visitSettings(ctx.agency).scribe; const { def } = await definitionOf(ctx, d.template_form_id, d.template_version); const look = only?.look ?? lookFor(ctx, d.options); const leave = s.leaveOut[d.template_form_id ?? 'none'] ?? [];
   const members = visit ? (await sessionOf(visit)).members.map((m) => m.id) : d.member_id ? [d.member_id] : []; const stage = async (x: string) => { if (!only) await query(`update visit_scribe set stage = $2 where id = $1`, [d.id, x]); };
   const facts = visit ? await visitFacts(ctx, visit) : null; const session = facts ? { session: { date: facts.service_date, kind: { video: 'video visit', phone: 'phone call', in_person: 'in person' }[facts.place as 'video'], minutes: facts.minutes, people: facts.attendees.map((a) => `${a.name} (${a.role})`) } } : { dictated_on: dayIn(ctx.agency.timezone, d.created_at) };
@@ -182,11 +184,14 @@ const keep = async (d: DraftRow, c: Content) => query(`update visit_scribe set s
 /** Only its writer sees a draft. Nobody else learns that one exists. */
 export async function draftOf(ctx: Ctx, id: string, open = true): Promise<DraftRow> {
   const [d] = await query<DraftRow>(`select * from visit_scribe where id = $1 and agency_id = $2 and owner_id = $3`, [id, ctx.agency.id, ctx.user.id]); if (!d) throw notFound('Draft'); if (d.member_id) await getRecord(ctx, 'member', d.member_id, { audit: false });
-  if (open && d.status !== 'ready') throw conflict({ approved: 'This draft was already approved.', rejected: 'This draft was already set aside.', expired: 'This draft expired and was deleted.', replaced: 'A newer draft took its place.', making: 'The draft is still being written.', failed: d.problem ?? 'The draft could not be made.', ready: '' }[d.status]); return d;
+  if (open && d.status !== 'ready') throw conflict({ approved: 'This draft was already approved.', rejected: 'This draft was already set aside.', expired: 'This draft expired and was deleted.', replaced: 'A newer draft took its place.', making: 'The draft is still being written.', failed: d.problem ?? 'The draft could not be made.', ready: '' }[d.status]); if (open && leftover(ctx, (await contentOf(d))?.simulated)) throw conflict(TEST_TEXT); return d;
 }
 const banner = (d: DraftRow, c: Content | null) => (d.status !== 'ready' ? null : c?.simulated ? 'AI draft, not reviewed. Made from simulated text, not from the recording.' : 'AI draft, not reviewed');
-export async function shownDraft(ctx: Ctx, d: DraftRow) {
-  const c = await contentOf(d); const all = c ? [...c.sections, ...c.people.flatMap((p) => p.sections)] : []; const [t] = d.template_form_id ? await query<{ name: string }>(`select name from o_form_definition where id = $1 and agency_id = $2`, [d.template_form_id, ctx.agency.id]) : [];
+/** Text of the simulator is for practice agencies only. What is left of it once an agency has real members is no draft. */
+const TEST_TEXT = 'This draft came from test text, not from a session. Write the note yourself.';
+const leftover = (ctx: Ctx, simulated: boolean | undefined) => simulated === true && !isFictionalOnly(ctx.agency);
+export async function shownDraft(ctx: Ctx, row: DraftRow) {
+  const kept = await contentOf(row); const gone = leftover(ctx, kept?.simulated) && row.status === 'ready'; const c = gone ? null : kept; const d = gone ? { ...row, status: 'failed' as DraftRow['status'], problem: TEST_TEXT } : row; const all = c ? [...c.sections, ...c.people.flatMap((p) => p.sections)] : []; const [t] = d.template_form_id ? await query<{ name: string }>(`select name from o_form_definition where id = $1 and agency_id = $2`, [d.template_form_id, ctx.agency.id]) : [];
   return {
     id: d.id, kind: d.kind, status: d.status, stage: d.stage, problem: d.problem, started_at: d.created_at, made_at: d.made_at, expires_at: d.status === 'ready' ? d.expires_at : null, member_id: d.member_id, template: d.template_form_id ? { id: d.template_form_id, name: t?.name ?? 'Note template' } : null, look: lookFor(ctx, d.options), banner: banner(d, c), content: c,
     /** Read first: what the AI was not sure of. */ check: all.flatMap((s) => s.items.filter((i) => i.flag && s.text.includes(i.text)).map((i) => ({ section: s.key, label: s.label, text: i.text, why: i.flag, from: i.from }))),

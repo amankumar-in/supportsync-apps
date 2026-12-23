@@ -90,7 +90,7 @@ const noExcept = (): Except => ({ programs: [], roles: [], noteTypes: [] });
 
 export const VISIT_DEFAULTS: VisitSettings = {
   opensMinutesBefore: 15, closesHoursAfter: 24, joinButtonMinutes: 10, lateAfterMinutes: 10, rejoinMinutes: 10, endWarningMinutes: 5,
-  waitingMessage: { en: 'Thank you for joining. Your care team member will let you in shortly.', es: 'Gracias por conectarse. Un miembro de su equipo de cuidado le dará acceso en breve.' },
+  waitingMessage: { en: 'Thank you for joining.', es: 'Gracias por conectarse.' },
   closingMessage: { en: 'Thank you for joining today.', es: 'Gracias por acompañarnos hoy.' },
   identifiers: ['Full name', 'Date of birth', 'Address', 'Medi-Cal ID (CIN)', 'Photo ID shown on camera', 'Known to staff by sight or voice'],
   scribe: { auto: true, templates: null, leaveOut: {}, length: 'detailed', style: 'narrative', person: 'third', reasons: ['Something was missing', 'Something was wrong', 'Wrong person or speaker', 'Too long', 'Too short', 'Wording'], fields: ['phone', 'phone_alt', 'email', 'address_line1', 'address_line2', 'city', 'zip'], diagnoses: false, memberSummary: false, spanishReviewers: [] },

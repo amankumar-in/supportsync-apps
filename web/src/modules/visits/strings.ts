@@ -4,7 +4,7 @@ export type Lang = 'en' | 'es';
 
 const en = {
   title: 'Video visit', with: (name: string) => `With ${name}`, language: 'Español', loading: 'Loading…', problem: 'Something went wrong. Please try again.', tryAgain: 'Retry',
-  callUs: (phone: string | null) => (phone ? `If you need help, call us at ${phone}.` : 'If you need help, call your care team.'),
+  callUs: 'If you need help, call us at', callTeam: 'If you need help, call your care team.',
   invalid: 'This link is not valid.', invalidHelp: 'Check the link in your message, or contact your care team.',
   expired: 'This link has expired.', expiredHelp: 'Contact your care team.',
   used: 'This invitation was already used.', usedHelp: 'Ask the person who invited you for a new one.',
@@ -39,7 +39,7 @@ const en = {
   shareBefore: 'Share one window, not your whole screen, so nothing else is shown.', shareBlocked: 'Screen sharing was not started.',
   spotlighted: 'Shown to everyone',
   yes: 'Yes', no: 'No', close: 'Close', cancel: 'Cancel', recording: 'Recording', recPausedWord: 'Recording paused', recPause: 'Pause recording', recResume: 'Resume recording', recStart: 'Record visit', recTake: 'Stop recording me',
-  recQuestion: (name: string) => `Do you agree that ${name} records the sound of this visit?`, recWhy: 'It helps your care team write the note. Saying no will not change your services.', recWords: 'What is said is also written down.', recJoined: 'This visit is being recorded.', recSaid: 'This visit is now being recorded.',
+  recQuestion: (name: string) => `Do you agree to let ${name} record the sound of this visit?`, recWhy: 'It helps your care team write the note. Saying no will not change your services.', recWords: 'What is said is also written down.', recJoined: 'This visit is being recorded.', recSaid: 'This visit is now being recorded.',
   recPausedFor: (names: string) => `Recording is paused. Waiting for the answer of ${names}.`, recRefused: (names: string) => `Recording is paused: ${names} did not agree.`, stayRecorded: 'To go on without being recorded, tell your care team, or leave the visit.',
   keepAsk: 'What should happen to the part that was recorded?', keepWhy: 'You took back your agreement. Nothing more is recorded.', keepIt: 'Keep it', deleteIt: 'Delete it', keptDone: 'The recorded part is kept.', deletedDone: 'The recorded part was deleted.', withdrew: (name: string, kept: boolean) => `${name} took back the agreement and asked to ${kept ? 'keep' : 'delete'} the recorded part.`,
   observeAsk: (name: string) => `${name} would like to join only to watch and learn. Is that all right?`, observeWhy: 'Saying no will not change your services.', observeWait: (name: string) => `Waiting for an answer about ${name} as an observer.`, observeNo: (name: string) => `${name} was declined as an observer.`, observeYes: (name: string) => `${name} may observe.`,
@@ -52,7 +52,7 @@ export type VisitStrings = typeof en;
 
 const es: VisitStrings = {
   title: 'Visita por video', with: (name) => `Con ${name}`, language: 'English', loading: 'Cargando…', problem: 'Algo salió mal. Inténtelo de nuevo.', tryAgain: 'Reintentar',
-  callUs: (phone) => (phone ? `Si necesita ayuda, llámenos al ${phone}.` : 'Si necesita ayuda, llame a su equipo de cuidado.'),
+  callUs: 'Si necesita ayuda, llámenos al', callTeam: 'Si necesita ayuda, llame a su equipo de cuidado.',
   invalid: 'Este enlace no es válido.', invalidHelp: 'Revise el enlace de su mensaje o comuníquese con su equipo de cuidado.',
   expired: 'Este enlace ha vencido.', expiredHelp: 'Comuníquese con su equipo de cuidado.',
   used: 'Esta invitación ya se usó.', usedHelp: 'Pida una nueva a la persona que le invitó.',

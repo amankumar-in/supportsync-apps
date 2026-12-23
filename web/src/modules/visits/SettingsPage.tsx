@@ -19,7 +19,7 @@ import '../../styles/visits.css';
 import { Loading, Row, SavedBadge, SavedProvider, SaveOnBlurInput, SaveOnBlurNumber, SwitchRow, useTrack } from '../calendar/settings/common';
 import type { Features, TwoLang } from './api';
 import { Ask, errorText, needed, neededText } from './Ask';
-import { RecordingRules, Services, type Rules } from './CaptureSettings';
+import { RecordingRules, Services, SummaryRules, type Rules } from './CaptureSettings';
 
 interface Waiting { for: 'agency' | 'program' | 'staff'; id: string | null; en: string; es: string; mediaId: string | null; alt: string }
 interface Interpreter { name: string; phone: string | null; email: string | null; instructions: string | null }
@@ -80,7 +80,7 @@ function Visits({ a, save }: PartProps) {
 
 const LANGS = [{ value: 'en' as const, label: 'English' }, { value: 'es' as const, label: 'Spanish' }];
 function ForMembers({ a, save }: PartProps) {
-  const s = a.settings; const { meta } = useMeta(); const [lang, setLang] = useState<'en' | 'es'>('en'); const [edit, setEdit] = useState<number | 'new' | null>(null); const programs = useQuery({ queryKey: ['recording-rules'], queryFn: () => act<Rules>('get_recording_rules', {}) }).data?.programs ?? [];
+  const s = a.settings; const { meta } = useMeta(); const [lang, setLang] = useState<'en' | 'es'>('en'); const [edit, setEdit] = useState<number | 'new' | null>(null); const rules = useQuery({ queryKey: ['recording-rules'], queryFn: () => act<Rules>('get_recording_rules', {}) }).data; const programs = rules?.programs ?? [];
   const nameOf = (w: Waiting) => (w.for === 'agency' ? 'Everyone' : w.for === 'program' ? programs.find((p) => p.id === w.id)?.name ?? 'Program' : meta.people.find((p) => p.id === w.id)?.name ?? 'Former staff');
   return (
     <>
@@ -89,7 +89,7 @@ function ForMembers({ a, save }: PartProps) {
         <Row label="Waiting room message" htmlFor="vs-wait" top><SaveOnBlurInput id="vs-wait" key={`w-${lang}`} area maxLength={500} value={s.waitingMessage[lang]} onSave={(t) => void save({ waitingMessage: { ...s.waitingMessage, [lang]: t } })} /></Row>
         <Row label="After the visit" htmlFor="vs-closing" top><SaveOnBlurInput id="vs-closing" key={`c-${lang}`} area maxLength={500} value={s.closingMessage[lang]} onSave={(t) => void save({ closingMessage: { ...s.closingMessage, [lang]: t } })} /></Row>
       </Section>
-      <Section title="After the visit"><SwitchRow label="Show next appointment" checked={s.showNext} onChange={(on) => void save({ showNext: on })} /></Section>
+      <Section title="After the visit"><SwitchRow label="Show next appointment" checked={s.showNext} onChange={(on) => void save({ showNext: on })} />{rules && <SummaryRules rules={rules} />}</Section>
       <Section title="Custom waiting rooms" extra={<Button type="text" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>Add waiting room</Button>}>
         <DataTable<Waiting> opens={{ run: (w) => setEdit(s.waiting.indexOf(w)) }} rowKey={(w) => `${w.for}|${w.id ?? ''}`} dataSource={s.waiting} pagination={false} cards={['Message', 'Media']} locale={{ emptyText: 'No custom waiting rooms' }} columns={[
           { title: 'For', render: (_, w) => <strong>{nameOf(w)}</strong> }, { title: 'Message', render: (_, w) => w.en || 'Default message' }, { title: 'Media', render: (_, w) => (w.mediaId ? w.alt || 'Image or video' : '') },
