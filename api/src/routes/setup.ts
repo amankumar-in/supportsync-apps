@@ -528,12 +528,14 @@ export async function setupRoutes(app: FastifyInstance) {
     return myWork(ctx);
   });
 
-  app.get<{ Params: { id: string }; Querystring: { before?: string; objects?: string } }>('/api/members/:id/timeline', async (request) => {
+  app.get<{ Params: { id: string }; Querystring: { before?: string; objects?: string; episode?: string; from?: string; to?: string; staff?: string; q?: string } }>('/api/members/:id/timeline', async (request) => {
     const ctx = await requireMember(request);
     if (!isUuid(request.params.id)) throw notFound('Member');
     await getRecord(ctx, 'member', request.params.id);
     const { memberTimeline } = await import('../modules/casework/timeline.js');
-    return memberTimeline(ctx, request.params.id, { before: request.query.before ?? null, objects: request.query.objects ? request.query.objects.split(',') : undefined });
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
+    const f = z.object({ episode: z.string().uuid().optional(), from: day, to: day, staff: z.string().max(200).optional(), q: z.string().max(200).optional() }).parse(request.query);
+    return memberTimeline(ctx, request.params.id, { before: request.query.before ?? null, objects: request.query.objects ? request.query.objects.split(',') : undefined, episodeId: f.episode, from: f.from, to: f.to, staff: f.staff, q: f.q });
   });
 
   /** Global search across the record types the person can see. */

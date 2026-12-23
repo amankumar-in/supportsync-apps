@@ -128,6 +128,7 @@ export async function suggestion(ctx: Ctx, r: RecordRow, before: StatusEntry[], 
   if (e) {
     const first = await firstService(ctx.agency.id, [e.id]); const served = first.get(e.id);
     if (served) return { status: 'loop_closed', on: at(served), closure_reason: '1', why: 'The first billable service is signed.' };
+    if (e.engagement_status === 'excluded') return { status: 'loop_closed', on: at(e.engaged_on), closure_reason: null, why: 'The member is excluded.', choose: ['3', '4', '6'] };
     if (e.engagement_status === 'declined') return { status: 'loop_closed', on: at(e.engaged_on), closure_reason: '5', why: 'The member declined services.' };
     if (e.stage === 'closed') return { status: 'loop_closed', on: at(e.closed_on), closure_reason: null, why: 'The episode closed before the first service.', choose: ['3', '4', '6'] };
     const [o] = await query<{ on: string | null }>(`select min((attempted_at at time zone $3)::date)::text as on from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')}`, [ctx.agency.id, e.id, ctx.agency.timezone]);

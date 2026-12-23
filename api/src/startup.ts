@@ -19,6 +19,7 @@ import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRo
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
+import { restoreEngagement } from './modules/casework/engagement.js';
 import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
 import { ensureFirstOperator } from './modules/platform-console/first-operator.js';
@@ -54,6 +55,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },
   { key: 'safe_phones', failed: 'Safe phone numbers could not be moved to the member', run: moveSafePhones },
+  { key: 'engagement', failed: 'Older engagement statuses could not be restored', run: restoreEngagement },
   { key: 'discreet', failed: 'Discreet notifications could not be moved to the member', run: moveDiscreet },
   { key: 'rule_templates', failed: 'Message templates of automation rules could not be moved', run: moveRuleTemplates },
   { key: 'reminder_words', failed: 'Reminder wording could not be moved to message templates', run: moveReminderWords },

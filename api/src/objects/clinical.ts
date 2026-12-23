@@ -5,7 +5,7 @@
 import { staffWitness, verbalAccepted } from '../modules/consents/verbal.js';
 import { randomUUID } from 'node:crypto';
 import { now } from '../lib/clock.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import type { HookContext } from '../platform/types.js';
 import { checkDefinition, type FormDefinition } from '../modules/clinical/forms-eval.js';
@@ -469,6 +469,12 @@ defineObject({
         if (rows[0]) next.name = rows[0].name;
       }
       if (kind === 'internal' && next.sharing_basis === undefined && !existing) next.sharing_basis = 'treatment';
+      // One person leads a case (MEMB-156, 167). The system swaps the lead when a case is reassigned.
+      if (!ctx.system && (next.role ?? existing?.role) === 'Lead care manager' && (next.active ?? existing?.active ?? true) === true) {
+        const [other] = await ctx.query<{ name: string }>(`select name from o_care_team_member where agency_id = $1 and deleted_at is null and member_id = $2 and coalesce(episode_id::text, '') = coalesce($3::text, '') and role = 'Lead care manager' and active and id is distinct from $4`,
+          [ctx.agencyId, next.member_id ?? existing?.member_id, next.episode_id ?? existing?.episode_id ?? null, existing?.id ?? null]);
+        if (other) throw fieldError('role', `${other.name} is the lead care manager. Change the lead on the case, or make that entry inactive first.`);
+      }
     },
   },
 });
