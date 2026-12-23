@@ -1,5 +1,6 @@
 // Forms: definitions with draft and published versions, the standard library, and responses
 // (start, save, complete, verify, sign, amend, review, member link).
+import { licenseOf } from '../workforce/license.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -676,16 +677,11 @@ export async function scoreHistory(ctx: Ctx, memberId: string, formKey: string) 
 }
 
 // ----- DHCS 8765 score override (APL 25-010) -----
-/** The license that lets this person override a screening: a verified, unexpired professional license of a type the state lists, on their staff record. */
+/** The license types and standings the state lists for an override. Registered, waivered and trainee clinicians are on that list. */
+const OVERRIDE_TYPES = ['lcsw', 'lpcc', 'lmft', 'psychologist', 'psych_pa', 'psych_np', 'physician'];
+const overrideCheck = (ctx: Ctx) => licenseOf(ctx, ctx.user.id, { types: OVERRIDE_TYPES, standings: ['licensed', 'waivered', 'registered', 'clinical_trainee'] });
 export async function overrideLicense(ctx: Ctx): Promise<{ type: string; standing: string } | null> {
-  const [row] = await query<{ license_type: string; license_standing: string | null }>(
-    `select license_type, license_standing from o_staff_credential
-      where agency_id = $1 and user_id = $2 and deleted_at is null and type = 'professional_license' and verification_status = 'verified' and (expiry_date is null or expiry_date >= $3::date)
-        and license_type is not null and license_type <> 'other' order by expiry_date desc nulls first limit 1`, [ctx.agency.id, ctx.user.id, todayOf(ctx)]);
-  if (!row) return null;
-  const label = (await picklistOptions(ctx.agency.id, 'wf_override_license')).find((o) => o.value === row.license_type)?.label ?? row.license_type;
-  const standing = (await picklistOptions(ctx.agency.id, 'wf_license_standing')).find((o) => o.value === row.license_standing)?.label ?? 'Licensed';
-  return { type: label, standing };
+  const { license } = await overrideCheck(ctx); return license && { type: license.type_label, standing: license.standing_label };
 }
 
 export async function overrideScreening(ctx: Ctx, id: string, input: { reason: 'HIGHER' | 'LOWER'; rationale: string }) {
@@ -696,7 +692,7 @@ export async function overrideScreening(ctx: Ctx, id: string, input: { reason: '
   if (response.practice_mode === true) throw conflict('This screening was done in practice mode. Nobody acts on its result.');
   if (response.total_score === null || response.total_score === undefined) throw badRequest('This screening stopped early and has no score to override.');
   const license = await overrideLicense(ctx);
-  if (!license) throw badRequest('A score can be overridden only by one of the license types the state lists. Your staff record has no verified, unexpired license of those types.');
+  if (!license) throw badRequest(`A score can be overridden only by one of the license types the state lists. ${(await overrideCheck(ctx)).problem ?? ''}`.trim());
   if (input.rationale.trim().length < 10) throw badRequest('Write the rationale for the override.');
   const reason = dhcsOverride.reasons[input.reason];
   if (!reason) throw badRequest('Choose one of the two reasons.');

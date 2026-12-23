@@ -207,6 +207,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => forms.overrideScreening(supervisor, used.response.id, input))).message).toMatch(/license types the state lists/);
       const license = await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: supervisor.user.id, type: 'professional_license', name: 'ZZTEST license', license_type: 'lcsw', license_standing: 'registered' }, { system: true });
       await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license.id]);
+      expect((await error(() => forms.overrideScreening(supervisor, used.response.id, input))).message).toMatch(/expiration date .* not on file/); await db.query(`update o_staff_credential set expiry_date = '2099-01-31' where id = $1`, [license.id]);
       const over = await forms.overrideScreening(supervisor, used.response.id, input); expect(over.effectiveOutcome).toBe('refer_mhp'); expect(over.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' }); // the recorded score never changes
       expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW', practitioner_type: 'Licensed Clinical Social Worker', standing: 'Registered' });
       const overTask = `form_response:${used.response.id}:override_referral`; expect(await openTasks(overTask)).toHaveLength(1);

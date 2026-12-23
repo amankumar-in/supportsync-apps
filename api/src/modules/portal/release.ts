@@ -22,7 +22,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { fileRecordCopies } from '../documents/record-copies.js';
 import { readBlob } from '../documents/storage.js';
 import { dayIn } from '../../lib/agency-date.js';
-import { overrideLicense } from '../clinical/forms.js';
+import { licenseOf } from '../workforce/license.js';
 import { allowed, assertAllowed, episodeRules, followUp, logEvent, neutral, portalSettings, type View } from './service.js';
 
 registerDdl(
@@ -55,14 +55,17 @@ async function theirNote(ctx: Ctx, id: string) {
   return note;
 }
 
-export interface NoteSharing { /** What the member can do with it once it is signed. */ shown: boolean; /** Why notes like it are not shown at all. */ off: string | null; helpers: boolean; hold: Omit<Hold, 'note_id'> & { label: string } | null; reasons: Array<{ value: string; label: string }>; license: string | null }
+/** 45 CFR 171.201(c)(1): a licensed health care professional. A registration or a trainee's standing is not enough. */
+const HOLD_LICENSES = ['lcsw', 'lpcc', 'lmft', 'psychologist', 'psych_pa', 'psych_np', 'physician'];
+const holdLicense = (ctx: Ctx) => licenseOf(ctx, ctx.user.id, { types: HOLD_LICENSES });
+export interface NoteSharing { /** What the member can do with it once it is signed. */ shown: boolean; /** Why notes like it are not shown at all. */ off: string | null; helpers: boolean; hold: Omit<Hold, 'note_id'> & { label: string } | null; reasons: Array<{ value: string; label: string }>; license: string | null; /** Why this person's license does not count. */ license_problem: string | null }
 /** For the note's own page: whether the member reads it, and who holds it back (the same rule as `notesFor`). */
 export async function noteSharing(ctx: Ctx, note: Record<string, unknown>): Promise<NoteSharing | null> {
   if (!note.member_id || !agencyHas(ctx.agency, 'clinical')) return null; const s = portalSettings(ctx.agency);
   const [program] = note.episode_id ? await query<{ id: string | null }>(`select program_id::text as id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, note.episode_id]) : [];
   const off = s.hidden.includes('health') || s.show_notes === false ? 'The agency does not show notes on the member website' : (s.notes_off_types ?? []).includes(String(note.type ?? '')) || (s.notes_off_programs ?? []).includes(String(note.program_id ?? program?.id ?? '')) ? `The agency does not show this kind of note${s.notes_off_reason ? `: ${s.notes_off_reason}` : ''}` : null;
-  const hold = await openHold(ctx.agency.id, String(note.id)); const license = ctx.can('notes.sign') ? await overrideLicense(ctx) : null;
-  return { shown: !off && (!hold || HOLD_REASONS[hold.reason].helpersOnly), off, helpers: !off && !hold && note.sensitive !== true, hold: hold ? { ...hold, label: HOLD_REASONS[hold.reason].label } : null, reasons: reasons.map((value) => ({ value, label: HOLD_REASONS[value].label })), license: license?.type ?? null };
+  const hold = await openHold(ctx.agency.id, String(note.id)); const { license, problem } = ctx.can('notes.sign') ? await holdLicense(ctx) : { license: null, problem: null };
+  return { shown: !off && (!hold || HOLD_REASONS[hold.reason].helpersOnly), off, helpers: !off && !hold && note.sensitive !== true, hold: hold ? { ...hold, label: HOLD_REASONS[hold.reason].label } : null, reasons: reasons.map((value) => ({ value, label: HOLD_REASONS[value].label })), license: license?.type_label ?? null, license_problem: problem };
 }
 
 defineAction({
@@ -81,13 +84,13 @@ defineAction({
   }),
   run: async (ctx, i) => {
     const note = await theirNote(ctx, i.note_id);
-    const license = await overrideLicense(ctx); if (!license) throw badRequest('Holding a note needs a verified, unexpired professional license on your staff record.');
+    const { license, problem } = await holdLicense(ctx); if (!license) throw badRequest(`Holding a note needs a full professional license. ${problem}`);
     const today = dayIn(ctx.agency.timezone, now());
     if (i.review_on <= today || i.review_on > dayIn(ctx.agency.timezone, new Date(now().getTime() + 366 * 86_400_000))) throw badRequest('Choose a review date within the next year.');
     if (await openHold(ctx.agency.id, i.note_id)) throw conflict('This note is already held.');
     const [made] = await query<{ id: string }>(
       `insert into portal_note_hold (agency_id, note_id, member_id, reason, detail, held_by, held_by_name, held_at, review_on, held_by_license) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-      [ctx.agency.id, i.note_id, note.member_id, i.reason, i.detail, ctx.user.id, ctx.user.name, now(), i.review_on, license.type]);
+      [ctx.agency.id, i.note_id, note.member_id, i.reason, i.detail, ctx.user.id, ctx.user.name, now(), i.review_on, license.type_label]);
     await createTask(ctx, { subject: 'Review a note held from the member', assignee_id: ctx.user.id, due_date: i.review_on, member_id: note.member_id as string, source: 'Member website', source_key: reviewKey(made!.id) });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'note_held_from_member', object: 'note', recordId: i.note_id, reason: `${i.reason}, review on ${i.review_on}`, ip: ctx.ip });
     return { ok: true };

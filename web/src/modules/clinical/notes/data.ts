@@ -38,7 +38,7 @@ export interface OverlapWarning { noteId: string; number: string; with: 'same_st
 export interface NoteAging { bucket: 'not_due' | 'due_soon' | 'overdue' | 'overdue_7_days' | 'overdue_30_days'; hoursLeft: number; daysOverdue: number }
 export interface BillingOutlook { code: string | null; modifiers: string[]; units: number | null; missing: string | null }
 /** Whether the member reads the note on the member website, and who holds it back. */
-export interface NoteSharing { shown: boolean; off: string | null; helpers: boolean; hold: { label: string; detail: string | null; held_by_name: string; held_by_license: string | null; held_at: string; review_on: string } | null; reasons: Array<{ value: string; label: string }>; license: string | null }
+export interface NoteSharing { shown: boolean; off: string | null; helpers: boolean; hold: { label: string; detail: string | null; held_by_name: string; held_by_license: string | null; held_at: string; review_on: string } | null; reasons: Array<{ value: string; label: string }>; license: string | null; license_problem: string | null }
 export interface NoteRules {
   required: Array<{ key: string; label: string; missing: boolean }>; logTimes: boolean; frozen: { since: string; message: string; canReopen: boolean } | null; codes: { confirmed: boolean; options: Array<{ code: string; modifiers: string[]; name: string }>; note: string | null };
   units: { units: number | null; label: string; confirmed: boolean }; copied: { from: string; sections: Array<{ key: string; label: string; confirmed: boolean; text: string }> } | null; sharing: NoteSharing | null; safetyPlan: { id: string; number: string; on: string } | null; fundingSources: Array<{ id: string; name: string }> | null; delete: { allowed: boolean };
