@@ -122,6 +122,13 @@ export async function runAgendaEmailsFor(agency: AgencyRow, at: Date = now()): P
   return sent;
 }
 
+/** The appointment began and nobody answered the reminder that reached the phone: "No reply". It says nothing about whether the member came. */
+export async function markNoReply(agency: AgencyRow, at: Date = now()): Promise<number> {
+  return (await query(`update o_calendar_event e set confirmation_status = 'no_reply' where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.rrule is null and e.status in ('scheduled', 'completed', 'no_show') and e.start_at <= $2 and e.start_at > $3
+      and coalesce(e.confirmation_status, 'not_requested') in ('not_requested', 'requested')
+      and exists (select 1 from outbox_message o where o.agency_id = e.agency_id and o.related_event_id = e.id and o.member_id = e.member_id and o.kind in ('member_reminder', 'member_confirm') and o.status = 'delivered' and coalesce(o.sent_at, o.created_at) < e.start_at) returning e.id`, [agency.id, at, new Date(at.getTime() - 3 * 86_400_000)])).length;
+}
+
 async function activeAgencies(): Promise<AgencyRow[]> {
   return query<AgencyRow>(`select * from agency where status in ('active', 'read_only')`);
 }
@@ -129,7 +136,7 @@ async function activeAgencies(): Promise<AgencyRow[]> {
 export async function runMinuteJobs(at: Date = now()): Promise<void> {
   await ensureSchedulingTables();
   for (const agency of await activeAgencies()) {
-    try { await runRemindersFor(agency, at); await runGuestMessagesFor(agency, at); await askMembersForFeedback(agency); await runAgendaEmailsFor(agency, at); }
+    try { await runRemindersFor(agency, at); await markNoReply(agency, at); await runGuestMessagesFor(agency, at); await askMembersForFeedback(agency); await runAgendaEmailsFor(agency, at); }
     catch (error) { console.error('Scheduling reminders failed for agency', agency.id, error); }
   }
   await runSnoozed(at).catch((error) => console.error('Snoozed reminders failed', error));

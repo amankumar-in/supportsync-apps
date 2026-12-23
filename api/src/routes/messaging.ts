@@ -648,7 +648,8 @@ async function webhookRoutes(app: FastifyInstance) {
   app.post('/api/messaging/webhooks/twilio/inbound', async (request, reply) => {
     const { params, ok } = twilioParams(request);
     if (!ok) { await noteBadSignature('an incoming text', request.ip, params.To); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
-    const result = await receiveText(params).catch((error) => { request.log.warn({ err: String(error) }, 'inbound text not filed'); return null; });
+    // A text that could not be filed is an error to the provider, which then reports it and may send it again. It is never answered as if it had arrived.
+    const result = await receiveText(params);
     // The answer to "1" or "2" on an appointment reminder goes back in the same exchange.
     const answer = result?.handled === 'message' ? result.reply : null;
     const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

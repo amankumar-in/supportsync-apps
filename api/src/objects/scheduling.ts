@@ -50,7 +50,7 @@ list('booking_access', 'Who can open it', [c('public', 'Anyone with the link'), 
 list('waitlist_status', 'Waitlist status', [c('waiting', 'Waiting', 'blue'), c('offered', 'Slot offered', 'gold'), c('booked', 'Booked', 'green', true), c('removed', 'Removed', 'default', true)], true);
 list('time_off_type', 'Time off type', ['Vacation', 'Sick', 'Training', 'Personal', 'Jury duty', 'Bereavement', 'Other']);
 list('time_off_approval', 'Approval', [c('not_needed', 'No approval needed'), c('pending', 'Pending approval', 'gold'), c('approved', 'Approved', 'green'), c('declined', 'Declined', 'red')], true);
-list('appointment_confirmation', 'Confirmation', [c('not_requested', 'Not asked'), c('requested', 'Asked, no answer yet', 'gold'), c('confirmed', 'Confirmed', 'green'), c('declined', 'Said they cannot come', 'red')], true);
+list('appointment_confirmation', 'Confirmation', [c('not_requested', 'Not asked'), c('requested', 'Asked, no answer yet', 'gold'), c('confirmed', 'Confirmed', 'green'), c('no_reply', 'No reply'), c('declined', 'Said they cannot come', 'red')], true);
 list('group_attendance', 'Attendance', [c('attended', 'Attended', 'green'), c('late', 'Arrived late', 'gold'), c('left_early', 'Left early', 'gold'), c('absent', 'Absent', 'red'), c('excused', 'Excused', 'default')]);
 list('booking_mode', 'Booking mode', [c('instant', 'Confirm right away'), c('request', 'Send a request that staff approve')], true);
 list('booking_assignment', 'Assignment', [c('one', 'The staff member on the page'), c('round_robin_availability', 'Whoever is free, in the order listed'), c('round_robin_equal', 'Whoever is free and has the fewest bookings'), c('collective', 'Everyone listed must be free')], true);

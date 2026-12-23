@@ -5,6 +5,8 @@ import { disclosureCategories } from '../clinical/rules.js';
 import { listDrafts, removeDraft, saveDraft } from './drafts.js';
 import { attachDocument, fileToDocuments, forwardMessage } from './forward.js';
 import { callAboutMessage, reschedule, takeBack, threadFor } from './service.js';
+import { visibleIds } from '../../platform/engine.js';
+import { normalizeAddress, peopleOnAddress } from './people.js';
 import { audit } from '../../platform/audit.js';
 
 const uuid = z.string().uuid(); const edit = ['conversation.edit'];
@@ -20,6 +22,17 @@ defineAction({
 defineAction({ name: 'delete_message_draft', title: 'Discard draft', effect: 'change', permission: edit, description: 'Deletes a draft that was not sent.', input: z.object({ id: uuid.describe('The draft.') }), run: async (ctx, i) => { await removeDraft(ctx, i.id); return { ok: true }; } });
 defineAction({ name: 'list_message_drafts', title: 'List drafts', effect: 'read', permission: ['conversation.view'], description: 'Lists the drafts of the current user and the shared drafts of conversations they can open.', input: z.object({}), run: async (ctx) => ({ drafts: await listDrafts(ctx) }) });
 defineAction({ name: 'take_back_message', title: 'Undo send', effect: 'change', permission: edit, description: 'Takes back a text or email that has not left yet and returns its words for editing.', input: z.object({ message_id: uuid.describe('The message.') }), run: (ctx, i) => takeBack(ctx, i.message_id) });
+defineAction({
+  name: 'who_uses_address', title: 'Who else uses this number', effect: 'read', permission: ['member.view', 'member_contact.view', 'contact.view', 'lead.view'],
+  description: 'Says whether a phone number or email address already stands on another record. Names only the records the current user may open; the others are counted.',
+  input: z.object({ channel: z.enum(['sms', 'email']).describe('sms for a phone number, email for an email address.'), address: z.string().min(3).max(200).describe('The number or address.'), id: uuid.nullish().describe('The record being edited, which is left out.') }),
+  run: async (ctx, i) => {
+    const address = normalizeAddress(i.channel, i.address); if (!address) return { people: [], more: 0 };
+    const found = new Map((await peopleOnAddress(ctx.agency.id, i.channel, address)).filter((p) => p.id !== i.id).map((p) => [p.id, p])); const people: Array<{ object: string; id: string; name: string }> = [];
+    for (const object of new Set([...found.values()].map((p) => p.object))) { if (!ctx.can(`${object}.view`)) continue; const mine = [...found.values()].filter((p) => p.object === object); const seen = await visibleIds(ctx, object, mine.map((p) => p.id)); people.push(...mine.filter((p) => seen.has(p.id)).map((p) => ({ object: p.object, id: p.id, name: p.name }))); }
+    return { people: people.slice(0, 5), more: found.size - Math.min(people.length, 5) };
+  },
+});
 defineAction({ name: 'call_instead_of_message', title: 'Create a call task', effect: 'change', permission: edit, description: 'For a text or email that failed or was stopped: makes one task to call the person today, with the number, the hours, voicemail and language.', input: z.object({ message_id: uuid.describe('The message that did not arrive.') }), run: (ctx, i) => callAboutMessage(ctx, i.message_id) });
 defineAction({
   name: 'reschedule_message', title: 'Change send time', effect: 'final', permission: edit, description: 'Moves a waiting text or email to another time, or sends it now when no time is given. The sending rules are checked again when it leaves.',

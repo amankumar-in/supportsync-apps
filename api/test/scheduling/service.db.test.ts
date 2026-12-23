@@ -437,7 +437,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const outbox = await db.query<{ channel: string; to: string; body: string; status: string; related_event_id: string; send_after: Date | null }>(`select channel, "to", body, status, related_event_id, send_after from outbox_message where agency_id = $1`, [ana.agency.id]);
     expect(outbox).toHaveLength(1);
     expect(outbox[0]).toMatchObject({ channel: 'sms', to: '+18055550142', status: 'queued', related_event_id: seriesId, send_after: null });
-    expect(outbox[0]!.body).toBe(`ZZTEST Calendar Agency: reminder of your appointment on Mon, Mar 22 at 9:00 AM. To confirm or cancel: https://app.example.test/appointment/${(await db.query<{ confirm_token: string }>(`select confirm_token from o_calendar_event where id = $1`, [seriesId]))[0]!.confirm_token}`);
+    // No written agreement: the federal limit of 160 characters holds, so the short words go out.
+    expect(outbox[0]!.body).toBe('ZZTEST Calendar Agency: appointment Mon, Mar 22, 9:00 AM.');
     expect(outbox[0]!.body).not.toMatch(/Rivera|Care plan|check-in/);
     // Ten minutes before: the in-app reminder for staff.
     setNow(at(22, 8, 51));

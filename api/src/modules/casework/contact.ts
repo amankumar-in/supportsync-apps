@@ -126,6 +126,11 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
     consent_exception: gap ? input.consentException!.trim() : null,
     place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null,
   }, { system: true });
+  // “Do not call me” is kept on the number that was called, at once: every place that shows the number then says so.
+  if (input.outcome === 'do_not_call') {
+    const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10); const other = Boolean(digits(member.phone_alt)) && digits(input.contactUsed) === digits(member.phone_alt);
+    await updateRecord(ctx, 'member', memberId, { [other ? 'phone_alt_no_calls' : 'phone_no_calls']: true }, { system: true, reason: 'The member asked not to be called (recorded with the contact)' });
+  }
   const stage = String(episode?.stage ?? '');
   const reached = REACHED.includes(input.outcome);
   const next: Array<{ label: string; path: string }> = [];

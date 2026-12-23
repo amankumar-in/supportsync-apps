@@ -228,21 +228,15 @@
 .msg-shortcuts { margin: 0 0 12px; display: grid; gap: 6px; }
 .msg-shortcut-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; }
 .msg-shortcut-row dt, .msg-shortcut-row dd { margin: 0; }
-.msg-permissions { display: grid; gap: 12px; margin-top: 8px; }
-.msg-permission { padding: 10px 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
-.msg-permission-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.msg-permission-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
 .msg-agreement { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ant-color-border-secondary); }
 .msg-agreement > .ant-btn-link { padding-inline: 0; }
 .msg-agreement-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .msg-agreement-past { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .msg-agreement-past li { display: grid; }
 .msg-topics { display: grid; gap: 8px; }
-.msg-permission-list li { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 
 /* ----- Messages tab on a record ----- */
 .msg-record-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-.msg-record-row.ant-list-item { cursor: pointer; padding-inline: 8px; }
 .msg-record-row:hover { background: var(--ant-color-fill-quaternary); }
 .msg-record-preview { color: var(--ant-color-text-tertiary); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 
@@ -367,3 +361,11 @@
 .msg-hours .ant-picker { width: 120px; }
 .msg-foot-left { margin-inline-end: auto; }
 @media (max-width: 600px) { .msg-pair { grid-template-columns: minmax(0, 1fr); } .msg-hours-day { grid-template-columns: 112px minmax(0, 1fr); } .msg-hours .ant-picker { width: 104px; } }
+/* Answers of a person about texts and email, and the people of a conversation */
+.msg-answer { display: grid; justify-items: start; gap: 2px; font-weight: 400; }
+.msg-warning-words { margin: 0 0 var(--ss-16); padding: var(--ss-12); border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); white-space: pre-line; }
+.msg-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-4); }
+.msg-people li { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); min-height: 28px; }
+.msg-record-list { list-style: none; margin: 0; padding: 0; }
+.msg-record-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.msg-record-main { display: grid; min-width: 0; flex: 1 1 16rem; }

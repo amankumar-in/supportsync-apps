@@ -52,7 +52,7 @@ function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: Thr
 
 /** A long conversation opens on its newest messages. */
 const FOLD = 12;
-type ItemAction = 'task' | 'cancel' | 'retry' | 'reply' | 'replyAll' | 'forward' | 'time' | 'now';
+type ItemAction = 'task' | 'cancel' | 'retry' | 'reply' | 'replyAll' | 'forward' | 'time' | 'now' | 'call';
 const mailUrl = (id: string) => `${API_URL}/api/messaging/messages/${id}/file${activeAgency.get() ? `?agency=${activeAgency.get()}` : ''}`;
 const names = (list: Array<{ name?: string | null; address?: string | null }>) => list.map((c) => c.name ?? c.address).join(', ');
 
@@ -93,6 +93,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
           {read ? <span className="msg-read"><CheckOutlined /> Read {zoned(read).format('MMM D, h:mm A')}</span> : null}
           {canEdit && m.status === 'scheduled' ? <><Button size="small" type="link" onClick={() => onAction('time', m)}>Change time</Button><Button size="small" type="link" onClick={() => onAction('cancel', m)}>Cancel send</Button></> : null}
           {canEdit && m.status === 'failed' ? <Button size="small" type="link" icon={<ReloadOutlined />} onClick={() => onAction('retry', m)}>Retry</Button> : null}
+          {m.meta?.call_task_id ? <Link to={`/o/task/${String(m.meta.call_task_id)}`}>Call task</Link> : canEdit && m.direction === 'out' && outsideChannel && ['failed', 'blocked'].includes(m.status) ? <Button size="small" type="link" onClick={() => onAction('call', m)}>Create call task</Button> : null}
           {canEdit && email && m.direction === 'in' && last ? <Button size="small" type="link" icon={<Icon name={others ? 'replyAll' : 'reply'} size={12} />} onClick={() => onAction(others ? 'replyAll' : 'reply', m)}>{others ? 'Reply all' : 'Reply'}</Button> : null}
           {m.channel !== 'note' ? (
             <Dropdown trigger={['click']} menu={{ onClick: ({ key }) => { if (key !== 'eml') onAction(key as ItemAction, m); }, items: [
@@ -184,7 +185,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       case 'now': void move(m, null); return;
       default:
     }
-    try { await api(`/api/messaging/messages/${m.id}/${action}`, { json: {} }); message.success(action === 'cancel' ? 'Message canceled' : 'Retrying'); await changed(); }
+    try { if (action === 'call') { await act('call_instead_of_message', { message_id: m.id }); message.success('Call task created'); await changed(); return; } await api(`/api/messaging/messages/${m.id}/${action}`, { json: {} }); message.success(action === 'cancel' ? 'Message canceled' : 'Retrying'); await changed(); }
     catch (e) { message.error(errorText(e)); }
   };
   const simulate = async () => {

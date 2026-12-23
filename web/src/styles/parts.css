@@ -198,3 +198,4 @@
 .ss-changes, .ss-changes ul, .ss-structure { margin: 0; padding: 0; list-style: none; }
 .ss-changes > li, .ss-structure > li { overflow-wrap: anywhere; }
 .ss-changes ul { padding-left: var(--ss-12); }
+.ss-address-note { color: var(--ant-color-warning-text); }

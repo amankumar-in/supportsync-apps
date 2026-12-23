@@ -3,9 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import type { Connection, OfficeHours, Settings } from '../data';
 
+export interface TextNumber { id: string; label: string; address: string; toll_free: boolean; queue_id: string | null; registration: 'not_started' | 'pending' | 'approved' | 'rejected'; free_to_member: 'yes' | 'no' | 'unknown'; free_proof: string | null; answers_keywords: boolean; is_main: boolean }
 export interface SettingsData {
+  numbers: TextNumber[];
   settings: Settings; topics: Array<{ value: string; label: string; always_written: boolean }>; canManage: boolean; /** Members with discreet notifications or a safety hold. */ discreetMembers: number; connections: Connection[]; webhooks: { smsInbound: string; smsStatus: string; emailInbound: string; emailSigned: boolean }; push: { configured: boolean };
-  outbox: Array<{ status: string; count: number }>; optOuts: Array<{ channel: string; address: string; opted_out_at: string; keyword: string | null; source: string | null }>;
+  outbox: Array<{ status: string; count: number }>; optOuts: Array<{ channel: string; address: string; opted_out_at: string; keyword: string | null; source: string | null; method: string | null; by_name: string | null }>;
 }
 export const useSettings = (enabled = true) => useQuery({ queryKey: ['messaging', 'settings'], enabled, queryFn: () => api<SettingsData>('/api/messaging/settings') });
 export const saveSettings = (values: Partial<Settings>) => api('/api/messaging/settings', { method: 'PATCH', json: values });

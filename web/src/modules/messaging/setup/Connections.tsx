@@ -18,7 +18,7 @@ function One({ c, data }: { c: Connection; data: SettingsData }) {
     <Section title={sms ? 'Texting' : 'Email'} extra={<Status tone={c.connected ? 'good' : c.mode === 'simulator' ? 'warn' : 'bad'}>{c.connected ? 'Connected' : c.mode === 'simulator' ? 'Practice mode' : 'Not connected'}</Status>}>
       <Notice of={[!c.connected && { tone: c.mode === 'simulator' ? 'info' : 'warn', title: c.mode === 'simulator' ? `Nothing leaves: ${sms ? 'texts' : 'emails'} are only simulated` : `${sms ? 'Texts' : 'Emails'} cannot be sent`,
         why: `Real sending also needs a signed agreement with the provider that covers health information${sms ? ', and a number registered for business texting' : ''}. SupportSync sets up the connection.`, details: <>Missing: {c.missing.map((k) => NEEDED[k] ?? k).join(', ')} ({c.missing.join(', ')})</> }]} />
-      <Facts items={[['Sends from', c.connected ? from : sms ? (s.smsNumber ? formatPhone(s.smsNumber) : 'Not set') : (s.inboundEmail ?? 'Not set')]]} />
+      <Facts items={[['Sends from', c.connected ? from : sms ? (data.numbers.length ? data.numbers.map((n) => formatPhone(n.address)).join(', ') : 'Not set') : (s.inboundEmail ?? 'Not set')]]} />
       <Folds><Fold title="Addresses for the provider" summary={sms ? 'Incoming texts, delivery reports' : 'Incoming email'}>
         <Facts items={sms ? [['Incoming texts', <Address key="in" text={data.webhooks.smsInbound} />], ['Delivery reports', <Address key="st" text={data.webhooks.smsStatus} />]] : [['Incoming email', <Address key="in" text={data.webhooks.emailInbound} />], ['Signature check', data.webhooks.emailSigned ? 'On' : 'Off: incoming email is refused until RESEND_WEBHOOK_SECRET is set']]} />
       </Fold></Folds>

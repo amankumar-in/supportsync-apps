@@ -11,7 +11,7 @@ import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { APPOINTMENT_WORDS, USE_KEY, type AppointmentUse } from '../scheduling/member-words.js';
 import { notify } from './notify.js';
-import { langOf, type Purpose } from './rules.js';
+import { langOf, type Purpose, moneyIn } from './rules.js';
 import { messagingSettings } from './settings.js';
 import { lengthProblem, longestText, offersIn } from './wording.js';
 
@@ -81,6 +81,7 @@ export async function decideTemplate(ctx: Ctx, i: Decision): Promise<{ ok: true 
   if (words.written_by === ctx.user.id && (await others(ctx.agency.id, ctx.user.id)).length) throw badRequest('Another person must approve wording that you wrote.');
   const settings = messagingSettings(ctx.agency); const language = String(t.language ?? 'english'); const lang = langOf(language);
   const offers = offersIn(`${words.subject ?? ''}\n${words.body}`); if (offers.length && !i.offers_checked) throw fieldError('offers_checked', `This offers something of value (“${offers.join('”, “')}”). Check it against the rules on gifts to Medi-Cal members first.`);
+  const money = String(t.used_for ?? '').startsWith('appointment') ? moneyIn(`${words.subject ?? ''}\n${words.body}`) : null; if (money) throw fieldError('body', `Messages about appointments may not be about bills or payments (“${money}”). Take it out.`);
   const translator = i.translator_name?.trim() || null; const qualification = i.translator_qualification?.trim() || null;
   if (language !== 'english') { if (!translator) throw fieldError('translator_name', 'Translator is required.'); if (!qualification) throw fieldError('translator_qualification', 'Qualification is required.'); }
   const counsel = i.counsel_name?.trim() || null; if (t.used_for === 'text_warning' && !counsel) throw fieldError('counsel_name', 'Reviewed by counsel is required.');
