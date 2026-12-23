@@ -73,3 +73,4 @@
 .ri-crit-foot { margin-top: 12px; }
 .ri-original { max-height: 80vh; overflow: auto; }
 .ri-original-image { max-width: 100%; }
+.ri-mail { white-space: pre-wrap; overflow-wrap: anywhere; }

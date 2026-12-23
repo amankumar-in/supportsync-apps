@@ -170,6 +170,18 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(await act('start_referral_review', { referral_id: r.id })).toMatchObject({ locked: null, reviews: 1 });
   });
 
+  it('keeps an email in the intake mailbox unchanged until a person keys it, and refuses a personal mailbox', async () => {
+    await import('../../src/modules/intake/mailbox.js');
+    const eml = Buffer.from('From: ZZTEST Desk <desk@example.test>\r\nSubject: Referral\r\nMessage-ID: <zz1@example.test>\r\n\r\nPlease see this person.\r\n');
+    const file = eml.toString('base64');
+    const { id } = await act('add_intake_email', { file });
+    expect(await act('add_intake_email', { file })).toMatchObject({ id, added: false });
+    expect(await act('get_intake_email', { message_id: id })).toMatchObject({ subject: 'Referral', original: file });
+    await expect(act('settle_intake_email', { message_id: id })).rejects.toThrow(/Say why/);
+    await act('settle_intake_email', { message_id: id, reason: 'Not about a referral' });
+    expect((await act('list_intake_emails', {})).emails).toEqual([]);
+  });
+
   it('keeps the original referral document on the referral, and on the member once the referral is linked', async () => {
     const files = await import('../../src/modules/documents/files.js');
     const r = await hospitalReferral({ person_first_name: 'Dora', person_last_name: 'Zztestdocs', person_dob: '1980-01-02', person_phone: '8055550181' });
