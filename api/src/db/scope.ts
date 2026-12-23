@@ -31,7 +31,7 @@ export const TAG_WAYS = {
   billing: 'A tagged visit still becomes a charge and a claim; billing staff see what billing needs, with the code hidden (modules/billing/restricted.ts)',
   'plan and state figures': 'Files and counts that a health plan, the state or the federal government is owed cover every service, and name no kind of record',
   'follow-up': 'What the product does by itself after a save: deadlines, steps, tasks, copies',
-  'case privacy': 'Whether a case is kept from a helper and out of a packet; the answer decides, and no screen names the kind',
+  'case privacy': 'Whether a case is kept from a helper and out of a packet, or a reminder about it says only to call; the answer decides, and no screen names the kind',
   'records request': 'The right to a copy covers tagged records too. The request lists them without a word of theirs, and only an approved person who opened them can finish the packet',
   keeping: 'Legal holds, retention, deletion and merging must reach every record',
   export: 'The agency’s own complete export, which holds tagged records apart',

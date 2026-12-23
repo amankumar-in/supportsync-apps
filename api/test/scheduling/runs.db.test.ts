@@ -184,4 +184,18 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     expect(found.staff[0].slots.map((s: any) => s.start_at)).toEqual([at(25, 13), at(25, 13, 30), at(25, 14)]);
     await expect(run(ben, 'find_open_times', { from: '2027-05-24', time_from: '15:00', time_to: '13:00' })).rejects.toMatchObject({ fields: [{ path: 'time_to' }] });
   });
+
+  it('records which law was relied on, only for a minor, and 6924 only from age 12', async () => {
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    const slug = `zztest-minor-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Minor Agency', slug, timezone: LA });
+    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `a@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
+    const [a] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]); const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles.agency_admin]); const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+    const ctx: Ctx = { user: { id, name: 'Avery Admin', email: `a@${slug}.test` }, agency: a!, membership: { id: m!.id, role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Admin', record_access: 'all' }, permissions: new Set(role!.permissions) };
+    const born = (years: number) => `${new Date().getUTCFullYear() - years}-01-02`;
+    const add = (years: number, more: Record<string, unknown>) => engine.createRecord(ctx, 'member', { first_name: 'ZZTEST', last_name: `Minor ${years}`, date_of_birth: born(years), is_minor_consent: true, ...more });
+    await expect(add(15, {})).rejects.toMatchObject({ fields: [{ path: 'minor_consent_law' }] });
+    await expect(add(10, { minor_consent_law: 'fc6924' })).rejects.toMatchObject({ fields: [{ path: 'minor_consent_law' }] });
+    await expect(add(30, { minor_consent_law: 'fc6925' })).rejects.toMatchObject({ fields: [{ path: 'is_minor_consent' }] });
+    expect((await add(15, { minor_consent_law: 'fc6924' })).id).toBeTruthy();
+  });
 });
