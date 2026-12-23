@@ -188,7 +188,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post('/api/portal/prefs/texts', async (request) => wired.signTextAgreement(await sure(request)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/consent', async (request) => wired.signVisitConsent(await sure(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/ask', async (request) => {
-    const body = z.object({ ask: z.enum(['cancel', 'change', 'call']), note: z.string().max(1000).nullable().optional() }).parse(request.body);
+    const body = z.object({ ask: z.enum(['cancel', 'change', 'call', 'ride', 'interpreter']), note: z.string().max(1000).nullable().optional() }).parse(request.body);
     return wired.askAboutAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), body.ask, body.note ?? null);
   });
 

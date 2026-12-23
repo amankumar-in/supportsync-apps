@@ -190,7 +190,7 @@ export async function confirmAppointment(view: View, id: string) {
 }
 
 /** Cancel and "ask to change" never move anything by themselves, except a cancellation the booking page's own rules allow. */
-export async function askAboutAppointment(view: View, id: string, ask: 'cancel' | 'change' | 'call', note: string | null) {
+export async function askAboutAppointment(view: View, id: string, ask: 'cancel' | 'change' | 'call' | 'ride' | 'interpreter', note: string | null) {
   noPreview(view);
   const { row, occurrence } = await appointmentFor(view, id);
   const start = occurrence ? null : row.start_at;
@@ -208,6 +208,12 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
       await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'appointment_cancelled', detail: { event: row.id } });
       return { ok: true, done: true, message: 'Your appointment is canceled.' };
     } catch (error) { if (!(error instanceof HttpError)) throw error; }
+  }
+  // A ride or an interpreter for this visit (PORT-219): one task per visit and need, which opens the appointment.
+  if (ask === 'ride' || ask === 'interpreter') {
+    await followUp(view, ask === 'ride' ? 'Arrange transportation for an appointment' : 'Arrange an interpreter for an appointment', `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`);
+    await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
+    return { ok: true, done: false, message: 'Your care team will contact you about it.' };
   }
   const subject = ask === 'cancel' ? 'Member website: asked to cancel an appointment' : ask === 'change' ? 'Member website: asked to change an appointment' : 'Member website: asked for a call about an appointment';
   await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''}\nNothing was changed on the calendar.`, ask === 'call' ? 'call' : 'follow_up');

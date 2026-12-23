@@ -1,6 +1,6 @@
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
 import type { Strings } from './strings';
-import { CalendarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { CalendarOutlined, CarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, GlobalOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useState } from 'react';
@@ -73,7 +73,7 @@ function saveToCalendar(a: Appointment, title: string) {
 function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
-  const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | null>(null);
+  const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | 'ride' | 'interpreter' | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [calendarName, setCalendarName] = useState<string | null>(null);
@@ -121,6 +121,8 @@ function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This c
           {a.can_ask && <Button size="large" type="text" block icon={<EditOutlined />} onClick={() => setAsking('change')}>{t.askChange}</Button>}
           {a.can_ask && <Button size="large" type="text" block icon={<CloseCircleOutlined />} onClick={() => setAsking('cancel')}>{t.askCancel}</Button>}
           {a.can_ask && <Button size="large" type="text" block icon={<PhoneOutlined />} onClick={() => setAsking('call')}>{t.askCall}</Button>}
+          {a.can_ask && !['telehealth', 'video', 'phone'].includes(a.how ?? '') && <Button size="large" type="text" block icon={<CarOutlined />} onClick={() => setAsking('ride')}>{t.askRide}</Button>}
+          {a.can_ask && <Button size="large" type="text" block icon={<GlobalOutlined />} onClick={() => setAsking('interpreter')}>{t.askInterpreter}</Button>}
           {!a.waiting_for_approval && <Button size="large" type="text" block icon={<CalendarOutlined />} aria-expanded={calendarName !== null} onClick={() => setCalendarName(calendarName === null ? t.calendarWord : null)}>{t.addCalendar}</Button>}
           {a.earlier === 'can' && <Button size="large" type="text" block icon={<ClockCircleOutlined />} loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/earlier`, { json: { on: true } }), t.earlierAdded)}>{t.earlierAsk}</Button>}
         </div>
@@ -135,8 +137,8 @@ function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This c
       {a.earlier === 'waiting' && <p className="pt-quiet">{t.earlierOn} <Button type="link" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/earlier`, { json: { on: false } }), t.earlierRemoved)}>{t.earlierOff}</Button></p>}
       {asking && (
         <div className="pt-ask">
-          <Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 2 }} maxLength={1000} placeholder={t.noteOptional} aria-label={t.noteOptional} />
-          <div className="pt-actions"><Button type="primary" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/ask`, { json: { ask: asking, note: note.trim() || null } }), t.asked)}>{asking === 'cancel' ? t.askCancel : asking === 'change' ? t.askChange : t.askCall}</Button><Button size="large" onClick={() => setAsking(null)}>{t.cancel}</Button></div>
+          <Input.TextArea autoFocus value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 2 }} maxLength={1000} placeholder={asking === 'ride' ? t.rideNote : asking === 'interpreter' ? t.interpreterNote : t.noteOptional} aria-label={asking === 'ride' ? t.rideNote : asking === 'interpreter' ? t.interpreterNote : t.noteOptional} />
+          <div className="pt-actions"><Button type="primary" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/ask`, { json: { ask: asking, note: note.trim() || null } }), t.asked)}>{asking === 'cancel' ? t.askCancel : asking === 'change' ? t.askChange : asking === 'ride' ? t.askRide : asking === 'interpreter' ? t.askInterpreter : t.askCall}</Button><Button size="large" onClick={() => setAsking(null)}>{t.cancel}</Button></div>
         </div>
       )}
     </Card>
