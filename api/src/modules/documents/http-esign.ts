@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { assertCan, requireMember } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import {
   createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSample, publicSendCode, publicSign, publicSignedCopy, publicState,
   documentSettings, placeHelp, recordVerbal, remind, requestDetail, saveSetup, sendRequest, SIGNER_ROLES, staffExplained, startInPerson, suggestSigners, verifyRequest, voidRequest,
@@ -250,7 +250,7 @@ export async function esignRoutes(app: FastifyInstance) {
     if (request.query.member) add('s.member_id = ?', request.query.member);
     if (request.query.q?.trim()) add(`(s.destination ilike ? or s.number ilike $${params.length + 1} or s.ack_reference ilike $${params.length + 1} or d.name ilike $${params.length + 1})`, `%${request.query.q.trim()}%`);
     where.push(mayName(ctx, (v) => { params.push(v); return `$${params.length}`; }));
-    if (ctx.role.record_access !== 'all') add('(s.owner_id = ? or s.sent_by = $' + (params.length + 1) + ')', ctx.user.id);
+    const p = (v: unknown) => `$${params.push(v)}`; where.push(`(s.sent_by = ${p(ctx.user.id)} or ${openSql(ctx, 'document_send', 's.id', p)})`);
     const sends = await query(
       `select s.id, s.number, s.document_id, d.name as document_name, d.version as current_version, s.document_version, s.file_sha256, s.member_id, s.destination, s.destination_detail, s.route, s.status, s.sent_by, s.sent_at,
               s.ack_reference, s.ack_date, s.ack_recorded_by, s.outcome_reason, s.retry_of_id, s.retry_reason, s.note

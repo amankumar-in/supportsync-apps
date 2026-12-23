@@ -28,7 +28,7 @@ import { stoppedWhy } from './stopped.js';
 import { seal, SEAL_LABEL, sealOn } from './sealer.js';
 import './sign-tables.js';
 import { fieldError } from '../../platform/actions.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { agreementOf, agreementText, recordAgreement } from '../consents/agreement.js';
@@ -719,8 +719,7 @@ export async function inbox(ctx: Ctx) {
   const open = `('sent','viewed','partly_signed')`;
   const columns = `r.id, r.number, r.title, r.status, r.progress, r.member_id, r.sent_at, r.expires_at, r.completed_at, r.owner_id, r.order_mode`;
   const mine = await query(`select ${columns}, s.id as signer_id from o_signature_request r join sig_signer s on s.request_id = r.id where r.agency_id = $1 and r.deleted_at is null and r.status in ${open} and s.kind = 'staff' and s.user_id = $2 and s.status <> 'signed' order by r.sent_at`, [ctx.agency.id, ctx.user.id]);
-  const scope = ctx.role.record_access === 'all' ? '' : 'and (r.owner_id = $2 or r.created_by = $2)';
-  const params = ctx.role.record_access === 'all' ? [ctx.agency.id] : [ctx.agency.id, ctx.user.id];
+  const params: unknown[] = [ctx.agency.id, ctx.user.id]; const scope = `and (r.created_by = $2 or ${openSql(ctx, 'signature_request', 'r.id', (v) => `$${params.push(v)}`)})`;
   const list = (where: string, order: string, limit = 100) => query(
     `select ${columns}, (select json_agg(json_build_object('name', s.name, 'status', s.status, 'kind', s.kind, 'position', s.position, 'staff_explain_needed', s.staff_explain_needed) order by s.position) from sig_signer s where s.request_id = r.id) as signers
        from o_signature_request r where r.agency_id = $1 and r.deleted_at is null ${scope} and ${where} order by ${order} limit ${limit}`, params);
