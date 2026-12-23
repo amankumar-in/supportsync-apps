@@ -131,7 +131,7 @@ function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
 /** The right input for a field. Works as the child of an Ant Design Form.Item. */
 export function FieldInput({ field, initialLabel, pipeline, ...props }: InputProps & { field: FieldDef; initialLabel?: string; pipeline?: string | null }) {
   const p = props as InputProps<never>;
-  if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
+  if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} {...(field.placeholder ? { placeholder: field.placeholder } : {})} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
   if (field.format === 'cin') return <><Input {...(p as object)} maxLength={20} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{cinNote(props.value) ? <div className="ss-field-note" role="status">{cinNote(props.value)}</div> : null}</>;
   switch (field.type) {
     case 'textarea':

@@ -18,6 +18,12 @@ async function rulesCase(q: Q, agencyId: string, memberId: unknown): Promise<{ p
   if (e) return e; const [p] = await q<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null and type in ('reentry', 'prerelease', 'ecm') order by (type = 'reentry') desc, (type = 'prerelease') desc limit 1`, [agencyId]); return p ? { program_id: p.id, payer_id: null, episode_id: null, lead: null } : null;
 }
 
+/** A plan's form may name youth facilities only. A member under 21, or under 26, who leaves a jail or state prison may still meet the state's criteria as a youth or former foster youth: nobody is turned
+ *  away and no box is ticked that is not true; the plan says how it wants the referral (PROG-184). */
+export function asksPlanAboutYouth(stay: Record<string, unknown>, born: string | null, today: string): boolean {
+  if (!born || !['jail', 'prison'].includes(String(stay.facility_type)) || String(stay.plan_instruction ?? '').trim()) return false; const on = day(stay.released_on) ?? day(stay.expected_release_on) ?? today;
+  return `${Number(born.slice(0, 4)) + 26}${born.slice(4)}` > on;
+}
 export async function checkCustody(ctx: HookContext, next: Record<string, unknown>, existing: Record<string, unknown> | null): Promise<void> {
   const v = { ...(existing ?? {}), ...next } as Record<string, unknown>; const today = await todayAt(ctx.query, ctx.agencyId); const released = day(v.released_on);
   if (!v.facility_id && !String(v.facility_name ?? '').trim()) throw badRequest('Facility is required.');
@@ -49,6 +55,8 @@ async function followCustody(ctx: Ctx, stay: RecordRow): Promise<void> {
   const [open] = dues.length ? await query<{ id: string; subject: string; due: string | null }>(`select id, subject, to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, key('first')]) : [];
   if (open && open.subject !== subject) { const { updateRecord } = await import('../../platform/engine.js'); const due = dues[0]! > today ? dues[0]! : today; await updateRecord(ctx, 'task', open.id, { subject, ...(open.due && open.due <= due ? {} : { due_date: due }) }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
   await ask('second', Boolean(stay.second_meeting_due) && !stay.second_meeting_on, 'Hold the second meeting and reassess after release', day(stay.second_meeting_due));
+  const [who] = await query<{ born: string | null }>(`select to_char(date_of_birth, 'YYYY-MM-DD') as born from o_member where id = $1`, [stay.member_id]);
+  await ask('youth', stay.status !== 'transferred' && asksPlanAboutYouth(stay, who?.born ?? null, today), 'Ask the health plan how to refer a youth or former foster youth who leaves a jail or state prison', addDays(today, 2));
   // The case knows it too, so that the member's page and the care team do not ask again.
   if (at?.episode_id && stay.prerelease_services && stay.prerelease_services !== 'unknown') { const { updateRecord, getRecord } = await import('../../platform/engine.js'); const e = await getRecord(ctx, 'episode', at.episode_id, { system: true }); if (e.prerelease_services !== stay.prerelease_services) await updateRecord(ctx, 'episode', at.episode_id, { prerelease_services: stay.prerelease_services }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
 }

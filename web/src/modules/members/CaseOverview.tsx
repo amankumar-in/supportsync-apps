@@ -17,6 +17,7 @@ import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { useMemberHistory } from '../eligibility/data';
 import { coverageIsCurrent } from '../eligibility/shared';
+import { CaseWork } from '../programs/case/CaseWork';
 import { CareGaps } from '../quality/CareGaps';
 import { AuthorizationCard } from './AuthorizationCard';
 import { useCase, type Overview } from './case';
@@ -94,6 +95,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap"><span>{h.reason}</span><small>{h.kind}</small></span><span className="dy-end">{h.link && <Link to={h.link}><Button size="small">Open</Button></Link>}</span></li>)}</ul>
         </Section>
       )}
+      <CaseWork episodeId={ep.id} />
       <Section title="Recent contacts">
         {d.contacts.length === 0 ? <p className="dy-none">No contacts yet</p> : (
           <ul className="dy-list">{d.contacts.map((c) => {

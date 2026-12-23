@@ -528,7 +528,7 @@ defineObject({
     afterSave: async (ctx, saved, existing) => {
       if (existing) return;
       if (saved.episode_id && saved.method !== 'mass') {
-        await ctx.query(`update o_episode set outreach_attempts = coalesce(outreach_attempts, 0) + 1, last_contact_on = case when $2 then $3::date else last_contact_on end, outreach_started_on = coalesce(outreach_started_on, $3::date) where id = $1`, [
+        await ctx.query(`update o_episode set outreach_attempts = coalesce(outreach_attempts, 0) + 1, last_contact_on = case when $2 then greatest(last_contact_on, $3::date) else last_contact_on end, outreach_started_on = coalesce(outreach_started_on, $3::date) where id = $1`, [
           saved.episode_id, ['reached', 'reached_helper', 'booked'].includes(String(saved.outcome)), dayOfValue(await zoneOf(ctx.query, ctx.agencyId), saved.attempted_at),
         ]);
       }

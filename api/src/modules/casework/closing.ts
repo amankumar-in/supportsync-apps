@@ -42,7 +42,7 @@ registerDdl(
 export interface ClosingRow {
   id: string; agency_id: string; episode_id: string; member_id: string; status: 'review' | 'continued' | 'in_progress' | 'awaiting_approval' | 'approved' | 'closed' | 'cancelled'; started_from: string | null;
   decision: 'continue' | 'discontinue' | null; decision_reason: string | null; decided_by_name: string | null; decided_at: Date | null;
-  dhcs_reason: string | null; dhcs_detail: string | null; loop_reason: string | null; reasons_by_name: string | null;
+  dhcs_reason: string | null; dhcs_detail: string | null; loop_reason: string | null; reasons_by: string | null; reasons_by_name: string | null;
   discussed: boolean | null; discussed_on: string | null; discussion_note: string | null; no_discussion_reason: string | null;
   receiving_service: string | null; level_of_care: string | null; handoff_note: string | null; task_outcomes: Record<string, { action: string; reason?: string | null; to?: string | null; by: string; at: string }>; referral_outcomes: Record<string, { action: string; reason?: string | null; by: string; at: string }>;
   end_date: string | null; short_notice_reason: string | null; checklist: Record<string, { by: string; at: string }>;
@@ -50,7 +50,7 @@ export interface ClosingRow {
   plan_form_id: string | null; plan_response: string | null; plan_response_on: string | null; plan_response_source: string | null; plan_response_note: string | null; plan_response_by_name: string | null; no_response_reason: string | null;
   closed_at: Date | null; closed_by_name: string | null; created_by_name: string | null; created_at: Date;
 }
-const COLUMNS = `id, agency_id, episode_id, member_id, status, started_from, decision, decision_reason, decided_by_name, decided_at, dhcs_reason, dhcs_detail, loop_reason, reasons_by_name, discussed,
+const COLUMNS = `id, agency_id, episode_id, member_id, status, started_from, decision, decision_reason, decided_by_name, decided_at, dhcs_reason, dhcs_detail, loop_reason, reasons_by, reasons_by_name, discussed,
   to_char(discussed_on, 'YYYY-MM-DD') as discussed_on, discussion_note, no_discussion_reason, receiving_service, level_of_care, handoff_note, task_outcomes, referral_outcomes, to_char(end_date, 'YYYY-MM-DD') as end_date, short_notice_reason, checklist,
   review_status, review_requested_by, reviewed_by, reviewed_by_name, reviewed_at, review_comment, plan_form_id, plan_response, to_char(plan_response_on, 'YYYY-MM-DD') as plan_response_on, plan_response_source, plan_response_note,
   plan_response_by_name, no_response_reason, closed_at, closed_by_name, created_by_name, created_at`;
@@ -76,11 +76,17 @@ const need = (ctx: Ctx, action: 'view' | 'edit') => { if (!ctx.can(`episode.${ac
 const set = async (ctx: Ctx, id: string, patch: Record<string, unknown>) => {
   const keys = Object.keys(patch);
   await query(`update case_closing set ${keys.map((k, i) => `${k} = $${i + 3}`).join(', ')}, updated_at = $2 where id = $1`, [id, now(), ...keys.map((k) => (patch[k] !== null && typeof patch[k] === 'object' && !(patch[k] instanceof Date) ? JSON.stringify(patch[k]) : patch[k]))]);
-  return load(ctx, id);
+  const saved = await load(ctx, id); return hiddenFrom(ctx, saved) ? { ...saved, dhcs_detail: 'Restricted' } : saved;
 };
 /** The case carries the closing's main facts as they are recorded, so the case screen, the workflow and its clocks read the same thing. */
 const mirror = (ctx: Ctx, row: ClosingRow, patch: Record<string, unknown>, reason: string) => updateRecord(ctx, 'episode', row.episode_id, patch, { system: true, reason });
 const editable = (row: ClosingRow) => { if (!['in_progress', 'approved'].includes(row.status) && !(row.status === 'awaiting_approval')) throw conflict(row.status === 'closed' ? 'This case is closed.' : 'Decide the graduation review first.'); if (row.status === 'awaiting_approval') throw conflict('The closure is with the reviewer. Ask them to return it before changing it.'); };
+
+/** The approval was for what the reviewer read. A later change of the reasons, the discussion or the end date needs it again. */
+const again = (row: ClosingRow): Record<string, unknown> => (row.review_status === 'approved' ? { review_status: null, status: 'in_progress' } : {});
+
+/** Why a place or a person is unsafe is for people who may read restricted notes, and for whoever wrote it (PROG-126). */
+const hiddenFrom = (ctx: Ctx, row: ClosingRow): boolean => reasonByCode(row.dhcs_reason)?.safety === true && !ctx.can('phi.sensitive') && ![row.review_requested_by, row.reasons_by].includes(ctx.user.id);
 
 async function episodeOf(ctx: Ctx, episodeId: string): Promise<RecordRow> {
   const episode = await getRecord(ctx, 'episode', episodeId);
@@ -147,23 +153,24 @@ export async function contradictions(ctx: Ctx, episode: RecordRow, code: string 
 }
 
 /** What still stands between this closing and the next step, in plain words. */
+export type Part = 'reasons' | 'discussion' | 'handoff' | 'work' | 'checklist' | 'approval' | 'request' | 'response';
 function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form: Awaited<ReturnType<typeof formState>>, n: ReturnType<typeof notice>, against: string[], steps: string[] = []) {
-  const forApproval: string[] = []; const unticked = steps.filter((s) => !row.checklist?.[s]); if (unticked.length) forApproval.push(`confirm the closing checklist: ${unticked.join('; ')}`);
-  if (!row.dhcs_reason) forApproval.push('choose the reason services end');
-  if (against.length && (row.dhcs_detail ?? '').trim().length < 10) forApproval.push(`explain the reason under Details: ${against.join(' ')}`);
-  if (work.loopOpen && !row.loop_reason) forApproval.push('choose the closed-loop referral reason');
-  if (row.discussed !== true && !(row.no_discussion_reason ?? '').trim()) forApproval.push('record the discussion with the member, or why there was none');
-  if (!row.end_date) forApproval.push('enter the date services are to end');
+  const todo: Array<{ part: Part; text: string; before: 'approval' | 'close' }> = []; const first = (part: Part, text: string) => todo.push({ part, text, before: 'approval' }); const then = (part: Part, text: string) => todo.push({ part, text, before: 'close' });
+  if (!row.dhcs_reason) first('reasons', 'choose the reason services end');
+  if (against.length && (row.dhcs_detail ?? '').trim().length < 10) first('reasons', `explain the reason under Details: ${against.join(' ')}`);
+  if (work.loopOpen && !row.loop_reason) first('reasons', 'choose the closed-loop referral reason');
+  if (row.discussed !== true && !(row.no_discussion_reason ?? '').trim()) first('discussion', 'record the discussion with the member, or why there was none');
+  if (!row.end_date) first('handoff', 'enter the date services are to end');
   const tasksLeft = work.tasks.filter((t) => !row.task_outcomes[t.id]);
-  if (tasksLeft.length) forApproval.push(`give ${tasksLeft.length} open ${tasksLeft.length === 1 ? 'task' : 'tasks'} an outcome`);
+  if (tasksLeft.length) first('work', `give ${tasksLeft.length} open ${tasksLeft.length === 1 ? 'task' : 'tasks'} an outcome`);
   const referralsLeft = work.referrals.filter((r) => !row.referral_outcomes[r.id]);
-  if (referralsLeft.length) forApproval.push(`give ${referralsLeft.length} open ${referralsLeft.length === 1 ? 'referral' : 'referrals'} an outcome`);
-  const forClose: string[] = [];
-  if (row.review_status !== 'approved') forClose.push('a second person approves the closure');
-  if (form.required && !(form.form && ['sent', 'acknowledged'].includes(form.form.status))) forClose.push(`the plan’s discontinuation request is sent to ${form.plan ?? 'the plan'}`);
-  if (form.required && form.form && ['sent', 'acknowledged'].includes(form.form.status) && n.short && !(row.short_notice_reason ?? '').trim()) forClose.push('say why the request went with less than ${n.days} days’ notice');
-  if (form.required && !row.plan_response && !(row.no_response_reason ?? '').trim()) forClose.push('record the plan’s response, or why the case closes without it');
-  return { forApproval, forClose };
+  if (referralsLeft.length) first('work', `give ${referralsLeft.length} open ${referralsLeft.length === 1 ? 'referral' : 'referrals'} an outcome`);
+  const unticked = steps.filter((s) => !row.checklist?.[s]); if (unticked.length) first('checklist', `confirm the closing checklist: ${unticked.join('; ')}`);
+  if (row.review_status !== 'approved') then('approval', 'a second person approves the closure');
+  if (form.required && !(form.form && ['sent', 'acknowledged'].includes(form.form.status))) then('request', `the plan’s discontinuation request is sent to ${form.plan ?? 'the plan'}`);
+  if (form.required && form.form && ['sent', 'acknowledged'].includes(form.form.status) && n.short && !(row.short_notice_reason ?? '').trim()) then('request', `say why the request went with less than ${count(n.days, 'day')}’ notice`);
+  if (form.required && !row.plan_response && !(row.no_response_reason ?? '').trim()) then('response', 'record the plan’s response, or why the case closes without it');
+  const texts = (before: 'approval' | 'close') => todo.filter((t) => t.before === before).map((t) => t.text); return { forApproval: texts('approval'), forClose: texts('close'), todo };
 }
 
 /** Everything the closing screen shows for a case. */
@@ -188,15 +195,14 @@ export async function closingView(ctx: Ctx, episodeId: string) {
   const against = active ? await contradictions(ctx, episode, active.dhcs_reason) : [];
   return {
     episode: { id: episode.id, number: episode.number, stage: episode.stage, member_id: episode.member_id, closed_on: episode.closed_on ?? null, enrolled_on: episode.enrolled_on ?? null, closure_reason: episode.closure_reason ?? null, care_manager_id: episode.care_manager_id ?? null },
-    // Why a place or a person is unsafe is for people who may read restricted notes, and for whoever wrote it (PROG-126).
-    closing: row ? { ...row, ...(reasonByCode(row.dhcs_reason)?.safety && !ctx.can('phi.sensitive') && row.review_requested_by !== ctx.user.id && row.reasons_by_name !== ctx.user.name ? { dhcs_detail: 'Restricted' } : {}) } : null, history,
+    closing: row ? { ...row, ...(hiddenFrom(ctx, row) ? { dhcs_detail: 'Restricted' } : {}) } : null, history,
     reasons: { dhcs: own.list, dhcsSource: own.source, loop: LOOP_REASONS, loopSource: 'DHCS closed-loop referral guidance: closure reasons a provider reports. “Authorization Denied” is the plan’s and is not offered.', loopOpen: work.loopOpen,
       suggestedLoop: row?.dhcs_reason ? reasonByCode(row.dhcs_reason)?.loop ?? null : null, formNote: 'The reasons on the plan’s own form are written on that form by a person. Nothing is carried onto it from here.' },
-    contradictions: against, checklist: steps.map((s) => ({ step: s, done: row?.checklist?.[s] ?? null })), handover: await handover(ctx, episode, row ?? null), amendments: await amendmentsOf(ctx.agency.id, String(episode.id)),
+    restricted: Boolean(row && hiddenFrom(ctx, row)), contradictions: against, checklist: steps.map((s) => ({ step: s, done: row?.checklist?.[s] ?? null })), handover: await handover(ctx, episode, row ?? null), amendments: await amendmentsOf(ctx.agency.id, String(episode.id)),
     plan_notice: { learned_on: episode.plan_notice_learned_on ?? null, sender: form.plan },
     goals: { total: goals.length, met: goals.filter((g) => g.status === 'met').length, list: goals.slice(0, 20) },
     outreach: outreach ?? null, work, form: formOut, notice: n,
-    gaps: active ? gaps(active, work, form, n, against, steps) : { forApproval: [], forClose: [] },
+    gaps: active ? gaps(active, work, form, n, against, steps) : { forApproval: [], forClose: [], todo: [] },
     can: { edit: ctx.can('episode.edit'), review: ctx.can('notes.cosign') }, today,
   };
 }
@@ -262,13 +268,13 @@ export async function decide(ctx: Ctx, id: string, input: { decision: 'continue'
 /** The reasons, each chosen by a person in its own list. A suggestion in the other list is only that. */
 export async function saveReasons(ctx: Ctx, id: string, input: { dhcsReason: string; detail?: string | null; loopReason?: string | null }): Promise<ClosingRow> {
   need(ctx, 'edit');
-  const row = await load(ctx, id); editable(row);
+  const row = await load(ctx, id); editable(row); if (hiddenFrom(ctx, row)) throw forbidden('This is a safety closure. Only people who may read restricted notes can change its reason.');
   const { type } = await rulesFor(query, ctx.agency.id, (await episodeOf(ctx, row.episode_id)).program_id); const own = reasonsOf(type);
   if (!own.list.some((r) => r.code === input.dhcsReason)) throw badRequest(own.source ? 'Choose one of the state’s discontinuation reasons for this program.' : 'Choose a reason from the list.');
   if (input.loopReason && !LOOP_REASONS.some((r) => r.code === input.loopReason)) throw badRequest('Choose a closed-loop referral reason from the list. “Authorization Denied” is the plan’s own and cannot be reported by a provider.');
   if (reasonByCode(input.dhcsReason)?.means === 'other' && !(input.detail ?? '').trim()) throw badRequest('“Other” needs a few words that say what the reason is.');
   await mirror(ctx, row, { closure_reason: input.dhcsReason }, 'Reason services end recorded on the closing page');
-  return set(ctx, id, { dhcs_reason: input.dhcsReason, dhcs_detail: input.detail?.trim() || null, loop_reason: input.loopReason ?? null, reasons_by: ctx.user.id, reasons_by_name: ctx.user.name, reasons_at: now(), ...(row.review_status === 'approved' ? { review_status: null, status: 'in_progress' } : {}) });
+  return set(ctx, id, { dhcs_reason: input.dhcsReason, dhcs_detail: input.detail?.trim() || null, loop_reason: input.loopReason ?? null, reasons_by: ctx.user.id, reasons_by_name: ctx.user.name, reasons_at: now(), ...again(row) });
 }
 
 export async function saveDiscussion(ctx: Ctx, id: string, input: { discussed: boolean; on?: string | null; note?: string | null; whyNot?: string | null }): Promise<ClosingRow> {
@@ -280,11 +286,11 @@ export async function saveDiscussion(ctx: Ctx, id: string, input: { discussed: b
     if (input.on > today) throw badRequest('The discussion date cannot be in the future.');
     if ((input.note ?? '').trim().length < 10) throw badRequest('Write what was discussed: what ends, what support continues and what the member said.');
     await mirror(ctx, row, { closure_discussion: 'held', closure_discussed_on: input.on }, 'Discussion with the member about ending recorded');
-    return set(ctx, id, { discussed: true, discussed_on: input.on, discussion_note: input.note!.trim(), no_discussion_reason: null });
+    return set(ctx, id, { discussed: true, discussed_on: input.on, discussion_note: input.note!.trim(), no_discussion_reason: null, ...again(row) });
   }
   if ((input.whyNot ?? '').trim().length < 10) throw badRequest('Say why the member could not be part of the decision.');
   await mirror(ctx, row, { closure_discussion: 'not_possible', closure_discussed_on: null }, 'Recorded why the member could not be part of the decision');
-  return set(ctx, id, { discussed: false, discussed_on: null, discussion_note: null, no_discussion_reason: input.whyNot!.trim() });
+  return set(ctx, id, { discussed: false, discussed_on: null, discussion_note: null, no_discussion_reason: input.whyNot!.trim(), ...again(row) });
 }
 
 export async function saveHandoff(ctx: Ctx, id: string, input: { receivingService?: string | null; levelOfCare?: string | null; note?: string | null; endDate?: string | null; shortNoticeReason?: string | null }): Promise<ClosingRow> {
@@ -299,7 +305,7 @@ export async function saveHandoff(ctx: Ctx, id: string, input: { receivingServic
     const episode = await episodeOf(ctx, row.episode_id);
     const enrolled = episode.enrolled_on ? String(episode.enrolled_on).slice(0, 10) : null;
     if (input.endDate && enrolled && input.endDate < enrolled) throw badRequest('Services cannot end before the member was enrolled.');
-    patch.end_date = input.endDate || null;
+    patch.end_date = input.endDate || null; if (patch.end_date !== row.end_date) Object.assign(patch, again(row));
     await mirror(ctx, row, { planned_end_date: input.endDate || null }, 'Date services are to end recorded');
   }
   if (!Object.keys(patch).length) return row;

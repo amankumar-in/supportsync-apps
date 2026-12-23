@@ -26,3 +26,5 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | List to Thank you, return to staff (phone) | The page keeps the light look on a dark device |
 | `/my` to-do list and `/my/forms/:id` | 2026-12-23 | The list and the form (web, phone; light, dark) | Sending from the member website not walked in a browser |
 | Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
+| `/o/episode/:id`, Program tab | 2026-12-23 | ECM, Community Supports and asthma cases; custody and release, transfer, delivery, remediation and amendment dialogs (web, tablet, phone; light, phone dark) | Reentry program case seen only through its custody parts |
+| `/closing/:episode` | 2026-12-23 | From the decision to the closed case with a second person approving; discussion, reasons, handoff, reassign, amendment (web, tablet, phone; light, phone dark) | The plan's form and the plan's response not walked to the end in a browser |
