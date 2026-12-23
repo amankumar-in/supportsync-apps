@@ -1,5 +1,6 @@
 // Places in a program and at a site, and who carries how many cases (PROG-028). DHCS sets no staffing ratio for ECM, so every limit here is the agency's own:
 // the program's member capacity and reserved places, the site's capacity, and each person's caseload. Going over one warns; it never stops an enrollment.
+import { isEcmType } from '../casework/program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -61,7 +62,7 @@ export async function programCapacity(ctx: Ctx, programId: string) {
     return { user_id: s.user_id, name: s.name, title: s.job_title ?? null, active: isActive(s), here: leads.get(s.user_id) ?? 0, all, limit, own_limit: s.caseload_capacity !== null, open: limit === null ? null : limit - all };
   }).sort((x, y) => (x.open ?? Infinity) - (y.open ?? Infinity) || x.name.localeCompare(y.name));
   return {
-    can_edit: ctx.can('program.edit'), can_edit_site: ctx.can('site.edit'), places: total!.places, caseload_target: target, unassigned: alone.map((e) => e.id), people,
+    can_edit: ctx.can('program.edit'), can_edit_site: ctx.can('site.edit'), ecm: isEcmType(String(program.type)), warn: { places: num(program.capacity_warn_percent), caseload: num(program.caseload_warn_percent) }, places: total!.places, caseload_target: target, unassigned: alone.map((e) => e.id), people,
     sites: sites.map((s) => ({ id: s.id, name: s.name, active: s.active, pending: s.pending, whole: placesOf({ active: s.site_active, pending: s.site_pending, capacity: num(s.capacity) }) })),
   };
 }
