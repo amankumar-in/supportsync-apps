@@ -2,6 +2,7 @@
 // when a pay period ends. It never fills in a time.
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -45,10 +46,10 @@ export async function runTimeDay(agencyId: string): Promise<void> {
 }
 export async function runTimeJobs(): Promise<void> {
   let day = false;
-  for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join time_run r on r.agency_id = a.id where ${moduleOpen('a.id', 'workforce')}`)) {
+  for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join time_run r on r.agency_id = a.id where ${moduleOpen('a.id', 'workforce')}`)) await inAgency(a.id, async () => {
     await runTimeNow(a.id).catch((e: Error) => console.error('Time clock checks failed', a.id, e.message));
     if (a.ran_on !== dayIn(a.timezone, now())) { day = true; await runTimeDay(a.id).catch((e: Error) => console.error('Daily time card checks failed', a.id, e.message)); }
-  }
+  });
   // Credential, training and payer enrollment reminders are due daily too; each is sent once, so a second run sends nothing.
   if (day) await runWorkforceReminders().catch((e: Error) => console.error('Staff reminders failed', e.message));
 }

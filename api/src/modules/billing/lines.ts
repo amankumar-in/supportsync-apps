@@ -6,6 +6,7 @@ import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
 import { programLimits } from '../programs/limits.js';
 import { codingFacts, type CodingUse } from './coding-edits.js';
+import { scopeWarning } from '../workforce/license.js';
 import { agencyFindings } from './agency-checks.js';
 import { overlapKind } from './check-extras.js';
 import { codeProblem } from '../clinical/icd10.js';
@@ -15,6 +16,7 @@ import { doubtOn } from '../eligibility/reviews.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { count, usDays, usMonth } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -22,7 +24,8 @@ import { badRequest, logFailure } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode } from './checks.js';
+import { isEcmType } from '../casework/program-rules.js';
+import { checkLine, codeProgramOf, codeStatus, CUSTODY_TYPES, csOptionsClash, csServiceOf, selectCode, selectRate, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { applyVisit, evidenceMissing } from './visit-link.js';
 import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
@@ -266,7 +269,7 @@ export async function codeOptions(ctx: Ctx, input: { programId?: string | null; 
   const codes = (await loadCodes(ctx)).filter((c) => c.active);
   const show = (c: CodeRow) => ({ code: c.code, modifiers: c.modifiers, name: c.name ?? '', unit: c.unit_basis ?? '', amount_required: Boolean(c.amount_required) });
   if (!program) return { program_type: null, restricted: false, options: codes.map(show), note: null };
-  const ofType = codes.filter((c) => !c.program_type || c.program_type === program.type);
+  const ofType = codes.filter((c) => !c.program_type || c.program_type === codeProgramOf(String(program.type ?? '')));
   if (program.type !== 'cs') return { program_type: String(program.type), restricted: false, options: ofType.map(show), note: null };
   const service = csServiceOf(String(program.name));
   const forService = ofType.filter((c) => c.program_type === 'cs' && (csServiceOf(c.name) === service || c.outreach));
@@ -447,7 +450,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     if (rule?.place_of_service && line.place_of_service !== rule.place_of_service) { patch.place_of_service = rule.place_of_service; line = { ...line, place_of_service: rule.place_of_service }; }
   }
   let medicareFirst: string | null = null;
-  if (payer && ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(payer.type)) && !['ecm', 'cs'].includes(String(program?.type ?? ''))) {
+  if (payer && ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(payer.type)) && program?.type !== 'cs' && !isEcmType(program?.type)) {
     const partB = await medicareCoverageOn(ctx, line.member_id, date);
     if (partB) medicareFirst = String(partB.payer_name);
   }
@@ -457,7 +460,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     const { credentialGate } = await import('../workforce/checks.js');
     const { enrollmentActive } = await import('../workforce/service.js');
     const gate = await credentialGate(ctx.agency.id, String(line.rendering_user_id), 'sign', date);
-    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null };
+    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null, scope: await scopeWarning(ctx, String(line.rendering_user_id), line.service_code as string | null, date) };
   }
   const onCase = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
   // On a facility contract a charge may have only its revenue code; on any other it still needs a procedure code.
@@ -476,7 +479,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const facts: LineFacts = { cinProblem, extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
     badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
-    notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
+    custody: CUSTODY_TYPES.includes(String(program?.type ?? '')), notEnrolled: isEcmType(program?.type) && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
     cs, medicare, medicareFirst, workforce, monthly: await monthlyFacts(ctx, line),
     placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) || facilityCode, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
@@ -768,11 +771,11 @@ export async function restoreSeparateContacts(agencyId?: string): Promise<number
   const apart = stopped.filter((l) => !sameContact(clockIn(l.timezone, new Date(l.attempted_at)), l.duration_minutes, l.start_time, l.end_time));
   if (!apart.length) return 0;
   const { systemCtx } = await import('../workflow/store.js');
-  for (const l of apart) {
+  for (const l of apart) await inAgency(l.agency_id, async () => {
     const ctx = await systemCtx(l.agency_id);
     await update(ctx, 'service_line', l.id, { status: 'held', non_billable_reason: null, hold_detail: 'Being checked.' }, 'The attempt and the note were separate contacts that day');
     await recheckLine(ctx, l.id);
-  }
+  });
   return apart.length;
 }
 
@@ -928,7 +931,7 @@ export async function previewCharge(ctx: Ctx, i: { member_id: string; service_da
   const mods = (r: Row) => modifiersOf(r).sort().join(' '); const same = (await rows(ctx, 'service_line', "t.member_id = $2 and t.service_date = $3 and coalesce(t.service_code, t.revenue_code) = $4 and t.status <> 'non_billable'", [i.member_id, i.service_date, code])).filter((r) => mods(r) === [...modifiers].sort().join(' '));
   const billed = rate ? await chargeRateFor(ctx, { service_code: code, modifier_1: modifiers[0], modifier_2: modifiers[1], modifier_3: modifiers[2], modifier_4: modifiers[3] }, rate as unknown as Row, i.service_date) : null;
   const price = rate && billed ? priceLine({ rate: rate.amount, chargeRate: billed.chargeRate, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: false }) : null;
-  return { code: known, name: row?.name ?? null, units, charge: price?.charge ?? null, duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })) };
+  return { code: known, name: row?.name ?? null, units, charge: price?.charge ?? null, duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })), scope: await scopeWarning(ctx, i.rendering_user_id ?? ctx.user.id, code, i.service_date) };
 }
 
 /** Typed units on a draft claim are held the same way: the full check does not run there, so the finding is kept up to date by itself. */

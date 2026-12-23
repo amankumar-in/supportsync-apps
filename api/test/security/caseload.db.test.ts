@@ -86,11 +86,6 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const who of ['ana', 'desk']) expect((await call(who, 'GET', `/api/o/member/${ids.member}`)).s).toBe(404);
     await db.query(`delete from doc_link where document_id = $1`, [letter!.id]); await db.query(`delete from o_document where id = $1`, [letter!.id]); await db.query(`update o_referral set deleted_at = now() where id = $1`, [referral.id]);
   });
-  it('counts the recipients of a broadcast outside the caseload and does not name them', async () => {
-    await db.query(`update role set permissions = permissions || array['broadcast.view'] where agency_id = $1 and key = 'care_manager'`, [agencyId]); const see = async (who: string) => (await call(who, 'GET', `/api/messaging/broadcasts/${ids.broadcast}`)).b;
-    expect((await see('admin')).recipients).toHaveLength(1); const ana = await see('ana'); expect(ana).toMatchObject({ recipients: [], hidden: 1 }); expect(JSON.stringify(ana)).not.toContain(MARK);
-  });
-
   it('keeps every billing list, and every billing record asked for by its ID, to the caseload', async () => {
     const admin = people.admin!.id; const day = '2026-01-02'; const theirs: Record<string, string> = {}; const own: Record<string, string> = {}; const NEAR = 'Ownbilled';
     expect((await call('admin', 'PUT', '/api/billing/member-billing/settings', { on: true, classes: ['self_pay'] })).s).toBe(200);
@@ -136,6 +131,10 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const path of [`batches/${batch}/file`, `payer-files/batch/${batch}`]) { if ((await call('part', ...get(path))).s !== 403) wrong.push(`${path}: a whole file for a part of the members`); if ((await call('billing', ...get(path))).s !== 200) wrong.push(`${path}: closed to a biller who sees every member`); }
     expect(wrong).toEqual([]);
   }, 60_000);
+  it('counts the recipients of a broadcast outside the caseload and does not name them', async () => {
+    await db.query(`update role set permissions = permissions || array['broadcast.view'] where agency_id = $1 and key = 'care_manager'`, [agencyId]); const see = async (who: string) => (await call(who, 'GET', `/api/messaging/broadcasts/${ids.broadcast}`)).b;
+    expect((await see('admin')).recipients).toHaveLength(1); const ana = await see('ana'); expect(ana).toMatchObject({ recipients: [], hidden: 1 }); expect(JSON.stringify(ana)).not.toContain(MARK);
+  });
   it('does not give away a masked value through a filter, a sort order or a total', async () => {
     const ssn = { filters: [{ field: 'ssn', op: 'starts_with', value: '1' }] };
     for (const who of ['billing', 'ana']) for (const [path, body] of [['query', ssn], ['query', { sort: [{ field: 'ssn', dir: 'asc' }] }], ['aggregate', { groupBy: ['ssn'] }], ['aggregate', ssn], ['lookup', { q: '', ...ssn }]] as const) { const r = await call(who, 'POST', `/api/o/member/${path}`, body); expect(r.s, `${who} ${path}`).toBe(403); expect(r.text).not.toContain('123456789'); }
@@ -175,4 +174,12 @@ describe.skipIf(!url)('members outside the caseload', () => {
     }
     expect([...new Set(told)].sort()).toEqual([]); expect([...new Set(broken)].sort()).toEqual([]); expect(answered).toBeGreaterThan(1000);
   }, 600_000);
+  it('lists waiting tasks and the note a task came from only for who may open them', async () => {
+    await import('../../src/modules/tasks/actions.js');
+    const blocked = await engine.createRecord(sys, 'task', { subject: `${MARK} waits`, member_id: ids.member, assignee_id: people.admin!.id, status: 'open', blocked_by_id: ids.task }, { system: true, skipHooks: true });
+    const listed = async (who: string) => (await call(who, 'POST', '/api/actions/list_waiting_tasks', {}));
+    expect((await listed('admin')).text).toContain(blocked.id);
+    for (const who of ['ana', 'trainee', 'outreach']) { const r = await listed(who); expect(r.text, who).not.toContain(blocked.id); expect(r.text, who).not.toContain(MARK); expect((await call(who, 'POST', '/api/actions/get_step_note', { task_id: blocked.id })).s, who).toBe(404); }
+    await db.query(`delete from o_task where id = $1`, [blocked.id]);
+  });
 });

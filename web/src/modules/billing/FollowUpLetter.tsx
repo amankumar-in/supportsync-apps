@@ -37,7 +37,7 @@ export function useLetterFacts(item: WorkItem, detail: ClaimDetail | undefined):
       claimNumber: claim?.number ?? label(item, 'claim_id', ''), payerClaimNumber: claim?.payer_claim_number ?? line?.payer_claim_number ?? '', serviceDates: serviceDates(claim, line),
       codes: charge ? codeText(charge) : line ? codeText(line) : (detail?.lines ?? []).map((l) => codeText(l)).filter((v, i, all) => all.indexOf(v) === i).join(', '),
       billed: line?.billed != null ? money(line.billed) : charge?.charge != null ? money(charge.charge) : claim ? money(claim.total_charge) : '', paid: line?.paid != null ? money(line.paid) : claim ? money(claim.total_paid) : '',
-      amount: item.amount != null ? money(item.amount) : '', reasonCodes: item.payer_reason_codes ?? '', reasonText: item.payer_reason_text ?? '', remittanceDate: formatDate(claim?.paid_on ?? item.received_on), today: formatDate(agencyToday()),
+      amount: item.amount != null ? money(item.amount) : '', reasonCodes: item.payer_reason_codes ?? '', reasonText: item.payer_reason_text ?? '', remittanceDate: formatDate(item.notice_on ?? item.received_on), today: formatDate(agencyToday()),
     };
   }, [item, detail, meta]);
 }

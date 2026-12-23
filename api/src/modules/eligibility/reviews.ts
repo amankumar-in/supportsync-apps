@@ -1,9 +1,11 @@
 // Coverage changes: one open item per member and payer, worked by a person. Precedents: athenahealth and Availity coverage
 // discovery (differences side by side, accepted one at a time) and the research rules for a change of plan: the payer on the case is
 // never switched by the product, nothing is authorized, and charges after the change wait.
+import { isEcmSql } from '../casework/program-rules.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -144,7 +146,7 @@ export const changeSteps: Step<S>[] = [
       const [episode] = r.episode_id ? [await getRecord(ctx, 'episode', String(r.episode_id), { system: true, audit: false })] : [];
       if (episode && v.move_case === true) await updateRecord(ctx, 'episode', episode.id, { payer_id: payer.id }, { reason: `Coverage change ${String(r.number)}` });
       await sysCreate(ctx, 'transition_event', { member_id: r.member_id, episode_id: episode?.id ?? null, type: 'plan_change', admit_date: from <= agencyToday(ctx) ? from : agencyToday(ctx), source: 'plan', source_detail: `Coverage change ${String(r.number)}`.slice(0, 200), owner_user_id: r.owner_user_id ?? null });
-      const [recent] = await query<{ on: string }>(`select to_char(max(n.service_date), 'YYYY-MM-DD') as "on" from o_note n join o_program p on p.id = n.program_id where n.agency_id = $1 and n.member_id = $2 and n.deleted_at is null and p.type = 'ecm' and n.signed_at is not null and n.status not in ('superseded', 'entered_in_error', 'closed_unsigned') and n.service_date >= $3::date - 90`, [ctx.agency.id, r.member_id, from]);
+      const [recent] = await query<{ on: string }>(`select to_char(max(n.service_date), 'YYYY-MM-DD') as "on" from o_note n join o_program p on p.id = n.program_id where n.agency_id = $1 and n.member_id = $2 and n.deleted_at is null and ${isEcmSql('p')} and n.signed_at is not null and n.status not in ('superseded', 'entered_in_error', 'closed_unsigned') and n.service_date >= $3::date - 90`, [ctx.agency.id, r.member_id, from]);
       await createTask(ctx, { subject: `Ask ${String(payer.short_name ?? payer.name)} for the ECM authorization`, assignee_id: (r.owner_user_id as string | null) ?? ctx.user.id, member_id: String(r.member_id), episode_id: episode?.id ?? null, due_date: agencyToday(ctx), priority: 'high', type: 'follow_up', source: 'eligibility', source_key: `coverage_change:${r.id}:authorization`,
         description: `${recent?.on ? `The member received ECM on ${recent.on}. ` : ''}State guidance: a new plan must automatically authorize ECM for a member who received ECM in the last 90 days with the previous plan, under the conditions in the ECM Policy Guide. Record the plan’s own authorization when it arrives.` });
       const { recaptureForPlan } = await import('../billing/lines.js'); await recaptureForPlan(ctx, String(r.member_id), String(r.payer_id), payer.id, made.id, from);
@@ -205,16 +207,16 @@ defineAction({
 /** Every open item older than the agency's limit goes to the backup and a supervisor, once (ELIG-091). */
 export async function escalateChanges(): Promise<number> {
   let n = 0;
-  for (const a of await query<{ id: string; timezone: string | null; days: string | null }>(`select id, timezone, settings #>> '{eligibility,agingDays}' as days from agency`)) {
+  for (const a of await query<{ id: string; timezone: string | null; days: string | null }>(`select id, timezone, settings #>> '{eligibility,agingDays}' as days from agency`)) await inAgency(a.id, async () => {
     const limit = Number(a.days) >= 1 ? Number(a.days) : 3; const today = dayIn(a.timezone, now());
     const late = await query<{ id: string; number: string; member_id: string; owner_user_id: string | null; backup_user_id: string | null }>(`select id, number, member_id, owner_user_id, backup_user_id from o_coverage_change where agency_id = $1 and deleted_at is null and status = 'open' and escalated_at is null and found_on <= $2::date - $3::int`, [a.id, today, limit]);
-    if (!late.length) continue; const ctx = await systemCtx(a.id);
+    if (!late.length) return; const ctx = await systemCtx(a.id);
     for (const l of late) {
       const people = await team(ctx, l.member_id, null); const supervisors = people.supervisor ? [people.supervisor] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [a.id])).map((x) => x.user_id);
       await sysUpdate(ctx, CHANGE, l.id, { escalated_at: now().toISOString() }, 'Open too long: sent to the backup and the supervisor');
       for (const id of uniq([l.backup_user_id, ...supervisors].filter((x): x is string => Boolean(x) && x !== l.owner_user_id))) await notify(ctx, id, `Coverage change ${l.number} is still open`, `It has waited more than ${limit} days. Open it to decide or to help the owner.`, changePath(l.id));
       n += 1;
     }
-  }
+  });
   return n;
 }

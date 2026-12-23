@@ -9,7 +9,7 @@ import { api } from '../../../lib/api';
 import { formatDateTime, fromNow } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { recordPath } from '../../../platform/FieldValue';
-import { Facts } from '../runtime/common';
+import { Facts } from '../../../ui/Page';
 import type { ApprovalRequest } from '../types';
 import { ApprovalChain, currentStep, DecisionModal, iCanDecide, RequestStatusTag, SIGNATURE_NOTE, useApprovalsRefresh } from './common';
 import { DataTable, useRowOpens, type RowOpens } from '../../../platform/DataTable';
@@ -41,12 +41,12 @@ function RequestDrawer({ id, onClose, onDecide, onRecall }: { id: string | null;
         <>
           <Facts
             items={[
-              { key: 'status', label: 'Status', children: <RequestStatusTag status={request.status} /> },
-              { key: 'record', label: getObject(request.object)?.label ?? 'Record', children: <Link to={recordPath(request.object, request.record_id)}>{request.record_label ?? 'Open record'}</Link> },
-              { key: 'by', label: 'Submitted by', children: request.submitted_by_name },
-              { key: 'at', label: 'Submitted', children: formatDateTime(request.submitted_at) },
-              ...(request.completed_at ? [{ key: 'done', label: 'Completed', children: formatDateTime(request.completed_at) }] : []),
-              ...(request.lock_fields.length ? [{ key: 'lock', label: 'Locked fields', children: request.lock_fields.includes('*') ? 'Entire record' : request.lock_fields.map((key) => field(request.object, key)?.label ?? key).join(', ') }] : []),
+              ['Status', <RequestStatusTag key="s" status={request.status} />],
+              [getObject(request.object)?.label ?? 'Record', <Link key="r" to={recordPath(request.object, request.record_id)}>{request.record_label ?? 'Open record'}</Link>],
+              ['Submitted by', request.submitted_by_name],
+              ['Submitted', formatDateTime(request.submitted_at)],
+              Boolean(request.completed_at) && ['Completed', formatDateTime(request.completed_at!)],
+              request.lock_fields.length > 0 && ['Locked fields', request.lock_fields.includes('*') ? 'Entire record' : request.lock_fields.map((key) => field(request.object, key)?.label ?? key).join(', ')],
             ]}
           />
           <Typography.Title level={5} className="wf-drawer-heading">Approval steps</Typography.Title>

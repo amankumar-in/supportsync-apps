@@ -2,7 +2,7 @@
 // on the member's own screen, an interpreter, and the closing screen. Precedent: Doxy.me (file transfer, photo capture with consent) and Epic's telehealth visit.
 // Requirements: docs/requirements, TELE-017, 029, 033, 040, 041, 044, 045.
 import { Readable } from 'node:stream';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -100,6 +100,19 @@ export async function saveSnapshot(ctx: Ctx, id: string, input: { grant: string;
   return { document_id: doc.id };
 }
 
+// ----- the whiteboard -----
+/** Files the drawing of this visit with the member, as a picture. */
+export async function saveWhiteboard(ctx: Ctx, id: string, image: Buffer): Promise<{ document_id: string }> {
+  const { visit } = await hostVisit(ctx, id); if (!ctx.can('note.create')) throw forbidden('Your role does not allow you to add to the chart.'); if (!visit.member_id) throw badRequest('This visit has no member.');
+  if (!visitSettings(ctx.agency).features.whiteboard) throw conflict('The whiteboard is turned off for this agency.');
+  if (image.length > 8 * MB) throw badRequest('The picture is larger than 8 MB.');
+  const day = dayIn(ctx.agency.timezone, now()); const name = `Whiteboard ${day}.png`; const { got, type } = await bytesOf(image, name); const kept = await keepBlob(ctx.agency.id, got, type.mime);
+  const doc = await createDocument(ctx, { name, mime: type.mime, sha256: kept.sha256, size: kept.size, memberId: visit.member_id, links: [{ object: 'calendar_event', recordId: visit.event_id }], documentDate: day, sensitive: (await sessionOf(visit)).tags.length > 0, description: 'Whiteboard from a video visit' });
+  await writeLog(visit, { kind: 'whiteboard_saved', label: ctx.user.name, userId: ctx.user.id, detail: { document: doc.id } });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'visit.whiteboard', object: 'member', recordId: visit.member_id, recordLabel: 'Whiteboard', summary: 'Whiteboard saved to documents', ip: ctx.ip, userAgent: ctx.userAgent });
+  return { document_id: doc.id };
+}
+
 // ----- something for the member to do, on their own screen -----
 /** What waits for this member and can be done without leaving the visit. */
 export async function memberTasks(ctx: Ctx, id: string) {
@@ -165,4 +178,4 @@ export async function addWaitingMedia(ctx: Ctx, input: { name: string; data: Buf
   const [row] = await query<{ id: string }>(`insert into visit_media (agency_id, name, mime, bytes, size, made_by, made_at) values ($1,$2,$3,$4,$5,$6,$7) returning id`, [ctx.agency.id, name, type.mime, input.data, input.data.length, ctx.user.id, now()]);
   return { id: row!.id, name, kind: video ? 'video' : 'image' };
 }
-export const waitingMedia = (id: string) => query<{ mime: string; bytes: Buffer }>(`select mime, bytes from visit_media where id = $1`, [id]).then((r) => r[0] ?? null);
+export const waitingMedia = (id: string) => queryAs<{ mime: string; bytes: Buffer }>('public', `select mime, bytes from visit_media where id = $1`, [id]).then((r) => r[0] ?? null);

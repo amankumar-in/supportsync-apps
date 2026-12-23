@@ -1,185 +1,85 @@
-// What a person can do to a step: start, complete (with an answer, evidence and a note), skip, reopen, hand over, change the working date.
-import { CheckOutlined, DownOutlined, PlayCircleOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Dropdown, Form, Input, Modal, Radio, Space, Typography } from 'antd';
+// What a person can do to a step besides finishing it in its panel: give it to someone else, change its date, skip it, open it again, or finish it without the record that proves it.
+// Each is one short question. The server decides who may (a supervisor for all but handing over one's own step).
+import { App, Button, Checkbox, Dropdown, Form, Input, type MenuProps } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
-import { DateInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
-import type { StepView, Timeline } from '../types';
-import { useWorkflowRefresh } from './common';
+import { DateInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
+import { Choose } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
+import { Ask } from '../../programs/Ask';
+import type { Values } from '../../programs/FormPanel';
+import type { StepView } from '../types';
+import { isOpen, useWorkflowRefresh } from './common';
 
-export type ActionStep = Pick<StepView, 'id' | 'title' | 'kind' | 'status' | 'outcomes' | 'evidence' | 'allowManual' | 'open' | 'completionMode' | 'owner' | 'dueDate' | 'deadline' | 'waitingFor' | 'taskId' | 'humanSignature'>;
-type Kind = 'complete' | 'skip' | 'reopen' | 'reassign' | 'due';
-interface Open { kind: Kind; step: ActionStep; outcome?: string }
+type Kind = 'skip' | 'reopen' | 'reassign' | 'due' | 'override';
+/** A person finishes the step here. The others finish from the record that proves them. */
+export const canFinish = (step: StepView) => isOpen(step) && !step.informational && (step.completionMode === 'manual' || step.allowManual);
+const yesNo = [{ value: 1, label: 'Yes' }, { value: 0, label: 'No' }];
 
-const canTick = (step: ActionStep) => step.completionMode === 'manual' || step.allowManual;
-const isOpen = (step: ActionStep) => ['available', 'in_progress', 'blocked'].includes(step.status);
-
-const TITLES: Record<Kind, (step: ActionStep) => string> = {
-  complete: (s) => (s.kind === 'decision' ? s.title : `Complete: ${s.title}`), skip: (s) => `Skip: ${s.title}`, reopen: (s) => `Reopen: ${s.title}`, reassign: (s) => `Reassign: ${s.title}`, due: (s) => `Change due date: ${s.title}`,
+/** The answer, the proof and the comment a step asks for. */
+export function FinishFields({ step, loose }: { step: StepView; /** Finished without the record: the proof may be missing. */ loose?: boolean }) {
+  return <>
+    {step.outcomes.length > 0 && <Form.Item name="outcome" label={step.kind === 'decision' ? 'Decision' : 'Outcome'} rules={step.kind === 'decision' ? [{ required: true, message: 'Decision is required.' }] : undefined}><Choose options={step.outcomes.map((o) => ({ value: o, label: o }))} /></Form.Item>}
+    {step.evidence.map((e) => {
+      const need = e.required && !loose; const rules = need ? [{ required: true, message: `${e.label} is required.` }] : undefined;
+      if (e.type === 'checkbox') return <Form.Item key={e.key} name={['proof', e.key]} valuePropName="checked" extra={e.help} rules={need ? [{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error(`${e.label} is required.`))) }] : undefined}><Checkbox>{e.label}</Checkbox></Form.Item>;
+      return <Form.Item key={e.key} name={['proof', e.key]} label={e.label} rules={rules} extra={e.help ?? (e.type === 'attachment' ? 'Add the file under Documents first.' : undefined)}>
+        {e.type === 'yes_no' ? <Choose options={yesNo} /> : e.type === 'choices' ? <PicklistInput picklist={e.picklist ?? ''} multiple /> : e.type === 'date' ? <DateInput />
+          : e.type === 'attachment' ? <LookupInput object="document" placeholder="Search documents" filters={step.memberId ? [{ field: 'member_id', op: 'eq', value: step.memberId }] : undefined} /> : <Input maxLength={500} />}
+      </Form.Item>;
+    })}
+    <Form.Item name="note" label="Comment"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} /></Form.Item>
+  </>;
+}
+const words = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+export const finishStep = (step: StepView, v: Values, reason?: string) => {
+  const proof = Object.fromEntries(step.evidence.flatMap((e) => { const given = v.proof?.[e.key]; return given === undefined || given === null || given === '' || (given === false && e.type === 'checkbox') ? [] : [[e.key, e.type === 'yes_no' ? given === 1 : given]]; }));
+  return api(`/api/workflow/steps/${step.id}/complete`, { json: { outcome: v.outcome ?? undefined, evidence: Object.keys(proof).length ? proof : undefined, note: words(v.note), ...(reason ? { override: true, reason } : {}) } });
 };
-const DONE: Record<Kind, string> = { complete: 'Step completed', skip: 'Step skipped', reopen: 'Step reopened', reassign: 'Step reassigned', due: 'Due date changed' };
 
-function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: boolean; onClose: () => void }) {
-  const { message } = App.useApp();
-  const refresh = useWorkflowRefresh();
-  const [form] = Form.useForm();
-  const [busy, setBusy] = useState(false);
-  const { kind, step } = open;
-  const needsOverride = kind === 'complete' && !canTick(step);
-  const confirmedDeadline = step.deadline && step.deadline.display === 'due' && step.deadline.clock;
-
-  const submit = async () => {
-    let v: Record<string, unknown>;
-    try { v = await form.validateFields(); } catch { return; }
-    const text = (key: string) => (typeof v[key] === 'string' && (v[key] as string).trim() ? (v[key] as string).trim() : undefined);
-    let path = kind as string;
-    let body: Record<string, unknown> = {};
-    if (kind === 'complete') {
-      const evidence = Object.fromEntries(step.evidence.map((e) => [e.key, v[`ev_${e.key}`], e.type] as const).filter(([, value, type]) => value !== undefined && value !== null && value !== '' && (type === 'yes_no' || value !== false)).map(([k, value]) => [k, value]));
-      body = { outcome: v.outcome || undefined, evidence: Object.keys(evidence).length ? evidence : undefined, note: text('note'), ...(needsOverride ? { override: true, reason: text('reason') } : {}) };
-    } else if (kind === 'skip') body = { reason: text('reason'), outcome: v.outcome || undefined };
-    else if (kind === 'reopen') body = { reason: text('reason') };
-    else if (kind === 'reassign') body = { userId: v.userId, reason: text('reason') };
-    else { path = 'due-date'; body = { dueDate: v.dueDate ?? null, reason: text('reason') }; }
-    setBusy(true);
-    try {
-      await api<Timeline>(`/api/workflow/steps/${step.id}/${path}`, { json: body });
-      message.success(DONE[kind]);
-      refresh();
-      onClose();
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Could not save. Try again.');
-    } finally { setBusy(false); }
-  };
-
-  const reason = (label: string, required: boolean, placeholder?: string) => (
-    <Form.Item name="reason" label={label} rules={required ? [{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }] : undefined}>
-      <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} placeholder={placeholder} />
-    </Form.Item>
-  );
-
-  return (
-    <Modal
-      open title={TITLES[kind](step)} onCancel={onClose} onOk={() => void submit()} confirmLoading={busy} destroyOnHidden
-      okText={kind === 'complete' ? (step.kind === 'decision' ? 'Save decision' : 'Complete step') : kind === 'skip' ? 'Skip step' : kind === 'reopen' ? 'Reopen step' : kind === 'reassign' ? 'Reassign' : 'Change due date'}
-      okButtonProps={kind === 'skip' ? { danger: true } : undefined}
-    >
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ outcome: open.outcome, userId: step.owner?.id, dueDate: step.dueDate ?? undefined }}>
-        {kind === 'complete' && (
-          <>
-            {needsOverride && <Alert type="warning" showIcon className="ss-gap-bottom" title="Automatic step" description={`${step.waitingFor ? `Pending: ${step.waitingFor}. ` : ''}Completing it manually is a supervisor override and is recorded with your reason.`} />}
-            {step.humanSignature && <Alert type="info" showIcon className="ss-gap-bottom" title="Requires signature" description="Completing the step records that the signature was collected. SupportSync never signs for anyone." />}
-            {step.outcomes.length > 0 && (
-              <Form.Item name="outcome" label={step.kind === 'decision' ? 'Decision' : 'Outcome'} rules={[{ required: step.kind === 'decision', message: 'Decision is required.' }]}>
-                <Radio.Group className="wf-outcomes" options={step.outcomes.map((o) => ({ value: o, label: o }))} />
-              </Form.Item>
-            )}
-            {step.evidence.map((e) => (
-              e.type === 'yes_no' ? (
-                <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} required={Boolean(e.required) && !needsOverride} rules={[{ validator: (_, value) => (typeof value === 'boolean' || !e.required || needsOverride ? Promise.resolve() : Promise.reject(new Error(`${e.label} is required.`))) }]}>
-                  <Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
-                </Form.Item>
-              ) : e.type === 'choices' ? (
-                <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} rules={[{ required: e.required && !needsOverride, message: `${e.label} is required.` }]}>
-                  <PicklistInput picklist={e.picklist ?? ''} multiple />
-                </Form.Item>
-              ) : e.type === 'checkbox' ? (
-                <Form.Item key={e.key} name={`ev_${e.key}`} valuePropName="checked" rules={e.required && !needsOverride ? [{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error(`${e.label} is required.`))) }] : undefined}>
-                  <Checkbox>{e.label}</Checkbox>
-                </Form.Item>
-              ) : (
-                <Form.Item
-                  key={e.key} name={`ev_${e.key}`} label={e.label} rules={[{ required: e.required && !needsOverride, message: `${e.label} is required.` }]}
-                  extra={e.type === 'attachment' ? 'Enter the file name or confirmation number.' : e.type === 'record' ? 'Enter the record number or name.' : undefined}
-                >
-                  {e.type === 'date' ? <DateInput /> : <Input maxLength={500} />}
-                </Form.Item>
-              )
-            ))}
-            <Form.Item name="note" label="Comments"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item>
-            {needsOverride && reason('Override reason', true)}
-          </>
-        )}
-        {kind === 'skip' && (
-          <>
-            <Typography.Paragraph type="secondary">The step stays on the record with your reason, and its task is canceled.</Typography.Paragraph>
-            {step.outcomes.length > 0 && <Form.Item name="outcome" label="Outcome"><Radio.Group className="wf-outcomes" options={step.outcomes.map((o) => ({ value: o, label: o }))} /></Form.Item>}
-            {reason('Reason', true)}
-          </>
-        )}
-        {kind === 'reopen' && (
-          <>
-            <Typography.Paragraph type="secondary">The step becomes ready with a new task. Later steps are not undone.</Typography.Paragraph>
-            {reason('Reason', true)}
-          </>
-        )}
-        {kind === 'reassign' && (
-          <>
-            <Form.Item name="userId" label="Assign to" rules={[{ required: true, message: 'Assign to is required.' }]}><UserInput /></Form.Item>
-            {reason('Reason', false)}
-          </>
-        )}
-        {kind === 'due' && (
-          <>
-            {confirmedDeadline && <Alert type="info" showIcon className="ss-gap-bottom" title="Deadline unchanged" description={`Only the step’s working date changes. ${step.deadline?.text ?? ''}`} />}
-            <Form.Item name="dueDate" label="Due date"><DateInput /></Form.Item>
-            {reason('Reason', true)}
-          </>
-        )}
-      </Form>
-      {!canOverride && kind !== 'complete' && kind !== 'reassign' && <Typography.Text type="secondary">Only a supervisor can do this.</Typography.Text>}
-    </Modal>
-  );
+function StepQuestion({ kind, step, onClose }: { kind: Kind; step: StepView; onClose: () => void }) {
+  const post = (path: string, json: Record<string, unknown>) => api(`/api/workflow/steps/${step.id}/${path}`, { json });
+  const reason = (need: boolean) => <Form.Item name="reason" label="Reason" rules={need ? [{ required: true, whitespace: true, message: 'Reason is required.' }, { min: 3, message: 'Say the reason in a few words.' }] : undefined}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>;
+  const about = (text?: string) => <p className="wfb-say"><b>{step.title}</b>{text && <><br />{text}</>}</p>;
+  if (kind === 'reassign') return <Ask title="Reassign step" ok="Reassign" done="Step reassigned" onClose={onClose} run={(v) => post('reassign', { userId: v.userId, reason: words(v.reason) })}>{about()}<Form.Item name="userId" label="Assign to" rules={[{ required: true, message: 'Assign to is required.' }]}><UserInput /></Form.Item>{reason(false)}</Ask>;
+  if (kind === 'due') return <Ask title="Change due date" ok="Change due date" done="Due date changed" onClose={onClose} initial={{ dueDate: step.dueDate ?? undefined }} run={(v) => post('due-date', { dueDate: v.dueDate ?? null, reason: words(v.reason) })}>{about(step.deadline?.display === 'due' && step.deadline.clock ? 'The deadline itself stays as it is. Only the date to work toward changes.' : undefined)}<Form.Item name="dueDate" label="Due date" extra="Empty removes the date."><DateInput /></Form.Item>{reason(true)}</Ask>;
+  if (kind === 'skip') return <Ask title="Skip step" ok="Skip step" done="Step skipped" danger onClose={onClose} run={(v) => post('skip', { reason: words(v.reason), outcome: v.outcome ?? undefined })}>{about('It stays on the record with your reason. Its task is canceled.')}{step.outcomes.length > 0 && <Form.Item name="outcome" label="Outcome"><Choose options={step.outcomes.map((o) => ({ value: o, label: o }))} /></Form.Item>}{reason(true)}</Ask>;
+  if (kind === 'reopen') return <Ask title="Reopen step" ok="Reopen step" done="Step reopened" onClose={onClose} run={(v) => post('reopen', { reason: words(v.reason) })}>{about('It becomes ready again with a new task. Later steps are not undone.')}{reason(true)}</Ask>;
+  return <Ask title="Complete without the record" ok="Complete step" done="Step completed" wide onClose={onClose} run={(v) => finishStep(step, v, words(v.reason))}>{about(step.waitingFor ?? undefined)}<FinishFields step={step} loose />{reason(true)}</Ask>;
 }
 
-export interface StepActionsApi { start: (step: ActionStep) => void; open: (kind: Kind, step: ActionStep, outcome?: string) => void; busyId: string | null; element: ReactNode }
-
+export interface StepActionsApi { start: (step: StepView) => void; open: (kind: Kind, step: StepView) => void; element: ReactNode }
 /** One set of dialogs for a whole screen. Render `element` once and call `open` from any row. */
-export function useStepActions(canOverride: boolean): StepActionsApi {
-  const { message } = App.useApp();
-  const refresh = useWorkflowRefresh();
-  const [open, setOpen] = useState<Open | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const start = (step: ActionStep) => {
-    setBusyId(step.id);
-    api(`/api/workflow/steps/${step.id}/start`, { json: {} })
-      .then(() => { message.success('Step started'); refresh(); })
-      .catch((error: unknown) => message.error(error instanceof Error ? error.message : 'Could not start step.'))
-      .finally(() => setBusyId(null));
-  };
-  return {
-    start, busyId, open: (kind, step, outcome) => setOpen({ kind, step, outcome }),
-    element: open ? <ActionModal key={`${open.kind}-${open.step.id}-${open.outcome ?? ''}`} open={open} canOverride={canOverride} onClose={() => setOpen(null)} /> : null,
+export function useStepActions(_canOverride?: boolean): StepActionsApi {
+  const { message } = App.useApp(); const refresh = useWorkflowRefresh(); const [asked, setAsked] = useState<{ kind: Kind; step: StepView } | null>(null);
+  const start = (step: StepView) => void api(`/api/workflow/steps/${step.id}/start`, { json: {} }).then(() => { void message.success('Step started'); refresh(); }).catch((e: unknown) => message.error(e instanceof Error ? e.message : 'The step could not be started. Try again.'));
+  return { start, open: (kind, step) => setAsked({ kind, step }), element: asked ? <StepQuestion key={`${asked.kind}-${asked.step.id}`} kind={asked.kind} step={asked.step} onClose={() => { setAsked(null); refresh(); }} /> : null };
+}
+
+/** The `…` of a step. `canEdit` is the person's right to change the record; `canOverride` is the supervisor's. */
+export function useStepMenu(actions: StepActionsApi, canEdit: boolean, canOverride: boolean, before?: () => void) {
+  const { meta } = useMeta();
+  return (step: StepView): NonNullable<MenuProps['items']> => {
+    const go = (kind: Kind) => () => { before?.(); actions.open(kind, step); }; const open = isOpen(step);
+    if (!canEdit || step.informational || step.routine) return [];
+    return [
+      ...(step.status === 'available' && canFinish(step) && step.kind !== 'decision' ? [{ key: 'start', label: 'Mark as started', onClick: () => actions.start(step) }] : []),
+      ...(open && (step.owner?.id === meta.user.id || canOverride) ? [{ key: 'reassign', label: 'Reassign', onClick: go('reassign') }] : []),
+      ...(open && canOverride ? [{ key: 'due', label: 'Change due date', onClick: go('due') }] : []),
+      ...(open && canOverride && !canFinish(step) ? [{ key: 'override', label: 'Complete without the record', onClick: go('override') }] : []),
+      ...(canOverride && ['done', 'skipped'].includes(step.status) ? [{ key: 'reopen', label: 'Reopen', onClick: go('reopen') }] : []),
+      ...(canOverride && (open || step.status === 'not_started') ? [{ key: 'skip', label: 'Skip', danger: true, onClick: go('skip') }] : []),
+    ];
   };
 }
 
-/** The buttons for one step. `canEdit` is the person's right to change the record; `canOverride` is the supervisor's. */
-export function StepButtons({ step, actions, canEdit, canOverride, onDetails, size }: { step: ActionStep; actions: StepActionsApi; canEdit: boolean; canOverride: boolean; onDetails?: () => void; size?: 'small' | 'middle' }) {
-  const { meta } = useMeta();
+/** The end of a row: the way to where the work is done, or the answer, and the `…`. */
+export function StepRowActions({ step, menu, canEdit, onOpen }: { step: StepView; menu: NonNullable<MenuProps['items']>; canEdit: boolean; onOpen: () => void }) {
   const navigate = useNavigate();
-  const open = isOpen(step);
-  const mine = step.owner?.id === meta.user.id;
-  const tick = canTick(step);
-  const menu = [
-    ...(onDetails ? [{ key: 'details', label: 'Details', onClick: onDetails }] : []),
-    ...(step.taskId ? [{ key: 'task', label: 'Open task', onClick: () => navigate(`/tasks?task=${step.taskId}`) }] : []),
-    ...(canEdit && open && (mine || canOverride) ? [{ key: 'reassign', label: 'Reassign', onClick: () => actions.open('reassign', step) }] : []),
-    ...(canEdit && open && canOverride ? [{ key: 'due', label: 'Change due date', onClick: () => actions.open('due', step) }] : []),
-    ...(canEdit && open && canOverride && !tick ? [{ key: 'override', label: 'Override and complete', onClick: () => actions.open('complete', step) }] : []),
-    ...(canEdit && canOverride && (open || step.status === 'not_started') ? [{ key: 'skip', label: 'Skip', danger: true, onClick: () => actions.open('skip', step) }] : []),
-    ...(canEdit && canOverride && ['done', 'skipped'].includes(step.status) ? [{ key: 'reopen', label: 'Reopen', onClick: () => actions.open('reopen', step) }] : []),
-  ];
-  return (
-    <Space size={6} wrap className="wf-step-buttons">
-      {/* Where the work is done. A step bound to a record has no Complete button: it finishes when the record shows it. */}
-      {open && step.open && <Button size={size} type={tick ? 'default' : 'primary'} onClick={() => navigate(step.open!.path)}>{step.open.label}</Button>}
-      {canEdit && step.status === 'available' && step.kind !== 'decision' && tick && <Button size={size} icon={<PlayCircleOutlined />} loading={actions.busyId === step.id} onClick={() => actions.start(step)}>Start</Button>}
-      {canEdit && open && tick && step.kind === 'decision' && step.outcomes.length > 0 && step.outcomes.length <= 4
-        ? step.outcomes.map((o) => <Button key={o} size={size} type="primary" ghost onClick={() => actions.open('complete', step, o)}>{o}</Button>)
-        : canEdit && open && tick && <Button size={size} type="primary" icon={<CheckOutlined />} onClick={() => actions.open('complete', step)}>{step.kind === 'decision' ? 'Decide' : 'Complete'}</Button>}
-      {menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button size={size} aria-label={`More actions for ${step.title}`}>More <DownOutlined /></Button></Dropdown>}
-    </Space>
-  );
+  return <span className="wf-do">
+    {isOpen(step) && (step.open ? <Button onClick={() => void navigate(step.open!.path)}>{step.open.label}</Button> : canEdit && canFinish(step) && <Button onClick={onOpen}>{step.kind === 'decision' ? 'Decide' : 'Complete'}</Button>)}
+    {menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${step.title}`} /></Dropdown>}
+  </span>;
 }

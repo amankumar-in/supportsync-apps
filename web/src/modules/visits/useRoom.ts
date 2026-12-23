@@ -15,7 +15,7 @@ export interface Reaction { id: number; from: string; kind: string }
 /** One line on the shared whiteboard. Points are x, y pairs as fractions of the board (0 to 1). */
 export interface BoardStroke { id: string; by: string; color: string; width: number; points: number[] }
 /** Breakout rooms as this person sees them: their own room, and (for a host) every room with who is in it. */
-export interface BreakoutState { active: boolean; mine: { id: string; name: string } | null; rooms?: Array<{ id: string; name: string; seats: Array<{ id: string; name: string; host: boolean }> }> }
+export interface BreakoutState { active: boolean; /** When the rooms close by themselves, on this device's clock. */ closes?: number; mine: { id: string; name: string } | null; rooms?: Array<{ id: string; name: string; seats: Array<{ id: string; name: string; host: boolean }> }> }
 export interface BoardState { open: boolean; everyone: boolean; strokes: BoardStroke[] }
 export type RoomStatus = 'connecting' | 'waiting' | 'in' | 'removed' | 'ended' | 'left' | 'invalid';
 export interface Notice { id: number; kind: 'asked_mute' | 'asked_stop' | 'audio_only_self' | 'audio_only_peer' | 'error' | 'reconnected' | 'info' | 'withdrawn'; name?: string; text?: string }
@@ -54,7 +54,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const [recording, setRecording] = useState<RecordingState>(() => recordingOf({}));
   const [captions, setCaptions] = useState<CaptionState>({ on: false, test: false, live: false, mine: null, lines: [] });
   const [isPrivate, setPrivate] = useState(false); const [savesChat, setSavesChat] = useState(false); const [observe, setObserve] = useState<Observe | null>(null); const [snapshotAsk, setSnapshotAsk] = useState<{ id: string; by: string } | null>(null); const [snapshot, setSnapshot] = useState<{ id: string; seat: string; name: string; agreed: boolean } | null>(null);
-  const [tasks, setTasks] = useState<VisitTask[]>([]); const [dropped, setDropped] = useState<{ seat: string; name: string; phone: string | null } | null>(null); const [withdrawn, setWithdrawn] = useState<string | null>(null); const [closing, setClosing] = useState<Closing | null>(null);
+  const [tasks, setTasks] = useState<VisitTask[]>([]); const [dropped, setDropped] = useState<{ seat: string; name: string; member: boolean } | null>(null); const [withdrawn, setWithdrawn] = useState<string | null>(null); const [closing, setClosing] = useState<Closing | null>(null);
   const [locked, setLocked] = useState(false);
   const [hand, setHand] = useState(false);
   const [screen, setScreen] = useState<MediaStream | null>(null);
@@ -136,7 +136,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         }
         case 'reaction': { const id = ++seq.current; setReactions((all) => [...all, { id, from: String(msg.from), kind: String(msg.kind) }]); window.setTimeout(() => setReactions((all) => all.filter((r) => r.id !== id)), 4000); return; }
         case 'spotlight': setSpotlight((msg.id as string | null) ?? null); return;
-        case 'breakout': setBreakout({ active: msg.active === true, mine: (msg.mine as BreakoutState['mine']) ?? null, rooms: msg.rooms as BreakoutState['rooms'] }); return;
+        case 'breakout': setBreakout({ active: msg.active === true, mine: (msg.mine as BreakoutState['mine']) ?? null, closes: typeof msg.seconds === 'number' ? Date.now() + msg.seconds * 1000 : undefined, rooms: msg.rooms as BreakoutState['rooms'] }); return;
         case 'host_note': note({ kind: 'info', text: `${String(msg.from ?? 'The host')}: ${String(msg.text ?? '')}` }); return;
         case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} in ${String(msg.room ?? 'a room')} is asking you to come.` }); return;
         case 'recording': setRecording(recordingOf(msg)); return;
@@ -147,7 +147,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'snapshot': setSnapshot({ id: String(msg.id), seat: String(msg.seat), name: String(msg.name ?? ''), agreed: msg.state === 'agreed' }); return;
         case 'private': setPrivate(msg.on === true); return;
         case 'task': setTasks((all) => [...all, { id: ++seq.current, kind: msg.kind as VisitTask['kind'], url: String(msg.url), title: String(msg.title ?? ''), from: String(msg.from ?? '') }]); return;
-        case 'dropped': setDropped({ seat: String(msg.seat), name: String(msg.name ?? ''), phone: (msg.phone as string | null) ?? null }); return;
+        case 'dropped': setDropped({ seat: String(msg.seat), name: String(msg.name ?? ''), member: msg.role === 'member' }); return;
         case 'closing': setClosing({ next: (msg.next as Closing['next']) ?? null, feedback: (msg.feedback as string | null) ?? null, todos: (msg.todos as string | null) ?? null }); return;
         case 'captions': setCaptions((c) => ({ on: msg.on === true, test: msg.test === true, live: msg.live === true, mine: mineOf(msg.mine), lines: msg.on === true ? c.lines : [] })); return;
         case 'caption': setCaptions((c) => ({ ...c, lines: [...c.lines, { id: `${String(msg.at ?? '')}-${String(msg.seat ?? '')}-${c.lines.length}`, name: String(msg.name ?? ''), text: String(msg.text ?? ''), translated: msg.translated === true, language: (msg.language as string | null) ?? null, shown: Date.now() }].slice(-3) })); return;
@@ -229,7 +229,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     messageWaiting: (seat: string, text: string) => send({ t: 'waiting_message', seat, text }),
     hostMute: (seat: string) => send({ t: 'host_mute', seat }), hostStopVideo: (seat: string) => send({ t: 'host_stop_video', seat }),
     rename: (seat: string, name: string) => send({ t: 'rename', seat, name }), cohost: (seat: string) => send({ t: 'cohost', seat }),
-    breakoutStart: (rooms: Array<{ name: string; seats: string[] }>) => send({ t: 'breakout_start', rooms }),
+    breakoutStart: (rooms: Array<{ name: string; seats: string[] }>, minutes: number) => send({ t: 'breakout_start', rooms, minutes }),
     breakoutMove: (seat: string, room: string) => send({ t: 'breakout_move', seat, room }),
     breakoutSay: (text: string) => send({ t: 'breakout_broadcast', text }),
     breakoutHelp: () => send({ t: 'breakout_help' }),

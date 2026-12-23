@@ -9,6 +9,7 @@ import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
 import { usePreference } from '../lib/preference';
+import { sortOf } from '../lib/trail';
 import { useSeen } from '../lib/recent';
 import { useDeleteRecord, useRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
@@ -72,7 +73,7 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   return <RecordPageInner {...props} />;
 }
 /** Compliance and foster care items open on their case page. */
-const CASE_PAGES: Record<string, string> = { transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };
+const CASE_PAGES: Record<string, string> = { transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };
 
 function RecordPageInner({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();
@@ -97,7 +98,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
   const kind = def?.label; const number = record?.number ? String(record.number) : '';
-  useEffect(() => { if (kind) setPageTitle([kind, number].filter(Boolean).join(' ')); }, [kind, number]);
+  useEffect(() => { if (kind) { setPageTitle([kind, number].filter(Boolean).join(' ')); sortOf(`/o/${object}/${id}`, kind); } }, [kind, number, object, id]);
 
   if (!def) return <Result status="404" title="Record type not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
   if (isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;

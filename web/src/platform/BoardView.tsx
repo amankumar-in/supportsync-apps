@@ -59,10 +59,7 @@ export function BoardView({ def, params, boardField, onBoardField }: { def: Obje
   // A record type with processes shows one at a time, each with its own stages.
   const [chosen, setChosen] = useState<string | null>(null); const process = staged && processField && processes.length > 1 ? chosen ?? processes[0]!.value : null;
   const options = staged ? stagesFor(process) : (picklist(field.picklist)?.options ?? []).filter((o) => o.active !== false);
-  // "Any of these filters" cannot be joined with the process on the server, so the process is applied here then.
-  const any = params.match === 'or' && (params.filters?.length ?? 0) > 1;
-  const { data: got, isLoading, error, refetch } = useRecords(def.key, { ...params, ...(process && !any ? { match: 'and' as const, filters: [...(params.filters ?? []), { field: processField!.key, op: 'in' as const, value: [process] }] } : {}), page: 1, pageSize: 300 });
-  const data = useMemo(() => (got && process && any ? { ...got, records: got.records.filter((r) => r[processField!.key] === process) } : got), [got, process, any, processField]);
+  const { data, isLoading, error, refetch } = useRecords(def.key, { ...params, ...(process ? { match: 'and' as const, filters: [{ field: processField!.key, op: 'in' as const, value: [process] }], within: [{ filters: params.filters ?? [], match: params.match, within: params.within }] } : {}), page: 1, pageSize: 300 });
   const ids = useMemo(() => (data?.records ?? []).map((r) => r.id), [data]);
   const facts = useQuery({ queryKey: ['board-facts', def.key, ids], enabled: ids.length > 0 && Boolean(def.stageField), placeholderData: keepPreviousData, queryFn: () => api<{ cards: Record<string, Facts> }>('/api/actions/get_board_facts', { json: { object: def.key, record_ids: ids } }) });
   const { move, dialog } = useStageMove(def); const save = useSaveRecord(def.key); const [dragging, setDragging] = useState<string | null>(null); const [column, setColumn] = useState<string | null>(null);

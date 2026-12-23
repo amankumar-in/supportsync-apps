@@ -478,8 +478,8 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await read('claim', s.claimId)).status).toBe('rejected');
     const [item] = await sql(`select * from o_work_item where claim_id = $1`, [s.claimId]);
     expect(item).toMatchObject({ type: 'rejection', status: 'open', amount: 75, payer_reason_codes: 'NM1:8' });
-    expect(String(item!.payer_reason_text)).toContain('Rejected');
-    expect((await sql(`select errors from o_claim_submission where id = $1`, [submission!.id]))[0]!.errors).toContain('NM1 segment (number 15 in the claim)');
+    expect(String(item!.payer_reason_text)).toContain('could not read');
+    expect((await sql(`select errors from o_claim_submission where id = $1`, [submission!.id]))[0]!.errors).not.toMatch(/NM1|segment/);
     const draft = await claims.returnToDraft(approver, s.claimId, 'Fix the member ID');
     expect(draft).toMatchObject({ status: 'draft', snapshot: null });
     // Nothing was corrected, so it does not go again as it was, unless the payer fixed its own side.
@@ -1730,7 +1730,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(dar.outstanding).toBeGreaterThan(0);
     expect(dar.daysInAr).toBeGreaterThan(0);
     const clean = await reports.cleanClaimRate(ctx, { from: '2020-01-01', to: '2030-01-01' });
-    expect(clean.submitted).toBeGreaterThan(5);
+    expect(clean.sent).toBeGreaterThan(5);
     expect(clean.cleanClaimRate).toBeGreaterThan(0);
     expect(clean.cleanClaimRate).toBeLessThan(100);
     const activity = await reports.activityByPeriod(ctx, { from: '2026-11-01', to: '2030-01-01' });

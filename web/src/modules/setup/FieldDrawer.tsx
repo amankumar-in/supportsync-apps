@@ -70,7 +70,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
           {LISTS.includes(type) && options.length > 0 && <Dependent others={others} parent={a.parent} options={options} />}
         </>}
         {own && a.how !== 'typed' && NUMBERS.includes(type) && a.how === 'formula' && <Form.Item name="decimals" label="Decimals"><InputNumber min={0} max={6} /></Form.Item>}
-        {own ? <Access roles={data.roles} access={a.access} sensitive={a.sensitive} /> : <Typography.Paragraph type="secondary" className="ss-gap-top">Access by role can be limited only on fields your agency adds. Everybody whose role opens {data.object.plural.toLowerCase()} sees this field{field?.sensitive ? ', if the role has sensitive access' : ''}.</Typography.Paragraph>}
+        {own ? <Access roles={data.roles} access={a.access} sensitive={a.sensitive} worked={Boolean(a.how !== 'typed' || type === 'autonumber' || field?.set_by_product)} plural={data.object.plural.toLowerCase()} /> : <Typography.Paragraph type="secondary" className="ss-gap-top">Access by role can be limited only on fields your agency adds. Everybody whose role opens {data.object.plural.toLowerCase()} sees this field{field?.sensitive ? ', if the role has sensitive access' : ''}.</Typography.Paragraph>}
       </Form>
     </Drawer>
   );
@@ -100,16 +100,19 @@ function Dependent({ others, parent, options }: { others: SetupField[]; parent?:
     {p && <div className="fs-map" role="group" aria-label={`Values for each answer of ${p.label}`}><div className="fs-map-head"><span>{p.label}</span><span>Values offered</span></div>{answers.map((o) => <Form.Item key={o.value} name={['map', o.value]} label={o.label}><Select mode="multiple" allowClear placeholder="None" options={options.map((x) => ({ value: x.value, label: x.label }))} optionFilterProp="label" /></Form.Item>)}</div>}</>;
 }
 const ACCESS = [{ value: 'edit', label: 'Can edit' }, { value: 'read', label: 'Can view' }, { value: 'hidden', label: 'Hidden' }];
-function Access({ roles, access, sensitive }: { roles: FieldsData['roles']; access?: Record<string, string>; sensitive?: boolean }) {
+/** `worked`: nobody types into the field, so viewing is the most anybody can do. */
+function Access({ roles, access, sensitive, worked, plural }: { roles: FieldsData['roles']; access?: Record<string, string>; sensitive?: boolean; worked: boolean; plural: string }) {
+  const most = (r: FieldsData['roles'][number]) => (r.most === 'edit' && worked ? 'read' : r.most);
   const n = (k: string) => Object.values(access ?? {}).filter((v) => v === k).length; const words = [sensitive && 'Sensitive', n('hidden') && `Hidden from ${n('hidden')} ${n('hidden') === 1 ? 'role' : 'roles'}`, n('read') && `View only for ${n('read')}`].filter(Boolean).join(', ') || 'Every role';
   return <Folds><Fold title="Access by role" summary={words}>
     <Form.Item name="sensitive" valuePropName="checked"><Checkbox>Sensitive: only roles with sensitive access see the value</Checkbox></Form.Item>
-    <div className="fs-roles">{roles.map((r) => <Form.Item key={r.key} name={['access', r.key]} label={r.name} normalize={(v: string) => (v === 'edit' ? undefined : v)} getValueProps={(v: unknown) => ({ value: v ?? 'edit' })}><Select options={ACCESS} /></Form.Item>)}</div>
+    <div className="fs-roles">{roles.map((r) => (most(r) === 'none' ? <Form.Item key={r.key} label={r.name}><span className="fs-none">Cannot open {plural}</span></Form.Item>
+      : <Form.Item key={r.key} name={['access', r.key]} label={r.name} normalize={(v: string) => (v === most(r) ? undefined : v)} getValueProps={(v: unknown) => ({ value: v && !(v === 'read' && most(r) === 'read') ? v : most(r) })}><Select options={ACCESS.filter((x) => x.value !== 'edit' || most(r) === 'edit')} /></Form.Item>))}</div>
     <Typography.Text type="secondary">Administrators can always edit. A hidden field is also left out of reports, exports, search, and the assistant.</Typography.Text>
   </Fold></Folds>;
 }
 
-interface Tried { rows: Array<{ id: string; name: string; value: unknown }> }
+interface Tried { rows: Array<{ id: string; name: string; value: unknown; empty: string[] }> }
 function FormulaPart({ data, object, type, field, settings }: { data: FieldsData; object?: ObjectDef; type: string; field: SetupField | null; settings: () => Record<string, unknown> }) {
   const { meta } = useMeta(); const form = Form.useFormInstance<Answers>(); const at = useRef<[number, number]>([0, 0]); const [tried, setTried] = useState<Tried | null>(null); const [busy, setBusy] = useState(false); const text = Form.useWatch('formula', form);
   const functions = useQuery({ queryKey: ['formula-functions'], queryFn: () => act<{ functions: Array<{ name: string; help: string }> }>('list_formula_functions'), staleTime: Infinity }); useEffect(() => { setTried(null); }, [text, type]);
@@ -120,6 +123,6 @@ function FormulaPart({ data, object, type, field, settings }: { data: FieldsData
   return <div className="fs-formula">
     <Form.Item name="formula" label="Formula" rules={need('Formula')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} spellCheck={false} placeholder="[Beds] - [Used beds]" onSelect={(e) => { const t = e.target as HTMLTextAreaElement; at.current = [t.selectionStart, t.selectionEnd]; }} /></Form.Item>
     <div className="fs-insert"><Select aria-label="Insert field" placeholder="Insert field" value={null} showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={320} options={fields} onChange={(v: string | null) => v && put(v)} /><Select aria-label="Insert function" placeholder="Insert function" value={null} showSearch={{ filterOption: (q, o) => `${o?.value} ${(o as { help?: string }).help}`.toLowerCase().includes(q.toLowerCase()) }} popupMatchSelectWidth={320} options={(functions.data?.functions ?? []).map((f) => ({ value: f.name, label: <span className="fs-fn"><b>{f.name}</b><small>{f.help}</small></span>, help: f.help }))} onChange={(v: string | null) => v && put(`${v}()`)} /><Button loading={busy} disabled={!text?.trim()} onClick={() => void test()}>Test</Button></div>
-    {tried && (tried.rows.length ? <dl className="fs-tried">{tried.rows.map((r) => <div key={r.id}><dt>{r.name}</dt><dd><FieldValue field={{ key: 'value', label: 'Result', type } as FieldDef} record={{ id: r.id, value: r.value } as unknown as RecordRow} /></dd></div>)}</dl> : <Typography.Paragraph type="secondary">The formula works. There are no {data.object.plural.toLowerCase()} to show it on.</Typography.Paragraph>)}
+    {tried && (tried.rows.length ? <dl className="fs-tried">{tried.rows.map((r) => <div key={r.id}><dt>{r.name}</dt><dd>{r.empty.length > 0 ? <span className="fs-none">{r.empty.length > 1 ? `${r.empty.slice(0, -1).join(', ')} and ${r.empty.at(-1)}` : r.empty[0]} {r.empty.length === 1 ? 'is' : 'are'} empty</span> : r.value === null ? <span className="fs-none">No result</span> : <FieldValue field={{ key: 'value', label: 'Result', type } as FieldDef} record={{ id: r.id, value: r.value } as unknown as RecordRow} />}</dd></div>)}</dl> : <Typography.Paragraph type="secondary">The formula works. There are no {data.object.plural.toLowerCase()} to show it on.</Typography.Paragraph>)}
   </div>;
 }

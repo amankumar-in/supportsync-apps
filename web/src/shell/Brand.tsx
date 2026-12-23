@@ -14,6 +14,11 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
+/** Whose page this is: the agency's logo with its name beside it, or the logo alone when it already holds the name. */
+export function OwnFace({ logo, name, named, className }: { logo?: string | null; name: string; named?: boolean; className?: string }) {
+  return <span className={['ss-own-face', className].filter(Boolean).join(' ')}>{logo && <span className="ss-own-logo"><img src={logo} alt={named ? name : ''} /></span>}{(!logo || !named) && <strong>{name}</strong>}</span>;
+}
+
 /** tone "auto" follows light and dark mode: the navy logo on light pages, the white one on dark. The hidden one is display:none, so screen readers announce only the visible one. */
 export function BrandLogo({ tone, className }: { tone: 'default' | 'reversed' | 'auto'; className?: string }) {
   if (tone === 'auto') {

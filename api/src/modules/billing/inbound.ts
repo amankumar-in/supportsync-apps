@@ -6,7 +6,8 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
-import { describe999Error, parse277CA, parse999, statusRejects, type Ack277, type Ack999 } from './edi-acks.js';
+import { parse277CA, parse999, statusRejects, type Ack277, type Ack999 } from './edi-acks.js';
+import { reasonsOf277, reasonsOf999, reasonText, type RejectionReason } from './rejection-words.js';
 import { parse835 } from './edi835.js';
 import { importRemit, openWorkItem, settleFollowUp } from './posting.js';
 import { create, find, get, logBilling, n, rows, sha256, today, update, type Row } from './store.js';
@@ -28,15 +29,8 @@ export async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '27
   });
 }
 
-/** Finds which claim a segment position inside a transaction set belongs to, for a readable error. */
-function segmentContext(fileText: string | null, setControl: string, position: number): string {
-  if (!fileText || !position) return '';
-  try {
-    const set = parseX12(fileText).sets.find((s) => s.control === setControl);
-    const seg = set?.segments.find((s) => s.position === position);
-    return seg ? ` The segment reads “${seg.el.join('*').slice(0, 80)}”.` : '';
-  } catch { return ''; }
-}
+/** The number of the service line that carries a control number we sent (the charge's number). */
+const lineNumbers = (claim: Row) => { const lines = ((claim.snapshot as { lines?: Array<{ controlNumber?: string; lineNumber?: number }> } | null)?.lines ?? []); return (control: string | null) => lines.find((l) => control && l.controlNumber === control)?.lineNumber; };
 
 async function apply999(ctx: Ctx, acks: Ack999[]) {
   const results: Row[] = []; const exceptions: string[] = [];
@@ -57,9 +51,10 @@ async function apply999(ctx: Ctx, acks: Ack999[]) {
           results.push({ claimId: s.claim_id, batchId: s.batch_record_id, setControl: set.control, accepted: set.accepted, message: `Test file: ${set.statusText}` });
           continue;
         }
-        const errors = set.errors.map((e) => `${describe999Error(e)}${segmentContext(s.file_content, set.control, e.position)}`);
-        const why = [...set.reasons, ...errors].join(' '); const text = `${set.statusText}${why ? `: ${why}` : ''}`;
-        await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: set.statusText.slice(0, 250), status: set.accepted ? (s.status === 'accepted' ? 'accepted' : 'received') : 'rejected', errors: set.accepted && !errors.length ? s.errors ?? null : text.slice(0, 5000) });
+        // Errors in single fields say more than "one or more segments have errors", so that sentence stands only where nothing else is known.
+        const reasons: RejectionReason[] = set.errors.length ? reasonsOf999(set.errors, s.file_content, set.control) : set.accepted ? [] : (set.reasons.length ? set.reasons : [set.statusText]).map((text) => ({ text, place: null, detail: `999: ${set.statusText}` }));
+        const errors = reasons.length > 0; const text = errors ? reasonText(reasons) : set.statusText;
+        await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: set.statusText.slice(0, 250), status: set.accepted ? (s.status === 'accepted' ? 'accepted' : 'received') : 'rejected', errors: set.accepted && !errors ? s.errors ?? null : text.slice(0, 5000), ...(errors ? { rejection: reasons } : {}) });
         if (!set.accepted) await rejectClaim(ctx, s, '999', set.errors.map((e) => `${e.segmentId}:${e.code}`).join(', ') || set.status, text);
         if (s.batch_record_id) touched.add(s.batch_record_id);
         results.push({ claimId: s.claim_id, batchId: s.batch_record_id, setControl: set.control, accepted: set.accepted, message: text });
@@ -102,16 +97,17 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
         continue;
       }
       const all = [...c.statuses, ...c.lines.flatMap((l) => l.statuses)];
+      const reasons = c.accepted ? [] : reasonsOf277(c, lineNumbers(claim)); const words = reasonText(reasons) || c.summary; const kept = c.accepted ? {} : { errors: words.slice(0, 5000), rejection: reasons };
       const codes = [...new Set(all.map((x) => `${x.category}:${x.status}${x.entity ? `:${x.entity}` : ''}`))].join(', ');
       // A clearinghouse's 277CA says it took the claim and passed it on; the claim waits for the payer's own (BILL-155).
       if (ack.source.kind === 'clearinghouse') {
-        if (submission) await update(ctx, 'claim_submission', submission.id, { clearinghouse_ack_at: now().toISOString(), clearinghouse_ack_result: `${c.accepted ? 'Accepted' : 'Rejected'} by ${ack.source.name || 'the clearinghouse'}`.slice(0, 250), ...(c.accepted ? {} : { errors: c.summary.slice(0, 5000) }) });
-        if (!c.accepted && submission) await rejectClaim(ctx, submission, '277CA', codes, `Rejected by the clearinghouse before it reached the payer. ${c.summary}`);
+        if (submission) await update(ctx, 'claim_submission', submission.id, { clearinghouse_ack_at: now().toISOString(), clearinghouse_ack_result: `${c.accepted ? 'Accepted' : 'Rejected'} by ${ack.source.name || 'the clearinghouse'}`.slice(0, 250), ...kept });
+        if (!c.accepted && submission) await rejectClaim(ctx, submission, '277CA', codes, `Rejected by the clearinghouse before it reached the payer. ${words}`);
         else if (!c.accepted) exceptions.push(`Claim ${claim.number} was rejected by the clearinghouse, but no record shows it was sent. ${c.summary}`);
         results.push({ claimId: claim.id, batchId: submission?.batch_record_id ?? null, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: null, codes, from: 'clearinghouse', message: c.accepted ? `Accepted by the clearinghouse and passed to the payer. Waiting for the payer’s acknowledgment. ${c.summary}`.trim() : c.summary });
         continue;
       }
-      if (submission) await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: (c.accepted ? 'Accepted for processing' : 'Rejected').slice(0, 250), status: c.accepted ? 'accepted' : 'rejected', errors: c.accepted ? submission.errors ?? null : c.summary.slice(0, 5000) });
+      if (submission) await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: (c.accepted ? 'Accepted for processing' : 'Rejected').slice(0, 250), status: c.accepted ? 'accepted' : 'rejected', ...(c.accepted ? { errors: submission.errors ?? null } : kept) });
       if (c.accepted) {
         const patch: Row = {};
         if (SENT.includes(String(claim.status)) || claim.status === 'approved') patch.status = 'accepted';
@@ -119,7 +115,7 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
         if (Object.keys(patch).length) await update(ctx, 'claim', claim.id, patch);
         // An earlier rejection of this claim (or of the claim it corrects) is answered by this acceptance.
         await settleFollowUp(ctx, claim, null, `Accepted for processing after correction (277CA)`, ['rejection']);
-      } else if (submission) await rejectClaim(ctx, submission, '277CA', codes, c.summary);
+      } else if (submission) await rejectClaim(ctx, submission, '277CA', codes, words);
       else exceptions.push(`Claim ${claim.number} was rejected by the payer, but no record shows it was sent. ${c.summary}`);
       results.push({ claimId: claim.id, batchId: submission?.batch_record_id ?? null, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: c.payerClaimNumber, codes, from: 'payer', message: c.summary });
     }

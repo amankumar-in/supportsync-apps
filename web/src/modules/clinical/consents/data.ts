@@ -10,7 +10,7 @@ export interface ConsentRow {
   signed_on: string | null; received_on: string | null; expires_on: string | null; expiry_event: string | null; guardianship_changed_on: string | null;
   revocation_signed_on: string | null; revocation_received_on: string | null; revocation_effective_on: string | null; revocation_method: string | null; revocation_form: string | null;
   superseded_on: string | null; superseded_by_id: string | null; ended_on: string | null; ended_reason: string | null; document_ref: string | null; recording_ref: string | null; witness: string | null;
-  collected_by: string | null; reminder_on: string | null; notes: string | null; created_at: string; created_by: string | null;
+  signature_request_id?: string | null; child_treatment?: boolean | null; consent_basis?: string | null; collected_by: string | null; reminder_on: string | null; notes: string | null; created_at: string; created_by: string | null;
 }
 export interface AscmiPanel {
   id?: string; type?: string; formNumber?: string | null; status: string; signedOn?: string | null; expiresOn?: string | null; choices?: Record<string, string>; contactChoice?: string | null;
@@ -18,10 +18,10 @@ export interface AscmiPanel {
 }
 export interface ConsentPanel {
   /** Whether a recorded verbal consent can be used for this member, and if not, why. */ verbal?: { ok: boolean; why: string | null };
-  member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null };
+  member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null; under_own_age: boolean; adult_age: number; own_age: number };
   ascmi: AscmiPanel;
   checklist: Array<{ type: string; status: string; consentId: string | null; signedOn: string | null; expiresOn: string | null }>;
-  consents: ConsentRow[];
+  consents: ConsentRow[]; /** Where a signed permission for substance use information is not in force, and why. */ sud_notes: Record<string, string>;
 }
 export const useConsentPanel = (memberId: string | undefined) => useClinical<ConsentPanel>(['consents', memberId], memberId ? `/members/${memberId}/consents` : null);
 

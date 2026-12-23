@@ -1,6 +1,7 @@
 // Loads a quarter of the Medicaid NCCI edits that somebody downloaded from CMS and saved as tab or comma separated text.
 //   npm run --silent tsx -- src/scripts/load-coding-edits.ts pairs  <file> <edition such as 2027Q1>
 //   npm run --silent tsx -- src/scripts/load-coding-edits.ts limits <file> <edition> <first day YYYY-MM-DD>
+import '../db/as-script.js';
 import { readFileSync } from 'node:fs';
 import { pool, query } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';

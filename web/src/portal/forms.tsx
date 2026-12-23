@@ -13,6 +13,13 @@ import { papi, PortalError } from './api';
 import { usePortal } from './context';
 
 /** The filling screen tells a refusal from a lost connection by the kind of error. */
+const WORDS = {
+  en: { place: (at: number, of: number) => `Form ${at} of ${of}`, done: (n: number) => `${n} sent`, next: 'Next form' },
+  es: { place: (at: number, of: number) => `Formulario ${at} de ${of}`, done: (n: number) => (n === 1 ? '1 enviado' : `${n} enviados`), next: 'Siguiente formulario' },
+};
+/** Where this form stands among those sent together. */
+interface Packet { at: number; of: number; done: number; next: string | null }
+
 const asApi = <T,>(work: Promise<T>) => work.catch((e: unknown) => { if (e instanceof PortalError && e.status) throw new ApiError(e.status, e.code, e.message); throw e; });
 
 export function FormFillPage() {
@@ -20,16 +27,21 @@ export function FormFillPage() {
   const { t, lang } = usePortal();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const q = useQuery({ queryKey: ['portal', 'form', id], queryFn: () => papi<FillView>(`/api/portal/forms/${id}`), retry: false, staleTime: Infinity, gcTime: 0 });
+  const q = useQuery({ queryKey: ['portal', 'form', id], queryFn: () => papi<FillView & { packet?: Packet | null }>(`/api/portal/forms/${id}`), retry: false, staleTime: Infinity, gcTime: 0 });
   const save = (answers: Answers, submit: boolean, confirmed: string[]) => asApi(papi<Sent>(`/api/portal/forms/${id}`, { json: { answers, submit, confirmed } }));
   const upload = (field: string, file: File) => { const form = new FormData(); form.append('file', file, file.name); return asApi(papi<FileValue>(`/api/portal/forms/${id}/files/${field}`, { form })); };
   const assets = { pdf: (field: string) => `${API_URL}/api/portal/forms/${id}/pdf/${field}` };
+  const words = WORDS[lang];
+  const packet = q.data?.packet;
   return (
     <div className={themeClass(q.data?.theme)}>
       <Button type="text" className="cl-no-print" icon={<Icon name="back" />} onClick={() => navigate('/my')}>{t.back}</Button>
       {q.isPending ? <Skeleton active />
         : !q.data ? <Nothing title={t.tryAgain} action={<Button onClick={() => void q.refetch()}>{t.tryAgain}</Button>}>{q.error instanceof PortalError ? q.error.message : ''}</Nothing>
-          : <><h1 className="cl-fill-title">{q.data.title}</h1><Filling view={q.data} storageKey={id} lang={lang} save={save} upload={upload} assets={assets} onSent={() => void client.invalidateQueries({ queryKey: ['portal'] })} onSign={(url) => window.location.assign(url)} /></>}
+          : <><h1 className="cl-fill-title">{q.data.title}</h1>
+            {packet && <p className="pt-quiet">{words.place(packet.at, packet.of)}{packet.done > 0 && ` · ${words.done(packet.done)}`}</p>}
+            <Filling key={id} view={q.data} storageKey={id} lang={lang} save={save} upload={upload} assets={assets} onSent={() => void client.invalidateQueries({ queryKey: ['portal'] })} onSign={(url) => void navigate(url, { state: { lang, back: '/my' } })}
+              after={(sent) => packet?.next && <Button size="large" type={sent.sign ? 'default' : 'primary'} onClick={() => { void navigate(`/my/forms/${packet.next}`); window.scrollTo({ top: 0 }); }}>{words.next}</Button>} /></>}
     </div>
   );
 }

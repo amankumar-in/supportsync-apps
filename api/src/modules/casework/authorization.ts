@@ -2,9 +2,11 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { isEcmSql } from './program-rules.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
@@ -28,7 +30,7 @@ const subtractBusinessDays = (date: string, days: number, calendar: BusinessCale
 async function caseOf(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);
   const [episode] = await query<RecordRow>(
-    `select e.* from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'ecm' and coalesce(e.stage, '') <> 'closed' order by e.created_at desc limit 1`, [ctx.agency.id, memberId]);
+    `select e.* from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and ${isEcmSql('p')} and coalesce(e.stage, '') <> 'closed' order by e.created_at desc limit 1`, [ctx.agency.id, memberId]);
   const payer = episode?.payer_id ? (await query<RecordRow>(`select * from o_payer where id = $1 and agency_id = $2`, [episode.payer_id, ctx.agency.id]))[0] ?? null : null;
   const auths = episode ? await query<RecordRow>(`select * from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and (episode_id = $3 or episode_id is null) order by created_at desc`, [ctx.agency.id, memberId, episode.id]) : [];
   return { member, episode: episode ?? null, payer, auths };
@@ -293,7 +295,7 @@ export async function recordInfoRequest(ctx: Ctx, authorizationId: string, input
   if (askedOn > today) throw badRequest('The date the plan asked cannot be in the future.');
   if (input.dueOn < askedOn) throw badRequest('The reply cannot be due before the plan asked.');
   const owner = await ownerOf(ctx, await getRecord(ctx, 'authorization', authorizationId, { audit: false })); const { createTask } = await import('../clinical/common.js');
-  await createTask(ctx, { subject: 'Send the plan what it asked for', description: input.what.trim(), ...owner, due_date: input.dueOn < today ? today : input.dueOn, priority: 'high', source: 'Authorization', source_key: `authorization:${authorizationId}:reply` });
+  await createTask(ctx, { subject: 'Send the plan what it asked for', description: input.what.trim(), ...owner, due_date: input.dueOn, priority: 'high', source: 'Authorization', source_key: `authorization:${authorizationId}:reply` });
   await updateRecord(ctx, 'authorization', authorizationId, { status: 'pended', info_requested: input.what.trim(), info_requested_on: askedOn, info_due: input.dueOn, info_replied_on: null, info_reply_reference: null, decision_due: null }, { system: true, reason: 'The plan asked for more information' });
   return { ok: true };
 }
@@ -330,18 +332,18 @@ export async function startStreamlined(ctx: Ctx, memberId: string, startedOn?: s
   const end = addCalendarDays(start, Number(arrangement.days ?? PRESUMPTIVE_DAYS) - 1); const requestBy = subtractBusinessDays(end, REQUEST_LEAD_WORKDAYS, await calendarFor(ctx.agency.id));
   const made = await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: 'presumptive', status: 'approved', start_date: start, end_date: end, notes: `Under the arrangement for ${String(arrangement.provider_type)}, confirmed ${day(arrangement.confirmed_on)}.` }, { system: true });
   const { createTask } = await import('../clinical/common.js');
-  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: requestBy < todayOf(ctx) ? todayOf(ctx) : requestBy, priority: 'high', source: 'Authorization', source_key: `authorization:${made.id}:request`, description: `The streamlined period ends on ${end.slice(5, 7)}/${end.slice(8, 10)}/${end.slice(0, 4)}. Without the plan’s decision by then, later services are outside an authorization.` });
+  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: requestBy, priority: 'high', source: 'Authorization', source_key: `authorization:${made.id}:request`, description: `The streamlined period ends on ${end.slice(5, 7)}/${end.slice(8, 10)}/${end.slice(0, 4)}. Without the plan’s decision by then, later services are outside an authorization.` });
   return { authorizationId: made.id, ends_on: end, request_by: requestBy };
 }
 /** Streamlined periods that ended with no decision: the care manager and the supervisor are told once (ELIG-243). */
 export async function flagStreamlinedEnds(): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; number: string; member_id: string; owner: string | null; supervisor: string | null }>(`select a.id, a.agency_id, a.number, a.member_id, e.care_manager_id as owner, e.supervisor_id as supervisor from o_authorization a join o_episode e on e.id = a.episode_id where a.deleted_at is null and a.type = 'presumptive' and a.status = 'approved' and a.plan_reference is null and a.expiry_alert_days is null and a.end_date < agency_day(a.agency_id, $1::timestamptz)
     and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.payer_id = a.payer_id and n.deleted_at is null and n.type <> 'presumptive' and coalesce(n.type, '') <> 'outreach' and n.status in ('approved', 'partial', 'denied'))`, [now()]);
-  for (const a of rows) {
+  for (const a of rows) await inAgency(a.agency_id, async () => {
     const supervisors = a.supervisor ? [a.supervisor] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [a.agency_id])).map((r) => r.user_id);
     for (const id of new Set([a.owner, ...supervisors].filter(Boolean) as string[])) await notify(a.agency_id, id, { event: 'authorization.expiring', kind: 'warning', title: `The streamlined period ${a.number} ended with no decision from the plan`, body: 'Later services are outside an authorization. Ask the plan for its decision.', link: `/o/member/${a.member_id}?tab=case` });
     await query(`update o_authorization set expiry_alert_days = 0 where id = $1`, [a.id]);
-  }
+  });
   return rows.length;
 }
 
@@ -381,18 +383,18 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
 /** Tells the case's care manager, once, about each request the plan has not decided by its due date, and each
  *  request for more information that is past its reply date. Run daily. */
 export async function flagLateDecisions(): Promise<number> {
-  const late = await query<{ id: string; agency_id: string; number: string; status: string; owner: string | null; member_id: string; episode_id: string | null; today: string }>(
-    `select a.id, a.agency_id, a.number, a.status, a.member_id, a.episode_id, to_char(agency_day(a.agency_id, $1::timestamptz), 'YYYY-MM-DD') as today, coalesce(e.care_manager_id, a.owner_id) as owner from o_authorization a left join o_episode e on e.id = a.episode_id
+  const late = await query<{ id: string; agency_id: string; number: string; status: string; owner: string | null; member_id: string; episode_id: string | null; missed: string }>(
+    `select a.id, a.agency_id, a.number, a.status, a.member_id, a.episode_id, to_char(a.decision_due, 'YYYY-MM-DD') as missed, to_char(agency_day(a.agency_id, $1::timestamptz), 'YYYY-MM-DD') as today, coalesce(e.care_manager_id, a.owner_id) as owner from o_authorization a left join o_episode e on e.id = a.episode_id
       where a.deleted_at is null and a.decision_overdue_flagged_at is null
         and ((a.status = 'submitted' and a.decision_due < agency_day(a.agency_id, $1::timestamptz)) or (a.status = 'pended' and a.info_replied_on is null and a.info_due < agency_day(a.agency_id, $1::timestamptz)))`, [now()]);
-  for (const a of late) {
+  for (const a of late) await inAgency(a.agency_id, async () => {
     if (a.owner) await notify(a.agency_id, a.owner, a.status === 'submitted'
       ? { event: 'authorization.decision_late', kind: 'warning', title: `The plan’s decision on ${a.number} is overdue`, body: 'Check the plan’s portal and record the decision, or call the plan.', link: `/o/authorization/${a.id}` }
       : { event: 'authorization.reply_late', kind: 'warning', title: `A reply to the plan on ${a.number} is overdue`, body: 'The plan asked for more information and the reply date has passed.', link: `/o/authorization/${a.id}` });
     // Late is the plan's fault and the agency's work: somebody has to ask (ELIG-185).
-    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: `Ask the plan for its decision on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.today, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
+    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: `Ask the plan for its decision on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.missed, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
     await query(`update o_authorization set decision_overdue_flagged_at = $2 where id = $1`, [a.id, now()]);
-  }
+  });
   return late.length;
 }
 
@@ -412,14 +414,14 @@ export async function flagExpiring(): Promise<number> {
         -- Somebody decided, with a reason, that no renewal is sought (ELIG-216).
         and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.deleted_at is null and n.type = 'reauthorization' and n.status = 'draft' and n.continue_decision is not null and n.continue_decision <> 'continue')`, [now()]);
   let told = 0;
-  for (const a of rows) {
+  for (const a of rows) await inAgency(a.agency_id, async () => {
     const raw = a.settings?.casework?.authorizationAlertDays;
     const custom = Array.isArray(raw) ? raw.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 180) : [];
     const stages = (custom.length ? custom : [30, 14, 7]).sort((x, y) => y - x);
     const left = Math.round((Date.parse(`${a.end_date}T00:00:00Z`) - Date.parse(`${a.today}T00:00:00Z`)) / 86_400_000);
     // The stage reached now: the smallest lead time the remaining days are within; 0 means the end date has passed.
     const stage = left < 0 ? 0 : stages.filter((d) => left <= d).pop();
-    if (stage === undefined || (a.sent !== null && a.sent <= stage)) continue;
+    if (stage === undefined || (a.sent !== null && a.sent <= stage)) return;
     const people = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('supervisor', 'billing_specialist')`, [a.agency_id]);
     const title = left < 0 ? `Authorization ${a.number} has ended with no renewal approved` : `Authorization ${a.number} ends in ${left} ${left === 1 ? 'day' : 'days'}`;
     const body = left < 0 ? 'Care continues. Services after the end date are recorded and their charges wait until the plan approves a new period.' : `It ends on ${a.end_date}. Start or finish the renewal on the member’s case. This reminder follows your agency’s own setting (${stages.join(', ')} days).`;
@@ -427,7 +429,7 @@ export async function flagExpiring(): Promise<number> {
     if (a.sent === null && left >= 0) await (await import('./auth-use.js')).renewalTask(a.agency_id, a);
     await query(`update o_authorization set expiry_alert_days = $2 where id = $1`, [a.id, stage]);
     told += 1;
-  }
+  });
   return told;
 }
 

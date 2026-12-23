@@ -191,7 +191,7 @@ function movesIt(row: EventRow, patch: Record<string, unknown>): boolean {
 
 /** The times a stored or proposed entry would take up, for the conflict check (a repeating entry gives its next occurrences). */
 function candidatesOf(ctx: Ctx, row: EventRow, options: { excludeId?: string | null; seriesId?: string | null; skip?: string[] } = {}): Candidate[] {
-  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, program_id: (row as { program_id?: string | null }).program_id ?? null, site_id: (row as { site_id?: string | null }).site_id ?? null, room_id: row.room_id ?? null, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
+  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, program_id: (row as { program_id?: string | null }).program_id ?? null, site_id: (row as { site_id?: string | null }).site_id ?? null, room_id: row.room_id ?? null, service_code: (row as { service_code?: string | null }).service_code ?? null, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
   if (!row.rrule) return [{ ...base, start: row.start_at, end: row.end_at }];
   const tz = tzOf(row, ctx.agency.timezone);
   const duration = row.end_at.getTime() - row.start_at.getTime();
@@ -859,7 +859,10 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   if (!memberId) throw badRequest(row.is_group ? 'Choose which group member the note is for.' : 'This appointment has no member, so there is nobody to write a note about.');
   const entry = roster.find((e) => e.member_id === memberId);
   if (input.member_id && input.member_id !== row.member_id && !entry && !(row.member_ids ?? []).includes(input.member_id)) throw badRequest('That member is not part of this appointment.');
-  const existingId = entry?.note_id ?? (memberId === row.member_id ? row.note_id : null);
+  // Each member of a shared appointment has one note: the one on their roster line, the appointment's own for its first member, or the one started from it
+  // or from its video visit for anybody else.
+  const [theirs] = await query<{ id: string }>(`select id from o_note where agency_id = $1 and member_id = $3 and deleted_at is null and coalesce(status, '') not in ('entered_in_error', 'superseded') and (appointment_id = $2 or visit_id in (select id::text from video_visit where event_id::text = $2)) order by created_at limit 1`, [ctx.agency.id, row.id, memberId]);
+  const existingId = entry?.note_id ?? (memberId === row.member_id ? row.note_id : null) ?? theirs?.id ?? null;
   if (existingId) {
     const [note] = await query(`select id, number, status, type, service_date from o_note where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, existingId]);
     if (note) return { note, created: false, event: (await presentAll(ctx, [asInstance(row)]))[0] ?? null };
@@ -881,9 +884,10 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   };
   // The type's note template, when it has a published one, opens with the note.
   const note = type?.template ? await (await import('../clinical/notes.js')).createNote(ctx, { ...written, template_form_id: type.template }).then((r) => r.note) : await createRecord(ctx, 'note', written);
+  await updateRecord(ctx, 'note', String(note.id), { appointment_id: row.id }, { system: true, reason: 'Started from the appointment' });
   await undo.touch(row.id);
   if (entry) await save(ctx, row.id, { roster: roster.map((e) => (e.member_id === memberId ? { ...e, note_id: note.id } : e)), ...(memberId === row.member_id ? { note_id: note.id } : {}) });
-  else await save(ctx, row.id, { note_id: note.id });
+  else if (memberId === row.member_id) await save(ctx, row.id, { note_id: note.id });
   const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
   return { note, created: true, event: (await presentAll(ctx, [asInstance(fresh)]))[0] ?? null };
 }

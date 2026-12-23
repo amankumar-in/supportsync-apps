@@ -16,6 +16,7 @@ import { createTask, sys, sysUpdate } from '../clinical/common.js';
 import { textToPdf } from '../documents/pdf.js';
 import { manages } from './flow.js';
 import { officerFor } from './settings.js';
+import { letterheadOf } from '../setup/brand.js';
 
 const D = 'disclosure';
 /** The fingerprint of a file as it left. */
@@ -57,7 +58,7 @@ export interface Refusal { memberId: string; recipientName?: string | null; cate
 export async function keepRefusal(ctx: Ctx, r: Refusal): Promise<void> { if (!rehearsing()) await outside(() => writeRefusal(ctx, r)); }
 async function writeRefusal(ctx: Ctx, r: Refusal): Promise<void> {
   const who = ctx.user.id.startsWith('system') ? null : ctx.user.id; const recipient = r.recipientName?.trim() || null; const at = now();
-  const [same] = await query<{ id: string; tries: number | null }>(`select id, tries::int as tries from o_disclosure_refusal where agency_id = $1 and member_id = $2 and tried_by is not distinct from $3 and recipient_name is not distinct from $4 and place = $5 and reason = $6 and tried_at > $7 and deleted_at is null limit 1`, [ctx.agency.id, r.memberId, who, recipient, r.place, r.reason, new Date(at.getTime() - 3_600_000)]);
+  const [same] = await query<{ id: string; tries: number | null }>(`select id, tries::int as tries from o_disclosure_refusal where agency_id = $1 and member_id = $2 and tried_by is not distinct from $3 and recipient_name is not distinct from $4 and place = $5 and reason = $6 and tried_at > $7 and coalesce(categories::text[], '{}') = $8::text[] and deleted_at is null limit 1`, [ctx.agency.id, r.memberId, who, recipient, r.place, r.reason, new Date(at.getTime() - 3_600_000), r.categories ?? []]);
   if (same) { await sysUpdate(ctx, 'disclosure_refusal', same.id, { tries: (same.tries ?? 1) + 1, tried_at: at.toISOString() }); return; }
   await createRecord(ctx, 'disclosure_refusal', sys({ member_id: r.memberId, recipient_name: recipient, categories: r.categories, purpose: r.purpose ?? null, reason: r.reason, place: r.place, tried_by: who, tried_at: at.toISOString(), tries: 1 }), { system: true });
 }
@@ -74,7 +75,7 @@ export async function part2Statement(ctx: Ctx, memberId: string, consentId: stri
     c.purpose ? `Purpose: ${c.purpose}` : 'Purpose: Care coordination', `Signed: ${words(c.signed_on) ?? 'Date not recorded'}`, c.expires_on ? `Ends: ${words(c.expires_on)}` : 'Ends: when the person takes it back'].join('\n');
 }
 export async function part2Page(ctx: Ctx, memberId: string, consentId: string): Promise<Buffer> {
-  return Buffer.from(await textToPdf({ title: 'Notice to the recipient', agencyName: ctx.agency.name, body: `# Notice to the recipient\n\n${await part2Statement(ctx, memberId, consentId)}` }));
+  return Buffer.from(await textToPdf({ title: 'Notice to the recipient', agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), body: `# Notice to the recipient\n\n${await part2Statement(ctx, memberId, consentId)}` }));
 }
 /** Refuses to log a send of these records while nobody has said that the notice went along. */
 export function needPart2Notice(categories: string[], consentId: string | null | undefined, attached: boolean | undefined): void {

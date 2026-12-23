@@ -6,10 +6,12 @@ import type { Ctx } from '../../lib/context.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { clockSources } from '../casework/due-dates.js';
+import { isEcmType } from '../casework/program-rules.js';
 import { createTask } from '../clinical/common.js';
 import { LEVEL_WORKS } from '../platform-console/readiness/levels.js';
 import { PLANS, PROGRAMS } from '../platform-console/registry.js';
 import { planOfPayer } from '../platform-console/send-gate.js';
+import { memberContactSql } from '../casework/standing.js';
 import { housingUse } from './deliveries.js';
 import { outreachMade, outreachRule } from './outreach.js';
 import { ruleFor, ruleNumber } from './rules.js';
@@ -26,7 +28,7 @@ async function setup(ctx: Ctx, episode: RecordRow, type: string | null) {
 /** Signed contacts with the member, by month: this month and the two before it. An indicator for staff, never a billing rule. */
 async function contacts(ctx: Ctx, episode: RecordRow, today: string) {
   const rule = await ruleFor(query, ctx.agency.id, episode, 'monthly_contacts', today); const least = ruleNumber(rule); if (least === null || episode.stage !== 'enrolled') return null;
-  const rows = await query<{ month: string; n: number }>(`select to_char(m, 'YYYY-MM') as month, (select count(*)::int from o_note n where n.agency_id = $1 and n.episode_id = $2 and n.deleted_at is null and n.status in ('signed', 'amended') and n.member_present is not false and coalesce(n.contact_method, '') <> 'collateral' and coalesce(n.encounter_status, 'completed') not in ('no_show', 'cancelled', 'failed', 'attempted') and to_char(n.service_date, 'YYYY-MM') = to_char(m, 'YYYY-MM')) as n
+  const rows = await query<{ month: string; n: number }>(`select to_char(m, 'YYYY-MM') as month, (select count(*)::int from o_note n where n.agency_id = $1 and n.episode_id = $2 and ${memberContactSql('n')} and to_char(n.service_date, 'YYYY-MM') = to_char(m, 'YYYY-MM')) as n
     from generate_series(date_trunc('month', $3::date) - interval '2 months', date_trunc('month', $3::date), interval '1 month') m where to_char(m, 'YYYY-MM') >= to_char($4::date, 'YYYY-MM') order by 1`, [ctx.agency.id, episode.id, today, episode.enrolled_on ?? today]);
   const whole = rows.slice(0, -1); const average = whole.length ? Math.round((whole.reduce((n, r) => n + r.n, 0) / whole.length) * 10) / 10 : null;
   return { months: rows, least, average, low: average !== null && average < least };
@@ -41,7 +43,7 @@ export async function caseProgram(ctx: Ctx, episode: RecordRow) {
     id: p.id, name: p.name, type: p.type, words: { member: p.word_member, episode: p.word_episode, visit: p.word_visit }, cell, contacts: months, sources,
     service: episode.service_key ? { key: episode.service_key, label: planService(episode.service_key)?.label ?? String(episode.service_key) } : null, contract: { ok: contract.ok, why: contract.why },
     outreach: outreach ? { ...outreach, made } : null, papers: papers.map((x) => ({ id: x.id, label: x.label, state: x.state })), transfer, custody: stay ?? null, housing: p.type === 'cs' ? await housingUse(ctx, String(episode.member_id)) : [],
-    can_transfer: ctx.can('episode.edit') && ['ecm', 'ccm'].includes(p.type) && ['outreach', 'enrolled'].includes(String(episode.stage)) && !transfer,
+    can_transfer: ctx.can('episode.edit') && (isEcmType(p.type) || p.type === 'ccm') && ['outreach', 'enrolled'].includes(String(episode.stage)) && !transfer,
   };
 }
 

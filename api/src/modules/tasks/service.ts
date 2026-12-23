@@ -1,17 +1,22 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
-import { dayIn as dayInZone } from '../../lib/agency-date.js';
+import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
+import { daysOff } from './away.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { createRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
+import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
 import { isSystem, systemCtx } from '../workflow/store.js';
 import { nextDue, parseRule } from './recurrence.js';
+
+const CONTACT_TYPES = ['call', 'follow_up', 'outreach_attempt'];
 
 registerNotificationEvent({ key: 'task.assigned', group: 'Tasks', label: 'A task is assigned to me', defaults: { push: true } });
 registerNotificationEvent({ key: 'task.mention', group: 'Tasks', label: 'Someone mentions me in a task comment', defaults: { push: true, email: 'daily' } });
@@ -19,12 +24,19 @@ registerNotificationEvent({ key: 'task.comment', group: 'Tasks', label: 'Someone
 registerNotificationEvent({ key: 'task.reminder', group: 'Tasks', label: 'A task reminder I set comes due', defaults: { push: true } });
 registerNotificationEvent({ key: 'task.digest', group: 'Tasks', label: 'Morning summary of tasks due today and overdue' });
 registerNotificationEvent({ key: 'task.completed', group: 'Tasks', label: 'A task I assigned or follow is completed' });
+registerNotificationEvent({ key: 'task.unblocked', group: 'Tasks', label: 'A task mine was waiting on is completed' });
 
 // Tasks assigned before owners followed assignees: give each to its assignee (idempotent).
 registerDdl(`do $$ begin if exists (select 1 from information_schema.tables where table_name = 'o_task') then update o_task set owner_id = assignee_id where assignee_id is not null and owner_id is distinct from assignee_id; end if; end $$`);
+// Tasks from before every task had a short number (TASK-025): numbered in the order they were made, after any given since.
+registerDdl(`do $$ begin if exists (select 1 from information_schema.columns where table_name = 'o_task' and column_name = 'number') then
+  with old as (select id, agency_id, row_number() over (partition by agency_id order by created_at, id) as n from o_task where number is null),
+  taken as (insert into counter (agency_id, key, value) select agency_id, 'task', count(*) from old group by agency_id on conflict (agency_id, key) do update set value = counter.value + excluded.value returning agency_id, value)
+  update o_task t set number = 'T-' || lpad((taken.value - (select count(*) from old o2 where o2.agency_id = old.agency_id) + old.n)::text, 6, '0') from old join taken on taken.agency_id = old.agency_id where t.id = old.id;
+end if; end $$`);
 registerDdl(`create table if not exists task_digest_sent (agency_id uuid not null, user_id text not null, day date not null, primary key (agency_id, user_id, day))`);
 
-const link = (id: string) => `/tasks?view=all&task=${id}`;
+const link = (id: string) => `/tasks?task=${id}`;
 const people = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
 /** The agency's calendar day for an instant. */
@@ -34,25 +46,60 @@ let installed = false;
 export function installTaskEvents(): void {
   if (installed) return;
   installed = true;
+  // A task that calls for a visit or a contact is done when the note written from it is signed, not when it is opened (TASK-014).
+  // An attempt that reached nobody leaves it open, and a workflow step is finished by its workflow.
+  onRecordEvent(async (event) => {
+    const note = event.record;
+    if (event.object !== 'note' || event.type === 'deleted' || !note.from_task_id) return;
+    if (!['signed', 'pending_cosign'].includes(String(note.status)) || !['completed', ''].includes(String(note.encounter_status ?? ''))) return;
+    const [task] = await query<{ status: string; type: string | null; source: string | null }>(`select status, type, source from o_task where id = $1 and agency_id = $2 and deleted_at is null`, [note.from_task_id, event.ctx.agency.id]);
+    if (!task || ['done', 'cancelled'].includes(task.status) || task.source === 'workflow' || !CONTACT_TYPES.includes(String(task.type))) return;
+    await updateRecord(event.ctx, 'task', String(note.from_task_id), { status: 'done' }, { system: true, reason: `Note ${String(note.number)} signed` });
+  });
   onRecordEvent(async (event) => {
     if (event.object !== 'task' || event.type === 'deleted') return;
     const t = event.record;
     const actor = event.ctx.user;
-    const subject = String(t.subject ?? 'A task');
-    // Given to someone else: tell them. The workflow engine's own assignments say which step it is.
+    const subject = noticeWords(t);
+    // Given to someone else: tell them. The workflow engine's own assignments say which step it is. Someone who cannot
+    // open what the task is about is given no words from it.
     const assignee = event.type === 'created' ? t.assignee_id : event.changes.assignee_id?.to;
     // Workflow steps tell their owner themselves (with the step's name), so their tasks are not announced twice.
     if (typeof assignee === 'string' && assignee !== actor.id && t.source !== 'workflow') {
-      await notify(event.ctx.agency.id, assignee, { event: 'task.assigned', kind: 'task', title: isSystem(event.ctx) ? `New task: ${subject}` : `${actor.name} assigned you a task`, body: isSystem(event.ctx) ? null : subject, link: link(String(t.id)) });
+      const open = await mayHear(event.ctx.agency.id, assignee, t);
+      const title = !open ? 'A task is assigned to you' : !isSystem(event.ctx) ? `${actor.name} assigned you a task` : aboutSomeone(t) ? 'You have a new task' : `New task: ${subject}`;
+      await notify(event.ctx.agency.id, assignee, { event: 'task.assigned', kind: 'task', title, body: open && (!isSystem(event.ctx) || aboutSomeone(t)) ? subject : null, link: link(String(t.id)) });
     }
     if (event.type === 'updated' && event.changes.status?.to === 'done') {
       // Completed: tell whoever assigned it and the followers.
       const tellIds = new Set<string>([...(typeof t.created_by === 'string' ? [t.created_by] : []), ...people(t.watcher_ids)]);
       tellIds.delete(actor.id);
-      for (const id of tellIds) await notify(event.ctx.agency.id, id, { event: 'task.completed', kind: 'task', title: `${actor.name} completed a task`, body: subject, link: link(String(t.id)) });
+      for (const id of tellIds) if (await mayHear(event.ctx.agency.id, id, t)) await notify(event.ctx.agency.id, id, { event: 'task.completed', kind: 'task', title: `${actor.name} completed a task`, body: subject, link: link(String(t.id)) });
+      await unblock(event.ctx, t);
       await repeat(event.ctx, t);
+    } else if (event.type === 'updated' && event.changes.status?.from === 'done') {
+      await unrepeat(event.ctx, t);
     }
   });
+}
+
+/** Tasks that were waiting on this one: their people are told that they can start (TASK-031). */
+async function unblock(ctx: Ctx, t: RecordRow): Promise<void> {
+  const waiting = await query<Record<string, unknown>>(`select * from o_task where agency_id = $1 and blocked_by_id = $2 and deleted_at is null and status in ('open','in_progress','waiting') and assignee_id is not null`, [ctx.agency.id, t.id]);
+  for (const w of waiting) {
+    const to = String(w.assignee_id);
+    if (to !== ctx.user.id && (await mayHear(ctx.agency.id, to, w))) await notify(ctx.agency.id, to, { event: 'task.unblocked', kind: 'task', title: 'A task you were waiting on is completed', body: noticeWords(w), link: link(String(w.id)) });
+  }
+}
+
+/** Reopening a repeating task takes back the next one it made, as long as nobody has touched it. */
+async function unrepeat(ctx: Ctx, t: RecordRow): Promise<void> {
+  const untouched = await query<{ id: string }>(`select id from o_task where agency_id = $1 and repeat_of = $2 and deleted_at is null and status = 'open' and updated_at = created_at`, [ctx.agency.id, String(t.id)]);
+  for (const copy of untouched) {
+    await deleteRecord(ctx, 'task', copy.id, { system: true, reason: 'The task it repeats from was reopened' });
+    // Taken back, so it no longer counts as the next one: completing again makes a new one.
+    await query(`update o_task set repeat_of = null where agency_id = $1 and id = $2`, [ctx.agency.id, copy.id]);
+  }
 }
 
 /** Completing a repeating task makes the next one, carrying its people, links and checklist (unticked). */
@@ -61,10 +108,18 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
   if (!rule || t.source === 'workflow') return;
   const occurrence = Number(t.occurrence ?? 1) || 1;
   if (rule.count && occurrence >= rule.count) return;
+  // Completed, reopened and completed again: the next one is already there, unless reopening took it back.
+  const [made] = await query(`select 1 from o_task where agency_id = $1 and repeat_of = $2 limit 1`, [ctx.agency.id, String(t.id)]);
+  if (made) return;
   const doneOn = dayIn(now(), ctx.agency.timezone);
   const due = nextDue(rule, typeof t.due_date === 'string' ? t.due_date.slice(0, 10) : null, doneOn);
   if (!due) return;
-  // A reminder keeps its distance from the due date.
+  // A start date and a reminder keep their distance from the due date.
+  let start: string | null = null;
+  if (typeof t.start_date === 'string' && typeof t.due_date === 'string') {
+    const gap = Date.parse(`${t.due_date.slice(0, 10)}T12:00:00Z`) - Date.parse(`${t.start_date.slice(0, 10)}T12:00:00Z`);
+    start = new Date(Date.parse(`${due}T12:00:00Z`) - gap).toISOString().slice(0, 10);
+  }
   let remind: string | null = null;
   if (typeof t.remind_at === 'string' && typeof t.due_date === 'string') {
     const offset = new Date(t.remind_at).getTime() - new Date(`${t.due_date.slice(0, 10)}T00:00:00Z`).getTime();
@@ -73,7 +128,7 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
   const checklist = Array.isArray(t.checklist) ? (t.checklist as Array<Record<string, unknown>>).map((c) => ({ ...c, done: false })) : null;
   const copy: Record<string, unknown> = {
     subject: t.subject, type: t.type, priority: t.priority, status: 'open', due_date: due, due_time: t.due_time, remind_at: remind, assignee_id: t.assignee_id, backup_assignee_id: t.backup_assignee_id,
-    team_queue: t.team_queue, member_id: t.member_id, episode_id: t.episode_id, referral_id: t.referral_id, lead_id: t.lead_id, organization_id: t.organization_id, contact_id: t.contact_id, opportunity_id: t.opportunity_id,
+    team_queue: t.team_queue, queue_id: t.queue_id, parent_task_id: t.parent_task_id, start_date: start, repeat_of: String(t.id), member_id: t.member_id, episode_id: t.episode_id, referral_id: t.referral_id, lead_id: t.lead_id, organization_id: t.organization_id, contact_id: t.contact_id, opportunity_id: t.opportunity_id,
     description: t.description, checklist, labels: t.labels, recurrence: t.recurrence, estimate_minutes: t.estimate_minutes, watcher_ids: t.watcher_ids, occurrence: occurrence + 1,
   };
   await createRecord(ctx, 'task', copy, { system: true, reason: `Repeats: next after ${String(t.number ?? t.id)}` });
@@ -83,13 +138,16 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
 export async function runTaskJobs(agencyId?: string): Promise<{ reminders: number; digests: number }> {
   const at = now();
   const due = await dueReminders(at, agencyId);
-  for (const r of due) await notify(r.agency_id, r.assignee_id ?? r.backup_assignee_id, { event: 'task.reminder', kind: 'task', title: 'Task reminder', body: r.subject, link: link(r.id) });
+  for (const r of due) await inAgency(r.agency_id, async () => {
+    const to = r.assignee_id ?? r.backup_assignee_id;
+    if (to) await notify(r.agency_id, to, { event: 'task.reminder', kind: 'task', title: 'Task reminder', body: (await mayHear(r.agency_id, to, r)) ? noticeWords(r) : null, link: link(r.id) });
+  });
 
   let digests = 0;
   const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency ${agencyId ? 'where id = $1' : ''}`, agencyId ? [agencyId] : []);
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: agency.timezone, hour: 'numeric', hourCycle: 'h23' }).format(at));
-    if (hour !== 8) continue;
+    if (hour !== 8) return;
     const today = dayIn(at, agency.timezone);
     const rows = await taskCounts(agency.id, today);
     for (const row of rows) {
@@ -97,17 +155,17 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
       const fresh = await query(`insert into task_digest_sent (agency_id, user_id, day) values ($1, $2, $3) on conflict do nothing returning user_id`, [agency.id, row.user_id, today]);
       if (!fresh.length) continue;
       digests += 1;
-      await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: `${row.due_today} due today${row.overdue ? `, ${row.overdue} overdue` : ''}`, body: 'Your tasks for today', link: '/tasks?view=today' });
+      await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: `${row.due_today} due today${row.overdue ? `, ${row.overdue} overdue` : ''}`, body: 'Your tasks for today', link: '/tasks' });
     }
-  }
+  });
   return { reminders: due.length, digests };
 }
 
 /** Marks reminders that have come due as sent and returns them (each is sent once). */
 async function dueReminders(at: Date, agencyId?: string) {
-  return query<{ id: string; agency_id: string; subject: string; assignee_id: string | null; backup_assignee_id: string | null }>(
+  return query<{ id: string; agency_id: string; subject: string; assignee_id: string | null; backup_assignee_id: string | null; [link: string]: string | null }>(
     `update o_task set reminded_at = $1 where deleted_at is null and status in ('open','in_progress','waiting') and remind_at is not null and remind_at <= $1 and reminded_at is null ${agencyId ? 'and agency_id = $2' : ''}
-      returning id, agency_id, subject, assignee_id, backup_assignee_id`, agencyId ? [at, agencyId] : [at]);
+      returning id, agency_id, number, subject, assignee_id, backup_assignee_id, member_id, episode_id, referral_id, lead_id, contact_id, opportunity_id`, agencyId ? [at, agencyId] : [at]);
 }
 
 /** Open, overdue, due today and undated tasks per person: the supervisor's workload view and the morning summary. */
@@ -132,17 +190,27 @@ export async function taskCounts(agencyId: string, today: string, userIds?: stri
  * their estimated minutes, plus what is overdue and undated, against the person's daily capacity (agency setting, in
  * tasks per day; Asana lets each person set their own, which comes later).
  */
-export async function workloadByDay(agencyId: string, from: string, to: string, today: string, userIds?: string[]) {
-  const rows = await query<{ user_id: string; day: string | null; tasks: number; minutes: number }>(
-    `select t.assignee_id as user_id, to_char(t.due_date, 'YYYY-MM-DD') as day, count(*)::int as tasks, coalesce(sum(t.estimate_minutes), 0)::int as minutes
+export async function workloadByDay(agencyId: string, from: string, to: string, today: string, userIds: string[] | undefined, by: { capacity: number; timezone: string }) {
+  const rows = await query<{ user_id: string; day: string | null; tasks: number; minutes: number; estimated: number }>(
+    `select t.assignee_id as user_id, to_char(t.due_date, 'YYYY-MM-DD') as day, count(*)::int as tasks, coalesce(sum(t.estimate_minutes), 0)::int as minutes, count(*) filter (where t.estimate_minutes > 0)::int as estimated
        from o_task t where t.agency_id = $1 and t.deleted_at is null and t.status in ('open','in_progress','waiting') and t.assignee_id is not null
         and (t.due_date between $2::date and $3::date or t.due_date < $4::date or t.due_date is null) ${userIds ? 'and t.assignee_id = any($5::text[])' : ''}
       group by 1, 2`, userIds ? [agencyId, from, to, today, userIds] : [agencyId, from, to, today]);
   const people = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' ${userIds ? 'and user_id = any($2::text[])' : ''}`, userIds ? [agencyId, userIds] : [agencyId]);
+  const { off, holidays, dayHours } = await daysOff(agencyId, by.timezone, from, to, people.map((p) => p.user_id));
+  const dates: string[] = []; for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
   return people.map((p) => {
     const mine = rows.filter((r) => r.user_id === p.user_id);
-    const days: Record<string, { tasks: number; minutes: number }> = {};
-    for (const r of mine) if (r.day && r.day >= from && r.day <= to) days[r.day] = { tasks: r.tasks, minutes: r.minutes };
+    const days: Record<string, { tasks: number; minutes: number; load: number; off: 'day' | 'part' | 'holiday' | null }> = {};
+    for (const date of dates) {
+      const r = mine.find((x) => x.day === date); const away = off.get(p.user_id)?.get(date);
+      const status = holidays.has(date) ? 'holiday' as const : away?.full ? 'day' as const : away ? 'part' as const : null;
+      if (!r && !status) continue;
+      // A task with an estimate takes its share of the working day; one without counts as one of the agency's number per day.
+      const work = r ? r.minutes / (dayHours * 60) + (r.tasks - r.estimated) / by.capacity : 0;
+      const share = status === 'part' ? Math.max(0.1, 1 - away!.hours / dayHours) : 1;
+      days[date] = { tasks: r?.tasks ?? 0, minutes: r?.minutes ?? 0, load: Math.round((work / share) * 100) / 100, off: status };
+    }
     return {
       user_id: p.user_id, days,
       overdue: mine.filter((r) => r.day && r.day < today).reduce((n, r) => n + r.tasks, 0),
@@ -172,7 +240,7 @@ export async function deletedTasks(ctx: Ctx) {
 }
 
 /** A comment on a task. "@[Name](user-id)" tokens mention people, who are told; the owner and followers hear about every comment. */
-export async function addComment(ctx: Ctx, taskId: string, body: string): Promise<{ id: string }> {
+export async function addComment(ctx: Ctx, taskId: string, body: string): Promise<{ id: string; not_told: string[] }> {
   const task = await getRecord(ctx, 'task', taskId);
   if (!ctx.can('task.view')) throw forbidden();
   const text = body.trim();
@@ -186,10 +254,14 @@ export async function addComment(ctx: Ctx, taskId: string, body: string): Promis
     [ctx.agency.id, task.id, text, JSON.stringify({ mentions }), at, ctx.user.id],
   );
   const plain = text.replace(/@\[([^\]]+)\]\([^)]+\)/g, '@$1');
-  for (const id of mentions) if (id !== ctx.user.id) await notify(ctx.agency.id, id, { event: 'task.mention', kind: 'mention', title: `${ctx.user.name} mentioned you on a task`, body: `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
+  // Someone mentioned who cannot open what the task is about is told nothing, and the writer hears who.
+  const shut: string[] = [];
+  for (const id of mentions) if (id !== ctx.user.id && (await closedLink(ctx.agency.id, id, task))) shut.push(id);
+  for (const id of mentions) if (id !== ctx.user.id && !shut.includes(id)) await notify(ctx.agency.id, id, { event: 'task.mention', kind: 'mention', title: `${ctx.user.name} mentioned you on a task`, body: aboutSomeone(task) ? noticeWords(task) : `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
   const followers = new Set<string>([...(typeof task.assignee_id === 'string' ? [task.assignee_id] : []), ...people(task.watcher_ids)]);
-  for (const id of followers) if (id !== ctx.user.id && !mentions.includes(id)) await notify(ctx.agency.id, id, { event: 'task.comment', kind: 'task', title: `${ctx.user.name} commented on a task`, body: `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
-  return row!;
+  for (const id of followers) if (id !== ctx.user.id && !mentions.includes(id) && (await mayHear(ctx.agency.id, id, task))) await notify(ctx.agency.id, id, { event: 'task.comment', kind: 'task', title: `${ctx.user.name} commented on a task`, body: aboutSomeone(task) ? noticeWords(task) : `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
+  const names = shut.length ? await query<{ name: string }>(`select name from "user" where id = any($1::text[]) order by name`, [shut]) : [];
+  return { id: row!.id, not_told: names.map((n) => n.name) };
 }
 
 export async function runTaskJobsForAll(): Promise<void> {

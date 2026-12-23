@@ -11,10 +11,11 @@ import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { Audience } from './audience.js';
 import { fiscalStartMonth } from './period.js';
+import { NAMED_WIDER } from './library-views.js';
 import { mayRead } from './sources.js';
 import { suppressionThreshold } from './suppress.js';
 import { usualFor, usualRoles } from './usual.js';
-import type { DashboardDefinition, ReportDefinition } from './types.js';
+import type { DashboardDefinition, DashboardFilters, ReportDefinition } from './types.js';
 
 const base = `id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade`;
 
@@ -30,6 +31,12 @@ export const REPORT_DDL = [
   `create unique index if not exists report_library_idx on report (agency_id, library_key) where library_key is not null and deleted_at is null`,
   `create index if not exists report_agency_idx on report (agency_id, updated_at desc)`,
   `alter table report add column if not exists usual_roles text[]`,
+  // A view is a report of its own that is listed under another one (view_of). A view that somebody saved holds only the choices of the filter bar (preset) and counts like the report they were chosen on (preset_of).
+  `alter table report add column if not exists view_of uuid`, `alter table report add column if not exists view_name text`, `alter table report add column if not exists view_pos int not null default 0`,
+  `alter table report add column if not exists preset jsonb`, `alter table report add column if not exists preset_of uuid`,
+  `create index if not exists report_view_idx on report (agency_id, view_of) where view_of is not null`,
+  // Where a ready-made pack went that is now part of another one: its old address opens that one.
+  `alter table report add column if not exists moved_to uuid`,
   `create table if not exists report_version (${base}, report_id uuid not null, version int not null, name text not null, description text, definition jsonb not null, note text, saved_by text, saved_by_name text, saved_at timestamptz not null default now())`,
   `create index if not exists report_version_idx on report_version (agency_id, report_id, version desc)`,
   `create table if not exists dashboard (${base}, name text not null, description text, definition jsonb not null default '{}', visibility text not null default 'private', shared_roles text[] not null default '{}',
@@ -85,13 +92,14 @@ export interface SavedRow {
   id: string; agency_id: string; name: string; description: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; library_key: string | null;
   owner_id: string | null; created_at: string; updated_at: string; updated_by: string | null;
 }
-export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; folder_id: string | null; definition: ReportDefinition & { items?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; hide_zeros: boolean; official_at: string | null; official_by: string | null; archived_at: string | null; version: number }
+export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; folder_id: string | null; definition: ReportDefinition & { items?: string[]; yearItems?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; hide_zeros: boolean; official_at: string | null; official_by: string | null; archived_at: string | null; version: number; view_of: string | null; view_name: string | null; preset: DashboardFilters | null; preset_of: string | null; moved_to: string | null; parent_name?: string | null }
 export interface DashboardRow extends SavedRow { definition: DashboardDefinition; default_roles: string[]; official_at: string | null; archived_at: string | null }
 
 export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && (!row.shared_roles.length || row.shared_roles.includes(ctx.role.key) || ctx.can('setup.roles')));
-export const canChange = (ctx: Ctx, row: SavedRow) => ctx.can('reports.build') && (row.owner_id === ctx.user.id || row.visibility === 'shared');
+/** A view that holds only filters is for everybody who reads reports; everything else is built. */
+export const canChange = (ctx: Ctx, row: SavedRow & { preset?: unknown }) => (ctx.can('reports.build') || Boolean(row.preset && row.owner_id === ctx.user.id)) && (row.owner_id === ctx.user.id || row.visibility === 'shared');
 
-const visibleSql = (ctx: Ctx, params: unknown[], alias = 'r') => {
+export const visibleSql = (ctx: Ctx, params: unknown[], alias = 'r') => {
   params.push(ctx.user.id, ctx.role.key, ctx.can('setup.roles'));
   const n = params.length;
   return `(${alias}.owner_id = $${n - 2} or (${alias}.visibility = 'shared' and (cardinality(${alias}.shared_roles) = 0 or $${n - 1} = any(${alias}.shared_roles) or $${n}::boolean)))`;
@@ -106,11 +114,12 @@ function checkSharing(visibility: unknown, roles: unknown): { visibility: 'priva
 export async function listReports(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
   const visible = visibleSql(ctx, params);
-  const rows = await query<Record<string, unknown> & { id: string; kind: string; name: string; library_key: string | null; audience: string; object: string | null; usual_roles: string[] | null }>(
+  const rows = await query<Record<string, unknown> & { id: string; kind: string; name: string; library_key: string | null; audience: string; object: string | null; usual_roles: string[] | null; view_of: string | null; view_name: string | null; filters_only: boolean }>(
     `select r.id, r.usual_roles, r.kind, r.name, r.description, r.folder_id, r.visibility, r.shared_roles, r.outside_sharing, r.audience, r.library_key, r.version, r.owner_id, u.name as owner_name, r.updated_at,
             (select max(at) from report_recent x where x.agency_id = r.agency_id and x.kind = 'report' and x.item_id = r.id) as last_used_at,
             (select count(*)::int from report_schedule s where s.agency_id = r.agency_id and s.target_id = r.id and s.deleted_at is null and not s.paused) as schedules,
             r.archived_at, r.official_at,
+            r.view_of, r.view_name, r.view_pos, r.preset is not null as filters_only,
             r.definition->>'object' as object, r.definition->'chart'->>'type' as chart_type,
             exists (select 1 from report_favorite f where f.agency_id = r.agency_id and f.user_id = $2 and f.kind = 'report' and f.item_id = r.id) as favorite,
             (select at from report_recent x where x.agency_id = r.agency_id and x.user_id = $2 and x.kind = 'report' and x.item_id = r.id) as opened_at
@@ -120,16 +129,25 @@ export async function listReports(ctx: Ctx) {
   );
   // A report about records that the role may not open is no use to the person: it would only refuse. One that shows totals to everybody stays.
   const open = rows.filter((r) => r.kind === 'pack' || r.audience !== 'internal' || !r.object || mayRead(ctx, r.object)); const usual = await usualFor(ctx, open);
-  return open.map((r) => ({ ...r, usual: usual.get(r.id) ?? null, usual_roles: usualRoles(r) }));
+  // A view whose report this person cannot open stands in the list by itself.
+  const names = new Map(open.map((r) => [r.id, r.name]));
+  return open.map((r) => ({ ...r, view_of: r.view_of && names.has(r.view_of) ? r.view_of : null, full_name: r.filters_only && r.view_of && names.has(r.view_of) ? `${names.get(r.view_of)}: ${r.name}` : cutName(r), usual: usual.get(r.id) ?? null, usual_roles: usualRoles(r) }));
 }
 
 export async function getReport(ctx: Ctx, id: string, options: { system?: boolean } = {}): Promise<ReportRow> {
   if (!isUuid(id)) throw notFound('Report');
-  const rows = await query<ReportRow>(`select * from report where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id]);
-  const row = rows[0];
+  const [found] = await query<ReportRow & { counts_like: ReportDefinition | null }>(
+    `select r.*, p.name as parent_name, like_it.definition as counts_like from report r left join report p on p.id = r.view_of and p.deleted_at is null left join report like_it on like_it.id = r.preset_of
+      where r.agency_id = $2 and r.deleted_at is null and r.id = coalesce((select moved_to from report where id = $1 and agency_id = $2 and deleted_at is not null), $1)`, [id, ctx.agency.id]);
+  let row: ReportRow | undefined; if (found) { const { counts_like: own, ...rest } = found; row = own ? { ...rest, definition: own } : rest; }
   if (!row || (!options.system && !canSee(ctx, row))) throw notFound('Report');
   return row;
 }
+
+/** What a file or a message is called: a view that somebody saved also says of which report it is. */
+export const fullName = (row: Pick<ReportRow, 'name' | 'preset' | 'parent_name' | 'view_name' | 'library_key'>) => (row.preset && row.parent_name ? `${row.parent_name}: ${row.name}` : cutName(row));
+/** “Members by demographics” says too little on paper: the cut is named with it. */
+const cutName = (row: Pick<ReportRow, 'name' | 'view_name' | 'library_key'>) => (row.view_name && NAMED_WIDER.has(row.library_key ?? '') ? `${row.name}: ${row.view_name.toLowerCase()}` : row.name);
 
 export interface ReportInput { name: string; description?: string | null; folderId?: string | null; definition: unknown; visibility?: string; sharedRoles?: string[]; outsideSharing?: boolean; audience?: Audience; kind?: 'report' | 'pack'; note?: string | null }
 
@@ -169,6 +187,7 @@ export async function updateReport(ctx: Ctx, id: string, patch: Partial<ReportIn
   // Only the owner (or someone who manages roles) may change who a private report is shared with.
   if ((patch.visibility !== undefined || patch.sharedRoles !== undefined) && existing.owner_id && existing.owner_id !== ctx.user.id && !ctx.can('setup.roles')) throw forbidden('Only the owner can change who this report is shared with.');
   const folderId = patch.folderId === undefined ? existing.folder_id : await checkFolder(ctx.agency.id, patch.folderId);
+  if (existing.preset && patch.definition !== undefined) throw badRequest('This view counts like its report. Edit the report, or make a copy.');
   const definitionChanged = patch.definition !== undefined && JSON.stringify(patch.definition) !== JSON.stringify(existing.definition);
   const audience = audienceOf(patch) ?? existing.audience;
   const nameChanged = patch.name !== undefined && patch.name.trim() !== existing.name;
@@ -176,7 +195,7 @@ export async function updateReport(ctx: Ctx, id: string, patch: Partial<ReportIn
   const at = now();
   return transaction(async (q) => {
     const rows = await q<ReportRow>(
-      `update report set name = $3, description = $4, folder_id = $5, definition = $6, visibility = $7, shared_roles = $8, outside_sharing = $9, version = $10, updated_by = $11, updated_at = $12, audience = $13, official_at = case when $14 then null else official_at end where id = $1 and agency_id = $2 returning *`,
+      `update report set name = $3, description = $4, folder_id = $5, definition = $6, visibility = $7, shared_roles = $8, outside_sharing = $9, version = $10, updated_by = $11, updated_at = $12, audience = $13, official_at = case when $14 then null else official_at end, view_name = case when name = $3 then view_name end where id = $1 and agency_id = $2 returning *`,
       [id, ctx.agency.id, patch.name?.trim() || existing.name, patch.description === undefined ? existing.description : patch.description?.trim() || null, folderId,
         JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, audience === 'outside', version, ctx.user.id, at, audience, definitionChanged],
     );
@@ -193,7 +212,9 @@ export async function deleteReport(ctx: Ctx, id: string): Promise<void> {
   const existing = await getReport(ctx, id);
   if (!canChange(ctx, existing)) throw forbidden();
   await query(`update report set deleted_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
-  await query(`update report_schedule set deleted_at = $3 where agency_id = $2 and target_id = $1 and deleted_at is null`, [id, ctx.agency.id, now()]);
+  // Its views go with it: they are cuts of the report that is gone.
+  const views = (await query<{ id: string }>(`update report set deleted_at = $3, updated_by = $4 where (view_of = $1 or preset_of = $1) and agency_id = $2 and deleted_at is null returning id`, [id, ctx.agency.id, now(), ctx.user.id])).map((r) => r.id);
+  await query(`update report_schedule set deleted_at = $3 where agency_id = $2 and target_id = any($1::uuid[]) and deleted_at is null`, [[id, ...views], ctx.agency.id, now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: 'report', recordId: id, recordLabel: existing.name, ip: ctx.ip, userAgent: ctx.userAgent });
 }
 
@@ -304,7 +325,7 @@ export async function deleteDashboard(ctx: Ctx, id: string): Promise<void> {
   await query(`update report_schedule set deleted_at = $3 where agency_id = $2 and target_id = $1 and deleted_at is null`, [id, ctx.agency.id, now()]);
 }
 
-/** The dashboard a person lands on: the one they pinned, else their role's, else the first shared one. */
+/** The dashboard a person lands on: the one they pinned, else their role's. */
 export async function homeDashboard(ctx: Ctx): Promise<DashboardRow | null> {
   const params: unknown[] = [ctx.agency.id];
   const visible = visibleSql(ctx, params, 'd');
@@ -314,7 +335,9 @@ export async function homeDashboard(ctx: Ctx): Promise<DashboardRow | null> {
       where d.agency_id = $1 and d.deleted_at is null and d.archived_at is null and ${visible} order by rank, d.created_at limit 1`,
     params,
   );
-  return rows[0] && rows[0].rank < 3 ? rows[0] : null;
+  // The general overview is nobody's home: roles without a dashboard of their own work from what waits for them (home/waiting.ts), and so does the privacy officer.
+  const board = rows[0]; if (!board || board.rank > 1 || (board.rank === 1 && board.library_key === 'home_executive' && ctx.role.key === 'privacy_officer')) return null;
+  return board;
 }
 
 export async function pinHome(ctx: Ctx, dashboardId: string | null): Promise<void> {

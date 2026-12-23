@@ -82,7 +82,7 @@ export interface GridCell { v: Array<number | string | null>; n: number | null; 
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
 export interface GridRow { id: string; keys: Array<string | null>; labels: string[]; level: number; leaf: boolean; total: boolean; cells: Record<string, GridCell> }
 export interface DetailColumn { id: string; field: FieldRef; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true }
-export interface DetailRow { id: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
+export interface DetailRow { id: string; key?: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
 
 export interface ReportResult {
   object: string;

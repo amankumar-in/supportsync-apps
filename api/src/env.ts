@@ -10,7 +10,10 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4310),
   HOST: z.string().default('0.0.0.0'),
+  /** The account that owns the tables. Used at start-up only (db/owner.ts). */
   DATABASE_URL: z.string().min(1),
+  /** The application's own account, for a host where the owner may not make one (db/accounts.ts). Usually empty. */
+  DATABASE_APP_URL: z.string().min(1).optional(),
   BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
   BETTER_AUTH_URL: z.url(),
   /** Minutes a member's or helper's proof of who they are lasts before signing, sending records out or changing how to reach them. */

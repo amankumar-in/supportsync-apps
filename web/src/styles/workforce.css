@@ -110,3 +110,6 @@
 .wf-access { max-width: 760px; }
 .wf-access-field { width: 280px; max-width: 100%; }
 @media (max-width: 640px) { .wf-form-grid { grid-template-columns: 1fr; } }
+
+.wf-quiet { margin: 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.wf-level-add { min-width: 26ch; }

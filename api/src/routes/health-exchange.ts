@@ -3,6 +3,7 @@ import { requireProof } from '../modules/portal/step-up.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
+import { enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { requireMember, type AgencyRow } from '../lib/context.js';
@@ -27,7 +28,7 @@ const recipient = z.object({ kind: z.enum(['member', 'other']), name: z.string()
 const chosen = z.object({ kinds, from: day.nullish(), to: day.nullish(), recipient, categories: z.record(z.string(), z.enum(disclosureCategories)).optional() });
 const file = (reply: FastifyReply, f: { data: Buffer; mime: string; name: string }) => reply.header('content-type', f.mime).header('cache-control', 'no-store').header('x-content-type-options', 'nosniff').header('content-disposition', `attachment; filename="${f.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`).send(f.data);
 
-export async function agencyBySlug(slug: string): Promise<AgencyRow> { const [a] = await query<AgencyRow>(`select * from agency where slug = $1 and status <> 'suspended'`, [slug]); if (!a) throw notFound('Agency'); return a; }
+export async function agencyBySlug(slug: string): Promise<AgencyRow> { const [a] = await query<AgencyRow>(`select * from agency where slug = $1 and status <> 'suspended'`, [slug]); if (!a) throw notFound('Agency'); enterAgency(a.id); return a; }
 
 export async function healthExchangeRoutes(app: FastifyInstance) {
   // ----- Outside records -----
@@ -77,7 +78,7 @@ export async function healthExchangeRoutes(app: FastifyInstance) {
   // ----- The page an app sends a person to -----
   // Sharing records with an app or saving them asks again who is there.
   const sure = async (request: Parameters<typeof requireView>[0]) => { const view = await requireView(request); await requireProof(request, view); return view; };
-  app.get('/api/connect/:id', async (request) => { const { grant, app: a } = await smart.openGrant(id(request)); const [agency] = await query<{ id: string; name: string; slug: string }>(`select id, name, slug from agency where id = $1`, [grant.agency_id]); return { kind: a.kind, app: a.name, agency }; });
+  app.get('/api/connect/:id', async (request) => { const { grant, app: a } = await smart.openGrant(id(request)); enterAgency(grant.agency_id); const [agency] = await query<{ id: string; name: string; slug: string }>(`select id, name, slug from agency where id = $1`, [grant.agency_id]); return { kind: a.kind, app: a.name, agency }; });
   app.get('/api/connect/:id/member', async (request) => member.memberConsentPage(await requireView(request), id(request)));
   app.post('/api/connect/:id/member', async (request) => member.answerMember(await ((request.body as { allow?: boolean } | null)?.allow === false ? requireView(request) : sure(request)), id(request), z.object({ allow: z.boolean(), resources: z.array(z.string()).default([]) }).parse(request.body)));
   const staffGrant = async (request: Parameters<typeof requireMember>[0]) => { const ctx = await requireMember(request); const { grant, app: a } = await smart.openGrant(id(request)); if (a.kind !== 'staff' || grant.agency_id !== ctx.agency.id || (grant.launch_user_id && grant.launch_user_id !== ctx.user.id)) throw notFound('Sign-in request'); return { ctx, grant, a }; };

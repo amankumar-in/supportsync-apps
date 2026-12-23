@@ -2,6 +2,7 @@
 // conversation its address or subject names. Nothing in it is trusted: see rich-text.ts for what may stay and email.ts for the warnings.
 import { env } from '../../env.js';
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { fetchReceivedEmail, fetchReceivedFile, type ReceivedEmail } from './adapters.js';
 import { inboxOf, isAutomatic, readAddress, threadOfAddress, warningsFor } from './email.js';
 import { keepFile, refusedFile, type MessageFile } from './files.js';
@@ -28,7 +29,7 @@ export function readWords(email: Pick<ReceivedEmail, 'text' | 'html'>): ReadEmai
 export async function receiveEmail(notice: EmailNotice, options: { fetchImpl?: typeof fetch; unsubscribe: (agencyId: string, address: string) => Promise<void> }): Promise<InboundResult | null> {
   const email = await fetchReceivedEmail(notice.emailId, options.fetchImpl);
   const from = readAddress(email?.from ?? notice.from) ?? readAddress(notice.from); if (!from) return null;
-  const to = [...new Set([...notice.to, ...(email?.to ?? []), ...(email?.cc ?? [])])]; const place = await placeFor(to); if (!place) return null;
+  const to = [...new Set([...notice.to, ...(email?.to ?? []), ...(email?.cc ?? [])])]; const place = await placeFor(to); if (!place) return null; enterAgency(place.agencyId);
   const agency = await loadAgency(place.agencyId); if (!agency) return null;
   const read = readWords({ text: email?.text ?? '', html: email?.html ?? null });
   if (/^\s*unsubscribe\s*[.!]?\s*$/i.test(read.text)) { await options.unsubscribe(place.agencyId, from.address); return null; }

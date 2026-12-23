@@ -62,7 +62,7 @@ export async function portalFile(path: string): Promise<{ url: string; type: str
 }
 
 /** Whose website this is before anyone signs in. The address of a link names the agency; this device remembers it for the next visit. */
-export interface Face { slug: string; name: string; phone: string | null; logo: string | null; quick_exit_url: string }
+export interface Face { slug: string; name: string; phone: string | null; logo: string | null; logo_named?: boolean; color: string | null; quick_exit_url: string }
 const FACE = 'ss-portal-agency'; const ofAddress = () => new URLSearchParams(window.location.search).get('agency');
 // Remembered while the page stays open: signing in moves to an address that no longer names the agency. Kept on the device only once the agency is known.
 let named = ofAddress();
@@ -77,7 +77,7 @@ export interface Me {
   terms_due?: boolean;
   privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; waiting?: boolean; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
-  agency?: { slug?: string; logo?: string | null; name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
+  agency?: { slug?: string; logo?: string | null; logo_named?: boolean; name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
   quick_exit_url?: string; response_time_text?: string; refills?: boolean; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
@@ -98,7 +98,7 @@ export interface Profile { address_private?: boolean; checking: string[]; declin
 export interface Prefs { notices: Array<{ key: string; label: string; text: boolean; email: boolean }>; discreet: boolean; calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; spoken_language: string; languages: Choice[]; phone_on_file: string | null; email_on_file: string | null; text_topics: string[]; /** The agency has a texting agreement the member can sign. */ text_form: boolean; safe_number: string | null; unsafe_to_text: boolean }
 export interface Helper { id: string; name: string; relationship: string | null; can_see_words: string[]; ends_on: string | null }
 export interface RecordsRequest { id: string; number: string; kind: string; stage: string; requested_on: string; due_on: string | null; done_on: string | null; in_documents: boolean; some_withheld: boolean; second_review: 'can_ask' | 'asked' | 'decided' | null; correction: 'accepted' | 'can_disagree' | 'answered' | null }
-export interface Grievance { id: string; number: string; appeal: boolean; filed_on: string; words: string; stage: string; answered_on: string | null; answer: string | null; can_appeal: boolean }
+export interface Grievance { id: string; number: string; appeal: boolean; filed_on: string; words: string; stage: string; answered_on: string | null; answer: string | null; can_appeal: boolean; plan: { name: string | null; phone: string | null; sent_on: string | null } | null; hearing_by: string | null; letters: Array<{ title: string; on: string; body: string }> }
 export interface HealthMed { id: string; name: string; dose: string | null; how_often: string | null; how_taken: string | null; route: string | null; as_needed: boolean; why: string | null; prescriber: string | null; pharmacy: string | null; on_hold: boolean; refill_asked_at: string | null }
 export interface HealthResult { id: string; test: string; value: string; unit: string | null; range: string | null; flag: string; corrected: boolean; day: string | null; comment: string | null; is_new: boolean }
 export interface Health { available: boolean; medications?: HealthMed[]; results?: HealthResult[]; allergies?: Array<{ id: string; name: string; reaction: string | null }>; conditions?: Array<{ id: string; name: string }> | null; no_known_allergies?: boolean; vaccines?: Array<{ id: string; vaccine: string; given_on: string | null; next_due: string | null }> }

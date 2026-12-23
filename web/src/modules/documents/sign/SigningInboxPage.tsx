@@ -1,6 +1,6 @@
 // The signing inbox: what needs my signature, what I am waiting on, drafts and what is finished. Precedent: the DocuSign inbox.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Skeleton, Tabs, type TableColumnsType } from 'antd';
+import { App, Button, Input, Select, Skeleton, Tabs, type TableColumnsType } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -23,13 +23,14 @@ const TABS = [['mine', 'Needs my signature'], ['waiting', 'Waiting for others'],
 type Tab = (typeof TABS)[number][0];
 
 export function SigningInboxPage() {
-  const { can, personName } = useMeta();
+  const { can, personName, picklist } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['esign-inbox'], queryFn: () => api<Inbox>('/api/esign/inbox'), refetchInterval: 60_000 });
   const [search, setSearch] = useState('');
   const [member, setMember] = useState<string | null>(null);
+  const [basis, setBasis] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [panel, setPanel] = useState<'many' | 'settings' | 'signature' | null>(null);
   const phone = useSize() === 'phone';
@@ -37,7 +38,7 @@ export function SigningInboxPage() {
   const all: InboxRow[] = data ? [...new Map([...data.waiting, ...data.drafts, ...data.completed, ...data.closed, ...data.mine].map((r) => [r.id, r])).values()] : [];
   const rows: Record<Tab, InboxRow[]> = { mine: data?.mine ?? [], waiting: data?.waiting ?? [], drafts: data?.drafts ?? [], completed: data?.completed ?? [], all };
   const q = search.trim().toLowerCase();
-  const match = (list: InboxRow[]) => list.filter((r) => (!member || r.member_id === member) && (!q || `${r.number} ${r.title} ${r.member_name ?? ''} ${(r.waiting_on ?? []).join(' ')} ${(r.signers ?? []).map((s) => s.name).join(' ')}`.toLowerCase().includes(q)));
+  const match = (list: InboxRow[]) => list.filter((r) => (!member || r.member_id === member) && (!basis || (r.consent_basis ?? 'not_recorded') === basis) && (!q || `${r.number} ${r.title} ${r.member_name ?? ''} ${(r.waiting_on ?? []).join(' ')} ${(r.signers ?? []).map((s) => s.name).join(' ')}`.toLowerCase().includes(q)));
   const asked = params.get('tab') as Tab | null;
   const tab: Tab = asked && asked in rows ? asked : data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine';
   // One solid button on the page: the request of mine that runs out first.
@@ -90,10 +91,11 @@ export function SigningInboxPage() {
           <div className="sg-filters">
             <Input allowClear prefix={<Icon name="search" />} placeholder="Title, number, or person" aria-label="Search signature requests" value={search} onChange={(e) => setSearch(e.target.value)} />
             {can('member.view') && <LookupInput object="member" placeholder="Member" value={member ?? undefined} onChange={setMember} />}
+            <Select allowClear placeholder="Consent basis" aria-label="Consent basis" value={basis ?? undefined} onChange={(v) => setBasis(v ?? null)} options={[...(picklist('consent_basis')?.options ?? []).map((o) => ({ value: o.value, label: o.label })), { value: 'not_recorded', label: 'Not recorded' }]} />
           </div>
           {match(rows[tab]).length ? (
             <DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={match(rows[tab])} columns={phone ? [line, ...(tab === 'mine' ? [go] : [])] : columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} />
-          ) : <Nothing title={q || member ? 'No results' : empty[tab]} />}
+          ) : <Nothing title={q || member || basis ? 'No results' : empty[tab]} />}
         </>
       )}
       {panel === 'many' && <SendManyDrawer onClose={() => setPanel(null)} />}

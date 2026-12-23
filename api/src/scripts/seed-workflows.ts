@@ -1,6 +1,7 @@
 // Installs the workflow starter pack for one agency (default: the demonstration agency) and starts
 // the ECM workflow for its existing episodes. Safe to run again.
 //   npx tsx --env-file-if-exists=.env src/scripts/seed-workflows.ts [agency-slug]
+import '../db/as-script.js';
 import '../objects/index.js';
 import { pool, query } from '../db/client.js';
 import { initWorkflowModule } from '../modules/workflow/index.js';

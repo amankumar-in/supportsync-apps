@@ -69,12 +69,20 @@ registerDdl(
      recorded_by text, created_at timestamptz not null, ended_at timestamptz, ended_by text, ended_why text)`,
   `create index if not exists msg_agreement_person_idx on msg_agreement (agency_id, person_object, person_id, channel)`,
   `create unique index if not exists msg_agreement_open_idx on msg_agreement (agency_id, person_object, person_id, channel, address) where ended_at is null`,
+  // The agency's texting numbers (numbers.ts). One number belongs to one agency.
+  `create table if not exists msg_number (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, label text not null, address text not null, toll_free boolean not null default false, queue_id uuid,
+     registration text not null default 'not_started', free_to_member text not null default 'unknown', free_proof text, answers_keywords boolean not null default false, is_main boolean not null default false,
+     retired_at timestamptz, updated_by text, updated_at timestamptz not null, created_at timestamptz not null)`,
+  `create unique index if not exists msg_number_address_idx on msg_number (address) where retired_at is null`,
+  `create unique index if not exists msg_number_main_idx on msg_number (agency_id) where is_main and retired_at is null`,
   `create table if not exists msg_optout (
      agency_id uuid not null references agency(id) on delete cascade, channel text not null, address text not null, opted_out_at timestamptz not null,
      keyword text, source text, primary key (agency_id, channel, address))`,
   `create table if not exists msg_consent_log (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel text not null, address text not null, action text not null, keyword text,
      people jsonb not null default '[]', honor_by date, applied_at timestamptz, source text, created_by text, created_at timestamptz not null)`,
+  `alter table msg_consent_log add column if not exists method text`,
   `create index if not exists msg_consent_log_idx on msg_consent_log (agency_id, created_at desc)`,
   `create table if not exists msg_block_log (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel text not null, to_address text, person_object text, person_id uuid, member_id uuid,

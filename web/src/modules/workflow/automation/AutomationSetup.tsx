@@ -7,9 +7,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDateTime, fromNow } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { describeAction } from '../shared/ActionsEditor';
-import { describeConditions } from '../shared/ConditionEditor';
 import { useBuilderOptions } from '../shared/options';
+import { useWords } from '../shared/words';
 import type { Rule, RuleRun } from '../types';
 import { ACTION_STATUS, CATEGORIES, RECIPES, RUN_STATUS, SERVER_STARTERS, triggerSentence, useMessages, useRefreshAutomation, useRules, useRuns, type Recipe } from './data';
 import { RuleEditor, type RuleDraft } from './RuleEditor';
@@ -32,7 +31,7 @@ function StatusTag({ status }: { status: string | null }) {
 
 function RulesTab({ onOpen, onNew, onCopy }: { onOpen: (id: string) => void; onNew: () => void; onCopy: (draft: RuleDraft) => void }) {
   const { message, modal } = App.useApp();
-  const { object: getObject, option } = useMeta();
+  const { object: getObject, option } = useMeta(); const words = useWords();
   const navigate = useNavigate();
   const refresh = useRefreshAutomation();
   const wide = Boolean(Grid.useBreakpoint().md);
@@ -87,7 +86,7 @@ function RulesTab({ onOpen, onNew, onCopy }: { onOpen: (id: string) => void; onN
           { title: 'Rule', render: (_, rule) => (
             <div className="au-rule-cell">
               <button type="button" className="au-link-button" onClick={() => onOpen(rule.id)}>{rule.name}</button>
-              <Typography.Text type="secondary" className="au-rule-when">{triggerSentence(rule.body.trigger, getObject(rule.object), optionLabel)}{rule.body.conditions?.conditions.length ? `, if ${describeConditions(rule.object, rule.body.conditions)}` : ''}</Typography.Text>
+              <Typography.Text type="secondary" className="au-rule-when">{triggerSentence(rule.body.trigger, getObject(rule.object), optionLabel)}{rule.body.conditions?.conditions.length ? `, if ${words.conditions(rule.object, rule.body.conditions)}` : ''}</Typography.Text>
               {!wide && <span className="au-rule-meta"><Tag variant="filled">{rule.objectLabel}</Tag>{rule.last_run_at ? <><StatusTag status={rule.last_status} /><Typography.Text type="secondary">{fromNow(rule.last_run_at)}</Typography.Text></> : <Typography.Text type="secondary">Never</Typography.Text>}</span>}
             </div>
           ) },
@@ -194,9 +193,8 @@ function MessagesTab() {
 
 function StartersTab({ onUse }: { onUse: (recipe: Recipe) => void }) {
   const { message } = App.useApp();
-  const { object: getObject, option } = useMeta();
+  const { object: getObject, option } = useMeta(); const words = useWords();
   const { data, isLoading, error, refetch } = useRules();
-  const { data: options } = useBuilderOptions();
   const refresh = useRefreshAutomation();
   const [busy, setBusy] = useState(false);
   if (isLoading) return <Skeleton active />;
@@ -237,7 +235,7 @@ function StartersTab({ onUse }: { onUse: (recipe: Recipe) => void }) {
         <div className="au-cards">
           {usable.map((recipe) => (
             <Card key={recipe.key} size="small" className="au-card" title={recipe.title} extra={<Tag variant="filled">{getObject(recipe.object)?.label}</Tag>} actions={[<Button key="use" type="link" icon={<ThunderboltOutlined />} onClick={() => onUse(recipe)}>Use example</Button>]}>
-              <Typography.Text type="secondary">{triggerSentence(recipe.body.trigger, getObject(recipe.object), optionLabel)}: {recipe.body.actions.map((a) => { const t = describeAction(a, options); return t.charAt(0).toLowerCase() + t.slice(1); }).join('; ')}.</Typography.Text>
+              <Typography.Text type="secondary">{triggerSentence(recipe.body.trigger, getObject(recipe.object), optionLabel)}: {recipe.body.actions.map((a) => { const t = words.action(recipe.object, a); return t.charAt(0).toLowerCase() + t.slice(1); }).join('; ')}.</Typography.Text>
             </Card>
           ))}
         </div>

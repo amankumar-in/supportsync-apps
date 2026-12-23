@@ -1,5 +1,6 @@
 // Record types around screening and assessment: the destination contacts of the state's transition tool, the clinician's decision it starts from,
 // and the facts that stay true about a member's measures and needs. The rules are in modules/clinical.
+import { isEcmType } from '../modules/casework/program-rules.js';
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
 import { isSystemWrite } from './clinical.js';
@@ -66,7 +67,7 @@ defineObject({
       if (!String(value('source_label') ?? '').trim()) throw badRequest('Schedule source is required: say where this schedule comes from.');
       const [program] = await ctx.query<{ type: string | null }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agencyId, value('program_id')]);
       // No annual or other fixed reassessment is required for ECM: it is offered after a change, never scheduled.
-      if (program?.type === 'ecm') throw badRequest('Enhanced Care Management has no scheduled reassessment. Leave the months empty; a reassessment is offered after a change in needs or a transition.');
+      if (isEcmType(program?.type)) throw badRequest('Enhanced Care Management has no scheduled reassessment. Leave the months empty; a reassessment is offered after a change in needs or a transition.');
     },
   },
 });

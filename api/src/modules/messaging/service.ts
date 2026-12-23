@@ -6,7 +6,8 @@ import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othe
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
 import { agreementFacts, agreementsOf } from './agreements.js';
 import { discreetWords, NO_NAME } from './discreet.js';
-import { tellInstead } from './call-instead.js';
+import { callFacts, tellInstead } from './call-instead.js';
+import { createTask } from '../clinical/common.js';
 import { turnedOff } from './notices.js';
 import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -22,7 +23,7 @@ import { getObject } from '../../platform/registry.js';
 import { adapterFor, channelStatus } from './adapters.js';
 import { notify, notifyMany } from './notify.js';
 import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, type Person, PERSON_OBJECTS, recentCount } from './people.js';
-import { agreementProblem, langOf, TOPICS, topicOf, type Topic, type MergeData,
+import { agreementProblem, langOf, restsOnNumber, TOPICS, topicOf, type Topic, type MergeData,
   type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, emailFoot, evaluateSend, reasonsOf, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
   type NoticeEvent, type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
@@ -31,6 +32,8 @@ import { askSafeContactFor, safeContactProblem } from '../programs/safe-contact.
 import { afterHours, officeOf } from './after-hours.js';
 import { IN_INBOX, isBlocked, moveFolder } from './folders.js';
 import { addOpenMinutes } from './hours.js';
+import { numberFor } from './numbers.js';
+import { reachesOutside } from '../platform-console/outside.js';
 import './tables.js';
 
 const T = 'o_conversation';
@@ -532,6 +535,11 @@ export interface DecideInput {
 }
 export interface Decided { decision: SendDecision; outside: { subject: string | null; body: string; html?: string | null } | null; address: string | null; connectionReason: string | null; settings: MessagingSettings; sharedWith: number; /** The words were replaced: no file, formatting, staff or agency name goes along. */ discreet: boolean }
 
+/** Texts without a written agreement have to be free to the person who gets them. Until the contract of the number says so, they stay off. Nothing real leaves a simulator, so nothing can cost anybody there. */
+async function mayCost(agencyId: string, address: string): Promise<string | null> {
+  if (!adapterFor('sms')?.live || !(await reachesOutside(agencyId, 'text'))) return null; const n = await numberFor(agencyId, address); if (n?.free_to_member === 'yes') return null;
+  return `Without a written agreement a text must be free to the person, and that is not confirmed for ${n ? `the number “${n.label}”` : 'your texting number'}. Ask for the agreement, or record it in Setup, Texting and email.`;
+}
 /** The person wrote in this conversation in the last 24 hours, so what staff write back is an answer. */
 const isAnswer = async (agencyId: string, threadId: string, at: Date) => (await query(`select 1 from msg_message where agency_id = $1 and thread_id = $2 and direction = 'in' and created_at > $3 and deleted_at is null limit 1`, [agencyId, threadId, new Date(at.getTime() - 86400_000)])).length > 0;
 /** Runs every sending rule for one person and one channel, with the facts as they are right now. */
@@ -560,14 +568,14 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   if (outside && !discreet && channel === 'email' && (purpose === 'operational' || purpose === 'action_prompt') && ((input.doc && isFormatted(input.doc)) || (input.signatureDoc && isFormatted(input.signatureDoc))))
     outside.html = emailHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null), emailFoot(settings.displayName, lang, unsubscribeUrl, notice));
   // Members and helpers agree to texts per number and topic. Business contacts and leads have one yes or no on their record.
-  const agreement = channel === 'sms' && address && (person?.kind === 'member' || person?.kind === 'helper')
-    ? agreementProblem(await agreementFacts(agency.id, person, channel, address), use?.topic ?? input.topic ?? topicOf(purpose), settings.givenTopics, outside!.body.length) : null;
+  const topic = use?.topic ?? input.topic ?? topicOf(purpose); const agreed = channel === 'sms' && address && (person?.kind === 'member' || person?.kind === 'helper') ? await agreementFacts(agency.id, person, channel, address) : null; const onNumber = agreed !== null && restsOnNumber(agreed, topic);
+  const agreement = agreed ? agreementProblem(agreed, topic, settings.givenTopics, outside!.body, onNumber ? await mayCost(agency.id, address!) : null) : null;
   const decision = evaluateSend({
     channel, purpose, body: input.body, outsideBody: outside?.body, subject: channel === 'email' ? outside?.subject : null, fromApprovedTemplate: input.fromApprovedTemplate, now: at,
     urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason },
     agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
     recipient: {
-      kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, unsafeToText: person?.unsafeToText === true, staffAssisted: notifies && person!.staffAssisted === true, turnedOff: event && (channel === 'sms' || channel === 'email') ? turnedOff(person!.noticesOff, event, channel) : null, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
+      kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, restsOnNumber: onNumber, unsafeToText: person?.unsafeToText === true, staffAssisted: notifies && person!.staffAssisted === true, turnedOff: event && (channel === 'sms' || channel === 'email') ? turnedOff(person!.noticesOff, event, channel) : null, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
     },
     member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now()), address) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
@@ -763,6 +771,9 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   if (blocked) {
     await logBlocked({ agencyId: ctx.agency.id, channel: input.channel, address: built.address, person, threadId, messageId: message.id, purpose, outcome: 'blocked', reasons, checks: built.decision.checks, userId: ctx.user.id });
     await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
+    // Only the number of messages stands against something urgent: it does not wait for tomorrow, somebody calls today.
+    const against = built.decision.checks.filter((c) => !c.passed && c.effect === 'block');
+    if (input.urgentReason && against.length && against.every((c) => c.code === 'frequency')) { await callAboutMessage(ctx, message.id, input.urgentReason); reasons.push('You have a task to call today instead.'); await query(`update msg_message set reasons = $2 where id = $1`, [message.id, JSON.stringify(reasons)]); message.reasons = reasons; }
     return { outcome: 'blocked', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt: null, simulated: false, missing, usedFallbackLanguage };
   }
   if (built.decision.outcome === 'hold') await logBlocked({ agencyId: ctx.agency.id, channel: input.channel, address: built.address, person, threadId, messageId: message.id, purpose, outcome: 'held', reasons, checks: built.decision.checks, userId: ctx.user.id });
@@ -966,22 +977,39 @@ export async function convertToTask(ctx: Ctx, threadId: string, input: { message
   return task;
 }
 
+/** A text or email that did not arrive becomes a call: one task for each message, with what to know before dialing. */
+export async function callAboutMessage(ctx: Ctx, messageId: string, why?: string | null): Promise<{ task_id: string }> {
+  const [m] = await query<MessageRow>(`select * from msg_message where id = $1 and agency_id = $2 and direction = 'out' and deleted_at is null`, [messageId, ctx.agency.id]); if (!m) throw notFound('Message'); if (!['failed', 'blocked'].includes(m.status)) throw badRequest('This message was not stopped. Nothing has to be done instead.');
+  const thread = await threadFor(ctx, m.thread_id, 'edit'); const to = m.recipient_participant_id ? (await query<ParticipantRow>(`select * from msg_participant where id = $1`, [m.recipient_participant_id]))[0] ?? null : null;
+  const member = to?.kind === 'member' ? to.ref_id : null; const facts = member ? await callFacts(ctx.agency.id, member) : `Phone: ${to?.phone ?? 'Not on file'}`; const key = `call_message:${m.id}`;
+  await createTask(ctx, { subject: member ? 'Call the member: a message did not arrive' : 'Call about a message that did not arrive', description: [why ? `Urgent: ${why}` : null, m.reasons?.length ? `Why it did not go: ${m.reasons.join(' ')}` : null, `Conversation: /inbox?c=${thread.id}`, '', facts].filter((x) => x !== null).join('\n'),
+    member_id: thread.member_id, assignee_id: thread.assignee_id ?? ctx.user.id, due_date: dayIn(ctx.agency.timezone, now()), type: 'call', priority: why ? 'urgent' : 'high', source: 'messaging', source_key: key });
+  const [task] = await query<{ id: string; subject: string }>(`select id, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, key]);
+  await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, thread.id, task!.id, task!.subject, ctx.user.id, now()]);
+  await query(`update msg_message set meta = meta || jsonb_build_object('call_task_id', $2::text) where id = $1`, [m.id, task!.id]); await addEvent(ctx.agency.id, thread.id, `${ctx.user.name} made a task to call instead.`, { id: ctx.user.id, name: ctx.user.name }); return { task_id: task!.id };
+}
+
 // ---------- Incoming ----------
 
 export interface Inbound { channel: 'sms' | 'email' | 'secure'; from: string; to?: string | null; body: string; subject?: string | null; providerId?: string | null; participantId?: string | null; attachments?: MessageRow['attachments']; simulated?: boolean;
   /** Email: the words with formatting, the earlier messages under them, who else was on it, and what looks wrong about it. */ doc?: RichDoc | null; quoted?: RichDoc | null; cc?: Array<{ name: string | null; address: string }>; warnings?: string[]; images?: number;
-  /** The conversation the address or the mail program names, and the team inbox that was written to. */ threadId?: string | null; queueId?: string | null; /** Sent by a machine, such as an away note. */ automatic?: boolean; senderName?: string | null }
+  /** The conversation the address or the mail program names, and the team inbox that was written to. */ threadId?: string | null; queueId?: string | null; /** The provider already answered STOP, START or HELP itself. */ answered?: boolean; /** Sent by a machine, such as an away note. */ automatic?: boolean; senderName?: string | null }
 export interface InboundResult { handled: 'stop' | 'start' | 'help' | 'message' | 'duplicate'; threadId: string | null; messageId: string | null; reply: string | null }
 
-async function queueSystemText(agencyId: string, to: string, body: string, kind: string): Promise<void> {
-  await query(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, kind, meta, created_at) values ($1,'sms',$2,$2,$3,'queued',$4,'{}',$5)`, [agencyId, to, body, kind, now()]);
+async function queueSystemText(agencyId: string, to: string, body: string, kind: string, from: string | null): Promise<void> {
+  await query(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, kind, meta, created_at) values ($1,'sms',$2,$2,$3,'queued',$4,$5,$6)`, [agencyId, to, body, kind, JSON.stringify(from ? { from } : {}), now()]);
 }
+
+/** How a person said that they want no more messages, when staff write it down for them. */
+export const OPT_OUT_METHODS = { voice: 'By phone', in_person: 'In person', app: 'In the member website', writing: 'In writing' } as const;
+export type OptOutMethod = keyof typeof OPT_OUT_METHODS;
 
 /**
  * STOP, START and HELP apply to the phone number, so to everyone who shares it. Each is recorded with
- * the people affected. Exactly one confirmation text follows a STOP.
+ * the people affected. Exactly one confirmation text follows a STOP: ours, or the provider's own (`answered`).
  */
-export async function applyKeyword(agency: AgencyRow, address: string, kind: 'stop' | 'start' | 'help', keyword: string, source: string, by: string | null = null): Promise<string> {
+export async function applyKeyword(agency: AgencyRow, address: string, kind: 'stop' | 'start' | 'help', keyword: string, source: string, by: string | null = null, more: { answered?: boolean; from?: string | null; method?: OptOutMethod | null } = {}): Promise<string> {
+  const say = (text: string, name: string) => (more.answered ? Promise.resolve() : queueSystemText(agency.id, address, text, name, more.from ?? null));
   const settings = messagingSettings(agency);
   const at = now();
   const people = await peopleOnAddress(agency.id, 'sms', address);
@@ -990,22 +1018,22 @@ export async function applyKeyword(agency: AgencyRow, address: string, kind: 'st
     const fresh = await query(`insert into msg_optout (agency_id, channel, address, opted_out_at, keyword, source) values ($1,'sms',$2,$3,$4,$5) on conflict do nothing returning address`, [agency.id, address, at, keyword, source]);
     reply = stopConfirmation(settings.displayName, settings.startRestores, settings.helpPhone);
     // Texts still waiting for this number are stopped now.
-    const cancelled = await query<{ id: string }>(`update outbox_message set status = 'blocked', error = 'This phone number opted out by replying STOP.' where agency_id = $1 and channel = 'sms' and coalesce(to_address, "to") = $2 and status = 'queued' returning id`, [agency.id, address]);
-    if (cancelled.length) await query(`update msg_message set status = 'blocked', reasons = $2 where outbox_id = any($1::uuid[])`, [cancelled.map((c) => c.id), JSON.stringify(['This phone number opted out by replying STOP.'])]);
-    if (fresh.length) await queueSystemText(agency.id, address, reply, 'optout_confirmation');
+    const cancelled = await query<{ id: string }>(`update outbox_message set status = 'blocked', error = 'This phone number opted out of texts.' where agency_id = $1 and channel = 'sms' and coalesce(to_address, "to") = $2 and status = 'queued' returning id`, [agency.id, address]);
+    if (cancelled.length) await query(`update msg_message set status = 'blocked', reasons = $2 where outbox_id = any($1::uuid[])`, [cancelled.map((c) => c.id), JSON.stringify(['This phone number opted out of texts.'])]);
+    if (fresh.length) await say(reply, 'optout_confirmation');
   } else if (kind === 'start' && by === null && !settings.startRestores) {
     // Staff ask what the person agrees to and record it: that ends the opt-out (agreements.ts). Nothing is texted to a number that opted out.
     reply = '';
   } else if (kind === 'start') {
     await query(`delete from msg_optout where agency_id = $1 and channel = 'sms' and address = $2`, [agency.id, address]);
     reply = startConfirmation(settings.displayName);
-    await queueSystemText(agency.id, address, reply, 'optout_confirmation');
+    await say(reply, 'optout_confirmation');
   } else {
     reply = helpReply(settings.displayName, settings.helpPhone);
-    await queueSystemText(agency.id, address, reply, 'help_reply');
+    await say(reply, 'help_reply');
   }
-  await query(`insert into msg_consent_log (agency_id, channel, address, action, keyword, people, honor_by, applied_at, source, created_by, created_at) values ($1,'sms',$2,$3,$4,$5,$6,$7,$8,$9,$7)`,
-    [agency.id, address, kind, keyword, JSON.stringify(people.map((p) => ({ object: p.object, id: p.id, name: p.name }))), kind === 'stop' ? dayIn(agency.timezone, businessDaysAfter(at, 10)) : null, at, source, by]);
+  await query(`insert into msg_consent_log (agency_id, channel, address, action, keyword, people, honor_by, applied_at, source, created_by, created_at, method) values ($1,'sms',$2,$3,$4,$5,$6,$7,$8,$9,$7,$10)`,
+    [agency.id, address, kind, keyword, JSON.stringify(people.map((p) => ({ object: p.object, id: p.id, name: p.name }))), kind === 'stop' ? dayIn(agency.timezone, businessDaysAfter(at, 10)) : null, at, source, by, more.method ?? null]);
   return reply;
 }
 
@@ -1030,7 +1058,7 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
     if (input.channel === 'sms') {
       const meaning = classifyInbound(body);
       if (meaning.kind === 'stop' || meaning.kind === 'start' || meaning.kind === 'help') {
-        const reply = await applyKeyword(agency, address, meaning.kind, meaning.keyword!, input.simulated ? 'simulator' : 'reply');
+        const reply = await applyKeyword(agency, address, meaning.kind, meaning.keyword!, input.simulated ? 'simulator' : 'reply', null, { answered: input.answered, from: input.to ?? null });
         const asks = meaning.kind === 'start' && !messagingSettings(agency).startRestores;
         const open = asks ? [] : await query<{ id: string }>(`select t.id from ${T} t join msg_participant p on p.thread_id = t.id where t.agency_id = $1 and p.phone = $2 and t.merged_into_id is null and t.deleted_at is null order by t.last_message_at desc nulls last limit 1`, [agencyId, address]);
         if (open[0] && meaning.kind !== 'help') await addEvent(agencyId, open[0].id, meaning.kind === 'stop' ? `This phone number replied ${meaning.keyword}. Texts to it are stopped for everyone who uses the number.` : `This phone number replied ${meaning.keyword}. Texts to it are allowed again.`, null);
@@ -1081,7 +1109,7 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
       JSON.stringify({ provider_id: input.providerId ?? null, simulated: input.simulated === true, keyword: meaning.kind === 'confirm' || meaning.kind === 'change' ? meaning.kind : null,
         ...(input.warnings?.length ? { warnings: input.warnings } : {}), ...(input.images ? { images: input.images } : {}), ...(input.automatic ? { automatic: true } : {}) }), at, JSON.stringify(input.cc ?? []), input.doc ? JSON.stringify(input.doc) : null, input.quoted ? JSON.stringify(input.quoted) : null]);
   if (input.attachments?.length) await query(`update attachment set record_id = $1 where agency_id = $2 and id = any($3::uuid[]) and record_id is null`, [thread.id, agencyId, input.attachments.map((f) => f.id)]);
-  await touchThread(thread.id, { direction: 'in', channel: input.channel, body, at });
+  await touchThread(thread.id, { direction: 'in', channel: input.channel, body: body || (input.attachments?.length ? input.attachments.map((f) => f.name).join(', ') : ''), at });
   // A blocked sender lands in spam: no owner, no alert, no reply target.
   if (blocked) { await query(`update ${T} set spam_at = coalesce(spam_at, $2), last_inbound_at = $2 where id = $1`, [thread.id, at]); return { handled: 'message', threadId: thread.id, messageId: message!.id, reply: null }; }
   // An away note answers nobody and asks for nothing: it is kept, and the conversation stands as it was.
@@ -1101,13 +1129,14 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
   const followers = await query<{ user_id: string }>(`select user_id from msg_participant where thread_id = $1 and kind = 'staff' and follower = true and user_id is not null and user_id <> coalesce($2, '')`, [thread.id, thread.assignee_id]);
   await notifyMany(agencyId, followers.map((f) => f.user_id), { event: 'message.reply', kind: 'message', title: `New reply: ${thread.subject}`, link: `/inbox?c=${thread.id}` });
   await afterHours(agency, thread.id, { channel: input.channel, participantId: participant.id, person });
-  // "1" or "2" in answer to an appointment reminder: confirm, or ask staff to change it. Only for a member, and only when
-  // it is clear which appointment is meant; otherwise staff get a task and nothing is changed.
+  // "1" or "2" in answer to an appointment reminder that went to this very number: confirm, or ask staff to change it. Only when one member has
+  // one waiting there; with none, or with two people's on a shared phone, the text just stands in the inbox and nothing is changed.
   let reply: string | null = null;
-  if ((meaning.kind === 'confirm' || meaning.kind === 'change') && person?.kind === 'member') {
+  if (input.channel === 'sms' && (meaning.kind === 'confirm' || meaning.kind === 'change')) {
     const { memberTextReply } = await import('../scheduling/booking.js');
-    reply = await memberTextReply(agency, person.id, meaning.kind, /spanish|^es/i.test(String(person.language ?? ''))).catch(logFailure('Answer to an appointment reminder')) ?? null;
+    reply = (await memberTextReply(agency, address!, meaning.kind).catch(logFailure('Answer to an appointment reminder')))?.text ?? null;
     if (reply) await addEvent(agencyId, thread.id, meaning.kind === 'confirm' ? `Replied 1 to an appointment reminder. Sent back: “${reply}”` : `Replied 2 to an appointment reminder: asked to change it. A task was made for staff. Sent back: “${reply}”`, null);
+    else await addEvent(agencyId, thread.id, `Replied ${meaning.keyword}, but no single reminder is waiting on this number. Nothing was changed. Read it and answer.`, null);
   }
   return { handled: 'message', threadId: thread.id, messageId: message!.id, reply };
 }
@@ -1125,13 +1154,15 @@ export async function communicationLog(ctx: Ctx, object: string, id: string) {
   if (!ctx.can('conversation.view')) throw forbidden('Your role cannot open conversations.');
   await getRecord(ctx, object, id);
   const memberOnly = object === 'member';
-  const [blocked, other, consent] = await Promise.all([
+  const [blocked, other, consent, calls] = await Promise.all([
     query(`select b.id, b.channel, b.to_address, b.purpose, b.outcome, b.reasons, b.created_at, b.thread_id, u.name as by_name from msg_block_log b left join "user" u on u.id = b.created_by
             where b.agency_id = $1 and (${memberOnly ? 'b.member_id = $2 or ' : ''}(b.person_object = $3 and b.person_id = $2)) order by b.created_at desc limit 100`, [ctx.agency.id, id, object]),
     memberOnly ? query(`select id, channel, coalesce(to_address, "to") as to_address, subject, case when meta->>'secret' = 'true' then 'Sign-in code (not shown)' else body end as body, status, error, kind, coalesce(scheduled_at, send_after) as scheduled_at, sent_at, created_at, meta->>'simulated' as simulated
                           from outbox_message where agency_id = $1 and member_id = $2 and coalesce(kind, '') <> 'conversation' order by created_at desc limit 100`, [ctx.agency.id, id]) : Promise.resolve([]),
-    query(`select c.id, c.channel, c.address, c.action, c.keyword, c.honor_by, c.applied_at, c.source, c.created_at from msg_consent_log c
+    query(`select c.id, c.channel, c.address, c.action, c.keyword, c.honor_by, c.applied_at, c.source, c.method, c.created_at from msg_consent_log c
             where c.agency_id = $1 and exists (select 1 from jsonb_array_elements(c.people) p where p->>'id' = $2) order by c.created_at desc limit 50`, [ctx.agency.id, id]),
+    memberOnly && ctx.can('outreach_attempt.view') ? query(`select a.id, a.attempted_at, a.outcome, a.duration_minutes, a.contact_used, a.comment, u.name as by_name from o_outreach_attempt a left join "user" u on u.id = a.staff_id
+            where a.agency_id = $1 and a.member_id = $2 and a.method = 'phone' and a.deleted_at is null order by a.attempted_at desc limit 100`, [ctx.agency.id, id]) : Promise.resolve([]),
   ]);
   const person = PERSON_OBJECTS.includes(object as never) ? await loadPerson(ctx.agency.id, object, id) : null;
   const addresses = [];
@@ -1142,7 +1173,7 @@ export async function communicationLog(ctx: Ctx, object: string, id: string) {
       addresses.push({ channel, address, permission: channel === 'sms' ? person.okText : person.okEmail, ...state, ...(channel === 'sms' && address && (person.kind === 'member' || person.kind === 'helper') ? { agreement: await agreementFacts(ctx.agency.id, person, 'sms', address) } : {}) });
     }
   }
-  return { blocked, other, consent, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, topics: Object.entries(TOPICS).map(([value, t]) => ({ value, label: t.label, always_written: 'never' in t })),
+  return { blocked, other, consent, calls, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, topics: Object.entries(TOPICS).map(([value, t]) => ({ value, label: t.label, always_written: 'never' in t })),
     numbers: person ? await numbersOf(ctx.agency.id, person) : [], person: person ? { name: person.name, safetyHold: person.safetyHold, language: person.language, kind: person.kind, memberId: person.memberId, unsafeToText: person.unsafeToText === true } : null };
 }
 

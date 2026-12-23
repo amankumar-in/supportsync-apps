@@ -4,6 +4,7 @@ import { moduleOpen } from '../../platform-console/holdings.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../../db/client.js';
+import { inAgency } from '../../../db/scope.js';
 import { env } from '../../../env.js';
 import { requireMember } from '../../../lib/context.js';
 import { badRequest, forbidden } from '../../../lib/errors.js';
@@ -42,13 +43,13 @@ let timer: NodeJS.Timeout | null = null;
 async function nightly(log: { warn: (o: object, m: string) => void }) {
   try {
     const agencies = await query<{ agency_id: string }>(`select distinct agency_id from o_grant where deleted_at is null and status in ('active','closing') and ${moduleOpen('agency_id', 'workforce')}`);
-    for (const row of agencies) {
+    for (const row of agencies) await inAgency(row.agency_id, async () => {
       const agency = await loadAgency(row.agency_id);
-      if (!agency) continue;
+      if (!agency) return;
       const ctx = systemCtxFor(agency);
       await startClosingEndedGrants(ctx);
       await checkDuplicateFunding(ctx);
-    }
+    });
   } catch (error) { log.warn({ error: String(error) }, 'Funding sweep failed'); }
 }
 

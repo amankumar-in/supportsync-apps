@@ -18,6 +18,7 @@
 /* ----- One report ----- */
 .rp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); margin-bottom: var(--ss-16); }
 .rp-bar:empty { display: none; }
+.rp-view { min-width: 200px; }
 .rp-asof { margin: var(--ss-12) 0 var(--ss-16); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .rp-asof b { color: var(--ss-ink); font-weight: 600; }
 .rp-note, .rp-top { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
@@ -178,16 +179,13 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
   .rb-side { position: static; max-height: none; overflow: visible; padding: 0; border: 0; }
 }
 
-/* ----- Schedules, ECM summary ----- */
-.ss-ecm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 12px; align-items: start; }
-.ss-ecm-card .ant-typography { margin-bottom: 8px; }
-
 @media (max-width: 767px) {
   .ss-dash-filter, .ss-dash-filter-wide, .rp-folder, .rp-by, .rp-period, .rp-add { width: 100%; }
   .rp-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-8); }
   .rp-tools > :first-child { grid-column: 1 / -1; }
   .rp-name > small { padding-inline-end: var(--ss-48); }
   .rp-bar { gap: var(--ss-8); }
+  .rp-view { width: 100%; }
   .rp-bar > .ant-btn-text { padding-inline: 0; }
   .ss-dash-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .ss-rt th, .ss-rt td { padding: 6px 8px; }

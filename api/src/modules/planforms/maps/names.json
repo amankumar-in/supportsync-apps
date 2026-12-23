@@ -3034,7 +3034,7 @@
   ["Fecha de la firma", 28]
  ]},
 "FORM-E": {
- "sections": ["Member and provider information", "Who asks for the discontinuation", "Who was told about the discontinuation", "How they were told", "Reason for discontinuation (page 1, choose one)", "All care plan goals met", "Ready for a lower level of care", "No longer wishes to receive ECM", "Not able to connect with the Member", "Unresponsive or unwilling to engage", "Unsafe behavior or environment", "Enrolled in hospice", "Loss of Medi-Cal coverage", "Member deceased", "Not reauthorized for ECM", "Moved out of the country", "Moved out of the county", "Incarcerated", "Duplicate program", "Switched health plans", "Share of Cost"],
+ "sections": ["Member and provider information", "Who asks for the discontinuation", "Who was told about the discontinuation", "How they were told", "Discontinuation criteria for enrolled members", "All care plan goals met", "Ready for a lower level of care", "No longer wishes to receive ECM", "Not able to connect with the Member", "Unresponsive or unwilling to engage", "Unsafe behavior or environment", "Enrolled in hospice", "Loss of Medi-Cal coverage", "Member deceased", "Not reauthorized for ECM", "Moved out of the country", "Moved out of the county", "Incarcerated", "Duplicate program", "Switched health plans", "Share of Cost"],
  "questions": [],
  "boxes": [
   ["Medi-Cal ID", 0],

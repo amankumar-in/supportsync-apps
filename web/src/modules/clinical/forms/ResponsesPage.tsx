@@ -32,7 +32,7 @@ export function ResponsesPage() {
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'library'], '/forms');
   const options = (forms.data?.forms ?? []).filter((f) => f.published_version && f.category !== 'note_template').map((f) => ({ value: f.id, label: f.name }));
   const choose = <Select popupMatchSelectWidth={false} classNames={{ popup: { root: 'cl-wrap-popup' } }} allowClear aria-label="Form" placeholder="All forms" className="cl-form-pick" value={formId ?? undefined} showSearch={searchBox(options.length)} options={options} onChange={(v?: string) => setParams(v ? { form: v } : {}, { replace: true })} />;
-  return formId ? <OneForm key={formId} formId={formId} name={options.find((o) => o.value === formId)?.label} choose={choose} /> : <AllResponses choose={choose} />;
+  return formId ? <OneForm key={formId} formId={formId} name={options.find((o) => o.value === formId)?.label} /> : <AllResponses choose={choose} />;
 }
 
 function AllResponses({ choose }: { choose: React.ReactNode }) {
@@ -78,7 +78,8 @@ interface Result { id: string; number: string; member_id: string; member: string
 interface Results { total: number; columns: Array<{ key: string; label: string; type: string }>; rows: Result[] }
 interface Summary { total: number; questions: Array<{ key: string; label: string; answered: number; kind: 'counts' | 'number' | 'text'; counts?: Array<{ label: string; n: number }>; average?: number; min?: number; max?: number }> }
 
-function OneForm({ formId, name, choose }: { formId: string; name?: string; choose: React.ReactNode }) {
+/** One form's responses: its name is the page's title, and the way back leads to the list and its chooser. */
+function OneForm({ formId, name }: { formId: string; name?: string }) {
   const { message } = App.useApp();
   const { can } = useMeta();
   const [tab, setTab] = useState('table');
@@ -109,7 +110,6 @@ function OneForm({ formId, name, choose }: { formId: string; name?: string; choo
       </>} />
       <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'table', label: `Responses (${table.data?.total ?? 0})` }, { key: 'summary', label: 'Summary' }]} />
       <div className="clb-filters cl-no-print">
-        {choose}
         <Filters on={[from, to, status, programId].filter(Boolean).length}>
         <DateInput aria-label="From" placeholder="From" value={from ?? undefined} onChange={setFrom} className="cl-day" />
         <DateInput aria-label="To" placeholder="To" value={to ?? undefined} onChange={setTo} className="cl-day" />

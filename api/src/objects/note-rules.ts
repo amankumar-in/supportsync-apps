@@ -12,7 +12,6 @@ list('note_required_element', 'Required on a note', [
   c('start_end', 'Start and end time'), c('duration', 'Duration'), c('method', 'Contact method'), c('place', 'Place of service'), c('site', 'Site'), c('participants', 'People present'),
   c('diagnosis', 'Diagnosis code'), c('core_service', 'ECM core service'), c('member_response', 'Member response'), c('plan', 'Plan'), c('funding', 'Funding source'),
 ], true);
-list('note_withhold_reason', 'Reason a note is not shared', ['Could endanger the member or another person', 'The member asked not to share it', 'Holds information about another person', 'Other']);
 list('clinical_intervention', 'Interventions used', ['Motivational interviewing', 'Care coordination', 'Skills teaching', 'Health education', 'Problem solving', 'Crisis de-escalation', 'Supportive listening', 'Referral to a service', 'Safety planning', 'Help with forms or applications']);
 list('member_response_type', 'Member response', ['Engaged', 'Partly engaged', 'Not engaged', 'Agreed to the next step', 'Declined', 'Became upset']);
 list('clinical_symptom', 'Symptoms', ['Low mood', 'Anxiety', 'Sleep problem', 'Appetite change', 'Pain', 'Trouble concentrating', 'Irritability', 'Shortness of breath']);
@@ -27,10 +26,10 @@ defineObject({
   fields: [
     pick('note_type', 'Note type', 'note_type'), ref('program_id', 'Program', 'program'), ref('payer_id', 'Payer', 'payer'),
     ref('template_form_id', 'Default template', 'form_definition'), text('service_code', 'Default procedure code', { format: 'hcpcs' }), text('modifiers', 'Default modifiers'),
-    pick('billable', 'Billable', 'rule_yes_no'), pick('require_times', 'Start and end time required', 'rule_yes_no'), pick('share_portal', 'Share signed notes on the member website', 'rule_yes_no'),
+    pick('billable', 'Billable', 'rule_yes_no'), pick('require_times', 'Start and end time required', 'rule_yes_no'),
     pick('plan_check', 'Signing without a care plan', 'rule_plan_check'), multi('required', 'Also required to sign', 'note_required_element'), bool('active', 'Active', { default: true }),
   ],
-  sections: [{ key: 'main', label: 'Rule', columns: 2, fields: ['note_type', 'program_id', 'payer_id', 'template_form_id', 'service_code', 'modifiers', 'billable', 'require_times', 'share_portal', 'plan_check', 'required', 'active'] }],
+  sections: [{ key: 'main', label: 'Rule', columns: 2, fields: ['note_type', 'program_id', 'payer_id', 'template_form_id', 'service_code', 'modifiers', 'billable', 'require_times', 'plan_check', 'required', 'active'] }],
   listColumns: ['note_type', 'program_id', 'payer_id', 'template_form_id', 'billable', 'require_times'],
   hooks: { beforeSave: async (ctx, next) => {
     if (!next.template_form_id) return;

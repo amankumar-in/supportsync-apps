@@ -2,17 +2,18 @@
 // the Patient Ribbon (manual topic "To Dos"; docs/requirements/tasks-rebuild-precedents.md, "Member To Dos").
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Empty, Input, Skeleton } from 'antd';
+import { App, Button, Drawer, Input, Skeleton } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
+import { agencyToday } from '../../lib/format';
 import { listRecords } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
-import { Count } from '../../ui/Page';
+import { Count, Nothing } from '../../ui/Page';
 import { parseQuickAdd } from './quickAdd';
 import { TaskDrawer } from './TaskDrawer';
 import { TaskRowView, useTaskActions } from './TaskRowView';
-import { compareTasks, todayIso, type TaskRow } from './taskUtils';
+import { compareTasks, type TaskRow } from './taskUtils';
 import '../../styles/tasks.css';
 
 export function MemberTodos({ memberId, memberName }: { memberId: string; memberName: string }) {
@@ -22,7 +23,7 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
   const [taskId, setTaskId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const actions = useTaskActions((id) => setTaskId(id));
-  const today = todayIso(meta.agency.timezone);
+  const today = agencyToday();
   const list = useQuery({
     queryKey: ['records', 'task', 'member-todos', memberId],
     queryFn: () => listRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 200 }),
@@ -41,14 +42,15 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
   return (
     <>
       <Button icon={<Icon name="tasks" />} onClick={() => setOpen(true)} aria-label={`Tasks for ${memberName}: ${list.data?.total ?? 0} open`}><span className="pg-word">Tasks</span>{Boolean(list.data?.total) && <Count n={list.data!.total} tone={rows.some((t) => t.due_date && t.due_date < today) ? 'late' : undefined} />}</Button>
-      <Drawer open={open} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden>
+      {/* One panel at a time: the list steps aside while a task is open and comes back when it closes. */}
+      <Drawer open={open && !taskId} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden>
         {can('task.create') && (
           <div className="tk-inline-add tk-inline-add-boxed">
             <PlusOutlined aria-hidden />
             <Input variant="borderless" placeholder="Add task" value={text} onChange={(e) => setText(e.target.value)} onPressEnter={() => void add()} aria-label={`Add task for ${memberName}`} />
           </div>
         )}
-        {list.isPending ? <Skeleton active /> : rows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No open tasks" /> : (
+        {list.isPending ? <Skeleton active /> : rows.length === 0 ? <Nothing title="No open tasks" /> : (
           <div className="tk-list">{rows.map((t) => <TaskRowView key={t.id} task={t} today={today} open={taskId === t.id} onOpen={setTaskId} actions={actions} showAssignee />)}</div>
         )}
       </Drawer>

@@ -4,6 +4,7 @@ import type { Ctx } from '../../lib/context.js';
 import { usDay } from '../../lib/words.js';
 import { benefitLimits } from '../benefits/service.js';
 import type { Limit } from '../benefits/rules.js';
+import { ECM_TYPES, isEcmType } from '../casework/program-rules.js';
 import { serviceOfCase } from './services.js';
 import { CONTRACTED } from './services-list.js';
 import { POST_HOSPITAL_ENDS } from './deliveries.js';
@@ -23,15 +24,15 @@ export async function programLimits(ctx: Ctx, line: Row, programType: string | n
     if (!d) hold('no_delivery', `No delivery is recorded for ${usDay(on)}. Record what was delivered on the case.`); else if (!['delivered', 'partial'].includes(d.outcome)) hold('no_delivery', `Delivery ${d.number} was not made, so there is nothing to bill.`);
   }
   if (programType === 'reentry' || programType === 'prerelease') { const rule = await ruleFor(query, ctx.agency.id, line, 'reentry_billing', on); if (!(rule?.value === 'yes' && rule.confirmed)) hold('reentry_unconfirmed', 'Reentry bundle limits and modifiers are not confirmed against the state manual.'); }
-  if (['ccm', 'ecm'].includes(String(programType)) && MEDICARE_CARE.includes(String(line.service_code))) { const [p] = await query<Row>(`select type from o_payer where id = $1`, [line.payer_id]); if (String(p?.type ?? '').startsWith('medi_cal')) hold('medicare_code', `${line.service_code} is a Medicare care management code. It is not billed in a Medi-Cal program.`); }
+  if ((programType === 'ccm' || isEcmType(programType)) && MEDICARE_CARE.includes(String(line.service_code))) { const [p] = await query<Row>(`select type from o_payer where id = $1`, [line.payer_id]); if (String(p?.type ?? '').startsWith('medi_cal')) hold('medicare_code', `${line.service_code} is a Medicare care management code. It is not billed in a Medi-Cal program.`); }
   // The CHW monthly base code: once a month or once a day, as the plan's rule says; and an add-on needs its base (PROG-156).
   if (programType === 'chw' && ['G0019', 'G0022'].includes(String(line.service_code))) {
     const rule = await ruleFor(query, ctx.agency.id, line, 'chw_base_frequency', on); const [same] = await query<Row>(`select count(*) filter (where service_code = 'G0019' and id <> $5)::int as bases, count(*) filter (where service_code = 'G0019' and id <> $5 and service_date = $4::date)::int as today from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and voided_at is null and status <> 'non_billable' and to_char(service_date, 'YYYY-MM') = $3`, [ctx.agency.id, line.member_id, on.slice(0, 7), on, line.id]);
     if (line.service_code === 'G0022' && !same?.bases) hold('chw_no_base', 'The add-on G0022 has no base code G0019 in this month.'); if (line.service_code === 'G0019' && (rule?.value === 'day' && rule.confirmed ? same?.today : same?.bases)) hold('chw_base_repeat', `G0019 is already charged ${rule?.value === 'day' && rule.confirmed ? 'on this day' : 'in this month'}.${rule?.confirmed ? '' : ' The plan has not confirmed how often it may be billed.'}`);
   }
   // Doula work and ECM for the same hour: compared by time only. The message names no record of the other program (PROG-165).
-  if ((programType === 'doula' || programType === 'ecm') && line.start_time && line.end_time) {
-    const [other] = await query<Row>(`select 1 from o_service_line l join o_program p on p.id = l.program_id where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.voided_at is null and l.status <> 'non_billable' and p.type = $3 and l.service_date = $4::date and l.start_time < $6::time and l.end_time > $5::time limit 1`, [ctx.agency.id, line.member_id, programType === 'doula' ? 'ecm' : 'doula', on, line.start_time, line.end_time]);
+  if ((programType === 'doula' || isEcmType(programType)) && line.start_time && line.end_time) {
+    const [other] = await query<Row>(`select 1 from o_service_line l join o_program p on p.id = l.program_id where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.voided_at is null and l.status <> 'non_billable' and p.type = any($3::text[]) and l.service_date = $4::date and l.start_time < $6::time and l.end_time > $5::time limit 1`, [ctx.agency.id, line.member_id, programType === 'doula' ? ECM_TYPES : ['doula'], on, line.start_time, line.end_time]);
     if (other) hold('doula_ecm_same_time', 'Another program recorded work with this member at the same time. A person checks that both are separate services.');
   }
   return out.length ? out : null;

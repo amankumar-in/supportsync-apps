@@ -66,4 +66,14 @@ describe.skipIf(!url)('who gets a notice', () => {
     const { messageMember } = await import('../../src/modules/scheduling/notify.js'); const fresh = (await db.query<any>(`select * from agency where id = $1`, [agencyId]))[0]; const a = await person({ notices_off: ['appointment_text'] }); const b = await person({ notices_off: ['appointment_text', 'appointment_email'] });
     for (const [who, want] of [[a, { queued: true, channel: 'email' }], [b, { queued: false, reason: 'own_choice' }]] as const) { const [row] = await db.query<any>(`select * from o_calendar_event where id = $1`, [(await make('calendar_event', { calendar_id: calendar, title: 'Visit', kind: 'appointment', member_id: who.id, start_at: '2026-12-28T18:00:00.000Z', end_at: '2026-12-28T19:00:00.000Z', status: 'scheduled' })).id]); expect(await messageMember(fresh, row, who.id, 'reminder')).toMatchObject(want); }
   });
+  it('tells staff outside the app only that something waits, for every kind of notification', async () => {
+    const n = await import('../../src/modules/messaging/notify.js'); const settings = await import('../../src/modules/messaging/settings.js'); const kinds = n.notificationEvents().map((e) => e.key); expect(kinds.length).toBeGreaterThan(10);
+    for (const email of ['instant', 'daily'] as const) {
+      await db.query(`delete from outbox_message where agency_id = $1`, [agencyId]); const now = await settings.userSetting(agencyId, manager); await settings.saveUserSetting(agencyId, manager, { notify: { ...now.notify, events: Object.fromEntries(kinds.map((k) => [k, { in_app: true, email }])) } });
+      for (const event of kinds) await n.notify(agencyId, manager, { event, title: 'QUOTED Maria Lopez', body: 'QUOTED relapse', link: '/inbox?c=1' });
+      if (email === 'daily') await n.sendDigests();
+      const mail = await db.query<any>(`select subject, body from outbox_message where agency_id = $1 and user_id = $2`, [agencyId, manager]); expect(mail).toHaveLength(email === 'instant' ? kinds.length : 1);
+      for (const m of mail) expect(`${m.subject} ${m.body}`).not.toMatch(/QUOTED|Maria|relapse/);
+    }
+  });
 });

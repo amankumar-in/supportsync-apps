@@ -2,8 +2,8 @@
 import type { Audience } from './audience.js';
 import type { BucketSpec, CalcSpec, ChartType, GroupSpec, MeasureSpec, RelatedSpec, ReportDefinition, ReportFilter } from './types.js';
 
-/** Claims the payer has: what accounts receivable counts. A draft, or one approved and not sent, is not owed yet. */
-export const SENT = ['submitted', 'accepted', 'adjudicated'];
+/** What billing figures count is written down in billing, once: the billing pages use the same rules (billing/figures.ts). */
+export { ANSWERED, DECIDED, FIRST_ANSWERED, OPEN_WITH_PAYER, PAID_CLAIMS, SENT, TROUBLE } from '../billing/figure-rules.js';
 
 export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
   return {
@@ -14,7 +14,11 @@ export function normalizeDefinition(partial: Partial<ReportDefinition> & { objec
   };
 }
 
-export interface LibraryReport { key: string; name: string; folder: string; description: string; definition: ReportDefinition; audience?: Audience }
+export interface LibraryReport {
+  key: string; name: string; folder: string; description: string; definition: ReportDefinition; audience?: Audience;
+  /** Views (library-views.ts): the report it belongs to, what its cut is called there, its place, and a name it had before that people may still search for. */
+  viewOf?: string; viewName?: string; viewPos?: number; formerly?: string;
+}
 export const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
 export const g = (field: string, grain?: GroupSpec['grain'], label?: string): GroupSpec => ({ field, ...(grain ? { grain } : {}), ...(label ? { label } : {}) });
 export const count = (label?: string, filters?: ReportFilter[], id = 'count'): MeasureSpec => ({ id, fn: 'count', ...(label ? { label } : {}), ...(filters ? { filters } : {}) });
@@ -31,12 +35,8 @@ export const ranges = (id: string, label: string, source: string, edges: number[
 export const dueCalc = (field: string): CalcSpec => ({ id: 'due_status', label: 'Due', formula: `IF([${field}] < TODAY(), "Overdue", IF(DATEDIFF([${field}], TODAY()) <= 14, "Due in the next 14 days", "Due later"))` });
 export const report = (key: string, name: string, folder: string, description: string, definition: Partial<ReportDefinition> & { object: string }): LibraryReport => ({ key, name, folder, description, definition: normalizeDefinition(definition) });
 
-/**
- * An outreach attempt that counts, the same everywhere (outreachMade in programs/outreach.ts): a corrected attempt once, as it was corrected; no mass mailing;
- * nothing that was done without the member's consent to be contacted.
- */
-export const CORRECTED: RelatedSpec = { id: 'corrected', label: 'Corrected by a later entry', object: 'outreach_attempt', via: 'corrects_id', fn: 'count' };
-export const ATTEMPT_COUNTS: ReportFilter[] = [f('method', 'ne', 'mass'), f('not_billable_reason', 'ne', 'no_contact_consent'), f('rel:corrected', 'without')];
+/** An outreach attempt that counts: attemptCountsSql in programs/outreach.ts, read through the worked-out field of sources.ts. */
+export const ATTEMPT_COUNTS: ReportFilter[] = [f('counts', 'eq', true)];
 /** Somebody was spoken to: the member, a helper, or a member who said no. */
 export const REACHED_OUTCOMES = ['reached', 'reached_helper', 'booked', 'declined'];
 export const RECEIVED = f('direction', 'ne', 'out');

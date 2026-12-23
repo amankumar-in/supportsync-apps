@@ -15,7 +15,7 @@ const toEditor = (text: string) => text.replace(TAG, (_, key: string, other?: st
 const fromEditor = (text: string) => text.replace(/\{\{\s*([\w.]+)\s*\|\s*default:"([^"]*)"\s*\}\}/g, (_, key: string, other: string) => `{{${key}|${other}}}`);
 
 export function WordsEditor({ value, onChange, groups, label, id, disabled }: { value?: string; onChange?: (text: string) => void; groups: Group[]; label: string; id?: string; disabled?: boolean }) {
-  return <MergeEditor plain id={id} label={label} groups={groups} disabled={disabled} value={toEditor(value ?? '')} onChange={(t) => onChange?.(fromEditor(t))} />;
+  return <MergeEditor message id={id} label={label} groups={groups} disabled={disabled} value={toEditor(value ?? '')} onChange={(t) => onChange?.(fromEditor(t))} />;
 }
 
 /** The same words to read: a field is its name, with what is written when it is empty. */

@@ -322,7 +322,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled{event.reschedule_reason ? ` · ${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason}` : ''} · <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open original</a></Typography.Paragraph>}
         {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Conflict override: {event.conflict_override_reason}</Typography.Paragraph>}
         {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}
-        {typeof event.lead_id === 'string' && <Row icon={<UserOutlined />}><Link to={`/o/lead/${event.lead_id}`} onClick={onClose}>Open lead</Link></Row>}
+        {(['lead', 'contact', 'organization', 'opportunity'] as const).filter((k) => event._labels?.[`${k}_id`]).map((k) => <Row key={k} icon={<UserOutlined />}><Link to={`/o/${k}/${String(event[`${k}_id`])}`} onClick={onClose}>{event._labels?.[`${k}_id`]}</Link></Row>)}
         {amGuest && <RsvpBar event={event} guest={amGuest} />}
         {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
         <Typography.Text type="secondary" className="cal-details-meta">

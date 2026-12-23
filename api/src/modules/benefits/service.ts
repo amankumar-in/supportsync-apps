@@ -1,6 +1,7 @@
 // Community health worker, doula and asthma services on a member: the proof they need (a licensed provider's recommendation, a written plan of
 // care, a plan's exception), what was used before this agency, and how much of each limit is used. The charge check reads the same facts, so
 // the card on the member and the hold on the charge never disagree. Precedent: the authorization panel with units used against units approved.
+import { isEcmSql } from '../casework/program-rules.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -59,7 +60,7 @@ const evidenceOf = (agencyId: string, memberId: string, benefit: Benefit) => que
   `select *, to_char(starts_on, 'YYYY-MM-DD') as from, to_char(least(ends_on, agency_day(agency_id, ended_at)), 'YYYY-MM-DD') as to, to_char(ends_on, 'YYYY-MM-DD') as ends from benefit_evidence where agency_id = $1 and member_id = $2 and benefit = $3 order by starts_on desc, created_at desc`, [agencyId, memberId, benefit]);
 const asEvidence = (r: Row): Evidence => ({ kind: r.kind as EvidenceKind, from: r.from, to: r.to, pregnancy_id: r.pregnancy_id });
 async function ecmOn(agencyId: string, memberId: string, on: string): Promise<string | null> {
-  const [e] = await query<{ number: string }>(`select e.number from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'ecm' and e.enrolled_on <= $3::date and (e.closed_on is null or e.closed_on >= $3::date) limit 1`, [agencyId, memberId, on]); return e?.number ?? null;
+  const [e] = await query<{ number: string }>(`select e.number from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and ${isEcmSql('p')} and e.enrolled_on <= $3::date and (e.closed_on is null or e.closed_on >= $3::date) limit 1`, [agencyId, memberId, on]); return e?.number ?? null;
 }
 
 /** The limits one charge meets, for the charge check. Null when its program is none of these benefits. */

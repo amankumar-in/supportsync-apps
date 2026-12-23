@@ -11,6 +11,9 @@
 .fr-logo img { height: 100%; width: auto; }
 .fr-mark { display: none; height: 25px; }
 .fr-mark img { height: 100%; width: auto; }
+/* An agency's own logo may be wide: where only the mark has room it gets smaller. */
+.fr-top-mark .ss-own-logo img { max-width: 6em; object-fit: contain; }
+.fr-mark .ss-own-logo img { max-width: 3em; object-fit: contain; }
 .fr-place { flex: none; padding: var(--ss-8) 12px 0; }
 .fr-place > * { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); width: 100%; box-sizing: border-box; min-height: 30px; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); font-weight: 500; text-align: start; }
 .fr-place > button { cursor: pointer; }
@@ -135,3 +138,11 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media print { .fr-menu, .fr-top, .fr-bottom { display: none !important; } }
 /* While somebody types on a phone, the bar gives its room to the words (lib/typing.ts). */
 @media (max-width: 600px) { :root[data-typing] { --ss-bottom: 0px; } :root[data-typing] :is(.fr-bottom, .pt-bottom) { display: none; } }
+
+/* The task queue a person is going through (modules/tasks/run.tsx). */
+.tk-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-12); padding: var(--ss-8) var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-sunken); }
+.tk-run.is-inside { margin-bottom: var(--ss-16); padding: var(--ss-8) var(--ss-12); border: 0; border-radius: var(--ss-radius); }
+.tk-run-at { color: var(--ant-color-text-secondary); white-space: nowrap; }
+.tk-run > a { flex: 1; min-width: 0; color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
+.tk-run-do { display: flex; gap: var(--ss-8); margin-inline-start: auto; }
+@media (max-width: 600px) { .tk-run:not(.is-inside) > a { flex-basis: 70%; } }

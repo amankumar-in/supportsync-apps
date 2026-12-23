@@ -27,7 +27,7 @@
 .calb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin-bottom: 64px; }
 .calb-logo { flex: none; }
 .calb-logo img { display: block; height: 28px; max-width: 220px; object-fit: contain; }
-.calb-name { font-family: var(--ss-font-display); font-size: 18px; }
+.calb-logo > strong { font-family: var(--ss-font-display); font-size: 18px; font-weight: 500; white-space: nowrap; }
 .calb-tools { display: flex; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; }
 .calb-tools .ant-btn, .calb-zone-text { color: var(--ant-color-text-secondary); }
 .calb-tools .calb-zone.ant-select { min-width: 0; max-width: 340px; padding-inline-end: 0; color: var(--ant-color-text-secondary); }

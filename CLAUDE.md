@@ -16,6 +16,7 @@ This repository is public: no secrets, no site addresses, no customer or competi
 | Words on screen, and the glossary of standard terms | `docs/ui-text-brief.md` |
 | Which leading product or research screen a screen follows | `docs/requirements/screen-precedents.md` |
 | Requirements by area | `docs/requirements/` |
+| Database accounts, what the server needs to start, going back | `docs/setup/database-accounts.md` |
 | Faults set aside until the modules are built | `docs/parked-after-build.md` |
 
 ## How a module is built
@@ -65,6 +66,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
 - `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
   clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
+- In a drop-down with several choices, Tab leaves the field and changes nothing (`lib/multi-select-tab.ts`, for the whole app).
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.
@@ -98,6 +100,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A record about one member links only to that member's records: the engine checks it on every save (`sameMember`). Code that takes a member and another record as separate inputs checks that they belong together.
   `test/assistant/one-member.db.test.ts` sends two full records past every AI place and form; a new place that reads a member's record is added there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
+- The database keeps agencies apart by itself: each question runs for one agency, and a table shows only its rows (`docs/setup/database-accounts.md`). `requireMember` names the agency of a request. A job goes through its
+  agencies with `inAgency(id, …)`, a page without a sign-in finds its agency with `queryAs('public', …)` and then calls `enterAgency`. Work over all agencies needs a named way (`WAYS` in `db/scope.ts`). "This work names no agency" means one of these is missing.
+- A new table has `agency_id uuid not null references agency(id) on delete cascade`. One that belongs to no agency, or gets it from its parent, is named with the reason in `db/shared-tables.ts`. A lock number stands in `db/locks.ts`. `test/platform/isolation.db.test.ts` checks all of it.
 - A picker shows what the person may open, and nothing else: `RecordSelect` or `LookupInput` in the web app (`web/src/lib/lookup.ts`), `POST /api/o/:object/lookup` on the server. A chosen record they may not see reads "Restricted".
   Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member; every other save refuses.
   A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as four limited people, with a record of every type and status (`one-of-each.ts`, from the registry). A new list asked with POST is added to `ASKED` there. A masked field answers no filter, sort or total.
@@ -117,7 +122,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
 - A field whose restricted parts only its own screen can hide (form answers) is marked `ownScreen`; generic lists, exports and history leave it out. A match or count the person may
-  not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first.
+  not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first (`platform/holds.ts`; `heldIds` for many, `heldAbout` for something that is no record). Code that erases for good calls `refuseKept` (`modules/compliance/keeping.ts`), which asks the holds and then the retention schedule.
 - Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`.
 
 ## Records from and to other organizations
@@ -157,7 +162,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - The menu asks for the module of an area too (`areaOf` in `web/src/modules/registry`). A duty that must stay reachable has its own key in `/api/meta` (`duty.required_reports`).
 - Setup travels between agencies only as a pack (`packs/`): compared first, installed, and taken back item by item. What every agency gets from SupportSync is named by the section's `standard` and not carried.
   Test copies of an agency and the quote document are not offered. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
-- System health (`health.ts`) keeps address patterns, counts, codes and times: never an address, a message or a name. A new background queue is a line in `QUEUES`, a new outside connection a line in `LINKS`; a rule in
+- System health (`health.ts`) keeps address patterns, counts, codes and times: never an address, a message or a name. A new background queue is a line in `QUEUES`, a new outside connection a line in `LINKS` (`modules/integrations/links.ts`) and an entry in `integrations/catalog.ts`, which is the agency's page Admin, Integrations; a rule in
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an
   approved template. It checks every sending rule now and again when the message leaves, and answers with the reasons when it may not go. `queueOutbox` is for staff and for people outside only.
@@ -207,14 +212,20 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   met only by what the contact log proves (a live conversation, a completed visit); nothing else writes those dates.
 - **Eligibility checks are evidence** (`eligibility_check`, `addOnly`): added, never edited or deleted. A wrong check by hand gets a correction beside it (`corrects_id`), and only the correction counts. Coverage, eligibility and
   authorizations are never written from a chat. What a payer accepts and its second connection are on the payer; when runs may ask is in `eligibilitySettings`.
+- **Results**: a result that arrives electronically is filed with its order only when the member is certain and the order number is that member's (`health-exchange/file-results.ts`);
+  every other one waits in the outside record review, which is also the Unmatched results tab of Orders and results. A restricted result is never shared with the member by itself.
 - **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
   anything else opens one coverage change per member and payer (`openChange` in `reviews.ts`), which a person decides. Do not write coverage from an answer or a file.
   Open changes that put a date in doubt hold its charges.
 - **Authorizations**: where one stands is worked out (`modules/casework/auth-use.ts`, `authState`), not stored: an approved one stays approved after it ends,
   because services inside its dates stay covered. It is withdrawn with a reason, not deleted (`casework/auth-actions.ts`). An imported one covers nothing until a person confirms it. The plan's limits per day, week and month are checked when a visit is booked and on the charge. A signed service without one gets an `auth_flag`; only a person links or clears it.
+- **An outreach attempt that counts** is `attemptCountsSql` (`modules/programs/outreach.ts`); coverage to keep verified is `coverageInUseSql` (`modules/eligibility/in-use.ts`). Reports read both as worked-out fields.
+- **Where a case stands** (`modules/casework/standing.ts`): what counts as a signed contact with the member, “no contact this month” and an authorization that is ending or renewed. Home, supervision, My work, the case page and the reports
+  (as worked-out fields, `facts` in `reports/sources.ts`) all ask there; a new screen does too.
 - **Referral status for the plan**: what a health plan hears about a referral is one dated entry per status (`modules/intake/loop.ts`), by a named person,
   after the plan's decision. Work on file only suggests the next one. `loop_status` on the referral is a copy of the last entry; nothing else writes it.
 - **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
+  What counts as a contact with the member, and which ECM cases make one row, is `exchange/contacts.ts`, for the file and for its comparison with billing.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Open balances** are defined once (`billing/open-balance.ts`): only what a payer has, or what is billed to the member. **The next step** of a member is `lead` of the case overview, on the page and in the assistant.
@@ -227,7 +238,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
-- **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`. A number that differs by health plan is a line in
+- **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`. Two program types are ECM (`ecm`, and `reentry` for care after release from custody; care before release is not): ask `isEcmType` or `isEcmSql`, never compare with `ecm`. A number that differs by health plan is a line in
   `programs/rule-catalog.ts`, read with `ruleFor` and set on the program's Rules tab; whether the agency gives a service is `serviceOfCase`; places left are `capacityWarnings` (`programs/capacity.ts`), which warn and never stop.
 - **The program's part of a case** (transfer, custody, papers, deliveries, remediation, amendments) is the case's Program tab, read with one action (`show_case_program`, `programs/case-work.ts`). A short question there is `modules/programs/Ask.tsx`.
   The closing page (`modules/programs/closing`) gets what is missing, and the section where it is recorded, from `gaps().todo` (`casework/closing.ts`). Two services that may cover the same work get one task for a person (`programs/overlap.ts`), never a denial.
@@ -243,8 +254,14 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Compliance letters** (`modules/compliance/letters.ts`): a step that must tell a person in writing asks for its letter with `letterAsks` and sends it with `sendLetter`, which checks safe contact and the
   mailing address, files the PDF, shares it on the member website when chosen and keeps the line on the item. The text comes from the server by the answer given (`Ask.drafts`), with its legal source beside it; text in square brackets stops the step.
   A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
+- **Grievances**: who decides (`handled_by`) is set from the member's plan requirement when a grievance is filed; on the plan's way staff record the filing, the plan's decision and later levels, and the clocks count from the filing.
+  The last day to appeal, and until when services can continue, come from `appealDates` (`modules/compliance/appeals.ts`): do not count them elsewhere. Letters start from the active letter template with that use (`letter_use`) in the member's written language.
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
+- **The agency's paper and emails**: a letter, statement or copy that the agency makes gets `letterhead: await letterheadOf(agency)` (`modules/setup/brand.ts`: logo, address line, footer); not pages of a larger packet, internal transcripts or a member's own words.
+  Every email gets its logo and color in `messaging/email-html.ts` as it leaves, and none when the agency sends under a neutral name. An agency's logo on screen stands in `ss-own-logo`, readable on dark pages. A brand color must pass `checkColor`.
+- **An agency's own words** for member, care manager, episode and site (Admin > Names): write every text with the standard words. The build changes fixed texts on the web (`web/own-words.vite.ts`), the engine changes labels; a sentence the server
+  writes for staff goes through `inOwnWords` (`platform/engine.ts`). Never compare with a label. `nouns.ts` is the same file in `api` and `web`.
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
 - **Work by hand with a plan** (`modules/planforms/hand.ts`, `methods.ts`): a plan's own blank is a row in `plan_form_blank` with its edition; a new edition is a new row and a form keeps the one it was made on. Staff send
   it themselves: the screen never says that SupportSync sent it, and whatever staff send (form, claim, authorization request, referral status) needs proof, asked for with `ProofFields`. Each kind of work goes its own way,
@@ -257,6 +274,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
   its next version. The steps under a goal belong to its wording: after a rewording they are offered again (`clinical/goal-steps.ts`, `steps_to_review`). “No need” is recorded only from the
   signed assessment or by a person. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
+- **Ready-made reports**: one question is one report. Another cut of the same records is a view of it: a line in `FAMILIES` (`modules/reports/library-views.ts`), not a second entry in the library. What a role needs every day is in `USUAL` (`usual.ts`).
+  A report counts money on charges, not claims: a corrected or second-payer claim holds the same charge again (`OPEN_WITH_PAYER`, `ANSWERED` in `library-parts.ts`). A new report about money, notes or visits gets a line in `test/reports/money-notes.db.test.ts`.
+  A person's own view keeps only the filter bar (`views.ts`) and always counts like its report.
 - **Required reports** (`modules/reports/required.ts`): what the agency must send to a plan, the state or the federal government, by period, with counted figures, text whose
   numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
 - **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a

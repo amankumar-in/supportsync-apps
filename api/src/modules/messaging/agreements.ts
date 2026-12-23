@@ -9,7 +9,7 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { addressOf, loadPerson, normalizeAddress, type Person } from './people.js';
-import { TOPIC_KEYS, TOPICS, type AgreementFacts, type Topic } from './rules.js';
+import { restsOnNumber, TOPIC_KEYS, TOPICS, type AgreementFacts, type Topic } from './rules.js';
 
 export interface AgreementRow {
   id: string; channel: 'sms' | 'email'; address: string; basis: 'number_given' | 'written'; topics: Topic[]; how: How; document_id: string | null; consent_id: string | null; note: string | null; agreed_on: string;
@@ -28,6 +28,11 @@ export async function agreementFacts(agencyId: string, person: Who, channel: 'sm
   const open = await query<{ address: string; basis: 'number_given' | 'written'; topics: string[] }>(`select address, basis, topics from msg_agreement where agency_id = $1 and person_object = $2 and person_id = $3 and channel = $4 and ended_at is null order by created_at desc`, [agencyId, person.object, person.id, channel]);
   const mine = open.find((r) => r.address === address); if (mine) return { basis: mine.basis, topics: mine.topics };
   return open.length ? { basis: null, topics: [], otherNumber: open[0]!.address } : { basis: 'number_given', topics: [] };
+}
+
+/** Whether a text about appointments to this member rests on the number they gave for their care, so that it must stay short. */
+export async function needsShortText(agencyId: string, memberId: string, phone: string, topic: Topic = 'appointments'): Promise<boolean> {
+  const address = normalizeAddress('sms', phone); return address !== null && restsOnNumber(await agreementFacts(agencyId, { object: 'member', id: memberId, memberId }, 'sms', address), topic);
 }
 
 export interface NewAgreement { channel: 'sms' | 'email'; address: string; basis: 'number_given' | 'written'; topics?: Topic[]; how: How; documentId?: string | null; consentId?: string | null; note?: string | null; agreedOn: string; by: string | null; endWhy?: string }

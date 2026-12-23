@@ -7,10 +7,12 @@ import { logFailure } from '../../lib/errors.js';
 import { isSendUse } from './uses.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
 import { askApprovals } from './template-versions.js';
+import { numberFor } from './numbers.js';
 import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
 import { askedFor, discreetWords, NO_NAME } from './discreet.js';
 import { readsMessages } from '../portal/reads-messages.js';
@@ -18,6 +20,7 @@ import { copyProblems, senderOf, type Copy } from './email.js';
 import { fileBytes, filesById } from './files.js';
 import type { RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
+import { emailHtml } from './email-html.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
 import { langOf, MAX_ATTEMPTS, type NoticeEvent, type Purpose, retryDelayMs, slaState } from './rules.js';
@@ -51,7 +54,8 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
       [messageId, status, good, at, good ? null : fields.error ?? null, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null]);
     if (!good) {
       const author = row.created_by ?? row.user_id;
-      await notify(row.agency_id, author, { event: 'message.failed', kind: 'message', title: status === 'blocked' ? 'A message you sent was stopped' : 'A message you sent could not be delivered', body: fields.error ?? null, link: `/inbox?c=${String(row.meta.thread_id ?? '')}` });
+      const [owner] = await query<{ id: string | null }>(`select t.assignee_id as id from o_conversation t join msg_message m on m.thread_id = t.id where m.id = $1`, [messageId]);
+      await notifyMany(row.agency_id, [author, owner?.id], { event: 'message.failed', kind: 'message', title: status === 'blocked' ? 'A message was stopped' : 'A message could not be delivered', body: `${fields.error ?? ''} Open it to try again or make a call task.`.trim(), link: `/inbox?c=${String(row.meta.thread_id ?? '')}` });
     }
   }
   const recipientId = typeof row.meta.recipient_id === 'string' ? row.meta.recipient_id : null;
@@ -89,7 +93,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     // An opt-out covers every message to the number or address, whichever part of the product queued it.
     const out = await query(`select 1 from msg_optout where agency_id = $1 and channel = $2 and address = $3`, [row.agency_id, channel, address.toLowerCase()]);
     if (out.length) {
-      const error = channel === 'sms' ? 'This phone number opted out by replying STOP.' : 'This email address unsubscribed.';
+      const error = channel === 'sms' ? 'This phone number opted out of texts.' : 'This email address unsubscribed.';
       await logBlocked({ agencyId: row.agency_id, channel, address, person: null, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, broadcastId: (row.meta.broadcast_id as string) ?? null, purpose: String(row.meta.purpose ?? row.kind ?? ''), outcome: 'blocked', reasons: [error], checks: [], userId: row.created_by });
       return finish(row, 'blocked', { error });
     }
@@ -159,7 +163,11 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file of this message could not be read. Attach it again and send.' }); }
   if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file of this message is no longer there. Attach it again and send.' });
   const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : undefined;
-  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  // The answer to a STOP leaves from the number it was sent to; everything else from the number the person knows.
+  const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
+  // The agency's logo and color, unless the message was written with a layout of its own or gives nothing away. Setup steps come from SupportSync itself.
+  if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); html = agency ? emailHtml(agency, body, publicApiUrl()) : null; }
+  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
     for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated, outboxId: row.id }).catch(() => undefined);
@@ -181,7 +189,7 @@ export async function deliverDue(limit = 25, fetchImpl?: typeof fetch): Promise<
       returning id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by, related_id, cc, bcc, html`,
     [at, new Date(at.getTime() + 5 * 60_000)]);
   for (const row of rows) {
-    try { await deliverOne({ ...row, meta: row.meta ?? {} }, fetchImpl); }
+    try { await inAgency(row.agency_id, () => deliverOne({ ...row, meta: row.meta ?? {} }, fetchImpl)); }
     catch (error) { await query(`update outbox_message set next_attempt_at = $2, error = $3 where id = $1 and status = 'queued'`, [row.id, new Date(now().getTime() + retryDelayMs(row.attempts)), error instanceof Error ? error.message.slice(0, 300) : 'Unexpected error']); }
   }
   return rows.length;
@@ -193,7 +201,7 @@ export async function recordDeliveryStatus(providerId: string, status: 'sent' | 
   const row = rows[0];
   if (!row) return false;
   if (row.status === 'delivered' || (row.status === status && status !== 'failed')) return true;
-  await finish({ ...row, meta: row.meta ?? {} }, status, { error });
+  await inAgency(row.agency_id, () => finish({ ...row, meta: row.meta ?? {} }, status, { error }));
   return true;
 }
 
@@ -202,34 +210,34 @@ export async function housekeeping(): Promise<void> {
   const at = now();
   await askApprovals();
   const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject`, [at]);
-  for (const t of woke) {
+  for (const t of woke) await inAgency(t.agency_id, async () => {
     await addEvent(t.agency_id, t.id, 'The snooze ended.', null);
     await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: `Back in your inbox: ${t.subject}`, link: `/inbox?c=${t.id}` });
-  }
+  });
   const waiting = await query<{ id: string; agency_id: string; assignee_id: string | null; queue_id: string | null; member_id: string | null; subject: string; waiting_since: Date; first_response_due_at: Date; notified: string | null; notified_for: string | null; waiting_key: string }>(
     `select id, agency_id, assignee_id, queue_id, member_id, subject, waiting_since, first_response_due_at, custom->>'sla_notified' as notified, custom->>'sla_notified_for' as notified_for, waiting_since::text as waiting_key from o_conversation
       where waiting_since is not null and first_response_due_at is not null and status <> 'closed' and deleted_at is null and spam_at is null and trashed_at is null and merged_into_id is null order by first_response_due_at limit 500`);
-  for (const t of waiting) {
+  for (const t of waiting) await inAgency(t.agency_id, async () => {
     const sla = slaState({ waitingSince: t.waiting_since, dueAt: t.first_response_due_at, respondedAt: null }, at);
-    if (sla.state !== 'warning' && sla.state !== 'breached') continue;
-    if (t.notified_for === t.waiting_key && (t.notified === sla.state || t.notified === 'breached')) continue;
+    if (sla.state !== 'warning' && sla.state !== 'breached') return;
+    if (t.notified_for === t.waiting_key && (t.notified === sla.state || t.notified === 'breached')) return;
     await query(`update o_conversation set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('sla_notified', $2::text, 'sla_notified_for', waiting_since::text) where id = $1`, [t.id, sla.state]);
     const who = t.assignee_id ? [t.assignee_id] : t.queue_id ? ((await query<{ member_ids: string[] | null }>(`select member_ids from o_message_queue where id = $1`, [t.queue_id]))[0]?.member_ids ?? []) : [];
     await notifyMany(t.agency_id, who, { event: 'message.sla', kind: 'message', urgent: sla.state === 'breached', title: sla.state === 'breached' ? `Reply overdue: ${t.subject}` : `Reply due in ${Math.max(1, sla.minutesLeft ?? 0)} min: ${t.subject}`, link: `/inbox?c=${t.id}` });
-    if (sla.state !== 'breached') continue;
+    if (sla.state !== 'breached') return;
     // A member who waits past the target is the supervisor's concern too: of the person it is assigned to, else of the agency.
     const boss = t.member_id ? await supervisorFor(t.agency_id, t.assignee_id ?? (await query<{ cm: string | null }>(`select care_manager_id as cm from o_member where id = $1`, [t.member_id]))[0]?.cm) : null;
     if (t.member_id) await query(`update o_conversation set escalated_at = $2 where id = $1`, [t.id, at]);
     await addEvent(t.agency_id, t.id, `The reply target for this conversation has passed.${boss ? ' The supervisor was told.' : ''}`, null);
     if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member waits past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
-  }
+  });
   const agencies = await query<{ id: string; name: string; phone: string | null; settings: Record<string, unknown> }>(`select id, name, phone, settings from agency where settings->'messaging'->>'autoCloseDays' is not null`);
-  for (const a of agencies) {
+  for (const a of agencies) await inAgency(a.id, async () => {
     const days = Number(messagingSettings(a).autoCloseDays);
-    if (!days || days < 1) continue;
+    if (!days || days < 1) return;
     const closed = await query<{ id: string }>(`update o_conversation set status = 'closed', closed_at = $2, waiting_since = null where agency_id = $1 and status = 'pending' and waiting_since is null and deleted_at is null and coalesce(last_message_at, created_at) < $3 returning id`, [a.id, at, new Date(at.getTime() - days * 86400_000)]);
     for (const c of closed) await addEvent(a.id, c.id, `Closed automatically after ${count(days, 'day')} with no reply.`, null);
-  }
+  });
   await query(`delete from msg_presence where at < $1`, [new Date(at.getTime() - 10 * 60_000)]);
 }
 

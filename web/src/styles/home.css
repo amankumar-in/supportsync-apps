@@ -7,16 +7,20 @@
 .hm-start .ant-progress { max-width: 20rem; }
 .hm-next { color: var(--ant-color-text-secondary); }
 .hm-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-col); margin: 0; padding: 0; list-style: none; }
-.hm-counts a { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 40px; border-bottom: 1px solid var(--ss-line); color: var(--ant-color-text); }
+.hm-counts a, .hm-counts li > div { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 40px; border-bottom: 1px solid var(--ss-line); color: var(--ant-color-text); }
 .hm-counts a:hover { color: var(--ant-color-link); }
 .hm-counts b { font-size: var(--ss-text-section); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ss-ink); }
 .hm-counts .is-late b { color: var(--ss-bad); }
 .hm-counts .is-none b { color: var(--ant-color-text-tertiary); font-weight: 500; }
-.hm-lines { display: grid; margin: 0; padding: 0; list-style: none; }
-.hm-lines li { display: flex; align-items: center; gap: var(--ss-8); min-height: 40px; border-bottom: 1px solid var(--ss-line); }
+.hm-counts small { margin-inline-start: var(--ss-8); color: var(--ss-bad); font-size: var(--ss-text-small); }
+.hm-lines { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.hm-lines li { min-width: 0; display: flex; align-items: center; gap: var(--ss-8); min-height: 40px; border-bottom: 1px solid var(--ss-line); }
 @media (max-width: 900px) { .hm-two { gap: var(--ss-32) var(--ss-col); } }
 @media (max-width: 600px) { .hm-start, .hm-counts { grid-template-columns: minmax(0, 1fr); } }
 .hm-below { margin-top: var(--ss-32); }
+.hm-two .hm-counts { grid-template-columns: minmax(0, 1fr); }
+.hm-sub { margin: var(--ss-16) 0 0; font-size: inherit; font-weight: 600; }
+.hm-scope { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .mw-extra { display: inline-flex; align-items: center; gap: var(--ss-8); color: var(--ant-color-text-secondary); }
 .mw-extra > :first-child { margin-inline-end: var(--ss-12); }
 .mw-day > a { flex: none; width: 52px; color: var(--ss-ink); font-weight: 600; }

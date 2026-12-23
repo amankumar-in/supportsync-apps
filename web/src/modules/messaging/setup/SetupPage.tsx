@@ -11,6 +11,7 @@ import { Connections } from './Connections';
 import { useSettings } from './data';
 import { Hours } from './Hours';
 import { Inboxes } from './Inboxes';
+import { Numbers } from './Numbers';
 import { SendingRules } from './SendingRules';
 import { Stopped } from './Stopped';
 import '../../../styles/messaging.css';
@@ -21,12 +22,13 @@ export function MessagingSetupPage() {
   if (error) return <Page><Nothing title="Texting and email could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing></Page>;
   if (!data) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   const said = (text: string) => void message.success(text); const saved = async () => { await refetch(); void refresh(); };
-  const add = tab === 'inboxes' && can('message_queue.create') ? 'New team inbox' : tab === 'assignment' && can('setup.customize') ? 'New rule' : null;
+  const add = tab === 'inboxes' && can('message_queue.create') ? 'New team inbox' : tab === 'numbers' && data.canManage ? 'New number' : tab === 'assignment' && can('setup.customize') ? 'New rule' : null;
   return (
     <Page>
       <Head title="Texting and email" tab="Texting and email" actions={add && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>{add}</Button>} />
       <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams(key === 'connections' ? {} : { tab: key }, { replace: true }); }} destroyOnHidden items={[
         { key: 'connections', label: 'Connections', children: <Connections data={data} /> },
+        { key: 'numbers', label: 'Numbers', children: <Numbers data={data} adding={adding} onAdded={() => setAdding(false)} onSaved={saved} said={said} /> },
         { key: 'rules', label: 'Sending rules', children: <SendingRules data={data} onSaved={saved} said={said} /> },
         { key: 'inboxes', label: 'Team inboxes', children: <Inboxes data={data} adding={adding} onAdded={() => setAdding(false)} /> },
         { key: 'hours', label: 'Office hours', children: <Hours key={JSON.stringify([data.settings.officeHours, data.settings.responseTargetMinutes])} data={data} onSaved={saved} said={said} /> },

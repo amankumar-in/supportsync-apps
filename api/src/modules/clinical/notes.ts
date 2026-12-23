@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { isEcmSql } from '../casework/program-rules.js';
 import { openSuggestions } from '../documents/words.js';
 import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, keepWords, noteHead, noteWords, stepsToWork, stepWork, wordsForVersion, wordsHash, wordsToFields, type NotePart } from './note-document.js';
 import { refuseOthersPen } from './pen.js';
@@ -78,7 +79,7 @@ export async function overlapWarnings(ctx: Ctx, note: Record<string, unknown>): 
 /** An enrolled care management case is served from a care plan. True when a service note stands on a case that has none in effect. */
 async function lacksPlan(ctx: Ctx, note: Record<string, unknown>): Promise<boolean> {
   if (!note.episode_id || note.billable === false || ['outreach', 'administrative', 'supervision'].includes(String(note.type ?? ''))) return false;
-  return (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.id = $2 and e.stage = 'enrolled' and p.type in ('ecm', 'ccm') and not exists (select 1 from o_care_plan c where c.episode_id = e.id and c.deleted_at is null and c.status = 'active')`, [ctx.agency.id, note.episode_id])).length > 0;
+  return (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.id = $2 and e.stage = 'enrolled' and (${isEcmSql('p')} or p.type = 'ccm') and not exists (select 1 from o_care_plan c where c.episode_id = e.id and c.deleted_at is null and c.status = 'active')`, [ctx.agency.id, note.episode_id])).length > 0;
 }
 
 export async function getNote(ctx: Ctx, id: string) {
@@ -88,7 +89,7 @@ export async function getNote(ctx: Ctx, id: string) {
   const goals = links.length ? await query(`select id, goal, domain, status, progress_pct, care_plan_id from o_care_plan_goal where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, links.map((l) => l.goal_id)]) : [];
   const aging = note.status === 'draft' && note.sign_due_at ? noteAging(new Date(note.sign_due_at as string), now()) : null;
   // ECM core services belong to notes of an ECM case; the screen asks for them only there.
-  const ecm = await query<{ id: string }>(`select e.id from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'ecm'`, [ctx.agency.id, note.member_id]);
+  const ecm = await query<{ id: string }>(`select e.id from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and ${isEcmSql('p')}`, [ctx.agency.id, note.member_id]);
   const [booked, billing, words, head, work, supervisor] = await Promise.all([bookedTime(ctx, note), billingOutlook(ctx, note), noteWords(ctx, note), noteHead(ctx, note), stepWork(ctx, note), note.status === 'draft' ? cosignPerson(ctx, (note.cosigner_id as string | null) ?? (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null))) : null]);
   return {
     ecmEpisodes: ecm.map((e) => e.id), booked, billing, words, head, /** The task or to-do each next step became. */ work, /** Who co-signs unless the author chooses someone else. */ supervisor: supervisor && supervisor.id !== note.author_id ? supervisor : null,
@@ -325,6 +326,7 @@ export async function cosignNote(ctx: Ctx, id: string, input: { comment?: string
   assertMaySee(ctx, note, 'note');
   if (note.status !== 'pending_cosign') throw badRequest('This note is not waiting for a co-signature.');
   if (note.author_id === ctx.user.id || note.signed_by === ctx.user.id) throw forbidden('You cannot co-sign your own note.');
+  await (await import('../workforce/supervision.js')).assertSupervises(ctx, note.author_id as string | null);
   if (!(await unchanged(ctx, note))) throw badRequest('This note changed after it was signed. Return it to the author.');
   const signer = signerOf(ctx);
   // The co-signature records its own time; the author's signature time is not touched.

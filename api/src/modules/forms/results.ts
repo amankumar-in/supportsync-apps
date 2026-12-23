@@ -106,21 +106,26 @@ export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & 
   const cell = (f: FormField, v: unknown) => (isEmpty(v) ? '' : f.sensitive && !sensitive ? 'Restricted' : q.values === 'labels' && (q.format === 'pdf' || !AS_STORED.includes(f.type)) ? displayValue(f, v) : typeof v === 'object' ? JSON.stringify(v) : String(v));
   const table = [
     ['Form number', 'Member', 'Date given', 'Status', 'Version', 'Score', ...fields.map((f) => (q.values === 'labels' ? tr(f.label, 'en') || f.key : f.key))],
-    ...rows.map((r) => [String(r.number), String((r._labels as Record<string, string> | undefined)?.member_id ?? ''), q.format === 'pdf' ? dayWords(r.administered_on) : String(r.administered_on ?? '').slice(0, 10), String(r.status), String(r.version), r.total_score == null ? '' : String(r.total_score), ...fields.map((f) => cell(f, answers.get(r.id)?.[f.key]))]),
+    ...rows.map((r) => [String(r.number), String((r._labels as Record<string, string> | undefined)?.member_id ?? ''), q.format === 'pdf' ? dayWords(r.administered_on) : String(r.administered_on ?? '').slice(0, 10), q.values === 'labels' ? STATUS_WORDS[String(r.status)] ?? String(r.status) : String(r.status), String(r.version), r.total_score == null ? '' : String(r.total_score), ...fields.map((f) => cell(f, answers.get(r.id)?.[f.key]))]),
   ];
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'form_response', recordId: formId, recordLabel: String(form.name), summary: `Exported ${rows.length} responses as ${q.format.toUpperCase()} with ${q.values}`, ip: ctx.ip, userAgent: ctx.userAgent });
   const name = `${String(form.key)}-${agencyToday(ctx)}.${q.format}`;
-  if (q.format === 'pdf') return { name, mime: 'application/pdf', bytes: await tablePdf(`${ctx.agency.name} · ${String(form.name)}`, table) };
+  // On paper a column nobody has anything in only takes room from the answers.
+  const paper = () => { const score = table[0]!.indexOf('Score'); return table.slice(1).some((row) => row[score]) ? table : table.map((row) => row.filter((_, i) => i !== score)); };
+  if (q.format === 'pdf') return { name, mime: 'application/pdf', bytes: await tablePdf(`${ctx.agency.name} · ${String(form.name)}`, paper()) };
   return q.format === 'csv'
     ? { name, mime: 'text/csv; charset=utf-8', bytes: Buffer.from(`\uFEFF${toCsv(table)}`) }
     : { name, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: await writeXlsx([{ name: 'Responses', rows: table }]) };
 }
 
 /** The table on landscape pages: the first columns that name the response repeat, the questions follow a few at a time, and long words wrap. */
+/** How a response's status reads on the screen (the form_response_status list). */
+const STATUS_WORDS: Record<string, string> = { draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' };
+
 async function tablePdf(title: string, table: string[][]): Promise<Buffer> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica); const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const [head = [], ...body] = table; const KEEP = 2; const PER = 5; const WIDE = 792; const HIGH = 612; const EDGE = 36; const SIZE = 8;
+  const [head = [], ...body] = table; const KEEP = 2; const PER = 7; const WIDE = 792; const HIGH = 612; const EDGE = 36; const SIZE = 8;
   const groups: number[][] = [];
   for (let i = KEEP; i < head.length; i += PER) groups.push([...Array.from({ length: KEEP }, (_, k) => k), ...Array.from({ length: Math.min(PER, head.length - i) }, (_, k) => i + k)]);
   for (const columns of groups.length ? groups : [head.map((_, i) => i)]) {

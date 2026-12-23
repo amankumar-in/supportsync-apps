@@ -82,42 +82,49 @@ export async function extensionDraft(ctx: Ctx, r: RecordRow, name: string, days:
 }
 
 // ---------- Sending a letter ----------
-export interface LetterSent { title: string; document_id: string; sent_on: string; delivery: string; by_name: string; at: string }
+export interface LetterSent { title: string; document_id: string; sent_on: string; delivery: string; by_name: string; at: string; /** Kept for a grievance letter that is read on the member website. */ body?: string }
+/** A records request names who asked. A grievance goes to the member, or to the person outside who filed it. */
+const toMember = (r: RecordRow) => (r.requester === undefined ? Boolean(r.member_id) : r.requester === 'member');
 /** What each step with a letter asks for: the letter, how it goes and when. */
-export async function letterAsks(ctx: Ctx, r: RecordRow, label: string, draft: string): Promise<Ask[]> {
-  const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const reach = memberReach(m, 'mail');
-  const mail = r.requester !== 'member' ? '' : reach.address ? `Mail goes to ${addressLines(reach.address).join(', ')}.` : reach.addressWhy ?? 'No mailing address on file.';
+export async function letterAsks(ctx: Ctx, r: RecordRow, label: string, draft: string, help?: string | null): Promise<Ask[]> {
+  const reach = r.member_id ? memberReach(await getRecord(ctx, 'member', String(r.member_id), { system: true }), 'mail') : null;
+  const mail = !toMember(r) || !reach ? '' : reach.address ? `Mail goes to ${addressLines(reach.address).join(', ')}.` : `For mail: ${reach.addressWhy ?? 'No mailing address on file.'}`;
   return [
-    { ...area('letter', label, { required: true }), initial: draft, rows: 16 },
-    { ...pick('letter_delivery', 'Delivery method', 'records_delivery', { required: true, help: mail || undefined }), choices: ['member_app', 'mail', 'secure_email', 'fax', 'pickup', 'other'], initial: r.portal_account_id && r.requester === 'member' ? 'member_app' : undefined },
+    { ...area('letter', label, { required: true, help: help ?? undefined }), initial: draft, rows: 16 },
+    { ...pick('letter_delivery', 'Delivery method', 'records_delivery', { required: true, help: mail || undefined }), choices: [...(toMember(r) ? ['member_app'] : []), 'mail', 'secure_email', 'fax', 'pickup', 'other'], initial: r.portal_account_id && toMember(r) ? 'member_app' : undefined },
     { ...date('letter_on', 'Date sent', { required: true, max: 0 }), initial: agencyToday(ctx) },
   ];
 }
 /** May something about this request go to the member this way? The safe contact check comes first for a member of a domestic violence group. */
 export async function deliveryProblem(ctx: Ctx, r: RecordRow, delivery: string, address?: string | null): Promise<string | null> {
   if (delivery === 'member_app') {
-    if (r.requester !== 'member') return 'Only the member can get records in the member website.';
+    if (!toMember(r)) return 'Only the member can get records in the member website.';
     const [account] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and kind = 'member' and status = 'active'`, [ctx.agency.id, r.member_id]);
     return account ? null : 'This member has no member website account. Choose another delivery method.';
   }
-  return r.requester === 'member' && ['mail', 'fax', 'secure_email'].includes(delivery) ? safeContactProblem(ctx.agency.id, String(r.member_id), agencyToday(ctx), address) : null;
+  return toMember(r) && ['mail', 'fax', 'secure_email'].includes(delivery) ? safeContactProblem(ctx.agency.id, String(r.member_id), agencyToday(ctx), address) : null;
 }
 /** Files the letter, puts it on the member website when that is how it goes, and returns the line for the request. */
-export async function sendLetter(ctx: Ctx, r: RecordRow, title: string, v: Record<string, unknown>): Promise<{ letters: LetterSent[]; id: string }> {
-  const body = String(v.letter); if (/\[[^\]]+\]/.test(body)) throw badRequest('Replace the text in square brackets in the letter.');
-  const delivery = String(v.letter_delivery); const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const at = memberReach(m, 'mail').address;
+export async function sendLetter(ctx: Ctx, object: 'records_request' | 'grievance', r: RecordRow, title: string, v: Record<string, unknown>): Promise<{ letters: LetterSent[]; id: string }> {
+  const body = String(v.letter);
+  const delivery = String(v.letter_delivery); const reach = r.member_id ? memberReach(await getRecord(ctx, 'member', String(r.member_id), { system: true }), 'mail') : null; const at = reach?.address;
   const address = (v.letter_to as string | null | undefined) || (at ? addressLines(at).join(', ') : null);
   const problem = await deliveryProblem(ctx, r, delivery, delivery === 'mail' ? address : null); if (problem) throw badRequest(problem);
-  if (delivery === 'mail' && r.requester === 'member' && !address) throw badRequest(memberReach(m, 'mail').addressWhy ?? 'There is no mailing address on file.');
-  const id = await fileLetter(ctx, 'records_request', r, title, body);
-  if (delivery === 'member_app') await onWebsite(ctx, r, id);
-  return { id, letters: [...((r.letters as LetterSent[] | null) ?? []), { title, document_id: id, sent_on: String(v.letter_on), delivery, by_name: ctx.user.name, at: now().toISOString() }] };
+  if (delivery === 'mail' && toMember(r) && !address) throw badRequest(reach?.addressWhy ?? 'There is no mailing address on file.');
+  const id = await fileLetter(ctx, object, r, title, body);
+  // A grievance stays out of the shared documents, which a helper may read: the member reads the letter with the grievance itself.
+  if (delivery === 'member_app') await (object === 'records_request' ? onWebsite(ctx, r, id) : tellReady(ctx, object, r, id));
+  return { id, letters: [...((r.letters as LetterSent[] | null) ?? []), { title, document_id: id, sent_on: String(v.letter_on), delivery, by_name: ctx.user.name, at: now().toISOString(), ...(object === 'grievance' && delivery === 'member_app' ? { body } : {}) }] };
 }
 /** Shows a document to the member after sign-in, and sends a notice with fixed words that says only that something is ready. */
 export async function onWebsite(ctx: Ctx, r: RecordRow, documentId: string): Promise<void> {
   await updateRecord(ctx, 'document', documentId, internal({ member_id: r.member_id }), { system: true, reason: `Released for ${String(r.number)}` });
   await query(`insert into portal_share (agency_id, member_id, kind, ref_id, shared_by, shared_by_name, shared_at) select $1,$2,'document',$3,$4,$5,$6 where not exists (select 1 from portal_share where agency_id = $1 and member_id = $2 and kind = 'document' and ref_id = $3)`, [ctx.agency.id, r.member_id, documentId, ctx.user.id, ctx.user.name, now()]);
   await logEvent({ agencyId: ctx.agency.id, memberId: String(r.member_id), actorKind: 'staff', actorName: ctx.user.name, action: 'records_released', detail: { request: r.id } });
-  // Every sending rule is checked there; a member who gets no messages still finds it on the website.
-  await sendToPerson({ agencyId: ctx.agency.id, to: { memberId: String(r.member_id) }, channel: 'either', use: 'records_ready', userId: ctx.user.id, key: `records_ready:${documentId}`, about: { object: 'records_request', id: r.id } });
+  await tellReady(ctx, 'records_request', r, documentId);
+}
+/** Every sending rule is checked there; a member who gets no messages still finds it on the website. The list of
+ *  messages is read by care staff, so a grievance is not named there. */
+async function tellReady(ctx: Ctx, object: string, r: RecordRow, documentId: string): Promise<void> {
+  await sendToPerson({ agencyId: ctx.agency.id, to: { memberId: String(r.member_id) }, channel: 'either', use: 'records_ready', userId: ctx.user.id, key: `records_ready:${documentId}`, ...(object === 'records_request' ? { about: { object, id: r.id } } : {}) });
 }

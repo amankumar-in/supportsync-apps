@@ -14,7 +14,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Notice, Nothing, Page } from '../../ui/Page';
+import { Count, Head, MoreActions, Notice, Nothing, Page, Status } from '../../ui/Page';
 import { AckImportDrawer } from './AckImport';
 import { useAll, useBillingRefresh, useSettings } from './data';
 import { useMakeBatches } from './makeBatches';
@@ -35,6 +35,14 @@ export function answers(b: Batch): string {
   return [yes && `${yes} accepted`, no && `${no} rejected`, open && `${open} waiting`].filter(Boolean).join(', ');
 }
 
+/** Where a batch stands, with what the payer said about its claims: "Acknowledged" alone would hide a rejected or an unanswered one. */
+export function BatchStatus({ batch: b }: { batch: Batch }) {
+  const yes = Number(b.accepted_count ?? 0); const no = Number(b.rejected_count ?? 0); const open = Math.max(0, Number(b.claim_count ?? 0) - yes - no);
+  if (b.status !== 'acknowledged') return <PickTag list="billing_batch_status" value={b.status} />;
+  if (no) return <Status tone="bad">{`${count(no, 'claim')} rejected`}</Status>;
+  return open ? <Status tone="info">{yes ? `${count(open, 'claim')} not answered` : 'File accepted, claims not answered'}</Status> : <Status tone="good">All claims accepted</Status>;
+}
+
 export function BatchesPage() { return useMeta().can('claim.view') ? <BatchList /> : <Page><NoAccess what="see claim batches" /></Page>; }
 function BatchList() {
   const { can, meta } = useMeta(); const tz = meta.agency.timezone; const { message } = App.useApp(); const refresh = useBillingRefresh(); const settings = useSettings(); const [params, setParams] = useSearchParams();
@@ -50,7 +58,7 @@ function BatchList() {
   const columns: NonNullable<TableProps<Batch>['columns']> = [
     { title: 'Batch', key: 'n', render: (_, b) => <><b className="ss-keep">{b.number}</b>{b.usage_indicator !== 'Production' && <span className="bl-under">Test file</span>}</> },
     { title: 'Payer', key: 'p', render: (_, b) => label(b, 'payer_id') },
-    ...(tab !== 'problems' && tab !== 'all' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <PickTag list="billing_batch_status" value={b.status} /> }]),
+    ...(tab !== 'problems' && tab !== 'all' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <BatchStatus batch={b} /> }]),
     ...((tab === 'ready' || tab === 'problems') && rows.some((b) => b.error) ? [{ title: 'Problem', key: 'e', render: (_: unknown, b: Batch) => <span className="bl-needs">{b.error}</span> }] : []),
     ...(tab === 'ready' ? [] : [{ title: 'Payer’s answer', key: 'a', render: (_: unknown, b: Batch) => <span className={b.rejected_count ? 'bl-attention' : undefined}>{answers(b)}</span> }]),
     { title: 'Made', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDateTime(b.created_at)}</span> },

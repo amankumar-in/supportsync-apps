@@ -1,7 +1,7 @@
 // Every box of every shipped form carries the full words of the printed form (the text layer cuts them, or gives the words of the next column).
 import { describe, expect, it } from 'vitest';
 import { builtInSets } from '../../src/modules/planforms/maps.js';
-import { boxName, inWords } from '../../src/modules/planforms/names.js';
+import { boxName, dayWritten, inWords, writeDay } from '../../src/modules/planforms/names.js';
 
 const forms = builtInSets().flatMap((s) => s.forms);
 const all = forms.flatMap((f) => f.controls.map((c, i) => ({ c, at: `${f.id} page ${c.page}, box ${i} (${c.name})` })));
@@ -29,5 +29,18 @@ describe('the names of the boxes on plan forms', () => {
   it('gives every choice its question', () => {
     const missing = forms.flatMap((f) => { const count = new Map<string, number>(); for (const c of f.controls) if (c.type === 'check') count.set(c.name, (count.get(c.name) ?? 0) + 1); return f.controls.filter((c) => c.type === 'check' && !c.asks && (count.get(c.name)! > 1 || /^(yes|no|sí|use|need)\b.{0,12}$/i.test(c.title ?? ''))).map((c) => `${f.id} ${c.name}: ${c.title}`); });
     expect(missing).toEqual([]);
+  });
+  it('knows which boxes take one date, and writes it as the form does', () => {
+    const dates = (id: string) => forms.find((f) => f.id === id)!.controls.filter((c) => c.date);
+    expect(new Set(dates('FORM-D-EN').map((c) => c.date))).toEqual(new Set(['MM/DD/YYYY', 'MM/DD/YY'])); expect(dates('FORM-DII-ES').some((c) => c.date === 'DD/MM/YY')).toBe(true);
+    expect(dates('FORM-E').map((c) => c.title)).toEqual(expect.arrayContaining(['Date ECM Services are intended to be discontinued', 'Provide the date of death, if known', 'Document when you were informed the Member was incarcerated']));
+    // Words with a date in them, and several dates, stay text.
+    expect(all.filter(({ c }) => c.date && /^(describe|send|document efforts)|\(s\)/i.test(c.title!)).map((x) => x.at)).toEqual([]); expect(all.filter(({ c }) => c.date && c.h > 40).map((x) => x.at)).toEqual([]);
+    expect(dayWritten('1/5/27', 'MM/DD/YY')).toBe('2027-01-05'); expect(dayWritten('5/1/27', 'DD/MM/YY')).toBe('2027-01-05'); expect(dayWritten('02/30/2027', 'MM/DD/YYYY')).toBeNull(); expect(dayWritten('3 months', 'MM/DD/YY')).toBeNull();
+    expect(writeDay('2027-01-05', 'DD/MM/YY')).toBe('05/01/27'); expect(writeDay('2027-01-05', 'MM/DD/YYYY')).toBe('01/05/2027');
+  });
+  it('joins the boxes that stand under one “choose one”', () => {
+    const one = (id: string) => forms.find((f) => f.id === id)!.controls.filter((c) => c.one).map((c) => c.title);
+    expect(one('FORM-E')).toHaveLength(16); expect(one('FORM-E')).toEqual(expect.arrayContaining(['Deceased', 'Share of Cost', 'The Member has met all care plan goals'])); expect(one('FORM-C-EN')).toHaveLength(4); expect(one('REF-ADULT')).toHaveLength(3); expect(one('REF-CHILD').every((t) => /ECM Provider/.test(t!))).toBe(true);
   });
 });

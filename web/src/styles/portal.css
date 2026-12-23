@@ -82,7 +82,7 @@
 .pt-gate > .pt-head { justify-self: stretch; }
 .pt-gate > .pt-gate-card { align-self: start; margin: var(--ss-32) 0; }
 .pt-face { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
-.pt-logo { flex: none; width: auto; height: 32px; object-fit: contain; }
+.pt-face .ss-own-logo img { flex: none; width: auto; height: 32px; object-fit: contain; }
 .pt-gate-card { width: calc(100% - 32px); max-width: 440px; background: var(--ss-surface); border: 1px solid var(--ss-line); border-radius: 14px; padding: 24px; }
 .pt-gate-card h2.ant-typography { margin: 4px 0 8px; }
 .pt-gate-lang { display: flex; justify-content: flex-end; }
@@ -110,6 +110,10 @@
 .pt-pre { white-space: pre-line; }
 .pt-back.ant-btn { padding: 0; justify-self: start; }
 .pt-wide { width: 100%; }
+.pt-named { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); }
+.pt-named .ant-tag { margin: 0; }
+.pt-ask { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pt-ask legend { padding: 0; font-weight: 600; font-size: var(--ss-text-section); }
 .pt-answer { display: grid; gap: var(--ss-4); margin-top: var(--ss-8); }
 .pt-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .pt-words { white-space: pre-line; overflow-wrap: anywhere; }

@@ -3,8 +3,10 @@
 // medication reconciliations and a reviewed closing. A pregnancy has its own record and clocks (section F.5).
 // Precedents: PointClickCare Care Transitions and Epic Compass Rose (one page per transition, outreach log, deadline per contact);
 // research TCS steps TC01 to TC15 and maternal steps MT01 to MT10. No payment is inferred from any of this.
+import { isEcmType } from '../casework/program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -57,7 +59,7 @@ async function shown(ctx: Ctx, memberId: string, r: Record<string, unknown> | nu
     query<{ number: string; type: string; populations: string[] | null }>(`select e.number, p.type, e.populations from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed'`, [ctx.agency.id, memberId]),
     query<{ number: string; ended_on: string | null }>(`select number, to_char(ended_on, 'YYYY-MM-DD') as ended_on from o_pregnancy where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'open') = 'open'`, [ctx.agency.id, memberId]),
   ]);
-  const managed = cases.find((c) => ['ecm', 'ccm'].includes(c.type)); if (managed) out.ecm_ccm = `Case ${managed.number} is open in ${managed.type === 'ecm' ? 'ECM' : 'Complex Care Management'}.`;
+  const managed = cases.find((c) => (isEcmType(c.type) || c.type === 'ccm')); if (managed) out.ecm_ccm = `Case ${managed.number} is open in ${isEcmType(managed.type) ? 'ECM' : 'Complex Care Management'}.`;
   const has = (...keys: string[]) => cases.find((c) => (c.populations ?? []).some((p) => keys.includes(p)));
   if (has('smi_sud_adult', 'smi_sud_child')) out.bh_need = `Case ${has('smi_sud_adult', 'smi_sud_child')!.number} names serious mental health or substance use needs.`;
   if (has('nf_transition')) out.snf = `Case ${has('nf_transition')!.number} names a nursing facility transition.`;
@@ -176,7 +178,7 @@ async function readLog(ctx: Ctx, kind: Kind, r: RecordRow): Promise<Record<strin
   const visitRow = rows.find((c) => c.purpose === 'visit' && c.outcome === 'completed' && c.on === visit);
   if (contact) await done(ctx, STAY, r.id, 'follow_up'); if (visit) { await done(ctx, STAY, r.id, 'visit'); await done(ctx, STAY, r.id, 'checkpoint'); await done(ctx, STAY, r.id, 'booked'); }
   const booked = rows.filter((c) => c.outcome === 'booked' && c.booked_for).map((c) => c.booked_for!).sort().at(-1);
-  if (!visit && booked) await ask(ctx, STAY, r, 'booked', 'Ask whether the booked provider visit took place', addDays(booked, 1) < today ? today : addDays(booked, 1));
+  if (!visit && booked) await ask(ctx, STAY, r, 'booked', 'Ask whether the booked provider visit took place', addDays(booked, 1));
   const how = rows.find((c) => c.purpose === 'member' && c.on === contact && LIVE.includes(c.outcome));
   return { follow_up_done_on: contact, follow_up_how: how ? ({ in_person: 'In person', phone: 'Phone', video: 'Video' } as Record<string, string>)[String(how.method)] ?? null : null, follow_up_note_id: how?.note_id ?? null, pcp_visit_on: visit, visit_provider: visitRow?.provider_name ?? null };
 }
@@ -330,7 +332,7 @@ export async function refreshPregnancy(ctx: Ctx, id: string): Promise<void> {
   const clocks = pregnancyClocks(factsOf(r, today)); const by = (k: string) => clocks.find((c) => c.key === k)!;
   await sysUpdate(ctx, PREG, id, { care_path: r.care_path ?? 'review', contact_due: by('contact').due, support_until: by('support').due }, 'Deadlines set');
   if (!r.screened_on || r.rescreen_due) await ask(ctx, PREG, r, 'screen', `Screen ${String(r.number)} for intensity`, toDay(r.rescreen_due) ?? today, { type: 'to_do' });
-  if (!r.started_on && by('start').due) await ask(ctx, PREG, r, 'start', `Start the support on ${String(r.number)}`, by('start').due! < today ? today : by('start').due);
+  if (!r.started_on && by('start').due) await ask(ctx, PREG, r, 'start', `Start the support on ${String(r.number)}`, by('start').due);
   if (r.ended_on && !r.contact_on) await ask(ctx, PREG, r, 'contact', `Make the live contact due on ${String(r.number)}`, by('contact').due);
   if (by('support').due) await ask(ctx, PREG, r, 'close', `Review ${String(r.number)} for closing`, by('support').due, { priority: 'normal', type: 'to_do' });
 }
@@ -402,19 +404,19 @@ export async function pregnancyWorklist(ctx: Ctx) {
 /** Deadlines that passed: the owner and the supervisor hear about each one once, and the day is kept on the record. */
 export async function escalateMissed(): Promise<number> {
   let told = 0; const agencies = await query<{ id: string; timezone: string | null }>(`select id, timezone from agency`);
-  for (const a of agencies) {
+  for (const a of agencies) await inAgency(a.id, async () => {
     const today = dayIn(a.timezone, now());
     const late = await query<{ id: string; number: string; kind: Kind; clock: 'contact' | 'visit'; owner: string | null; episode_id: string | null; due: string }>(
       `select id, number, '${STAY}' as kind, 'contact' as clock, owner_user_id as owner, episode_id, to_char(follow_up_due, 'YYYY-MM-DD') as due from o_transition_event where agency_id = $1 and deleted_at is null and status = 'open' and care_path in ('high', 'review', 'maternal_high') and follow_up_done_on is null and contact_missed_on is null and discharge_date is not null and follow_up_due < $2::date
        union all select id, number, '${STAY}', 'visit', owner_user_id, episode_id, to_char(visit_due, 'YYYY-MM-DD') from o_transition_event where agency_id = $1 and deleted_at is null and status = 'open' and care_path in ('high', 'review', 'lower') and pcp_visit_on is null and visit_moved_to_id is null and visit_missed_on is null and visit_due < $2::date
        union all select id, number, '${PREG}', 'contact', owner_user_id, episode_id, to_char(contact_due, 'YYYY-MM-DD') from o_pregnancy where agency_id = $1 and deleted_at is null and status = 'open' and contact_on is null and contact_missed_on is null and contact_due < $2::date`, [a.id, today]);
-    if (!late.length) continue; const ctx = await systemCtx(a.id);
+    if (!late.length) return; const ctx = await systemCtx(a.id);
     for (const l of late) {
       await sysUpdate(ctx, l.kind, l.id, { [l.clock === 'visit' ? 'visit_missed_on' : 'contact_missed_on']: today }, l.clock === 'visit' ? 'The provider visit deadline passed' : 'The contact deadline passed');
       const people = new Set([l.owner, l.owner ? await supervisorOf(ctx, l.owner, l.episode_id) : null].filter((x): x is string => Boolean(x)));
       for (const p of people) await notifyFrom(a.id, p, { title: `${l.number}: ${l.clock === 'visit' ? 'the provider visit' : 'the live contact'} is overdue`, body: `It was due ${l.due.slice(5, 7)}/${l.due.slice(8, 10)}/${l.due.slice(0, 4)}. Keep trying, and record each attempt.`, link: carePath(l.kind, l.id), kind: 'action' });
       told += 1;
     }
-  }
+  });
   return told;
 }

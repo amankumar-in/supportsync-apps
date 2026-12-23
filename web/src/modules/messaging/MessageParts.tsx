@@ -35,6 +35,7 @@ export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: b
       {m.attachments.map((f) => (
         <span key={f.id} className="msg-attachment">
           <button type="button" className="msg-attachment-open" onClick={() => { if (viewable(f)) setShown(f); else window.open(fileUrl(f.id), '_blank', 'noreferrer'); }}><Icon name={f.mime?.startsWith('image/') ? 'camera' : 'file'} /><span className="msg-attachment-name">{f.name}</span><span className="msg-quiet">{fileSize(f.size)}</span></button>
+          {m.direction === 'in' && m.channel === 'sms' && <span className="msg-quiet">Member reported, not verified</span>}
           <Dropdown trigger={['click']} menu={{ items: items(f) }}><Button size="small" type="text" icon={<Icon name="more" />} aria-label={`Actions for ${f.name}`} /></Dropdown>
         </span>
       ))}

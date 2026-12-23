@@ -14,7 +14,7 @@ import { act } from '../../cards/data';
 import type { OpenStep } from '../../compliance/types';
 import { CaseFrame, Side, StatusTag } from '../../foster/CaseFrame';
 import { cPost, errorText, useClinical } from '../api';
-import { ReconcileModal } from '../chart/HealthRecordTab';
+import { ReconcileModal } from '../chart/Reconcile';
 import { MemberLink, PickTag, usePickLabel } from '../shared';
 import { CaseDecision } from '../../programs/case/Decisions';
 import { ClockTag, type Clock } from './clocks';

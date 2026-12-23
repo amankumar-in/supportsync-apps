@@ -20,14 +20,16 @@ import { displayName, logEvent } from '../portal/service.js';
 import { createEvent } from '../scheduling/actions.js';
 import { agencySetup } from '../workflow/store.js';
 import { count, longDay, phoneText } from '../../lib/words.js';
+import { licenseFor, licenseOf } from './license.js';
 import { endAllTasks, endTask, fileLetter, giveTask, manages, personName, tell, type Ask, type Step } from './flow.js';
-import { buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
+import { addGrievances, grievancesToAdd, buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
 import { complaintText, deliveryProblem, denialDraft, extensionDraft, letterAsks, onWebsite, refusalDraft, REFUSALS, reviewDraft, rightsContact, sendLetter, type LetterSent, FOR_REPRESENTATIVE, GROUNDS } from './letters.js';
 import { amendmentSteps } from './amendments.js';
 import { MINOR_REASON, MINOR_SELF_REASON } from './packet-sources.js';
 import { LAW, recordsClock } from './rules.js';
 import { finish, isRecords, memberOf, nameOf, O, open, outsider, who, works } from './request-base.js';
 import { officerFor, settingsFor } from './settings.js';
+import { letterheadOf } from '../setup/brand.js';
 
 /** May this person receive the member's records? Returns the reason it is refused, for staff only. */
 export async function requesterProblem(ctx: Ctx, r: RecordRow): Promise<string | null> {
@@ -53,6 +55,10 @@ export async function requesterProblem(ctx: Ctx, r: RecordRow): Promise<string |
 async function covered(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[]): Promise<boolean[]> {
   const out: boolean[] = []; for (const category of kinds) out.push((await canDisclose(ctx, { memberId: String(r.member_id), category, recipientName: r.requester_name as string | null, recipientOrganizationId: r.requester_organization_id as string | null, purpose: r.requester === 'court' ? 'legal' : 'other', consentId: String(r.consent_id) })).allowed); return out;
 }
+const grievanceOptions = async (ctx: Ctx, r: RecordRow) => {
+  const about = await picklistOptions(ctx.agency.id, 'grievance_category');
+  return (await grievancesToAdd(ctx, r)).map((g) => ({ value: g.id, label: [`${g.kind === 'appeal' ? 'Appeal' : 'Grievance'} ${g.number}`, longDay(g.received_on), about.find((o) => o.value === g.category)?.label].filter(Boolean).join(', ') }));
+};
 const kindLabel = async (ctx: Ctx, k: string) => (await picklistOptions(ctx.agency.id, 'disclosure_category')).find((o) => o.value === k)?.label ?? k;
 /** What the packet holds against what the release names. Another legal basis (law, subpoena, order) is judged by the person who recorded it. */
 async function packetProblem(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[], keep = false): Promise<string | null> {
@@ -198,11 +204,11 @@ export const requestSteps: Step[] = [
   },
   {
     key: 'second_decide', label: 'Decide second review', primary: true, open: (r, ctx) => !r.second_decision && r.second_reviewer === ctx.user.id,
-    asks: () => [pick('decision', 'Decision', 'second_review_decision', { required: true }), text('license', 'License number', { required: true }), { ...area('reason', 'Reason', { required: true }), rows: 4 }],
+    asks: async (_r, ctx) => [pick('decision', 'Decision', 'second_review_decision', { required: true }), ...((await licenseOf(ctx)).number ? [] : [text('license', 'Your license number', { required: true })]), { ...area('reason', 'Reason', { required: true }), rows: 4 }],
     run: async (ctx, r, v) => {
       if (!ctx.can('compliance.review_withheld')) throw forbidden('Only a licensed reviewer can decide this.');
-      const included = v.decision === 'released';
-      await query(`update records_request_item set second_reviewer_name = $3, second_decision = $4, second_reason = $5, second_at = $6, state = case when $7 then 'included' else state end where agency_id = $1 and request_id = $2 and state = 'withheld'`, [ctx.agency.id, r.id, `${ctx.user.name}, ${v.license}`, v.decision, v.reason, now(), included]);
+      const included = v.decision === 'released'; const license = await licenseFor(ctx, v.license as string | null);
+      await query(`update records_request_item set second_reviewer_name = $3, second_decision = $4, second_reason = $5, second_at = $6, state = case when $7 then 'included' else state end where agency_id = $1 and request_id = $2 and state = 'withheld'`, [ctx.agency.id, r.id, `${ctx.user.name}, license ${license}`, v.decision, v.reason, now(), included]);
       await endTask(ctx, O, r.id, 'second'); await giveTask(ctx, O, r, 'second_letter', 'Send review decision for', (r.assigned_to as string | null) ?? null, agencyToday(ctx), 'high');
       if (included) { await giveTask(ctx, O, r, 'release', 'Release records for', r.assigned_to as string, agencyToday(ctx), 'high'); await tell(ctx, r.assigned_to as string, O, r.id); }
       return { patch: { second_decision: v.decision, ...(included ? { status: 'gathering', packet_id: null, packet_sha256: null } : {}) }, note: String(v.reason) };
@@ -212,7 +218,7 @@ export const requestSteps: Step[] = [
     // The person is told in writing without delay, 45 CFR 164.524(d)(4).
     key: 'second_letter', label: 'Send review decision', primary: true, open: (r, ctx) => Boolean(r.second_decision) && !((r.letters as LetterSent[] | null) ?? []).some((l) => l.title === REVIEW_TITLE) && works(r, ctx),
     asks: async (r, ctx) => letterAsks(ctx, r, 'Letter', await reviewDraft(ctx, r, await who(ctx, r))),
-    run: async (ctx, r, v) => { const { letters } = await sendLetter(ctx, r, REVIEW_TITLE, v); await endTask(ctx, O, r.id, 'second_letter'); return { patch: { letters } }; },
+    run: async (ctx, r, v) => { const { letters } = await sendLetter(ctx, 'records_request', r, REVIEW_TITLE, v); await endTask(ctx, O, r.id, 'second_letter'); return { patch: { letters } }; },
   },
   {
     key: 'extend', label: 'Extend due date', open: (r, ctx) => open(r) && ['accounting', 'amendment'].includes(String(r.kind)) && !r.extended_on && !(r.outer_due_on && agencyToday(ctx) > String(r.outer_due_on).slice(0, 10)) && manages(ctx), warning: 'One extension of 30 days is allowed. The letter with the reason and the new date must go before the legal limit.',
@@ -220,7 +226,7 @@ export const requestSteps: Step[] = [
     run: async (ctx, r, v) => {
       if (r.outer_due_on && agencyToday(ctx) > String(r.outer_due_on).slice(0, 10)) throw badRequest('The legal limit has passed, so it cannot be extended.');
       const until = addDays(String(r.outer_due_on).slice(0, 10), LAW.records_outer_days);
-      const { letters } = await sendLetter(ctx, r, 'We need more time for your request', v);
+      const { letters } = await sendLetter(ctx, 'records_request', r, 'We need more time for your request', v);
       return { patch: { extended_on: v.letter_on, extension_reason: v.extension_reason, due_on: until, outer_due_on: until, letters }, note: String(v.extension_reason) };
     },
   },
@@ -239,9 +245,15 @@ export const requestSteps: Step[] = [
       return [{ ...pick('denial_ground', 'Reason', 'records_refusal', { required: true }) }, { ...area('denial_reason', 'Details, for the file'), rows: 2 }, ...(await letterAsks(ctx, r, 'Denial letter', '')).map((a): Ask => (a.key === 'letter' ? { ...a, drafts: { by: 'denial_ground', text: drafts } } : a))];
     },
     run: async (ctx, r, v) => {
-      const { letters } = await sendLetter(ctx, r, 'Your records request', v);
+      const { letters } = await sendLetter(ctx, 'records_request', r, 'Your records request', v);
       return { patch: { ...(await finish(ctx, r, String(v.letter_on), {})), status: 'denied', denial_ground: v.denial_ground ?? null, denial_reason: v.denial_reason ?? null, some_withheld: r.some_withheld || (await allWithheld(ctx, r)), letters } };
     },
+  },
+  {
+    // Kept apart from the chart, a grievance is in a packet only when the person who runs compliance puts it there.
+    key: 'grievances', label: 'Add grievance to the records', open: async (r, ctx) => isRecords(r) && ['gathering', 'review'].includes(String(r.status)) && manages(ctx) && (await grievancesToAdd(ctx, r)).length > 0,
+    asks: async (r, ctx) => [{ ...text('grievance_ids', 'Grievances and appeals', { required: true }), type: 'multipicklist' as const, options: await grievanceOptions(ctx, r) }, area('reason', 'Reason', { required: true })],
+    run: async (ctx, r, v) => ({ note: `${(await addGrievances(ctx, r, (v.grievance_ids as string[]).map(String), String(v.reason))).join(', ')} added. ${String(v.reason)}` }),
   },
   {
     key: 'papers', label: 'Add written request or proof', open: (r, ctx) => open(r) && works(r, ctx) && (!r.written_request_id || (r.for_benefits === true && !r.benefits_proof_id)),
@@ -292,7 +304,7 @@ async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
   if (withheldBy(items).has(ctx.user.id)) throw badRequest('You withheld records from this request, so another person must release it.');
   const fee = Number(v.fee ?? 0); const bad = await feeProblem(ctx, r, fee); if (bad) throw badRequest(bad);
   // The letter first: a gap in it must stop the release before anything reaches the person.
-  const letters = v.letter ? (await sendLetter(ctx, r, 'Records that are not included', { letter: v.letter, letter_delivery: v.delivery === 'inspected' ? 'pickup' : v.delivery, letter_on: v.released_on, letter_to: v.deliver_to })).letters : r.letters;
+  const letters = v.letter ? (await sendLetter(ctx, 'records_request', r, 'Records that are not included', { letter: v.letter, letter_delivery: v.delivery === 'inspected' ? 'pickup' : v.delivery, letter_on: v.released_on, letter_to: v.deliver_to })).letters : r.letters;
   const shared = await deliver(ctx, r, v, (r.packet_id as string) ?? null);
   await query(`update records_request_item set released = true where agency_id = $1 and request_id = $2 and state = 'included'`, [ctx.agency.id, r.id]);
   const s = await settingsFor(ctx.agency.id);
@@ -316,7 +328,8 @@ async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
     `Why: ${label(purposes, d.purpose)}${d.purpose_detail ? `, ${d.purpose_detail}` : ''}`, d.legal_basis === 'none' ? 'This information was sent without your consent or another legal basis.' : `Legal basis: ${d.basis_detail || label(bases, d.legal_basis)}`].filter(Boolean).join('\n');
   // 45 CFR 164.528(b)(2): the date, who received it with the address if known, what was disclosed, and why.
   const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n\nThis is a list of the times ${ctx.agency.name} shared your health information.${leaveOutTpo ? ' It does not list sharing for treatment, payment or health care operations, sharing with you, or sharing that you authorized.' : ''}\n\n${rows.length ? rows.map(entry).join('\n\n') : 'We did not share your health information in this period.'}\n\n## Questions and complaints\n${complaintText(contact, ctx.agency.name)}`;
-  const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
+  if (contact.includes('[')) throw badRequest('The agency has no phone number on file, and the letter must have one. Add it to the agency profile first.');
+  const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
   return { doc, listed: rows.length, suspended };
 }
 
@@ -351,11 +364,13 @@ export async function decideItem(ctx: Ctx, requestId: string, itemId: string, in
   } else {
     if (!reviewer) throw forbidden('Only a licensed reviewer can decide this.');
     if (item.asked_by === ctx.user.id) throw badRequest('You asked for this decision, so another person must make it.');
+    const license = await licenseFor(ctx, input.license);
     if (input.action === 'withhold') {
       const ground = input.ground ? GROUNDS[input.ground] : undefined;
-      if (!reason || !input.license?.trim() || !ground || input.ground === 'minor_self') throw badRequest('License number, legal ground and reason are required to withhold a record.');
+      if (!reason || !ground || input.ground === 'minor_self') throw badRequest('The legal ground and a reason are required to withhold a record.');
+      const blocking = (await settingsFor(ctx.agency.id)).info_blocking_applies ? input.exception?.trim() || null : null;
       if (FOR_REPRESENTATIVE.includes(input.ground!) && r.requester !== 'representative') throw badRequest('This ground is only for a request by a representative.');
-      await set(`state = 'withheld', reviewer_id = $4, reviewer_name = $5, reviewer_license = $6, ground = $7, blocking_exception = $8, decided_at = $9, ground_code = $10`, [ctx.user.id, ctx.user.name, input.license.trim(), reason, input.exception?.trim() || null, now(), input.ground]);
+      await set(`state = 'withheld', reviewer_id = $4, reviewer_name = $5, reviewer_license = $6, ground = $7, blocking_exception = $8, decided_at = $9, ground_code = $10`, [ctx.user.id, ctx.user.name, license, reason, blocking, now(), input.ground]);
     } else await set(`state = 'included', reviewer_id = $4, reviewer_name = $5, state_reason = $6, ground = null, ground_code = null, decided_at = $7`, [ctx.user.id, ctx.user.name, reason, now()]);
     if (!(await itemsOf(ctx, requestId)).some((i) => i.asked_by && !i.decided_at && i.reviewer_id === ctx.user.id)) await endTask(ctx, O, requestId, `review:${ctx.user.id}`);
   }

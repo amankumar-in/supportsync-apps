@@ -6,6 +6,7 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
+import { isEcmSql } from '../casework/program-rules.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { transitionsOf } from './custody-link.js';
 import { ruleFor, ruleNumber } from './rules.js';
@@ -14,7 +15,7 @@ type Q = HookContext['query'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 /** The case whose rules count after release: an open ECM or reentry case, else any program of the kind. */
 async function rulesCase(q: Q, agencyId: string, memberId: unknown): Promise<{ program_id: string; payer_id: string | null; episode_id: string | null; lead: string | null } | null> {
-  const [e] = await q<{ program_id: string; payer_id: string | null; episode_id: string; lead: string | null }>(`select e.program_id, e.payer_id, e.id as episode_id, e.care_manager_id as lead from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and p.type in ('ecm', 'reentry') order by (p.type = 'reentry') desc, e.created_at desc limit 1`, [agencyId, memberId]);
+  const [e] = await q<{ program_id: string; payer_id: string | null; episode_id: string; lead: string | null }>(`select e.program_id, e.payer_id, e.id as episode_id, e.care_manager_id as lead from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and ${isEcmSql('p')} order by (p.type = 'reentry') desc, e.created_at desc limit 1`, [agencyId, memberId]);
   if (e) return e; const [p] = await q<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null and type in ('reentry', 'prerelease', 'ecm') order by (type = 'reentry') desc, (type = 'prerelease') desc limit 1`, [agencyId]); return p ? { program_id: p.id, payer_id: null, episode_id: null, lead: null } : null;
 }
 

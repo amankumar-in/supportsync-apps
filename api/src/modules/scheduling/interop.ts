@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
@@ -65,6 +66,7 @@ export async function feedIcs(token: string, ip?: string): Promise<string | null
   if (!/^[A-Za-z0-9_-]{40,100}$/.test(token)) return null;
   const [calendar] = await query<CalendarRow>(`select * from o_calendar where feed_token = $1 and deleted_at is null`, [token]);
   if (!calendar) return null;
+  enterAgency(calendar.agency_id);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [calendar.agency_id]);
   if (!agency || agency.status === 'suspended' || !outsideRules(agency).ics.on) return null;
   const from = new Date(now().getTime() - 90 * 86_400_000);

@@ -279,4 +279,8 @@ export const neutralTitle = (row: { kind?: string | null }) => (row.kind === 'ap
 /** The title for anything that leaves the calendar: notifications, emails, outside calendars. A domestic violence group is never named there. */
 export const titleOutside = (row: { kind?: string | null; title?: unknown; group_service?: unknown }): string => (isDvService(row.group_service) ? neutralTitle(row) : String(row.title ?? ''));
 
+/** The title in an email to staff. An entry about a person says only what kind it is: its title may hold a name, and a mailbox is outside the product. The link opens the rest. */
+export const titleInEmail = (row: { kind?: string | null; title?: unknown; group_service?: unknown; member_id?: unknown; member_ids?: unknown[] | null; roster?: unknown[] | null; lead_id?: unknown }): string => (aboutPerson(row) ? (row.kind === 'appointment' ? 'Appointment' : 'Calendar entry') : titleOutside(row));
+export const aboutPerson = (row: { kind?: string | null; member_id?: unknown; member_ids?: unknown[] | null; roster?: unknown[] | null; lead_id?: unknown }): boolean => row.kind === 'appointment' || Boolean(row.member_id) || Boolean(row.lead_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
+
 export const publicBaseUrl = () => (process.env.PUBLIC_WEB_URL || process.env.WEB_ORIGINS?.split(',')[0]?.trim() || 'http://localhost:5183').replace(/\/$/, '');

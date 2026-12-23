@@ -1,6 +1,7 @@
 // One-off: referrals a person linked to a member before the confirmation was being saved get it from the audit trail
 // (who linked or created the member, and when). Referrals with no such entry are left alone.
 // node dist/scripts/backfill-identity-confirmed.js
+import '../db/as-script.js';
 import { pool, query } from '../db/client.js';
 
 const rows = await query<{ id: string }>(

@@ -164,6 +164,8 @@ export interface ObjectDef {
    * Extra visibility rule for rows of this type, applied everywhere rows are read (lists, search, totals, reports,
    * exports, direct links). Return a SQL condition on alias `t` (use param(value) for values) or null for no limit.
    */
+  /** Exports of some of its records need a permission of their own, such as leads that hold health information. `when` answers a condition on t. */
+  exportNeeds?: { permission: string; when: string; message: string };
   rowFilter?: (ctx: import('../lib/context.js').Ctx, param: (value: unknown) => string) => string | null;
   /** The row filter is the whole rule on who sees a record: the role's own/team/all access is not added to it. */
   ownAccessRule?: boolean;
@@ -217,6 +219,9 @@ export interface PicklistOption {
   end_date?: string | null;
   dated?: boolean;
 }
+
+/** Filters that count as one, in brackets: "(county is A or B) and status is New". */
+export interface FilterSet { filters: Array<Omit<Filter, 'op'> & { op: Filter['op'] }>; match?: 'and' | 'or'; within?: FilterSet[] }
 
 export interface Filter {
   field: string;

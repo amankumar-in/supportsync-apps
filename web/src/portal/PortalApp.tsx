@@ -6,15 +6,16 @@ import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
+import { useBrand } from '../lib/brand';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { buildTheme } from '../theme';
 import { FormFillPage } from './forms';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
+import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
 import { ConsentsPage } from './consents';
@@ -39,13 +40,6 @@ const client = new QueryClient({ defaultOptions: { queries: { retry: false, refe
 /** Members are often on a phone and new to websites: every control is a large target and body text is 16 px (inputs do not zoom on focus). */
 const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
 
-/** The agency's own color once someone is signed in, with the website's large sizes kept. */
-function Branded({ color, children }: { color?: string | null; children: ReactNode }) {
-  if (!color) return <>{children}</>;
-  const brand = buildTheme(color, false, false);
-  return <ConfigProvider theme={{ ...brand, token: { ...brand.token, ...LARGE.token } }}>{children}</ConfigProvider>;
-}
-
 function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const { t, setLang, lang } = usePortal();
   const navigate = useNavigate();
@@ -65,7 +59,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   ];
   const tabs = all.filter((x) => x.show);
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
-  const leave = () => leaveQuickly(me.quick_exit_url);
+  useBrand(me.agency?.color); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
   // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
@@ -85,7 +79,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       <ProveGate />
       <header className="pt-head">
         <div className="pt-head-in">
-          {me.agency?.logo && <img src={me.agency.logo} alt="" className="pt-logo" />}<div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
+          <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
           <div className="pt-head-actions">
             {!phone && language}{!phone && out}
             <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>
@@ -149,10 +143,9 @@ function SignedIn() {
   }
   const data = me.data!;
   if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
-  if (data.confirm_contact) return <Branded color={data.agency?.color}><Shell me={data}><ContactCheck onDone={() => void me.refetch()} /></Shell></Branded>;
+  if (data.confirm_contact) return <Shell me={data}><ContactCheck onDone={() => void me.refetch()} /></Shell>;
   if (data.terms_due) return <Shell me={data}><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
   return (
-    <Branded color={data.agency?.color}>
     <Shell me={data}>
       <Routes>
         <Route index element={<HomePage me={data} />} />
@@ -178,7 +171,6 @@ function SignedIn() {
         <Route path="*" element={<Navigate to="/my" replace />} />
       </Routes>
     </Shell>
-    </Branded>
   );
 }
 

@@ -137,6 +137,15 @@ describe.skipIf(!url)('forms', () => {
     expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: '', name: 'Restricted' } } })).s).toBe(200);
     expect((await read('form_response', one.id)).answers.rel.id).toBe(hidden.id);
 
+    // Service codes: found by code or by name, read with the name and never a price, and only by a role that may see them.
+    const code = await make('service_code', { code: 'H2015', name: 'ZZTEST community support', status: 'active' });
+    for (const q of ['H2015', 'community support']) {
+      const found = (await request('admin', 'GET', `/api/forms/lookup/service_code?q=${encodeURIComponent(q)}`)).b.options;
+      expect(found.find((o: { id: string }) => o.id === code.id)?.name).toBe('H2015 · ZZTEST community support');
+      expect(JSON.stringify(found)).not.toMatch(/rate|amount|price/);
+    }
+    expect((await request('toni', 'GET', '/api/forms/lookup/service_code?q=H2015')).s).toBe(403);
+
     // Through a link: no search, no record types, and nothing sent can name a record.
     const two = (await start(id)).b.response; const { token } = await link(two.id);
     const view = await open('GET', token); expect(JSON.stringify(view.b.definition)).not.toContain('"object"');
@@ -154,6 +163,17 @@ describe.skipIf(!url)('forms', () => {
     expect((await publish(later)).b.message).toMatch(/Confirm the license/);
     expect((await request('admin', 'POST', `/api/clinical/forms/${later}/confirm-license`, { reference: 'ZZTEST letter 1' })).s).toBe(200);
     expect((await publish(later)).b.form.status).toBe('published');
+  });
+
+  it('asks an initials question as initials: a box of that kind beside its words on the page to be signed', async () => {
+    const id = await published([{ key: 'rights', type: 'initials', label: 'I was told my rights', signer: 'member' }, { key: 'privacy', type: 'initials', label: 'I got the privacy notice', signer: 'member' }]);
+    const r = (await start(id)).b.response; const done = await complete(r.id, {}); const request_id = done.b.response.signature_request_id;
+    expect(request_id, JSON.stringify(done.b)).toBeTruthy();
+    const fields = await db.query<{ type: string; page: number; x: number; y: number }>(`select type, page, x, y from sig_field where request_id = $1 order by y`, [request_id]);
+    const initials = fields.filter((f) => f.type === 'initials');
+    expect(initials).toHaveLength(2);
+    expect(Number(initials[0]!.y)).toBeLessThan(Number(initials[1]!.y));
+    expect(fields.filter((f) => f.type === 'signature')).toHaveLength(1);
   });
 
   it('hands the device to the second signer after the first has signed', async () => {

@@ -9,9 +9,9 @@ export async function fixture(url: string) {
   const db = await import('../../src/db/client.js'); const engine = await import('../../src/platform/engine.js'); const clock = await import('../../src/lib/clock.js');
   await import('../../src/modules/compliance/store.js'); await import('../../src/modules/portal/tables.js');
   const flow = await import('../../src/modules/compliance/flow.js'); const settings = await import('../../src/modules/compliance/settings.js');
-  const { grievanceSteps } = await import('../../src/modules/compliance/grievances.js'); const { actionSteps } = await import('../../src/modules/compliance/program.js'); const { incidentSteps } = await import('../../src/modules/compliance/incidents.js');
+  const { grievanceSteps } = await import('../../src/modules/compliance/grievances.js'); const { actionSteps, holdSteps, retentionSteps } = await import('../../src/modules/compliance/program.js'); const { incidentSteps } = await import('../../src/modules/compliance/incidents.js');
   const { privacySteps } = await import('../../src/modules/compliance/privacy.js'); const { requestSteps } = await import('../../src/modules/compliance/requests.js');
-  const STEPS: Record<Register, Step[]> = { grievance: grievanceSteps, incident_report: incidentSteps, privacy_incident: privacySteps, records_request: requestSteps, corrective_action: actionSteps };
+  const STEPS: Record<Register, Step[]> = { grievance: grievanceSteps, incident_report: incidentSteps, privacy_incident: privacySteps, records_request: requestSteps, corrective_action: actionSteps, legal_hold: holdSteps, retention_rule: retentionSteps };
   await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
   const { buildApp } = await import('../../src/app.js'); await buildApp({ logger: false });
   const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');

@@ -160,16 +160,18 @@ describe.skipIf(!url)('note rules', () => {
     expect(list.options.slice(0, 3).map((o: any) => [o.value, o.favorite])).toEqual([['care_plan_review', 'mine'], ['missed_appointment', 'mine'], ['discharge_from_hospital', 'agency']]);
   });
 
-  it('shows the member website only shared types, never a restricted or withheld note, and a safety plan the member agreed to', async () => {
+  it('shows the member every signed note unless a clinician holds it or the agency leaves its kind out, and a safety plan the member agreed to', async () => {
     const { sharedRecords } = await import('../../src/modules/portal/shared.js'); const { todayOf } = await import('../../src/modules/clinical/common.js');
-    const view = () => sharedRecords({ agency: sys.agency, settings: {}, member: { id: member.id, date_of_birth: '1980-01-01', safety_hold: false, is_minor_consent: false }, viewer: { kind: 'member', memberId: member.id }, today: todayOf(sys), self: true } as any);
-    await make('note_type_rule', { note_type: 'member_engagement', share_portal: 'yes' });
+    const view = () => sharedRecords({ agency: sys.agency, settings: { hidden: [], notes_off_types: ['care_coordination'] }, lang: 'en', people: [], member: { id: member.id, date_of_birth: '1980-01-01', safety_hold: false, is_minor_consent: false }, viewer: { kind: 'member', memberId: member.id }, today: todayOf(sys), self: true } as any);
     const signed = async (v: Record<string, unknown>) => { const x = await draft({ ...full, ...v }); const r = await sign('ana', x.id); expect(r.s, JSON.stringify(r.b)).toBe(200); return x.id; };
-    const shared = await signed({ type: 'member_engagement', narrative: 'ZZTEST shared words' }); const hidden = await signed({ type: 'member_engagement', narrative: 'ZZTEST withheld words' });
-    await make('note', { member_id: member.id, episode_id: episode.id, type: 'member_engagement', service_date: day, status: 'signed', narrative: 'ZZTEST restricted words', sensitive: true, restriction_reason: 'part2' }); await signed({ narrative: 'ZZTEST a type not shared' });
-    expect((await act('ana', 'set_note_sharing', { note_id: hidden, withheld_reason: 'because' })).s).toBe(400);
-    await ok(act('ana', 'set_note_sharing', { note_id: hidden, withheld_reason: 'the_member_asked_not_to_share_it' }));
-    expect((await view()).notes.map((x: any) => x.id)).toEqual([shared]);
+    const shared = await signed({ type: 'member_engagement', narrative: 'ZZTEST shared words' }); const held = await signed({ type: 'member_engagement', narrative: 'ZZTEST held words' }); const before = (await view()).notes.length;
+    await make('note', { member_id: member.id, episode_id: episode.id, type: 'member_engagement', service_date: day, status: 'signed', narrative: 'ZZTEST restricted words', sensitive: true, restriction_reason: 'part2' }); await signed({ type: 'care_coordination', narrative: 'ZZTEST a kind left out' });
+    // Restricted is no ground to keep a note from the member. A hold is: a ground of the rule, a license, the person who treats the member, a review date.
+    expect((await view()).notes.length).toBe(before + 1); const hold = (more: Record<string, unknown> = {}) => act('cli', 'hold_note_from_member', { note_id: held, reason: 'danger', detail: 'ZZTEST what it is based on', review_on: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), treats: true, ...more });
+    expect((await hold({ reason: 'because' })).s).toBe(400); expect((await hold({ treats: false })).s).toBe(400); expect((await hold()).b.message).toMatch(/professional license/);
+    const license = await make('staff_credential', { subject: 'staff', user_id: people.cli!.id, type: 'professional_license', name: 'ZZTEST license', license_type: 'lcsw', license_standing: 'licensed', expiry_date: '2099-01-31' }); await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license.id]);
+    await ok(hold()); const seen = await view(); expect(seen.notes.map((x: any) => x.id)).toContain(shared); expect(seen.notes.map((x: any) => x.id)).not.toContain(held); expect(seen.held.map((x: any) => x.id)).toEqual([held]);
+    const rules = (await ok(request('cli', 'GET', `/api/clinical/notes/${held}`))).rules.sharing; expect(rules).toMatchObject({ shown: false, hold: { held_by_license: expect.any(String), label: expect.stringContaining('life or physical safety') } });
     const plan = await ok(request('cli', 'POST', '/api/clinical/responses', { formKey: 'safety_plan', memberId: member.id }));
     const planId = plan.response.id;
     expect((await act('cli', 'share_plan_with_member', { response_id: planId, share: true, member_agreed: true })).s).toBe(409);

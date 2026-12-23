@@ -1,0 +1,95 @@
+// What a person allows on each channel: whose number it is, the agreement, opt-outs, and whether a text may tell details of an appointment.
+// Precedent: the contact permissions panel of care CRMs (one block for each number, one line for each question, the proof beside the answer).
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Form, Input, Modal, Skeleton } from 'antd';
+import { useState } from 'react';
+import { ApiError, api } from '../../lib/api';
+import { formatDate, formatDateTime } from '../../lib/format';
+import { Choose } from '../../ui/Choose';
+import { Facts, Notice, Section, Status } from '../../ui/Page';
+import { act } from '../cards/data';
+import { type Agreement, AgreementLines, shownAddress } from './Agreements';
+import { errorText, OPT_OUT_METHODS } from './data';
+
+export interface CommunicationLog {
+  blocked: Array<{ id: string; channel: string; to_address: string | null; purpose: string | null; outcome: string; reasons: string[]; created_at: string; thread_id: string | null; by_name: string | null }>;
+  other: Array<{ id: string; channel: string; to_address: string | null; subject: string | null; body: string; status: string; error: string | null; kind: string | null; scheduled_at: string | null; sent_at: string | null; created_at: string; simulated: string | null }>;
+  consent: Array<{ id: string; channel: string; address: string; action: string; keyword: string | null; honor_by: string | null; applied_at: string | null; source: string | null; method: string | null; created_at: string }>;
+  calls: Array<{ id: string; attempted_at: string; outcome: string; duration_minutes: number | null; contact_used: string | null; comment: string | null; by_name: string | null }>;
+  addresses: Array<{ channel: 'sms' | 'email'; address: string | null; permission: boolean | null; verified: boolean; optedOut: boolean; sharedWith: number }>;
+  agreements: Agreement[]; topics: Array<{ value: string; label: string; always_written: boolean }>; given_topics: string[]; numbers: Array<{ channel: 'sms' | 'email'; address: string; label: string }>;
+  person: { name: string; safetyHold: boolean; language: string | null; kind: string; memberId: string | null; unsafeToText: boolean } | null;
+}
+export const useCommunicationLog = (object: string | undefined, id: string | undefined, enabled = true) =>
+  useQuery({ queryKey: ['messaging', 'log', object, id], queryFn: () => api<CommunicationLog>(`/api/messaging/log/${object}/${id}`), enabled: Boolean(object && id) && enabled });
+
+
+type Channel = 'sms' | 'email';
+/** One question with one button: saves, says what is missing, and closes when done. */
+function Ask({ title, ok, danger, words, children, initial, run, onClose, onDone, done }: { title: string; ok: string; danger?: boolean; words?: React.ReactNode; children: React.ReactNode; initial?: Record<string, unknown>; run: (v: Record<string, unknown>) => Promise<unknown>; onClose: () => void; onDone: () => Promise<void>; done: string }) {
+  const { message } = App.useApp(); const [form] = Form.useForm<Record<string, unknown>>(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const save = async (v: Record<string, unknown>) => {
+    setBusy(true); setProblem(null);
+    try { await run(v); void message.success(done); await onDone(); onClose(); }
+    catch (e) { const known = e instanceof ApiError ? e.fields.filter((f) => f.path in v) : []; if (known.length) form.setFields(known.map((f) => ({ name: f.path, errors: [f.message] }))); else setProblem(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open title={title} okText={ok} okButtonProps={{ danger }} confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden width={480}>
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />{words}
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={initial} onFinish={(v) => void save(v)}>{children}</Form>
+    </Modal>
+  );
+}
+
+interface TextDetails { on: boolean; for_all: boolean; held: boolean; missing: string | null; warning: { words: string; language: string } | null; history: Array<{ id: string; how: 'told' | 'read' | 'paper'; words: string; shown_at: string; shown_by_name: string | null; ended_at: string | null; ended_why: string | null; ended_by_name: string | null }> }
+const HEARD = { told: 'Read out to the member', read: 'Read by the member', paper: 'Signed on paper' };
+/** May a text tell the day, time and place of an appointment? Only after the warning that texts are not encrypted. */
+function DetailsByText({ memberId, canEdit }: { memberId: string; canEdit: boolean }) {
+  const { data: d, refetch } = useQuery({ queryKey: ['messaging', 'text-details', memberId], queryFn: () => act<TextDetails>('get_text_details', { member_id: memberId }) }); const [open, setOpen] = useState<'allow' | 'stop' | null>(null);
+  if (!d) return <span className="msg-quiet">Loading…</span>;
+  const now = d.history.find((h) => !h.ended_at); const past = d.history.filter((h) => h.ended_at); const reload = async () => { await refetch(); };
+  return (
+    <div className="msg-answer">
+      <span className="msg-inline">{d.held ? <Status tone="bad">Never, safety hold</Status> : d.on ? <Status tone="good">Allowed</Status> : d.for_all ? <Status tone="warn">Allowed for everybody by the agency</Status> : <Status tone="none">Not allowed</Status>}
+        {canEdit && !d.held && (d.on ? <Button size="small" type="link" onClick={() => setOpen('stop')}>Stop</Button> : d.warning && <Button size="small" type="link" onClick={() => setOpen('allow')}>Allow</Button>)}</span>
+      {now && <span className="msg-quiet">{HEARD[now.how]}, {formatDate(now.shown_at)}{now.shown_by_name ? `, ${now.shown_by_name}` : ''}</span>}
+      {!d.on && !d.held && d.missing && <span className="msg-quiet">{d.missing}</span>}
+      {past.map((h) => <span key={h.id} className="msg-quiet">{formatDate(h.shown_at)} to {formatDate(h.ended_at!)}{h.ended_why ? `: ${h.ended_why}` : ''}</span>)}
+      {open === 'allow' && d.warning && <Ask title="Details in texts" ok="Allow details" done="Details in texts allowed" onClose={() => setOpen(null)} onDone={reload} run={(v) => act('allow_text_details', { member_id: memberId, how: v.how, agreed: true })} words={<blockquote className="msg-warning-words">{d.warning.words}</blockquote>}>
+        <Form.Item name="how" label="How the member got this warning and agreed" rules={[{ required: true, message: 'Choose how the member agreed.' }]}><Choose options={Object.entries(HEARD).map(([value, label]) => ({ value, label }))} /></Form.Item>
+      </Ask>}
+      {open === 'stop' && <Ask title="Stop details in texts" ok="Stop details" done="Details in texts stopped" onClose={() => setOpen(null)} onDone={reload} run={(v) => act('stop_text_details', { member_id: memberId, why: v.why || null })}><Form.Item name="why" label="Reason"><Input maxLength={300} /></Form.Item></Ask>}
+    </div>
+  );
+}
+
+/** What a person has agreed to on each channel, with the buttons to confirm a number or record an opt-out. */
+export function ContactPermissions({ object, id, canEdit, onChanged }: { object: string; id: string; canEdit: boolean; onChanged?: () => void }) {
+  const { data, refetch, isLoading } = useCommunicationLog(object, id); const { message } = App.useApp(); const [open, setOpen] = useState<{ what: 'confirm' | 'stop' | 'restart'; channel: Channel; address: string } | null>(null);
+  const done = async () => { await refetch(); onChanged?.(); }; const close = () => setOpen(null); const o = open; const number = o?.channel === 'sms' ? 'phone number' : 'email address'; const things = o?.channel === 'sms' ? 'texts' : 'email';
+  const clear = async (channel: Channel) => { try { await api('/api/messaging/verify', { json: { object, id, channel, verified: false } }); void message.success('Confirmation cleared'); await done(); } catch (e) { void message.error(errorText(e)); } };
+  if (isLoading || !data) return <Skeleton active paragraph={{ rows: 4 }} />;
+  return (
+    <>
+      {data.addresses.map((a) => {
+        const sms = a.channel === 'sms'; const member = data.person?.kind === 'member' ? data.person.memberId : null; const asks = object === 'member' || object === 'member_contact'; const last = data.consent.find((c) => c.channel === a.channel && c.address === a.address && c.action === 'stop');
+        return (
+          <Section key={a.channel} title={sms ? 'Texts' : 'Email'} extra={<span className="msg-quiet">{a.address ? shownAddress(a.channel, a.address) : `No ${sms ? 'phone number' : 'email address'} on file`}</span>}>
+            {a.address && <Facts items={[
+              sms && data.person?.unsafeToText && ['Safety', <Status key="u" tone="bad">Unsafe to text</Status>],
+              ['Permission', <Status key="p" tone={a.permission ? 'good' : 'none'}>{a.permission ? 'Agreed' : 'Not agreed'}</Status>],
+              [sms ? 'Number confirmed' : 'Address confirmed', <span key="c" className="msg-inline"><Status tone={a.verified ? 'good' : 'none'}>{a.verified ? 'Yes' : 'No'}</Status>{canEdit && (a.verified ? <Button size="small" type="link" onClick={() => void clear(a.channel)}>Clear</Button> : <Button size="small" type="link" onClick={() => setOpen({ what: 'confirm', channel: a.channel, address: a.address! })}>Confirm</Button>)}</span>],
+              ['Opted out', <div key="o" className="msg-answer"><span className="msg-inline"><Status tone={a.optedOut ? 'bad' : 'none'}>{a.optedOut ? 'Yes' : 'No'}</Status>{canEdit && <Button size="small" type="link" onClick={() => setOpen({ what: a.optedOut ? 'restart' : 'stop', channel: a.channel, address: a.address! })}>{a.optedOut ? 'Record opt-in' : 'Record opt-out'}</Button>}</span>{a.optedOut && last && <span className="msg-quiet">{last.source === 'staff' ? OPT_OUT_METHODS[last.method ?? ''] ?? 'Told staff' : last.source === 'link' ? 'Link in an email' : `Replied ${last.keyword ?? 'STOP'}`}, {formatDateTime(last.created_at)}</span>}</div>],
+              sms && member && ['Appointment details', <DetailsByText key="d" memberId={member} canEdit={canEdit} />],
+              a.sharedWith > 0 && ['Shared number', <Status key="s" tone="warn">{`On ${a.sharedWith} other ${a.sharedWith === 1 ? 'record' : 'records'}`}</Status>],
+            ]} />}
+            {asks && <AgreementLines log={data} channel={a.channel} canEdit={canEdit} who={{ object, id }} onChanged={done} />}
+          </Section>
+        );
+      })}
+      {o?.what === 'confirm' && <Ask title={`Confirm this ${number}`} ok="Confirm" done="Confirmed" onClose={close} onDone={done} run={(v) => api('/api/messaging/verify', { json: { object, id, channel: o.channel, verified: true, how: v.how || null } })} words={<p>Confirm only after the person has told you that this {number} is theirs and safe to use.</p>}><Form.Item name="how" label="How it was confirmed"><Input maxLength={200} /></Form.Item></Ask>}
+      {o?.what === 'stop' && <Ask title={`Record opt-out from ${things}`} ok="Record opt-out" danger done="Opt-out recorded" onClose={close} onDone={done} run={(v) => api('/api/messaging/opt-out', { json: { channel: o.channel, address: o.address, optedOut: true, method: v.method } })} words={<p>No more {things} go to {shownAddress(o.channel, o.address)}, from now on.</p>}><Form.Item name="method" label="How the person said it" rules={[{ required: true, message: 'Choose how the person said it.' }]}><Choose options={Object.entries(OPT_OUT_METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item></Ask>}
+      {o?.what === 'restart' && <Ask title={`Record opt-in to ${things}`} ok="Record opt-in" done="Opt-in recorded" onClose={close} onDone={done} run={() => api('/api/messaging/opt-out', { json: { channel: o.channel, address: o.address, optedOut: false } })}><p>Only when the person asked for {things} again.</p></Ask>}
+    </>
+  );
+}

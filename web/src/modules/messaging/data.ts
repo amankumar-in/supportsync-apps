@@ -42,7 +42,7 @@ export interface Queue { id: string; name: string; description: string | null; m
 export interface Connection { channel: 'sms' | 'email'; connected: boolean; mode: 'live' | 'simulator' | 'off'; provider: string | null; from: string | null; message: string; missing: string[] }
 export interface Settings {
   displayName: string; quietStart: string | null; quietEnd: string | null; capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean; givenTopics: string[]; freeTextSms: boolean; requireVerified: boolean; maxSmsLength: number | null;
-  responseTargetMinutes: number | null; helpPhone: string | null; discreetName: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; emailNotice: string | null; officeHours: OfficeHours | null; defaultLanguage: string;
+  responseTargetMinutes: number | null; helpPhone: string | null; discreetName: string | null; secureLink: string | null; inboundEmail: string | null; emailNotice: string | null; officeHours: OfficeHours | null; defaultLanguage: string;
   broadcastTo: Array<'member' | 'lead'>; textDetails: 'agreed' | 'all'; startRestores: boolean;
 }
 export interface MergeField { key: string; label: string; group: 'person' | 'sender' | 'agency' | 'appointment' }
@@ -56,6 +56,8 @@ export interface SendResult {
   missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null; noNotice?: string[];
 }
 
+/** How a person said that they want no more messages. */
+export const OPT_OUT_METHODS: Record<string, string> = { voice: 'By phone', in_person: 'In person', app: 'In the member website', writing: 'In writing' };
 export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions', shared: 'Shared with me', unmatched: 'Unmatched', escalated: 'Escalated', sent: 'Sent', scheduled: 'Scheduled', failed: 'Not delivered', spam: 'Spam', trash: 'Trash' };
 export const CHANNEL_LABELS: Record<string, string> = { secure: 'Secure message', sms: 'Text message', email: 'Email', note: 'Internal note', todo: 'Member to-do', event: 'Activity' };
 export const PURPOSE_LABELS: Record<Purpose, string> = { operational: 'Operational notice', action_prompt: 'Action prompt', secure_prompt: 'Secure message prompt', sensitive: 'Sensitive' };

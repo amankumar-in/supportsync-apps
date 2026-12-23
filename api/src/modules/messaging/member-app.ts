@@ -2,6 +2,7 @@
 // conversations held with that person, whatever subject staff gave them. A helper has messages of their own and never sees the member's.
 // Precedent: MyChart messages, which staff answer from their In Basket.
 import { query, transaction } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
@@ -130,11 +131,11 @@ export async function moveOldAppMessages(): Promise<number> {
     `select distinct m.agency_id, m.member_id, m.thread, g.contact_id from portal_message m
        left join lateral (select contact_id from portal_grant g where g.agency_id = m.agency_id and g.member_id = m.member_id and m.thread = 'helper:' || g.account_id::text order by g.created_at desc limit 1) g on true where m.moved_to is null`);
   let moved = 0;
-  for (const x of people) {
+  for (const x of people) await inAgency(x.agency_id, async () => {
     const contact = x.thread === 'member' ? null : x.contact_id;
     const who: AppPerson = contact ? { object: 'member_contact', id: contact, memberId: x.member_id } : { object: 'member', id: x.member_id, memberId: x.member_id };
-    if (x.thread !== 'member' && !contact) { console.error('Member website messages of a helper without a contact record were left in place'); continue; }
-    if (!(await loadPerson(x.agency_id, who.object, who.id))) continue; // the member or helper was deleted: nothing to show it to
+    if (x.thread !== 'member' && !contact) { console.error('Member website messages of a helper without a contact record were left in place'); return; }
+    if (!(await loadPerson(x.agency_id, who.object, who.id))) return; // the member or helper was deleted: nothing to show it to
     const to = (await currentThread(x.agency_id, who)) ?? (await openThread(x.agency_id, who));
     moved += await transaction(async (q) => {
       const rows = await q<{ id: string }>(
@@ -152,6 +153,6 @@ export async function moveOldAppMessages(): Promise<number> {
                    from msg_message where thread_id = $1 and deleted_at is null and direction <> 'internal') s where t.id = $1`, [to.threadId, x.member_id]);
       return rows.length;
     });
-  }
+  });
   return moved;
 }

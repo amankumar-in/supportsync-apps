@@ -266,16 +266,16 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   // ----- The one next step -----
   const isMemberReported = r.fill_source === 'member' && !r.verified && r.status !== 'draft';
   const pendingReview = r.review_status === 'pending'; const practice = r.practice_mode === true; const screening = Boolean(r.form_key?.startsWith('dhcs_8765')) && r.status !== 'draft' && !practice;
-  const maySign = r.status === 'completed' && view.needsSignature !== false && can('notes.sign');
+  const maySign = r.status === 'completed' && can('notes.sign'); const asksSignature = Boolean(def.settings?.requireSignature);
   const mayApprove = pendingReview && can('notes.cosign');
   const waiting = extra.signature_status === 'waiting';
-  const step = correcting ? 'correct' : drafting ? (needed.length ? 'missing' : 'complete') : isMemberReported && can('form_response.edit') ? 'verify' : mayApprove ? 'approve' : maySign ? 'sign' : null;
+  const step = correcting ? 'correct' : drafting ? (needed.length ? 'missing' : 'complete') : isMemberReported && can('form_response.edit') ? 'verify' : mayApprove ? 'approve' : waiting && extra.signature_request_id ? 'member' : maySign && asksSignature && !extra.signature_status ? 'sign' : null;
   const main = step === 'missing' ? <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
     : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>
       : step === 'verify' ? <Button type="primary" onClick={() => setVerifying(true)}>Verify answers</Button>
         : step === 'approve' ? <Button type="primary" loading={busy === 'decide'} onClick={() => void decide('approved')}>Approve</Button>
           : step === 'sign' ? <Button type="primary" loading={busy === 'sign'} onClick={sign}>Sign form</Button>
-            : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
+            : step === 'member' ? <Button type="primary" onClick={() => void signHere()}>Sign in person</Button> : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
   const menu = [
     ...(step === 'missing' ? [{ key: 'complete', label: 'Complete form', onClick: () => void complete() }] : []),
     ...(drafting && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
@@ -295,14 +295,12 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const follow = (a: { task?: unknown }) => (a.task && r.status === 'draft' ? 'A follow-up task is made when the form is completed.' : undefined);
   const penSituation = usePenSituation(pen, meta.user.id);
   const notices: Array<Situation | null | false | undefined | ''> = [
-    penSituation,
     ...general.map((e): Situation => ({ tone: 'bad', title: e.message })),
     evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span>}</> },
     ...grave.map((a): Situation => ({ tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
-    isMemberReported && { tone: 'warn', title: 'Member-reported answers. Verify them before use.' },
     drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button onClick={() => confirm(stillCarried)}>Confirm all</Button> },
-    waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button onClick={() => void signHere()}>Sign in person</Button><Button type="link" onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
+    waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button type="link" onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
     extra.signature_status === 'declined' && { tone: 'bad', title: 'The signature was declined' },
     view.watermark && { tone: 'info', title: practice ? 'Practice only, not for referral' : view.watermark, why: 'Do not refer anyone from the result until the plan has designated your agency to use this tool.' },
   ];
@@ -336,13 +334,14 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     howShown && ['Answers given', drafting
       ? <Select id="rs-given" className="ss-full" placeholder="Select" aria-label="Answers given" status={needsHow && showErrors ? 'error' : undefined} value={extra.answer_source ?? undefined} options={SOURCES} onChange={giveSource} />
       : SOURCES.find((x) => x.value === extra.answer_source)?.label ?? 'Not recorded'],
-    ['Language', r.language === 'es' ? 'Spanish' : 'English'],
+    def.languages.length < 2 && ['Language', r.language === 'es' ? 'Spanish' : 'English'],
     Boolean(r.prior_response_id) && ['Earlier response', <Link key="p" to={`/forms/responses/${String(r.prior_response_id)}`}>Open the earlier one</Link>],
     Boolean(r.link_expires_at) && ['Member link', r.link_used_at ? `Used ${formatDateTime(r.link_used_at)}` : `Expires ${formatDateTime(r.link_expires_at)}`],
   ];
   const source = def.source ? [def.source.name, def.source.edition].filter(Boolean).join(', ') : null;
 
-  const next = step === 'correct' ? 'Correct what is wrong, then save with the reason' : step === 'verify' ? 'Verify the member’s answers' : step === 'approve' ? 'Approve or return it' : step === 'sign' ? 'Sign the form' : pendingReview ? 'A reviewer approves or returns it' : null;
+  // The button at the top is the next step; words beside the paper only where somebody else is asked.
+  const next = pendingReview && step !== 'approve' ? 'A reviewer approves or returns it' : null;
   const level = (r as unknown as { level_of_care?: LevelOfCare | null }).level_of_care;
   const sud = r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer');
   const side = (
@@ -369,7 +368,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
           actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
-        <Notice of={notices} />
+        <Notice of={[penSituation]} /><Notice of={notices} />
         <Columns document side={side}>
           {bar}
           <article className="rs-paper">
@@ -384,7 +383,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
                 <ol className="rs-amendments">{r.amendments!.map((a, i) => <li key={i}><b>{formatDateTime(a.at)} · {a.by_name ?? a.by}</b><span>Reason: {a.reason}</span><p>{a.text}</p></li>)}</ol>
               </section>
             )}
-            {(r.signed_at || (maySign && !extra.signature_status)) && (
+            {(r.signed_at || (r.status === 'completed' && asksSignature && !extra.signature_status)) && (
               <section className="rs-part">
                 <h2>Signature</h2>
                 {r.signed_at ? <p><b>{r.signer_name}{r.signer_credentials ? `, ${r.signer_credentials}` : ''}</b><span className="rs-quiet">Signed {formatDateTime(r.signed_at)}</span></p> : <p className="rs-quiet">Not signed</p>}

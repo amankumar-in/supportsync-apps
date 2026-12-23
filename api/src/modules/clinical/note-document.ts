@@ -51,7 +51,7 @@ export async function noteHead(ctx: Ctx, note: RecordRow) {
 
 /** When the visit was booked, to be offered and never filled in: how long a visit took is what staff write. */
 export async function bookedTime(ctx: Ctx, note: RecordRow): Promise<{ start: string; end: string } | null> {
-  if (note.status !== 'draft' || note.start_time) return null; const [e] = await query<{ start: string; end: string }>(`select to_char(start_at at time zone $3, 'HH24:MI') as start, to_char(end_at at time zone $3, 'HH24:MI') as "end" from o_calendar_event where agency_id = $1 and deleted_at is null and all_day is not true and (note_id = $2 or roster @> jsonb_build_array(jsonb_build_object('note_id', $2::text))) limit 1`, [ctx.agency.id, note.id, ctx.agency.timezone]); return e ?? null;
+  if (note.status !== 'draft' || note.start_time) return null; const [e] = await query<{ start: string; end: string }>(`select to_char(start_at at time zone $3, 'HH24:MI') as start, to_char(end_at at time zone $3, 'HH24:MI') as "end" from o_calendar_event where agency_id = $1 and deleted_at is null and all_day is not true and (note_id = $2 or id::text = $4 or roster @> jsonb_build_array(jsonb_build_object('note_id', $2::text))) limit 1`, [ctx.agency.id, note.id, ctx.agency.timezone, note.appointment_id ?? null]); return e ?? null;
 }
 
 // ----- What billing will make of it -----

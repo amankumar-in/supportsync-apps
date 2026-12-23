@@ -3,6 +3,9 @@
 import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
+import '../modules/messaging/number-actions.js';
+import { textNumbers } from '../modules/messaging/numbers.js';
+import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';
 import '../modules/messaging/template-versions.js';
 import '../modules/messaging/text-details.js';
 import { copyShape } from '../modules/messaging/email-actions.js';
@@ -13,10 +16,11 @@ import { cleanDoc, docText, readEmailHtml } from '../modules/messaging/rich-text
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
+import { enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
-import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, fieldError, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch, visibleIds } from '../platform/engine.js';
 import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
@@ -259,11 +263,12 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.post('/api/messaging/opt-out', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'conversation.edit');
-    const body = z.object({ channel: z.enum(['sms', 'email']), address: z.string().max(200), optedOut: z.boolean() }).parse(request.body);
+    const body = z.object({ channel: z.enum(['sms', 'email']), address: z.string().max(200), optedOut: z.boolean(), method: z.enum(['voice', 'in_person', 'app', 'writing']).optional().describe('How the person said it. Needed for an opt-out.') }).parse(request.body);
+    if (body.optedOut && !body.method) throw fieldError('method', 'Choose how the person said it.');
     const address = normalizeAddress(body.channel, body.address);
     if (!address) throw badRequest('Enter a 10-digit phone number or an email address.');
-    if (body.channel === 'sms') await svc.applyKeyword(ctx.agency, address, body.optedOut ? 'stop' : 'start', body.optedOut ? 'STOP' : 'START', 'staff', ctx.user.id);
-    else await setEmailOptOut(ctx.agency.id, address, body.optedOut, 'staff', ctx.user.id);
+    if (body.channel === 'sms') await svc.applyKeyword(ctx.agency, address, body.optedOut ? 'stop' : 'start', body.optedOut ? 'STOP' : 'START', 'staff', ctx.user.id, { method: body.method });
+    else await setEmailOptOut(ctx.agency.id, address, body.optedOut, 'staff', ctx.user.id, body.method);
     return { ok: true };
   });
 
@@ -327,12 +332,12 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const api = svc.publicApiUrl();
     return {
-      settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
+      settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, numbers: await textNumbers(ctx.agency.id), canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
       discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')],
       webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
       outbox: (await query(`select status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
-      optOuts: ctx.can('conversation.view') ? await query(`select channel, address, opted_out_at, keyword, source from msg_optout where agency_id = $1 order by opted_out_at desc limit 200`, [ctx.agency.id]) : [],
+      optOuts: ctx.can('conversation.view') ? await query(`select o.channel, o.address, o.opted_out_at, o.keyword, o.source, l.method, l.by_name from msg_optout o left join lateral (select c.method, u.name as by_name from msg_consent_log c left join "user" u on u.id = c.created_by where c.agency_id = o.agency_id and c.channel = o.channel and c.address = o.address and c.action = 'stop' order by c.created_at desc limit 1) l on true where o.agency_id = $1 order by opted_out_at desc limit 200`, [ctx.agency.id]) : [],
     };
   });
 
@@ -344,9 +349,8 @@ export async function messagingRoutes(app: FastifyInstance) {
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
       capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
       responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), discreetName: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
-      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
+      inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
     }).parse(request.body);
-    if (body.smsNumber) { const n = normalizeAddress('sms', body.smsNumber); if (!n) throw badRequest('Enter the agency’s texting number as a 10-digit US number.'); body.smsNumber = n; }
     if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
     await saveMessagingSettings(ctx, body as Partial<MessagingSettings>);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed communication settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
@@ -620,26 +624,14 @@ export async function messagingRoutes(app: FastifyInstance) {
   await app.register(webhookRoutes);
 }
 
-async function setEmailOptOut(agencyId: string, address: string, optedOut: boolean, source: string, by: string | null): Promise<void> {
+async function setEmailOptOut(agencyId: string, address: string, optedOut: boolean, source: string, by: string | null, method?: svc.OptOutMethod | null): Promise<void> {
   const at = now();
   const people = await peopleOnAddress(agencyId, 'email', address);
   if (optedOut) await query(`insert into msg_optout (agency_id, channel, address, opted_out_at, keyword, source) values ($1,'email',$2,$3,'unsubscribe',$4) on conflict do nothing`, [agencyId, address, at, source]);
   else await query(`delete from msg_optout where agency_id = $1 and channel = 'email' and address = $2`, [agencyId, address]);
   await query(`update o_contact set email_opt_out = $3, updated_at = $4 where agency_id = $1 and lower(email) = $2 and deleted_at is null`, [agencyId, address, optedOut, at]);
-  await query(`insert into msg_consent_log (agency_id, channel, address, action, keyword, people, applied_at, source, created_by, created_at) values ($1,'email',$2,$3,'unsubscribe',$4,$5,$6,$7,$5)`,
-    [agencyId, address, optedOut ? 'stop' : 'start', JSON.stringify(people.map((p) => ({ object: p.object, id: p.id, name: p.name }))), at, source, by]);
-}
-
-/** Which agency a carrier's webhook is for: the one whose texting number was written to. */
-async function agencyForNumber(to: string | null): Promise<string | null> {
-  const address = normalizeAddress('sms', to);
-  if (address) {
-    const rows = await query<{ id: string }>(`select id from agency where lower(settings->'messaging'->>'smsNumber') = $1 limit 1`, [address.toLowerCase()]);
-    if (rows[0]) return rows[0].id;
-  }
-  // One agency on this server: everything is theirs.
-  const all = await query<{ id: string }>(`select id from agency where status <> 'suspended' order by created_at limit 2`);
-  return all.length === 1 ? all[0]!.id : null;
+  await query(`insert into msg_consent_log (agency_id, channel, address, action, keyword, people, applied_at, source, created_by, created_at, method) values ($1,'email',$2,$3,'unsubscribe',$4,$5,$6,$7,$5,$8)`,
+    [agencyId, address, optedOut ? 'stop' : 'start', JSON.stringify(people.map((p) => ({ object: p.object, id: p.id, name: p.name }))), at, source, by, method ?? null]);
 }
 
 /** Carriers post here. Bodies are kept as text so their signatures can be checked. */
@@ -656,21 +648,18 @@ async function webhookRoutes(app: FastifyInstance) {
 
   app.post('/api/messaging/webhooks/twilio/inbound', async (request, reply) => {
     const { params, ok } = twilioParams(request);
-    if (!ok) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
-    const agencyId = await agencyForNumber(params.To ?? null);
-    let answer: string | null = null;
-    if (agencyId && params.From) {
-      const result = await svc.receiveInbound(agencyId, { channel: 'sms', from: params.From, to: params.To ?? null, body: params.Body ?? '', providerId: params.MessageSid ?? null }).catch((error) => { request.log.warn({ err: String(error) }, 'inbound text not filed'); return null; });
-      // The answer to "1" or "2" on an appointment reminder goes back in the same exchange. STOP, START and HELP are answered by the carrier's own rules.
-      if (result?.handled === 'message' && result.reply) answer = result.reply;
-    }
+    if (!ok) { await noteBadSignature('an incoming text', request.ip, params.To); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    // A text that could not be filed is an error to the provider, which then reports it and may send it again. It is never answered as if it had arrived.
+    const result = await receiveText(params);
+    // The answer to "1" or "2" on an appointment reminder goes back in the same exchange.
+    const answer = result?.handled === 'message' ? result.reply : null;
     const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     return reply.header('content-type', 'text/xml').send(`<?xml version="1.0" encoding="UTF-8"?><Response>${answer ? `<Message>${xml(answer)}</Message>` : ''}</Response>`);
   });
 
   app.post('/api/messaging/webhooks/twilio/status', async (request, reply) => {
     const { params, ok } = twilioParams(request);
-    if (!ok) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
+    if (!ok) { await noteBadSignature('a delivery report', request.ip); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
     const status = params.MessageStatus;
     if (params.MessageSid && status) {
       const { twilioErrorText } = await import('../modules/messaging/adapters.js');
@@ -684,13 +673,14 @@ async function webhookRoutes(app: FastifyInstance) {
     const raw = String(request.body ?? '');
     const secret = process.env.RESEND_WEBHOOK_SECRET;
     const ok = validSvixSignature(secret, { id: String(request.headers['svix-id'] ?? ''), timestamp: String(request.headers['svix-timestamp'] ?? ''), signature: String(request.headers['svix-signature'] ?? '') }, raw, now().getTime());
-    if (!ok) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
+    if (!ok) { await noteBadSignature('an incoming email', request.ip); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
     let event: { type?: string; data?: { email_id?: string; from?: string; to?: string[]; cc?: string[]; bcc?: string[]; subject?: string; message_id?: string } };
     try { event = JSON.parse(raw); } catch { return reply.code(400).send({ code: 'invalid_json', message: 'Not JSON.' }); }
     const data = event.data ?? {};
     if (event.type === 'email.received' && data.email_id && data.from) {
       const intake = await agencyForIntake([...(data.to ?? []), ...(data.cc ?? []), ...(data.bcc ?? [])]);
       if (intake) {
+        enterAgency(intake);
         const [content, attached] = await Promise.all([fetchReceivedEmail(data.email_id), fetchReceivedFiles(data.email_id)]);
         await takeIntakeMail(intake, { from: data.from, subject: data.subject ?? null, text: content?.text || '(The email had no text.)', providerId: data.message_id ?? data.email_id, files: attached.files, lost: attached.lost });
         return reply.code(204).send();

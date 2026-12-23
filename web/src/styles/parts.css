@@ -146,6 +146,8 @@
 @media (max-width: 600px) { .pg-notice li { flex-wrap: wrap; } .pg-notice-do { width: 100%; padding-inline-start: 28px; } }
 /* One of a few */
 .pg-choose.is-noted { display: grid; gap: var(--ss-8); }
+.pg-choose.is-noted .ant-radio-wrapper { align-items: flex-start; }
+.pg-choose.is-noted .ant-radio { align-self: flex-start; margin-top: 2px; }
 .pg-choose.is-noted .ant-radio-label > span { display: block; color: var(--ant-color-text-secondary); }
 
 /* Under the stages: what to do in this one, for how long, and the way to another on a phone */
@@ -198,3 +200,4 @@
 .ss-changes, .ss-changes ul, .ss-structure { margin: 0; padding: 0; list-style: none; }
 .ss-changes > li, .ss-structure > li { overflow-wrap: anywhere; }
 .ss-changes ul { padding-left: var(--ss-12); }
+.ss-address-note { color: var(--ant-color-warning-text); }

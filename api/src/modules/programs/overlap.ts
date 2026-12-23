@@ -5,6 +5,7 @@ import type { Ctx } from '../../lib/context.js';
 import { usDay } from '../../lib/words.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { createTask } from '../clinical/common.js';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -12,7 +13,7 @@ const asked = async (ctx: Ctx, key: string) => (await query(`select 1 from o_tas
 
 async function besideRecuperativeCare(ctx: Ctx, memberId: string): Promise<void> {
   const rows = await query<{ id: string; number: string; lead: string | null; other: string }>(
-    `select e.id, e.number, coalesce(e.care_manager_id, e.supervisor_id)::text as lead, r.number as other from o_episode e join o_program p on p.id = e.program_id and p.type = 'ecm'
+    `select e.id, e.number, coalesce(e.care_manager_id, e.supervisor_id)::text as lead, r.number as other from o_episode e join o_program p on p.id = e.program_id and ${isEcmSql('p')}
        join o_episode r on r.agency_id = e.agency_id and r.member_id = e.member_id and r.service_key = 'recuperative_care' and r.deleted_at is null and r.stage in ('outreach', 'enrolled')
       where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage = 'enrolled' order by r.created_at desc limit 1`, [ctx.agency.id, memberId]);
   for (const r of rows) {
@@ -22,7 +23,7 @@ async function besideRecuperativeCare(ctx: Ctx, memberId: string): Promise<void>
 }
 async function besideHealthWorker(ctx: Ctx, episode: RecordRow): Promise<void> {
   const from = day(episode.enrolled_on); if (!from && episode.stage !== 'enrolled') return;
-  const [p] = await query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [episode.program_id, ctx.agency.id]); if (p?.type !== 'ecm') return;
+  const [p] = await query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [episode.program_id, ctx.agency.id]); if (!isEcmType(p?.type)) return;
   // Without a start date nobody can say which days overlap, so every charge of the service is looked at.
   const lines = await query<{ id: string; on: string }>(`select l.id, to_char(l.service_date, 'YYYY-MM-DD') as on from o_service_line l join o_program p on p.id = l.program_id and p.type = 'chw' where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.voided_at is null and l.status <> 'non_billable'
       and ($3::date is null or l.service_date >= $3::date) and ($4::date is null or l.service_date <= $4::date) order by l.service_date`, [ctx.agency.id, episode.member_id, from, day(episode.closed_on)]);

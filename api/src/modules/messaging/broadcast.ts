@@ -4,6 +4,7 @@
 // skipped and why. Sending is throttled and each person's result is kept.
 import { moduleOn } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
@@ -142,9 +143,9 @@ export async function tickBroadcasts(tickSeconds: number): Promise<number> {
   const running = await query<{ id: string; agency_id: string; audience: Audience; channel: 'sms' | 'email'; template_id: string; throttle_per_minute: number | null; total_count: number | null; created_by: string | null; name: string }>(
     `select id, agency_id, audience, channel, template_id, throttle_per_minute, total_count, created_by, name from o_broadcast where status = 'sending' and deleted_at is null and ${moduleOn('agency_id', 'messaging')} limit 20`);
   let queued = 0;
-  for (const b of running) {
+  for (const b of running) await inAgency(b.agency_id, async () => {
     const agency = await loadAgency(b.agency_id);
-    if (!agency) continue;
+    if (!agency) return;
     const budget = Math.max(1, Math.ceil((Number(b.throttle_per_minute ?? 30) * tickSeconds) / 60));
     const pending = await query<{ id: string; person_id: string; person_object: PersonObject }>(`select id, person_id, person_object from msg_broadcast_recipient where broadcast_id = $1 and status = 'pending' order by name nulls last, id limit ${budget}`, [b.id]);
     const templates = await templatesFor(b.agency_id, null);
@@ -172,6 +173,6 @@ export async function tickBroadcasts(tickSeconds: number): Promise<number> {
       await query(`update o_broadcast set status = 'sent', finished_at = $2, updated_at = $2 where id = $1`, [b.id, at]);
       await notify(b.agency_id, b.created_by, { event: 'broadcast.finished', kind: 'broadcast', title: `Broadcast finished: ${b.name}`, link: `/messages/broadcasts?b=${b.id}` });
     }
-  }
+  });
   return queued;
 }

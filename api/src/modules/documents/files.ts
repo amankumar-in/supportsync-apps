@@ -10,8 +10,9 @@ import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js'
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
-import { createRecord, getRecord, nameExpr, openSql, refuseHeld, resolveObject, updateRecord, visibleNames } from '../../platform/engine.js';
+import { createRecord, getRecord, nameExpr, openSql, resolveObject, updateRecord, visibleNames } from '../../platform/engine.js';
 import { maySaveBeyond } from '../../platform/lookup-purposes.js';
+import { refuseHeld } from '../../platform/holds.js';
 import { getObject } from '../../platform/registry.js';
 import { internal } from './internal.js';
 import { blobPath, cleanName, extensionOf, keepBuffer, sha256Of, type Received } from './storage.js';
@@ -463,6 +464,8 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
 export async function unlinkDocument(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
   if (!ctx.can('document.edit')) throw forbidden();
   const doc = await getDocument(ctx, id);
+  // Taking the member or the Episode off a file would take it out of the hold.
+  if (object === 'member' || object === 'episode') await refuseHeld(ctx, 'document', { id });
   await query(`delete from doc_link where agency_id = $1 and document_id = $2 and object = $3 and record_id = $4`, [ctx.agency.id, id, object, recordId]);
   if (object === 'member' && doc.member_id === recordId) await query(`update o_document set member_id = null where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
   await logAccess(ctx, doc, 'unlink', `Removed from a ${getObject(object)?.label.toLowerCase() ?? 'record'}`);
@@ -481,7 +484,7 @@ export async function trashDocument(ctx: Ctx, id: string, reason?: string): Prom
   await assertFileLevel(ctx, doc, 'editor');
   const open = await query(`select 1 from o_signature_request where agency_id = $1 and document_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') limit 1`, [ctx.agency.id, id]);
   if (open.length) throw badRequest('This document is out for signature. Cancel the signature request first.');
-  await refuseHeld(ctx, 'document', { ...doc, id });
+  await refuseHeld(ctx, 'document', { id });
   const at = now();
   await query(`update o_document set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, at, ctx.user.id]);
   await logAccess(ctx, doc, 'trash', 'Moved to the trash', reason);

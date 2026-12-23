@@ -8,12 +8,12 @@ import { DataTable } from '../../../platform/DataTable';
 import { Choose } from '../../../ui/Choose';
 import { Notice, Section } from '../../../ui/Page';
 import { act } from '../../cards/data';
-import { errorText } from '../data';
+import { errorText, OPT_OUT_METHODS } from '../data';
 import type { SettingsData } from './data';
 
 interface Blocked { channel: 'sms' | 'email'; address: string; created_at: string; blocked_by: string | null }
 const shown = (channel: string, address: string) => (channel === 'sms' ? formatPhone(address) : address);
-const how = (o: SettingsData['optOuts'][number]) => (o.source === 'staff' ? 'Told staff' : o.source === 'link' ? 'Link in an email' : `Replied ${o.keyword ?? 'STOP'}`);
+const how = (o: SettingsData['optOuts'][number]) => (o.source === 'staff' ? `${OPT_OUT_METHODS[o.method ?? ''] ?? 'Told staff'}${o.by_name ? `, recorded by ${o.by_name}` : ''}` : o.source === 'link' ? 'Link in an email' : `Replied ${o.keyword ?? 'STOP'}`);
 
 function BlockDialog({ onClose, onDone }: { onClose: () => void; onDone: () => Promise<unknown> }) {
   const [form] = Form.useForm<{ channel: 'sms' | 'email'; address: string }>(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const channel = Form.useWatch('channel', form) ?? 'sms'; const label = channel === 'sms' ? 'Phone number' : 'Email address';

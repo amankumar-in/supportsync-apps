@@ -4,6 +4,7 @@
 // receipt against a charge is made while the member has Medi-Cal on the date of service, or for a Medi-Cal program
 // (W&I Code 14019.4; DHCS). There is no override. Second, member billing is off for an agency until an administrator
 // switches it on, and then only for the financial classes they chose.
+import { ECM_TYPES } from '../casework/program-rules.js';
 import { priorBalances } from '../migration/project.js';
 import { mine, mineOf } from './access.js';
 import { query } from '../../db/client.js';
@@ -67,7 +68,8 @@ export async function saveMemberBillingSettings(ctx: Ctx, patch: Partial<MemberB
 // ---------- The Medi-Cal rule ----------
 
 const MEDI_CAL_PAYERS = ['medi_cal_mcp', 'medi_cal_ffs'];
-const MEDI_CAL_PROGRAMS = ['ecm', 'cs', 'chw', 'doula', 'asthma', 'tcm'];
+/** Programs that are a Medi-Cal benefit whatever the coverage on file says: ECM (also after a release from custody), Community Supports, the preventive services, care before a release, and the plan's own transitional and complex care management. */
+const MEDI_CAL_PROGRAMS = [...ECM_TYPES, 'prerelease', 'cs', 'chw', 'doula', 'asthma', 'tcs', 'ccm'];
 
 /** Why this service cannot be billed to the member, or null when it can. Medi-Cal comes first and cannot be overridden. */
 export async function whyNotMemberBillable(ctx: Ctx, input: { memberId: string; date: string; payerId?: string | null; programId?: string | null; financialClass?: FinancialClass | null }): Promise<{ code: 'medi_cal' | 'off' | 'class_off'; message: string } | null> {

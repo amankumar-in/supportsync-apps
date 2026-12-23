@@ -72,6 +72,14 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     await expect(auth.submitRequest(viewer, assigned.memberId, { route: 'portal' })).rejects.toThrow(/cannot work on authorizations/);
   });
 
+  it('treats a case after release from custody as ECM, and one before release not', async () => {
+    const { authUse } = await import('../../src/modules/casework/auth-use.js'); const kind = async (type: string) => { const p = await engine.createRecord(admin, 'program', { name: `ZZTEST ${type}`, type }, { system: true }); return newCase({ program_id: p.id }); };
+    const after = await kind('reentry'); expect(await auth.authorizationPanel(admin, after.memberId)).toMatchObject({ required: true, kind: 'initial' });
+    const sent = await auth.submitRequest(admin, after.memberId, { route: 'portal', overrideReason: 'ZZTEST asked by phone to send it today.' }); expect(await engine.getRecord(admin, 'authorization', String(sent.authorizationId), { system: true })).toMatchObject({ episode_id: after.episodeId });
+    expect((await authUse(admin, String(sent.authorizationId))).ecm).toBe(true);
+    const before = await kind('prerelease'); expect((await auth.authorizationPanel(admin, before.memberId)).required).not.toBe(true); await expect(auth.submitRequest(admin, before.memberId, { route: 'portal' })).rejects.toThrow();
+  });
+
   it('keeps the plan’s decision clock in business days, stops it while the plan waits for more, and restarts it on the reply', async () => {
     const { memberId } = await newCase();
     await expect(auth.submitRequest(admin, memberId, { route: 'portal', requestedOn: '2027-03-02' })).rejects.toThrow(/future/);
@@ -114,6 +122,21 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     clock.setClockOffset(new Date('2028-02-01T18:00:00Z').getTime() - Date.now());
     panel = await auth.authorizationPanel(admin, memberId);
     expect(panel.checklist!.items.find((i) => i.key === 'care_plan')).toMatchObject({ done: false });
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+  });
+
+  it('gives a task whose date has passed its true date, so that it shows as overdue', async () => {
+    const { memberId } = await newCase(); clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+    const id = String((await auth.submitRequest(admin, memberId, { route: 'portal', reference: 'P-9' })).authorizationId);
+    // The plan asked last month and the reply date is over before anybody records it.
+    await auth.recordInfoRequest(admin, id, { what: 'ZZTEST progress note', askedOn: '2027-02-15', dueOn: '2027-02-22' });
+    const due = async (step: string) => (await db.query<{ due: string }>(`select to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [admin.agency.id, `authorization:${id}:${step}`]))[0]?.due;
+    expect(await due('reply')).toBe('2027-02-22');
+    await auth.flagLateDecisions();
+    await auth.recordInfoReply(admin, id, { reference: 'P-10' });
+    const { decision_due: decisionDue } = (await db.query<{ decision_due: string }>(`select to_char(decision_due, 'YYYY-MM-DD') as decision_due from o_authorization where id = $1`, [id]))[0]!;
+    clock.setClockOffset(new Date('2027-03-20T18:00:00Z').getTime() - Date.now()); await db.query(`update o_authorization set decision_overdue_flagged_at = null where id = $1`, [id]); await auth.flagLateDecisions();
+    expect(await due('late')).toBe(decisionDue);
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
   });
 

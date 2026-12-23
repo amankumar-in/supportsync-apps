@@ -254,9 +254,12 @@ describe('ASCMI form rules', () => {
     expect(ascmiProblems({ ...base, signers: ['representative'] }, { verbalConsentAccepted: false })).toEqual(['An adult signs for themself unless a legal representative’s authority is on file.']);
     expect(ascmiProblems({ ...base, signers: ['representative'], legal_rep_authority: true }, { verbalConsentAccepted: false })).toEqual([]);
   });
-  it('under 12, Part 2 permission needs the child and the parent or guardian', () => {
+  it('under 12, the parent signs and the child signs too only when in treatment', () => {
     const child = { ...base, date_of_birth: '2016-01-10' };
-    expect(ascmiProblems({ ...child, signers: ['representative'] }, { verbalConsentAccepted: false }).join(' ')).toContain('both the child and the parent or guardian');
+    // The parent alone is saved; the substance use permission is then not in force (minor-rules.ts).
+    expect(ascmiProblems({ ...child, signers: ['representative'] }, { verbalConsentAccepted: false })).toEqual([]);
+    expect(ascmiProblems({ ...child, signers: ['member'] }, { verbalConsentAccepted: false }).join(' ')).toContain('parent or guardian signs');
+    expect(ascmiProblems({ ...child, signers: ['member', 'representative'], sud_treatment: false }, { verbalConsentAccepted: false }).join(' ')).toContain('does not sign');
     expect(ascmiProblems({ ...child, signers: ['member', 'representative'] }, { verbalConsentAccepted: false })).toEqual([]);
     expect(ascmiProblems({ ...child, signers: ['representative'], choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'Yes' } }, { verbalConsentAccepted: false })).toEqual([]);
   });

@@ -19,7 +19,7 @@ import { onDelivered } from '../messaging/sender.js';
 import { systemCtx } from '../workflow/store.js';
 import { codeFor } from './closing-reasons.js';
 import { rulesFor } from './program-rules.js';
-import { outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
+import { attemptCountsSql, outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
 
 const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -61,7 +61,7 @@ export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: str
   if (state.needs.length && (!early?.trim() || state.needs.some((n) => n.startsWith('nothing')))) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}. To propose it anyway, say why it cannot wait.`);
   if (!note.trim()) throw badRequest('Say what was tried and why more attempts would not help.');
   const attempts = await query<{ attempted_at: Date; method: string; outcome: string; contact_used: string | null }>(
-    `select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' and coalesce(not_billable_reason, '') <> 'no_contact_consent' order by attempted_at`, [ctx.agency.id, episode.id]);
+    `select attempted_at, method, outcome, contact_used from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')} order by attempted_at`, [ctx.agency.id, episode.id]);
   const review = await openReview(ctx, {
     object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
     summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}${state.needs.length ? ` Proposed before the minimum (${state.needs.join('; ')}): ${early!.trim()}` : ''}`.slice(0, 480),
@@ -136,6 +136,11 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
     place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
     declined_by: input.declinedBy ?? (input.outcome === 'declined' ? 'member' : null), declined_contact_id: input.declinedContactId ?? null, wants_other_programs: input.wantsOtherPrograms ?? null,
   }, { system: true });
+  // “Do not call me” is kept on the number that was called, at once: every place that shows the number then says so.
+  if (input.outcome === 'do_not_call') {
+    const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10); const other = Boolean(digits(member.phone_alt)) && digits(input.contactUsed) === digits(member.phone_alt);
+    await updateRecord(ctx, 'member', memberId, { [other ? 'phone_alt_no_calls' : 'phone_no_calls']: true }, { system: true, reason: 'The member asked not to be called (recorded with the contact)' });
+  }
   const stage = String(episode?.stage ?? '');
   const reached = REACHED.includes(input.outcome);
   const next: Array<{ label: string; path: string }> = [];

@@ -1,6 +1,6 @@
 // The email with the link for a new password, for staff and for members and their helpers. The link works once and for 30 minutes (auth.ts); only the newest one works.
 // The page answers the same whether or not the address is known, and this file never says otherwise: an address without an account gets nothing.
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { dayIn } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { memberPath } from '../modules/portal/links.js';
@@ -10,12 +10,12 @@ interface Person { id: string; name: string; email: string }
 interface Agency { id: string; name: string; slug: string; phone: string | null; lang?: string; timezone?: string }
 
 /** The agencies where this person signs in to the member website, the one named in the address first. */
-const memberAgency = async (userId: string, slug: string | null): Promise<Agency | null> => (await query<Agency>(`select a.id, a.name, a.slug, a.phone, a.timezone, p.lang from portal_account p join agency a on a.id = p.agency_id
+const memberAgency = async (userId: string, slug: string | null): Promise<Agency | null> => (await queryAs<Agency>('sign-in', `select a.id, a.name, a.slug, a.phone, a.timezone, p.lang from portal_account p join agency a on a.id = p.agency_id
   where p.user_id = $1 and p.status = 'active' and a.status <> 'closed' order by (a.slug = $2) desc nulls last, p.last_seen_at desc nulls last limit 1`, [userId, slug]))[0] ?? null;
-const staffAgency = async (userId: string): Promise<Agency | null> => (await query<Agency>(`select a.id, a.name, a.slug, a.phone from membership m join agency a on a.id = m.agency_id where m.user_id = $1 order by m.status = 'active' desc, m.created_at limit 1`, [userId]))[0] ?? null;
+const staffAgency = async (userId: string): Promise<Agency | null> => (await queryAs<Agency>('sign-in', `select a.id, a.name, a.slug, a.phone from membership m join agency a on a.id = m.agency_id where m.user_id = $1 order by m.status = 'active' desc, m.created_at limit 1`, [userId]))[0] ?? null;
 
 export async function sendResetEmail(user: Person, url: string, token: string): Promise<void> {
-  const mine = `reset-password:${token}`; const drop = (which: '=' | '<>') => query(`delete from verification where value = $1 and identifier like 'reset-password:%' and identifier ${which} $2`, [user.id, mine]);
+  const mine = `reset-password:${token}`; const drop = (which: '=' | '<>') => queryAs('sign-in', `delete from verification where value = $1 and identifier like 'reset-password:%' and identifier ${which} $2`, [user.id, mine]);
   // At most three reset emails an hour per person, whoever asks.
   const at = now().toISOString(); const [recent] = await query<{ n: number }>(`select count(*)::int as n from outbox_message where user_id = $1 and kind = 'password_reset' and created_at > $2::timestamptz - interval '1 hour'`, [user.id, at]); 
   // Too many: no new link, and the one already sent goes on working, so that nobody can switch off another person's link by asking.

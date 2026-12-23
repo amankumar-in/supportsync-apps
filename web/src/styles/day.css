@@ -1,4 +1,4 @@
-/* The day's appointments and tasks, on Home, My day and above the task list. */
+/* The day's appointments and tasks, on Home. */
 .dy-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .dy-line { display: grid; grid-template-columns: 64px 20px minmax(0, 1fr) auto; gap: var(--ss-4) var(--ss-12); align-items: center; min-height: 56px; box-sizing: border-box; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .dy-time { display: grid; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 18px; color: var(--ss-ink); white-space: nowrap; }

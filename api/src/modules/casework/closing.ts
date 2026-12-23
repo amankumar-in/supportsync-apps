@@ -8,6 +8,7 @@
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -18,7 +19,8 @@ import { closeReview, openReview, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { ENDED_FACTS, codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
-import { rulesFor } from './program-rules.js';
+import { isEcmSql, rulesFor } from './program-rules.js';
+import { attemptCountsSql } from '../programs/outreach.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { defineAction } from '../../platform/actions.js';
 import { amendmentsOf } from './amendments.js';
@@ -143,7 +145,7 @@ export async function contradictions(ctx: Ctx, episode: RecordRow, code: string 
   }
   if (means === 'unreachable') {
     const [o] = await query<{ tries: number; last: string | null }>(
-      `select (select count(*)::int from o_outreach_attempt a where a.agency_id = $1 and a.episode_id = $2 and a.deleted_at is null and coalesce(a.not_billable_reason, '') <> 'no_contact_consent' and a.outcome in ('left_message', 'no_answer', 'wrong_number', 'not_home')) as tries,
+      `select (select count(*)::int from o_outreach_attempt a where a.agency_id = $1 and a.episode_id = $2 and ${attemptCountsSql('a')} and a.outcome in ('left_message', 'no_answer', 'wrong_number', 'not_home')) as tries,
               (select max(n.service_date)::text from o_note n where n.agency_id = $1 and n.episode_id = $2 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.encounter_status, 'completed') = 'completed' and n.contact_method is not null and coalesce(n.member_present, true)) as last`, [ctx.agency.id, episode.id]);
     if ((o?.tries ?? 0) < 2) out.push(`${count(o?.tries ?? 0, 'unsuccessful attempt')} on file.`);
     if (o?.last && calendarDaysBetween(o.last.slice(0, 10), today) <= 30) out.push(`A contact with the member is on file for ${new Date(`${o.last.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}.`);
@@ -471,22 +473,22 @@ export async function makeGraduationReviews(): Promise<number> {
               (select count(*) from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where p.episode_id = e.id and p.deleted_at is null and p.status = 'active' and g.deleted_at is null and g.status = 'met') as met,
               ($1::timestamptz at time zone coalesce(a.timezone, 'America/Los_Angeles'))::date as today
          from o_episode e join agency a on a.id = e.agency_id join o_program p on p.id = e.program_id
-        where e.deleted_at is null and e.stage = 'enrolled' and p.type = 'ecm' and e.enrolled_on is not null
+        where e.deleted_at is null and e.stage = 'enrolled' and ${isEcmSql('p')} and e.enrolled_on is not null
           and not exists (select 1 from case_closing c where c.episode_id = e.id and c.status in ('review', 'in_progress', 'awaiting_approval', 'approved')))
      select id, agency_id, member_id, care_manager_id, number,
             case when goals > 0 and goals = met then 'Every goal on the care plan is marked met.' else 'The review interval your agency set has passed.' end as why,
             case when goals > 0 and goals = met then 'goals:' || coalesce(last_review::text, 'first') else 'interval:' || (coalesce(counted_from, enrolled_on) + (months || ' months')::interval)::date::text end as key
        from (select b.*, case when b.last_review is null and b.brought_on is not null then (select max(b.enrolled_on + (k * b.months || ' months')::interval)::date from generate_series(0, 240) k where (b.enrolled_on + (k * b.months || ' months')::interval)::date <= b.brought_on) else b.last_review end as counted_from from base b) base where (goals > 0 and goals = met and (last_review is null or last_review < today - 30)) or (coalesce(counted_from, enrolled_on) + (months || ' months')::interval)::date <= today`, [now()]);
   let made = 0;
-  for (const e of due) {
-    if (!e.care_manager_id) continue;
+  for (const e of due) await inAgency(e.agency_id, async () => {
+    if (!e.care_manager_id) return;
     const key = `graduation-review:${e.id}:${e.key}`;
     const [has] = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [e.agency_id, key]);
-    if (has) continue;
+    if (has) return;
     const ctx = await systemCtx(e.agency_id);
     await createRecord(ctx, 'task', { subject: `Graduation review for ${e.number}: is the member ready to step down?`, description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
     await notify(e.agency_id, e.care_manager_id, { title: `A graduation review is due for ${e.number}`, body: e.why, link: `/o/episode/${e.id}`, kind: 'action' });
     made += 1;
-  }
+  });
   return made;
 }

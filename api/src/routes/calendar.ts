@@ -34,7 +34,6 @@ import { startSchedulingJobs } from '../modules/scheduling/jobs.js';
 import { agenda, csvList, daySheetCsv, findTime, freeBusy, getEvent, listEvents, memberAppointments, missingNotes, nextAvailable, parseRange, pendingRequests, searchEvents, trash } from '../modules/scheduling/queries.js';
 import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/scheduling/rrule.js';
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
-import { ensureSchedulingTables } from '../modules/scheduling/tables.js';
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
@@ -103,9 +102,7 @@ function assertAvailabilityAccess(ctx: Ctx, staffId: string, write: boolean): vo
 }
 
 export async function calendarRoutes(app: FastifyInstance) {
-  void ensureSchedulingTables().catch(() => undefined);
   startSchedulingJobs(app.log);
-  app.addHook('onRequest', async (request) => { if (request.url.startsWith('/api/calendar') || request.url.startsWith('/api/public/')) await ensureSchedulingTables(); });
 
   // ===== Start-up data =====
   app.get('/api/calendar/bootstrap', async (request) => {
@@ -161,7 +158,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({
-      late_cancel_hours: z.number().min(0).max(720), time_off_needs_approval: z.boolean(), follow_up_task_on_no_show: z.boolean(), follow_up_task_on_late_cancel: z.boolean(), missing_note_days: z.number().int().min(0).max(365),
+      late_cancel_hours: z.number().min(0).max(720), follow_up_task_on_no_show: z.boolean(), follow_up_task_on_late_cancel: z.boolean(), missing_note_days: z.number().int().min(0).max(365),
       notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10),
       outside_detail: z.object({ allowed: z.boolean(), agreement: z.string().max(500).nullable().optional() }),
       locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(), map_links: z.boolean(),
@@ -708,8 +705,9 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/calendar/booking-pages/:id/link', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'booking_page.edit');
-    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional() }).parse(request.body ?? {});
+    // A link for one person changes nothing on the page: whoever books meetings may hand one out.
+    assertCan(ctx, 'booking_page.view'); assertCan(ctx, 'calendar_event.create');
+    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), contact_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional() }).parse(request.body ?? {});
     reply.code(201);
     return createBookingLink(ctx, request.params.id, body);
   });

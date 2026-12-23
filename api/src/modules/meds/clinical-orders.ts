@@ -13,12 +13,15 @@ import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical
 import { takeStep, type Step } from '../compliance/flow.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { textToPdf } from '../documents/pdf.js';
+import { resolveCoverage } from '../billing/lines.js';
 import { credentialGate } from '../workforce/checks.js';
+import { memberReach } from '../members/contact-use.js';
 import { day, iso } from './med-orders.js';
 import { fold, pens } from './record.js';
-import { nextOrderDate, type MedSettings } from './rules.js';
+import { nextOrderDate, releaseFor, type MedSettings } from './rules.js';
 import { mayDo, medSettings } from './settings.js';
 import { rgb } from 'pdf-lib';
+import { letterheadOf } from '../setup/brand.js';
 
 export const ORDER = 'clinical_order';
 export type OrderStep = Step<MedSettings>;
@@ -105,11 +108,12 @@ async function log(ctx: Ctx, id: string, step: string, label: string, note: stri
   return sysUpdate(ctx, ORDER, id, { ...patch, steps: [...((r.steps as unknown[] | null) ?? []), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, step, label, note }] }, label);
 }
 
-export interface ResultLine { test_name: string; loinc_code?: string | null; value: string; unit?: string | null; reference_range?: string | null; flag: string }
+export interface ResultLine { test_name: string; loinc_code?: string | null; value: string; unit?: string | null; reference_range?: string | null; flag: string; /** Of a protected kind: restricted even when the order is not. */ sensitive?: boolean }
 export interface ResultInput { lines: ResultLine[]; status: 'partial' | 'final' | 'corrected'; collected_on?: string | null; resulted_on: string; lab_name?: string | null; lot_number?: string | null; kit_expires_on?: string | null; document_id?: string | null; notes?: string | null }
-export async function enterResults(ctx: Ctx, id: string, input: ResultInput): Promise<RecordRow> {
-  if (!worksOrders(ctx) || !ctx.can('lab_result.create')) throw forbidden('Your role does not allow you to enter results.');
-  const r = await getRecord(ctx, ORDER, id); const s = await medSettings(ctx.agency.id); const today = agencyToday(ctx);
+export async function enterResults(ctx: Ctx, id: string, input: ResultInput, from?: { electronic: true }): Promise<RecordRow> {
+  // A result that arrives electronically and names one of our orders is filed by the product, whoever brought the file in.
+  if (!from && (!worksOrders(ctx) || !ctx.can('lab_result.create'))) throw forbidden('Your role does not allow you to enter results.');
+  const r = await getRecord(ctx, ORDER, id, from ? { system: true } : {}); const s = await medSettings(ctx.agency.id); const today = agencyToday(ctx);
   if (!RESULTS.includes(String(r.type))) throw badRequest('This kind of order has no result to enter.');
   const again = ['final', 'corrected', 'completed'].includes(String(r.status));
   if (!again && !WAITING.includes(String(r.status))) throw conflict('Results cannot be entered for this order now.');
@@ -122,9 +126,11 @@ export async function enterResults(ctx: Ctx, id: string, input: ResultInput): Pr
   if (poc && input.kit_expires_on! < (input.collected_on ?? input.resulted_on)) throw badRequest('This test kit had expired.');
   const flags = (await picklistOptions(ctx.agency.id, 'lab_flag')).map((o) => o.value); if (input.lines.some((l) => !flags.includes(l.flag))) throw badRequest('Choose a flag for each result.');
   const earlier = await query<{ id: string; test_name: string }>(`select id, test_name from o_lab_result where agency_id = $1 and order_id = $2 and deleted_at is null and replaced_by_id is null`, [ctx.agency.id, id]);
-  for (const l of input.lines) {
-    const made = await sysCreate(ctx, 'lab_result', { member_id: r.member_id, order_id: id, ...l, test_name: l.test_name.trim(), collected_on: input.collected_on ?? (r.collected_at ? day(r.collected_at) : null), resulted_on: input.resulted_on, ordering_provider: r.ordering_name, lab_name: poc ? ctx.agency.name : input.lab_name ?? r.performer_name, source: 'other', result_status: input.status === 'partial' ? 'preliminary' : input.status, review: 'needed', performed_by: poc ? ctx.user.id : null, lot_number: input.lot_number ?? null, kit_expires_on: input.kit_expires_on ?? null, document_id: input.document_id ?? null, sensitive: r.sensitive === true, notes: input.notes ?? null,
-      released_at: s.result_release === 'immediate' && input.status !== 'partial' ? now().toISOString() : null });
+  for (const { sensitive: protectedKind, ...l } of input.lines) {
+    // A restricted result is never shared by itself: a provider decides at review.
+    const sensitive = r.sensitive === true || protectedKind === true;
+    const made = await sysCreate(ctx, 'lab_result', { member_id: r.member_id, order_id: id, ...l, test_name: l.test_name.trim(), collected_on: input.collected_on ?? (r.collected_at ? day(r.collected_at) : null), resulted_on: input.resulted_on, ordering_provider: r.ordering_name, lab_name: poc ? ctx.agency.name : input.lab_name ?? r.performer_name, source: from ? 'outside_record' : 'other', result_status: input.status === 'partial' ? 'preliminary' : input.status, review: 'needed', performed_by: poc ? ctx.user.id : null, lot_number: input.lot_number ?? null, kit_expires_on: input.kit_expires_on ?? null, document_id: input.document_id ?? null, sensitive, notes: input.notes ?? null,
+      released_at: releaseFor(s, r.type) === 'immediate' && input.status !== 'partial' && !sensitive ? now().toISOString() : null });
     for (const old of earlier.filter((e) => e.test_name.toLowerCase() === l.test_name.trim().toLowerCase())) await sysUpdate(ctx, 'lab_result', old.id, { replaced_by_id: made.id, released_at: null }, input.status === 'corrected' ? 'Corrected result received' : 'Later result received');
   }
   const critical = input.lines.some((l) => l.flag === 'critical'); const abnormal = critical || input.lines.some((l) => ['high', 'low', 'abnormal'].includes(l.flag)); const who = reviewerOf(r, s) ?? String(r.responsible_id);
@@ -132,7 +138,7 @@ export async function enterResults(ctx: Ctx, id: string, input: ResultInput): Pr
   const subject = reviewerOf(r, s) ? 'Review the result of' : `Send the result to the ordering provider and record the review of`;
   if (input.status !== 'partial' || critical) await task(ctx, r, 'review', subject, who, critical ? today : addDays(today, abnormal ? 1 : 3), critical ? 'urgent' : abnormal ? 'high' : 'normal');
   if (critical) for (const p of new Set([who, String(r.responsible_id)])) await notify(ctx, p, 'A result needs review now', 'Open it to see what is needed.', orderPath(id));
-  return log(ctx, id, 'results', input.status === 'partial' ? 'Partial result entered' : input.status === 'corrected' ? 'Corrected result entered' : 'Result entered', null, { status: input.status, completed_on: null });
+  return log(ctx, id, 'results', `${input.status === 'partial' ? 'Partial result' : input.status === 'corrected' ? 'Corrected result' : 'Result'} ${from ? 'received electronically' : 'entered'}`, null, { status: input.status, completed_on: null });
 }
 
 export interface ReviewInput { comment?: string | null; outside_provider?: string | null; release: boolean; member_comment?: string | null; withheld_reason?: string | null; follow_up?: string | null; follow_up_by?: string | null; follow_up_due?: string | null }
@@ -166,15 +172,18 @@ const us = (d: unknown) => { const x = d ? iso(d).slice(0, 10) : ''; return x ? 
 export async function requisition(ctx: Ctx, id: string): Promise<{ bytes: Uint8Array; name: string }> {
   const r = await getRecord(ctx, ORDER, id, { audit: true }); if (['unsigned', 'cancelled'].includes(String(r.status))) throw badRequest('The provider signs the order before the requisition is printed.');
   const m = await getRecord(ctx, 'member', String(r.member_id)); const type = (await picklistOptions(ctx.agency.id, 'order_type')).find((o) => o.value === r.type)?.label ?? 'Order';
-  const [cover] = await query<{ payer: string | null; number: string | null }>(`select p.name as payer, c.member_number_text as number from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.created_at desc limit 1`, [ctx.agency.id, m.id]);
+  // The coverage in force on the day of the specimen (today when there is none yet), chosen as a charge chooses it.
+  const cover = await resolveCoverage(ctx, m.id, day(r.collected_at) ?? agencyToday(ctx));
+  const [payer] = cover?.payer_id ? await query<{ name: string }>(`select name from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, cover.payer_id]) : [];
+  const reach = memberReach(m, 'print');
   const [provider] = await query<{ npi: string | null }>(`select npi from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, r.ordered_by]);
   const lines = (...rows: Array<[string, unknown]>) => rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${String(v)}`);
-  const body = [`# ${type} order ${r.number}`, '', '## Member', ...lines(['Name', [m.first_name, m.last_name].filter(Boolean).join(' ')], ['Date of birth', us(m.date_of_birth)], ['Sex', m.sex_at_birth ?? m.sex], ['Phone', m.phone ?? m.mobile_phone], ['Health plan', cover?.payer], ['Plan member number', cover?.number]), '',
+  const body = [`# ${type} order ${r.number}`, '', '## Member', ...lines(['Name', [m.first_name, m.last_name].filter(Boolean).join(' ')], ['Date of birth', us(m.date_of_birth)], ['Sex', m.sex_at_birth ?? m.sex], ['Phone', reach.phone ?? reach.phoneAlt], ['Health plan', payer?.name], ['Plan member number', cover?.member_number_text]), '',
     '## Ordered', ...((r.items as Item[] | null) ?? []).map((i) => `- ${i.name}${i.code ? ` (${i.code})` : ''}`), ...lines(['Priority', (await picklistOptions(ctx.agency.id, 'order_priority')).find((o) => o.value === r.priority)?.label], ['Fasting', r.fasting ? 'Yes' : 'No'], ['Reason', r.reason], ['Instructions', r.instructions]), ...((r.diagnoses as Array<{ code: string | null; description: string }> | null) ?? []).map((d) => `Diagnosis: ${[d.code, d.description].filter(Boolean).join(' ')}`), ...((r.answers as Array<{ question: string; answer: string }> | null) ?? []).map((a) => `${a.question} ${a.answer}`), '',
     '## Ordering provider', ...lines(['Name', r.ordering_name], ['NPI', provider?.npi], ['Order date', us(r.ordered_on)], ['Signed electronically', r.signed_at ? `${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso(r.signed_at)))}` : null]), ...(r.signed_at ? [] : ['Signature: ______________________________________']), '',
     ...(r.collected_at ? ['## Collection', ...lines(['Collected', new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso(r.collected_at)))], ['Specimen', r.specimen]), ''] : []),
     '## Send results to', ...lines(['Agency', ctx.agency.name], ['Phone', ctx.agency.phone])].join('\n');
-  const bytes = await textToPdf({ title: `Order ${r.number}`, body, agencyName: ctx.agency.name, footer: String(r.number) }); const name = `Order ${r.number}.pdf`;
+  const bytes = await textToPdf({ title: `Order ${r.number}`, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }); const name = `Order ${r.number}.pdf`;
   await createDocumentFromBuffer(ctx, bytes, { name, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), memberId: m.id, sensitive: r.sensitive === true, links: [{ object: ORDER, recordId: id }], text: body });
   return { bytes, name };
 }
@@ -187,6 +196,13 @@ export async function specimenLabels(ctx: Ctx, id: string): Promise<{ bytes: Uin
     line(`${m.last_name}, ${m.first_name}`, 10, true); line(`DOB ${us(m.date_of_birth)}   ${m.number ?? ''}`, 8); line(i.name, 8, true); line(`${r.specimen ?? i.specimen ?? ''}`, 7); line(`${at}  ${who.split(' ').map((p) => p[0]).join('')}   ${r.number}`, 7);
   }
   return { bytes: await doc.save(), name: `Labels ${r.number}.pdf` };
+}
+
+/** How an order reaches its lab. There is no electronic connection to any lab yet; one can exist only after the agency's
+ *  interface agreement with that lab is on file and in force (CLIN-242). */
+export async function labLink(ctx: Ctx, organizationId: unknown): Promise<{ connected: false; agreement: { signed_on: string; signed_by: string } | null }> {
+  const [agreement] = organizationId ? await query<{ signed_on: string; signed_by: string }>(`select signed_on::text as signed_on, signed_by from o_lab_agreement where agency_id = $1 and organization_id = $2 and deleted_at is null and signed_on <= $3 and (ends_on is null or ends_on >= $3) order by signed_on desc limit 1`, [ctx.agency.id, organizationId, agencyToday(ctx)]) : [];
+  return { connected: false, agreement: agreement ?? null };
 }
 
 /** Orders for the work list, with what stands out in their results. */

@@ -7,6 +7,7 @@ import { joinPdfs } from './sign-pages.js';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
@@ -82,11 +83,11 @@ export async function limitFolder(ctx: Ctx, folderId: string, restricted: boolea
 export async function moveFolderLimits(): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; allowed_roles: unknown; allowed_users: unknown }>(
     `select id, agency_id, allowed_roles, allowed_users from o_document_folder where coalesce(jsonb_array_length(case when jsonb_typeof(allowed_roles) = 'array' then allowed_roles end), 0) + coalesce(jsonb_array_length(case when jsonb_typeof(allowed_users) = 'array' then allowed_users end), 0) > 0`);
-  for (const folder of rows) {
+  for (const folder of rows) await inAgency(folder.agency_id, async () => {
     const people = [...(Array.isArray(folder.allowed_roles) ? folder.allowed_roles : []).map((id) => ['role', String(id)]), ...(Array.isArray(folder.allowed_users) ? folder.allowed_users : []).map((id) => ['user', String(id)])];
     for (const [type, id] of people) await query(`insert into doc_grant (agency_id, target_type, target_id, who_type, who_id, level, created_by) values ($1,'folder',$2,$3,$4,'editor','system') on conflict do nothing`, [folder.agency_id, folder.id, type, id]);
     await query(`update o_document_folder set restricted = true, allowed_roles = null, allowed_users = null where id = $1`, [folder.id]);
-  }
+  });
   return rows.length;
 }
 

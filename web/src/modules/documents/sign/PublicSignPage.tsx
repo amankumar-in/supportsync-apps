@@ -28,10 +28,15 @@ interface SignField {
   id: string; type: 'signature' | 'initials' | 'date' | 'name' | 'email' | 'company' | 'title' | 'text' | 'number' | 'checkbox' | 'radio' | 'dropdown' | 'attachment' | 'formula' | 'approval' | 'note'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; choice: string | null;
   name: string | null; value: string | null; read_only: boolean; options: string[] | null; tooltip: string | null; show_when: { field: string; value: string } | null; max_length: number | null; note: string | null;
 }
-export interface Words { body: string; closing: string | null; questions: Array<{ text: string; answers: string[] }> }
+export interface Words { body: string; closing: string | null; questions: Array<{ text: string; answers: string[]; /** Printed, and not asked of this signer. */ read_only?: boolean }> }
+/** What someone who signed before marked or wrote: read, never pressed. */
+interface Marked { type: SignField['type']; page: number; x: number; y: number; w: number; h: number; value: string; label: string | null; choice: string | null; by: string }
+/** Someone who has signed already. `first` marks one line per person, where a person has several boxes. */
+interface Signed { by: string; on: string; how: 'signed' | 'approved' | 'verbal' | 'paper'; first: boolean; page: number; x: number; y: number; w: number; h: number }
+const signedWords = (s: Signed, t: Strings) => t.signedByOn[s.how](s.by, new Intl.DateTimeFormat(t.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${s.on}T12:00:00Z`)));
 interface PublicState {
-  agency: { name: string; phone: string | null; color: string | null; logo: string | null };
-  /** A helper is told whom they sign for. */ signing_for?: string | null; /** The type size the form was made at, in points. */ font_size?: number | null;
+  agency: { name: string; phone: string | null; color: string | null; logo: string | null; logo_named?: boolean };
+  /** What earlier signers marked or wrote. */ marked?: Marked[]; signed_before?: Signed[]; /** A helper is told whom they sign for. */ signing_for?: string | null; /** The type size the form was made at, in points. */ font_size?: number | null;
   signer: { name: string; kind: string; language: string };
   in_person: boolean;
   role?: 'signer' | 'in_person' | 'approver' | 'copy' | 'viewer' | 'witness'; questions?: Array<{ id: string; question: string; answer: string | null; answered_name: string | null }>;
@@ -82,8 +87,8 @@ function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicSt
     <div className="ss-sign" lang={lang}>
       <header className="ss-sign-head">
         <div className="ss-sign-agency">
-          {agency?.logo && <img src={agency.logo} alt="" className="ss-sign-logo" />}
-          {agency?.name ? <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
+          {agency?.logo && <img src={agency.logo} alt={agency.logo_named ? agency.name : ''} className="ss-sign-logo" />}
+          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
         {/* Opened from the member website, it keeps that site's Leave quickly. */}
         {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}
@@ -428,7 +433,17 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
     } catch (e) { setProblem(say(e, t)); setAsked(null); } finally { setBusy(false); }
   };
 
-  const overlay = (page: PageInfo) => fields.filter((f) => f.page === page.number && shown(f)).map((f) => {
+  /** What was marked and who signed before this signer: read, not changed. */
+  const before = (page: PageInfo) => [
+    ...(state.marked ?? []).filter((f) => f.page === page.number).map((f, i) => {
+      const x = f.x * page.width, y = f.y * page.height, w = f.w * page.width, h = f.h * page.height;
+      return f.type === 'checkbox'
+        ? f.value === 'true' && <path key={`marked-${i}`} className="ss-sign-field-tick" d={`M ${x + w * 0.15} ${y + h * 0.5} L ${x + w * 0.4} ${y + h * 0.8} L ${x + w * 0.85} ${y + h * 0.15}`} />
+        : <text key={`marked-${i}`} className="ss-sign-field-value" x={x + 2} y={y + h * 0.7} fontSize={Math.max(5, Math.min(h * 0.55, 11))}>{f.value}</text>;
+    }),
+    ...(state.signed_before ?? []).filter((s) => s.page === page.number).map((s, i) => <text key={`signed-${i}`} className="ss-sign-field-value" x={s.x * page.width + 2} y={s.y * page.height + s.h * page.height * 0.62} fontSize={Math.max(5, Math.min(s.h * page.height * 0.34, 10))}>{signedWords(s, t)}</text>),
+  ];
+  const own = (page: PageInfo) => fields.filter((f) => f.page === page.number && shown(f)).map((f) => {
     const x = f.x * page.width, y = f.y * page.height, w = f.w * page.width, h = f.h * page.height;
     const interactive = answers(f);
     const done = interactive && isDone(f);
@@ -451,6 +466,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
       </g>
     );
   });
+  const overlay = (page: PageInfo) => <>{before(page)}{own(page)}</>;
 
   if (pdfError) return <Card className="ss-sign-card"><Result status="warning" title={say(pdfError, t)} extra={<Button size="large" type="primary" onClick={() => void refetch()}>{t.tryAgain}</Button>} /></Card>;
   const otherLanguage = Boolean(state.document_language && written !== t.lang && !called);
@@ -462,7 +478,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
   return (
     <>
       <div className="ss-sign-doc-head">
-        <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<h1>{state.title}</h1><Typography.Text type="secondary">{role === 'approver' ? t.approveHelp : role === 'viewer' ? t.seenHelp : t.readAndSign}</Typography.Text></div>
+        <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<h1>{state.title}</h1>{state.signing_for && <div><Typography.Text strong>{t.signingFor(state.signing_for)}</Typography.Text></div>}<Typography.Text type="secondary">{role === 'approver' ? t.approveHelp : role === 'viewer' ? t.seenHelp : t.readAndSign}</Typography.Text></div>
         {!words && <div className="ss-sign-zoom">
           <Button aria-label={t.zoomOut} disabled={zoom <= 1} onClick={() => setZoom((z) => (z === 2 ? 1.5 : 1))}>−</Button>
           <Button aria-label={t.zoomIn} disabled={zoom >= 2} onClick={() => setZoom((z) => (z === 1 ? 1.5 : 2))}>+</Button>
@@ -479,7 +495,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
         {state.words && !wide && <Button size="large" onClick={() => setView(words ? 'page' : 'text')}>{words ? t.viewPage : t.viewText}</Button>}
       </div>
       <div className="ss-sign-doc">
-        {words ? <DocumentWords size={sizeOfForm(state)} title={state.title ?? ''} words={words} fields={fields.filter(shown)} values={values} files={files} adopted={adopted} focus={focus} missing={missingIds} onOpen={open} t={t} name={state.signer.name} />
+        {words ? <DocumentWords marked={state.marked ?? []} signed={(state.signed_before ?? []).filter((s) => s.first)} size={sizeOfForm(state)} title={state.title ?? ''} words={words} fields={fields.filter(shown)} values={values} files={files} adopted={adopted} focus={focus} missing={missingIds} onOpen={open} t={t} name={state.signer.name} />
           : pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} pageLabel={t.pageOf} /> : <div className="ss-center-block"><Spin /></div>}
       </div>
       {(state.wants ?? []).length > 0 && (
@@ -533,7 +549,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
 }
 
 /** The words of the document laid out for a phone, with each question as a list of answers to tap. */
-function DocumentWords({ title, words, fields, values, files, adopted, focus, missing, onOpen, t, name, size }: { size?: (el: HTMLElement | null) => void; title: string; words: Words; fields: SignField[]; values: Record<string, string>; files: Record<string, string>; adopted: Adopted | null; focus: string | null; missing: Set<string>; onOpen: (f: SignField) => void; t: Strings; name: string }) {
+function DocumentWords({ title, words, fields, values, files, adopted, focus, missing, onOpen, t, name, size, marked, signed }: { marked: Marked[]; signed: Signed[]; size?: (el: HTMLElement | null) => void; title: string; words: Words; fields: SignField[]; values: Record<string, string>; files: Record<string, string>; adopted: Adopted | null; focus: string | null; missing: Set<string>; onOpen: (f: SignField) => void; t: Strings; name: string }) {
   const inQuestions = new Set(words.questions.map((q) => q.text));
   const others = fields.filter((f) => f.type !== 'date' && !(f.choice && inQuestions.has(f.choice)));
   return (
@@ -542,6 +558,18 @@ function DocumentWords({ title, words, fields, values, files, adopted, focus, mi
       <FormText text={words.body} />
       {words.questions.map((q) => {
         const boxes = fields.filter((f) => f.choice === q.text);
+        // Printed on the form and not asked of this signer.
+        if (!boxes.length && q.read_only) return <div key={q.text} className="ss-sign-marked"><p>{q.text}</p><small>{q.answers.join(' · ')}</small></div>;
+        // Not theirs to answer: what the person before them chose, as words.
+        if (!boxes.length) {
+          const chosen = marked.find((m) => m.choice === q.text && m.value === 'true');
+          return (
+            <div key={q.text} className="ss-sign-marked">
+              <p>{q.text}</p>
+              {chosen ? <><strong><Icon name="ok" /> {chosen.label}</strong><small>{t.markedBy(chosen.by)}</small></> : <small>{t.notMarked}</small>}
+            </div>
+          );
+        }
         return (
           <fieldset key={q.text} data-field={boxes[0]?.id} className={[boxes.some((f) => f.id === focus) && 'is-focus', boxes.some((f) => missing.has(f.id)) && 'is-missing'].filter(Boolean).join(' ') || undefined}>
             <legend>{q.text}</legend>
@@ -553,6 +581,8 @@ function DocumentWords({ title, words, fields, values, files, adopted, focus, mi
         );
       })}
       {words.closing && <FormText text={words.closing} />}
+      {marked.filter((m) => !m.choice && m.type !== 'date' && m.value !== 'false').map((m, i) => <div key={`filled-${i}`} className="ss-sign-marked"><p>{m.label || DEFAULT_LABEL(t, m.type)}</p><strong>{m.type === 'checkbox' ? <Icon name="ok" /> : m.value}</strong><small>{t.markedBy(m.by)}</small></div>)}
+      {signed.map((s) => <p key={`${s.by}-${s.on}`} className="ss-sign-signed"><Icon name="ok" /> {signedWords(s, t)}</p>)}
       {others.map((f) => (
         <div key={f.id} data-field={f.id} className={`ss-sign-words-field ${focus === f.id ? 'is-focus' : ''} ${missing.has(f.id) ? 'is-missing' : ''}`}>
           {f.type === 'note' ? <p>{f.note}</p> : f.type === 'checkbox' ? <Checkbox checked={values[f.id] === 'true'} disabled={f.read_only} onChange={() => onOpen(f)}>{f.label || t.tickHere}</Checkbox> : (
@@ -719,7 +749,7 @@ function SignSession({ token }: { token: string }) {
   if (data.step === 'done') {
     return frame(
       <Card className="ss-sign-card">
-        <Result status="success" title={data.in_person ? t.doneTitle : window.location.pathname.startsWith('/my/') ? (data.completed ? t.signedCopy : t.signedLater) : data.completed ? t.signedDownload : t.signedDownloadLater} subTitle={data.visit ? (data.completed ? t.visitComplete : t.visitWaiting) : data.completed ? t.doneComplete : t.doneWaiting}
+        <Result status="success" title={data.in_person ? t.doneTitle : !data.completed ? t.signedShort : window.location.pathname.startsWith('/my/') ? t.signedCopy : t.signedDownload} subTitle={data.visit ? (data.completed ? t.visitComplete : t.visitWaiting) : data.in_person ? undefined : window.location.pathname.startsWith('/my/') ? (data.completed ? undefined : t.waitingCopy) : data.completed ? t.doneComplete : t.doneWaiting}
           extra={<>{data.can_download && !data.in_person ? <Button type="primary" size="large" block icon={<Icon name="download" />} loading={downloading} onClick={() => void download()}>{t.download}</Button> : null}{data.scan && !data.in_person ? <Button size="large" block className="ss-gap-top" icon={<Icon name="file" />} onClick={() => void openScan()}>{t.openScan}</Button> : null}</>} />
         {back}{unlock}
         <Notice of={[problem && { tone: 'bad', title: problem }]} />

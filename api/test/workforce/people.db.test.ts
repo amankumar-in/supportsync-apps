@@ -68,7 +68,8 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(board.counts.total).toBe(1);
     expect((await error(() => people.verifyCredential(cara, String(cred.id), { verified: true, source: 'Board lookup' }))).message).toMatch(/credentialing permission|Another staff member/);
     expect((await error(() => people.verifyCredential(admin, String(cred.id), { verified: true, source: ' ' }))).message).toMatch(/Verification source/);
-    await people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST board public lookup' });
+    expect((await error(() => people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST lookup' }))).message).toMatch(/license type and standing/);
+    await people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST board public lookup', license_type: 'lcsw', license_standing: 'licensed' });
     board = await people.credentialDashboard(admin);
     expect(board.all.find((c) => c.id === cred.id)).toMatchObject({ verification_status: 'verified', state: 'due_60' });
     // The gate: with a rule that blocks scheduling, an expired essential credential says so.
@@ -166,6 +167,38 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(JSON.stringify(overview)).toContain('Tia Trainee');
   });
 
+  it('adds the hours of a signed session once, keeps the old version of a correction, and lets a substitute stand in', async () => {
+    const sup = await import('../../src/modules/workforce/supervision.js'); const clinical = await import('../../src/modules/clinical/supervision.js'); const { runAction } = await import('../../src/platform/actions.js');
+    const day = plus(-14); const hours = async () => (await people.hoursLog(tia, tia.user.id)).filter((h) => h.date === day); const session = (values: object) => engine.createRecord(sam, 'supervision_session', { supervisor_id: sam.user.id, supervisee_id: tia.user.id, session_date: day, format: 'individual', notes: 'ZZTEST talked', counts_toward_hours: true, ...values });
+    // The supervisee typed the same supervision already: it is taken over, not counted twice.
+    await engine.createRecord(tia, 'supervision_hours', { user_id: tia.user.id, date: day, category: 'individual_supervision', hours: 2, supervisor_id: sam.user.id });
+    const short = await session({}); expect((await error(() => clinical.signSupervision(sam, short.id))).message).toMatch(/duration/i); await engine.updateRecord(sam, 'supervision_session', short.id, { duration_minutes: 90 });
+    await clinical.signSupervision(sam, short.id); const [one, ...more] = await hours(); expect(more).toEqual([]); expect(one).toMatchObject({ hours: 1.5, status: 'approved', from_session: true, session_id: short.id });
+    await sup.countSignedSessions(); expect(await hours()).toHaveLength(1);
+    // Somebody who does not supervise this person cannot make it count.
+    const other = await engine.createRecord(admin, 'supervision_session', { supervisor_id: admin.user.id, supervisee_id: tia.user.id, session_date: day, duration_minutes: 60, notes: 'ZZTEST', counts_toward_hours: true }); expect((await error(() => clinical.signSupervision(admin, other.id))).message).toMatch(/not a supervisor of record/);
+    // Approved hours are locked; the supervisee's correction waits, and the old hours count until it is approved.
+    expect((await error(() => engine.updateRecord(tia, 'supervision_hours', one!.id, { hours: 5 }))).message).toMatch(/locked/);
+    expect((await error(() => sup.correctHours(cara, one!.id, { date: day, hours: 1, reason: 'ZZTEST' }))).statusCode).toBe(403);
+    await sup.correctHours(tia, one!.id, { date: day, hours: 1.25, reason: 'ZZTEST left early' }); expect((await error(() => sup.correctHours(tia, one!.id, { date: day, hours: 1, reason: 'ZZTEST again' }))).message).toMatch(/already waiting/);
+    expect((await clinical.supervisionLog(tia, tia.user.id, day, day)).hoursCounted).toBe(1.5); await people.decideHours(sam, { userId: tia.user.id, week: day, approve: true });
+    expect((await clinical.supervisionLog(tia, tia.user.id, day, day)).hoursCounted).toBe(1.25); expect((await hours()).map((h) => [h.version, h.status, h.hours]).sort()).toEqual([[1, 'corrected', 1.5], [2, 'approved', 1.25]]);
+    const second = (await hours()).find((h) => h.version === 2)!; await sup.correctHours(sam, second.id, { date: day, hours: 1, reason: 'ZZTEST checked the calendar' }); expect((await hours()).filter((h) => h.status === 'approved')).toMatchObject([{ version: 3, hours: 1 }]);
+    // The file says what it is, and names no notes.
+    await db.query(`update o_supervision_hours set notes = 'ZZTEST private' where agency_id = $1 and user_id = $2`, [admin.agency.id, tia.user.id]); const csv = String((await sup.logFile(tia, tia.user.id, 'csv')).body); expect(csv).toContain('Not a Board of Behavioral Sciences form'); expect(csv).not.toContain('ZZTEST private'); expect(csv).not.toContain('Corrected');
+    expect(((await sup.logFile(tia, tia.user.id, 'pdf')).body as Buffer).subarray(0, 4).toString()).toBe('%PDF'); expect((await error(() => sup.logFile(cara, tia.user.id, 'csv'))).statusCode).toBe(403);
+    // What waits for the supervisor goes to the substitute, back when the period is over, and nobody else may take it.
+    const item = await engine.createRecord(admin, 'review_item', { type: 'other', object: 'note', record_id: short.id, summary: 'ZZTEST', requested_by: tia.user.id, requested_at: new Date().toISOString(), reviewer_id: sam.user.id, status: 'pending' }, { system: true }); const reviewer = async () => (await db.query<{ reviewer_id: string }>(`select reviewer_id from o_review_item where id = $1`, [item.id]))[0]!.reviewer_id;
+    expect((await error(() => clinical.reassignReview(sam, item.id, admin.user.id))).message).toMatch(/supervisor of record/);
+    await engine.updateRecord(admin, 'staff_profile', (await people.directory(admin)).people.find((p) => p.user_id === admin.user.id)!.profile_id!, { can_supervise: true });
+    await expect(runAction(admin, 'change_supervisor_of_record', { supervisee_id: tia.user.id, supervisor_id: admin.user.id, kind: 'substitute', start_on: today, reason: 'ZZTEST leave' })).rejects.toThrow(/End date/);
+    expect(await runAction(admin, 'change_supervisor_of_record', { supervisee_id: tia.user.id, supervisor_id: admin.user.id, kind: 'substitute', start_on: today, end_on: plus(3), reason: 'ZZTEST leave' })).toMatchObject({ moved: 1 }); expect(await reviewer()).toBe(admin.user.id);
+    expect(await sup.moveWaiting(admin.agency.id, plus(4))).toBe(1); expect(await reviewer()).toBe(sam.user.id);
+    // The limit counts people seen alone or in pairs, and is said only where the setting is known to be non-exempt.
+    expect((await people.supervisionOverview(admin)).supervisors.find((x) => x.user_id === sam.user.id)).toMatchObject({ counted: 1, over_limit: false }); expect((await people.supervisionOverview(admin)).setting).toBeNull();
+    await db.query(`delete from o_supervision_assignment where agency_id = $1 and is_substitute`, [admin.agency.id]); await db.query(`delete from o_review_item where id = $1`, [item.id]);
+  });
+
   it('counts open cases once for everyone: led and backed up apart, closed ones not at all', async () => {
     const { caseCounts } = await import('../../src/modules/workforce/caseloads.js'); const before = (await caseCounts(admin.agency.id, [cara.user.id])).get(cara.user.id) ?? { led: 0, backup: 0 };
     const [m] = await db.query<{ id: string }>(`insert into o_member (agency_id, first_name, last_name, status) values ($1, 'ZZTEST', 'Counted', 'active') returning id`, [admin.agency.id]);
@@ -261,7 +294,7 @@ describe.skipIf(!url)('workforce: people', () => {
     // none, and the columns go. (Put back here for the test, as such a database would have them.)
     const columns = async () => (await db.query<{ column_name: string }>(`select column_name from information_schema.columns where table_name = 'membership' and column_name in ('npi', 'title', 'credentials', 'phone', 'languages', 'supervisor_user_id')`)).length;
     expect(await columns()).toBe(0);
-    await db.query(`alter table membership add column npi text, add column title text, add column credentials text, add column phone text, add column supervisor_user_id text, add column languages text[] not null default '{}'`);
+    await (await import('../../src/db/scope.js')).asOwner(() => db.query(`alter table membership add column npi text, add column title text, add column credentials text, add column phone text, add column supervisor_user_id text, add column languages text[] not null default '{}'`));
     await db.query(`update o_staff_profile set npi = null, pronouns = null where id = $1`, [profileId]);
     await db.query(`update membership set npi = '1679576722', title = 'Older title', preferences = '{"profile": {"pronouns": "she/her"}, "staff_classification": "non_clinical", "homeDashboard": "x"}' where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]);
     await (await import('../../src/platform/ddl.js')).syncObjectTables();
