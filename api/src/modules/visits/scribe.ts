@@ -150,11 +150,13 @@ async function begin(ctx: Ctx, i: { visit: VisitRow | null; dictation: string | 
 }
 
 export const openFor = async (ctx: Ctx, visit: VisitRow): Promise<Stop[]> => (await sessionGate(ctx.agency, visit, await askerOf(ctx.agency.id, ctx.user.id))).notes;
+/** Who staff already matched with a member in the visit (group.ts), so that nobody is asked twice who was speaking. */
+const matched = async (visitId: string): Promise<Record<string, string>> => Object.fromEntries((await query<{ seat_name: string; member_id: string }>(`select seat_name, member_id::text from visit_member_check where visit_id = $1 and seat_name is not null`, [visitId])).map((x) => [x.seat_name, x.member_id]));
 /** Starts a draft for a session that was recorded, or writes it anew with another template or look. */
 export async function makeDraft(ctx: Ctx, visitId: string, i: { template_form_id?: string | null; speakers?: Record<string, string> } & Partial<Look> = {}) {
   const { visit } = await hostVisit(ctx, visitId); if (!ctx.can('note.create')) throw forbidden('Your role does not allow you to write notes.');
   const stop = (await openFor(ctx, visit))[0]; if (stop) throw conflict(byHand(stop.text));
-  const members = (await sessionOf(visit)).members; const speakers = i.speakers ?? {};
+  const members = (await sessionOf(visit)).members; const speakers = { ...(await matched(visit.id)), ...i.speakers };
   if (members.length > 1) { const heard = [...new Set((await passagesOf(visit)).passages.filter((p) => !['host', 'staff'].includes(p.role ?? '')).map((p) => p.speaker))]; const open = heard.filter((h) => !speakers[h]); if (open.length) throw fieldError('speakers', `Say who these people are: ${open.join(', ')}.`); if (Object.values(speakers).some((m) => !members.some((x) => x.id === m))) throw fieldError('speakers', 'Select a member of this session.'); }
   const d = await begin(ctx, { visit, dictation: null, member: visit.member_id, template: await templateFor(ctx, visit, i.template_form_id), options: { length: i.length, style: i.style, person: i.person, speakers }, words: () => passagesOf(visit) });
   await Promise.race([running.get(d.id), new Promise((r) => setTimeout(r, 1200))]); return draftView(ctx, visitId);
@@ -196,8 +198,9 @@ export async function shownDraft(ctx: Ctx, d: DraftRow) {
 export async function draftView(ctx: Ctx, visitId: string) {
   const { visit } = await staffVisit(ctx, visitId); const stops = ctx.can('note.create') ? await openFor(ctx, visit) : [{ key: 'role', text: 'Your role does not allow you to write notes.' } as Stop]; const s = visitSettings(ctx.agency).scribe;
   const [d] = await query<DraftRow>(`select * from visit_scribe where visit_id = $1 and agency_id = $2 and owner_id = $3 and kind = 'note' and status <> 'replaced' order by created_at desc limit 1`, [visit.id, ctx.agency.id, ctx.user.id]); const [sum] = await query<DraftRow>(`select * from visit_scribe where visit_id = $1 and agency_id = $2 and owner_id = $3 and kind = 'summary' and status <> 'replaced' order by created_at desc limit 1`, [visit.id, ctx.agency.id, ctx.user.id]);
-  const mine = d ? await shownDraft(ctx, d) : null; const sess = await sessionOf(visit); const group = sess.members.length > 1; const { passages } = !d && group ? await passagesOf(visit) : { passages: [] as Passage[] };
-  return { visit_id: visit.id, stops, can_make: !stops.length && visit.status === 'ended', draft: mine, summary: sum ? await shownDraft(ctx, sum) : null, templates: await draftTemplates(ctx), look: lookFor(ctx, {}), wishes: wishesOf(ctx), reasons: s.reasons, member_summary: s.memberSummary, group, speakers: [...new Set(passages.filter((p) => !['host', 'staff'].includes(p.role ?? '')).map((p) => p.speaker))],
+  const mine = d ? await shownDraft(ctx, d) : null; const sess = await sessionOf(visit); const group = sess.members.length > 1; const { passages } = !d ? await passagesOf(visit) : { passages: [] as Passage[] }; const known = group ? await matched(visit.id) : {};
+  if (!d && !stops.length && !passages.length && !(await query(`select 1 from visit_recording where visit_id = $1 and deleted_at is null limit 1`, [visit.id])).length) stops.push({ key: 'nothing', text: 'This visit was not recorded.' });
+  return { visit_id: visit.id, stops, can_make: !stops.length && visit.status === 'ended', draft: mine, summary: sum ? await shownDraft(ctx, sum) : null, templates: await draftTemplates(ctx), look: lookFor(ctx, {}), wishes: wishesOf(ctx), reasons: s.reasons, member_summary: s.memberSummary, group, speakers: [...new Set(passages.filter((p) => !['host', 'staff'].includes(p.role ?? '')).map((p) => p.speaker))].filter((x) => !known[x]),
     members: group ? await query(`select id::text, trim(coalesce(preferred_name, first_name) || ' ' || last_name) as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, sess.members.map((m) => m.id)]) : [] };
 }
 

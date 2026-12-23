@@ -3,7 +3,7 @@
 // Beside it: follow-ups, contact details and care plan goals that were heard, each decided by the person. A draft is seen only by its writer.
 // Precedents: Abridge (linked evidence), Nuance DAX Copilot (sections, write again), Epic NoteWriter. Requirements: TELE-103 to 141, 252.
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Form, Input, Skeleton, Switch } from 'antd';
+import { App, Button, Checkbox, Form, Input, Select, Skeleton, Switch } from 'antd';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -117,7 +117,7 @@ export function NoteDraft({ draft, stops, canMake, templates, wishes, reasons, m
       {ask === 'again' && draft && <Ask title="Rewrite" ok="Rewrite" start={{ ...draft.look }} onClose={() => setAsk(null)} onOk={async (x: Partial<Look>) => onChange(await act<Draft>('rewrite_note_draft', { draft_id: draft.id, ...x }))}><p>Edited sections are not changed.</p><LookFields /></Ask>}
       {ask === 'template' && <Ask title="Change template" ok="Create new draft" onClose={() => setAsk(null)} start={{ template: draft?.template?.id ?? '' }} onOk={(x: { template?: string }) => make({ template_form_id: x.template || null })}><p>A new draft is created from the recording. Your edits are lost.</p><Form.Item name="template" label="Template"><Choose label="Template" options={[{ value: '', label: 'No template' }, ...templates.map((t) => ({ value: t.id, label: t.name }))]} /></Form.Item></Ask>}
       {ask === 'discard' && draft && <Ask title="Discard draft" ok="Discard draft" danger onClose={() => setAsk(null)} onOk={async () => { await act('discard_note_draft', { draft_id: draft.id }); refresh(); }}><p>The draft is deleted. The recording and transcript stay.</p></Ask>}
-      {ask === 'speakers' && group && <Ask title="Identify speakers" ok="Draft notes" onClose={() => setAsk(null)} onOk={(x: { who?: Record<string, string> }) => make({ speakers: Object.fromEntries(group.speakers.map((s, i) => [s, x.who![String(i)]!])) })}><p>Each member’s section leaves out the other members’ names.</p>{group.speakers.map((s, i) => <Form.Item key={s} name={['who', String(i)]} label={s} rules={needed('Member')}><Choose label={s} options={group.members.map((m) => ({ value: m.id, label: m.name }))} /></Form.Item>)}</Ask>}
+      {ask === 'speakers' && group && <Ask title="Identify speakers" ok="Draft notes" onClose={() => setAsk(null)} onOk={(x: { who?: Record<string, string> }) => make({ speakers: Object.fromEntries(group.speakers.map((s, i) => [s, x.who![String(i)]!])) })}><p>Each member’s section leaves out the other members’ names.</p>{group.speakers.map((s, i) => <Form.Item key={s} name={['who', String(i)]} label={s} rules={needed('Member')}><Select placeholder="Select a member" options={group.members.map((m) => ({ value: m.id, label: m.name }))} /></Form.Item>)}</Ask>}
     </>
   );
   if (!draft || draft.status === 'rejected' || draft.status === 'expired') {

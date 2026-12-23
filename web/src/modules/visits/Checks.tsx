@@ -55,7 +55,7 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
           {c.location ? <><span>{c.location.description}, {c.location.state}{c.location.atHome ? ' (at home)' : ''}</span>{by(c.location)}{c.location.state !== 'CA' && <span className="vv-late">Outside California. Check your agency’s licensing rule.</span>}</> : may ? (
             <Form form={form} layout="vertical" requiredMark={false} size="small" initialValues={{ state: 'CA', place: '' }} onFinish={(x: { place: string; state: string; atHome?: boolean }) => void save({ location: { description: x.place, state: x.state, atHome: x.atHome === true } })}>
               {v.member?.lastKnownPlace && <small>On file: {v.member.lastKnownPlace}</small>}
-              <div className="vv-pair"><Form.Item name="place" rules={neededText('Address')}><Input maxLength={300} placeholder="Address or place" aria-label="Address or place" /></Form.Item><Form.Item name="state"><Select aria-label="State" showSearch={{ optionFilterProp: 'label' }} options={STATES.map((s) => ({ value: s, label: s }))} /></Form.Item></div>
+              <div className="vv-place"><Form.Item name="place" rules={neededText('Address')}><Input maxLength={300} placeholder="Address or place" aria-label="Address or place" /></Form.Item><Form.Item name="state"><Select aria-label="State" showSearch={{ optionFilterProp: 'label' }} options={STATES.map((s) => ({ value: s, label: s }))} /></Form.Item></div>
               <div className="vv-row"><Button size="small" htmlType="submit" disabled={busy}>Confirm location</Button><Form.Item name="atHome" valuePropName="checked" noStyle><Checkbox>At home</Checkbox></Form.Item></div>
             </Form>
           ) : <span>Not confirmed</span>}

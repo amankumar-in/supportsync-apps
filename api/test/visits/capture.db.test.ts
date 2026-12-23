@@ -79,8 +79,8 @@ describe.skipIf(!url)('recording a session', () => {
     r.host.send({ t: 'recording_pause' }); expect(await r.guest.until(state('paused'))).toMatchObject({ why: 'host' }); r.host.send({ t: 'recording_resume' }); await r.guest.until(state('on'));
     // A new person: recording waits, and stays paused while somebody who said no is there.
     const late = await visits.publicJoin(r.room, { name: 'Late Guest' }); const g = await connect(late.ticket); r.host.send({ t: 'admit', seat: late.seatId });
-    expect(await r.guest.until(state('paused', 'joined'))).toMatchObject({ who: 'Late Guest', waitingFor: ['Late Guest'] });
-    g.send({ t: 'recording_answer', agree: false }); await r.host.until(state('paused', 'new_declined')); r.host.send({ t: 'recording_resume' }); expect((await r.host.until((x) => x.t === 'error')).message).toMatch(/Late Guest has not agreed/);
+    expect(await r.host.until(state('paused', 'joined'))).toMatchObject({ who: 'Late Guest', waitingFor: ['Late Guest'] }); expect(await r.guest.until(state('paused', 'joined'))).toMatchObject({ waitingFor: [], refusedBy: [] });
+    g.send({ t: 'recording_answer', agree: false }); expect(await r.host.until(state('paused', 'new_declined'))).toMatchObject({ refusedBy: ['Late Guest'] }); expect(JSON.stringify(r.guest.got.filter((x) => x.t === 'recording'))).not.toMatch(/Late Guest/); r.host.send({ t: 'recording_resume' }); expect((await r.host.until((x) => x.t === 'error')).message).toMatch(/Late Guest has not agreed/);
     g.send({ t: 'leave' }); await r.host.until((x) => state('paused')(x) && !x.refusedBy.length); r.host.send({ t: 'recording_resume' }); await r.guest.until(state('on'));
     // Another one who agrees: it goes on by itself.
     const third = await visits.publicJoin(r.room, { name: 'Ivy Interpreter' }); const i = await connect(third.ticket); r.host.send({ t: 'admit', seat: third.seatId }); await r.guest.until(state('paused', 'joined')); i.send({ t: 'recording_answer', agree: true }); await r.guest.until(state('on'));
