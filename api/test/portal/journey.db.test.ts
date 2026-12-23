@@ -789,6 +789,15 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await make(false)).notice.helpers).toMatchObject([{ name: 'Nora Zzhelper' }]);
     expect((await make(true)).notice.helpers).toBeUndefined();
 
+    // A helper files a grievance and follows only that one; what the member filed, perhaps about this helper, does not show. Privacy opens an incident too.
+    expect((await call('GET', '/api/portal/grievances', nora)).json()).toMatchObject({ available: true, grievances: [] });
+    expect((await call('POST', '/api/portal/grievances', nora, { topic: 'privacy', words: 'ZZTEST a letter was open.' })).statusCode).toBe(200);
+    const mine = (await call('GET', '/api/portal/grievances', nora)).json().grievances as Array<{ id: string; words: string }>; expect(mine.map((g) => g.words)).toEqual(['ZZTEST a letter was open.']);
+    expect((await db.query(`select filed_by_name, filed_by_relationship, method, privacy_incident_id is not null as incident from o_grievance where id = $1`, [mine[0]!.id]))[0]).toEqual({ filed_by_name: 'Nora Zzhelper', filed_by_relationship: 'Sibling', method: 'through_a_helper', incident: true });
+    expect((await call('GET', '/api/portal/grievances', member)).json().grievances.length).toBeGreaterThan(1);
+    await db.query(`update o_member set safety_hold = true where id = $1`, [memberId]); expect((await call('GET', '/api/portal/grievances', nora)).statusCode === 200 ? (await call('GET', '/api/portal/grievances', nora)).json().grievances ?? [] : []).toEqual([]);
+    expect((await call('POST', '/api/portal/grievances', nora, { topic: 'other', words: 'ZZTEST again' })).statusCode).toBeGreaterThanOrEqual(400); await db.query(`update o_member set safety_hold = false where id = $1`, [memberId]);
+
     // By Episode: an ordinary one is included, a sensitive one never unless it is named and permitted.
     const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]); const ctx = await systemCtx(a!.agency_id);

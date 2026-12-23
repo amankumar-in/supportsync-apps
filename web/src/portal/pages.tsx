@@ -374,7 +374,7 @@ export function SettingsPage({ me }: { me: Me }) {
       {self && <Card title={t.consents}><Link to="/my/consents" className="pt-link">{t.consentsLink}</Link></Card>}
       <Card><Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link></Card>
       {me.acting?.scopes.includes('documents') && <RecordsCard />}
-      {self && <GrievanceCard />}
+      <GrievanceCard helper={!self} />
       <PasskeyCard />
       <SecurityCard />
       {self && <StopServiceCard />}

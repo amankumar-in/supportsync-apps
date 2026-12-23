@@ -7,7 +7,7 @@ const web = path.resolve(import.meta.dirname, '../../web/src'); const files: str
 const walk = (dir: string) => { for (const n of readdirSync(dir)) { const f = path.join(dir, n); if (statSync(f).isDirectory()) { if (n !== 'help') walk(f); } else if (/\.tsx?$/.test(n)) files.push(f); } };
 walk(web); const screens = files.map((f) => readFileSync(f, 'utf8')).join('\n') + readdirSync(path.resolve(import.meta.dirname, '../src/objects')).map((f) => readFileSync(path.resolve(import.meta.dirname, '../src/objects', f), 'utf8')).join('\n')
   // Step pages take the names of their buttons from the server.
-  + ['clinical/tcs.ts', 'eligibility/reviews.ts', 'meds/clinical-orders.ts', 'meds/med-orders.ts', 'compliance/requests.ts', 'compliance/amendments.ts'].map((f) => readFileSync(path.resolve(import.meta.dirname, '../src/modules', f), 'utf8')).join('\n');
+  + ['clinical/tcs.ts', 'eligibility/reviews.ts', 'meds/clinical-orders.ts', 'meds/med-orders.ts', 'compliance/requests.ts', 'compliance/amendments.ts', 'compliance/grievances.ts'].map((f) => readFileSync(path.resolve(import.meta.dirname, '../src/modules', f), 'utf8')).join('\n');
 const { ARTICLES, articleFor, searchHelp } = await import('../../web/src/modules/help/articles.js');
 describe('help manual', () => {
   it('names only labels that exist', () => {

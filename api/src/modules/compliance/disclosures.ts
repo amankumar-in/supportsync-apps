@@ -58,7 +58,7 @@ export interface Refusal { memberId: string; recipientName?: string | null; cate
 export async function keepRefusal(ctx: Ctx, r: Refusal): Promise<void> { if (!rehearsing()) await outside(() => writeRefusal(ctx, r)); }
 async function writeRefusal(ctx: Ctx, r: Refusal): Promise<void> {
   const who = ctx.user.id.startsWith('system') ? null : ctx.user.id; const recipient = r.recipientName?.trim() || null; const at = now();
-  const [same] = await query<{ id: string; tries: number | null }>(`select id, tries::int as tries from o_disclosure_refusal where agency_id = $1 and member_id = $2 and tried_by is not distinct from $3 and recipient_name is not distinct from $4 and place = $5 and reason = $6 and tried_at > $7 and deleted_at is null limit 1`, [ctx.agency.id, r.memberId, who, recipient, r.place, r.reason, new Date(at.getTime() - 3_600_000)]);
+  const [same] = await query<{ id: string; tries: number | null }>(`select id, tries::int as tries from o_disclosure_refusal where agency_id = $1 and member_id = $2 and tried_by is not distinct from $3 and recipient_name is not distinct from $4 and place = $5 and reason = $6 and tried_at > $7 and coalesce(categories::text[], '{}') = $8::text[] and deleted_at is null limit 1`, [ctx.agency.id, r.memberId, who, recipient, r.place, r.reason, new Date(at.getTime() - 3_600_000), r.categories ?? []]);
   if (same) { await sysUpdate(ctx, 'disclosure_refusal', same.id, { tries: (same.tries ?? 1) + 1, tried_at: at.toISOString() }); return; }
   await createRecord(ctx, 'disclosure_refusal', sys({ member_id: r.memberId, recipient_name: recipient, categories: r.categories, purpose: r.purpose ?? null, reason: r.reason, place: r.place, tried_by: who, tried_at: at.toISOString(), tries: 1 }), { system: true });
 }

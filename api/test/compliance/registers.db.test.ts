@@ -22,13 +22,13 @@ describe.skipIf(!url)('compliance registers', () => {
     await expect(engine.getRecord(officer, 'grievance', g.id)).rejects.toThrow();
     const [task] = await db.query<{ subject: string; member_id: string | null }>(`select subject, member_id from o_task where agency_id = $1 and source_key = $2`, [agencyId, `grievance:${g.id}:acknowledge`]);
     expect(task).toMatchObject({ subject: `Acknowledge grievance ${g.number}`, member_id: null });
-    await steps(backup, 'grievance', g.id, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail', letter: 'Dear Zztest, we received it.' });
+    await steps(backup, 'grievance', g.id, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail', ack_letter: 'yes', letter: 'Dear Zztest, we received it.', letter_delivery: 'pickup', letter_on: '2026-12-22' });
     const [letter] = await db.query<{ member_id: string | null }>(`select d.member_id from o_document d join doc_link l on l.document_id = d.id where l.object = 'grievance' and l.record_id = $1`, [g.id]);
     expect(letter!.member_id).toBeNull();
     await expect(steps(backup, 'grievance', g.id, 'close')).rejects.toThrow(/not open/);
     await steps(backup, 'grievance', g.id, 'findings', { findings: 'Confirmed.' });
     await steps(backup, 'grievance', g.id, 'resolve', { outcome: 'substantiated', resolution: 'New schedule.' });
-    await steps(backup, 'grievance', g.id, 'letter', { notified_on: '2026-12-22', notified_method: 'mail', letter: 'Dear Zztest, result.' });
+    await steps(backup, 'grievance', g.id, 'letter', { letter: 'Dear Zztest, result.', letter_delivery: 'pickup', letter_on: '2026-12-22' });
     const closed = await steps(backup, 'grievance', g.id, 'close');
     expect(closed.status).toBe('closed');
     await expect(engine.updateRecord(backup, 'grievance', g.id, { own_words: 'changed' })).rejects.toThrow(/closed/);
@@ -36,7 +36,7 @@ describe.skipIf(!url)('compliance registers', () => {
     const appealId = ran.go!.split('/').pop()!;
     const appeal = await get('grievance', appealId);
     expect(appeal).toMatchObject({ kind: 'appeal', original_id: g.id, appeal_level: 1 });
-    await steps(backup, 'grievance', appealId, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail' }); await steps(backup, 'grievance', appealId, 'findings', { findings: 'x' });
+    await steps(backup, 'grievance', appealId, 'acknowledge', { acknowledged_on: '2026-12-22', ack_method: 'mail', ack_letter: 'no' }); await steps(backup, 'grievance', appealId, 'findings', { findings: 'x' });
     await expect(steps(backup, 'grievance', appealId, 'resolve', { outcome: 'upheld', resolution: 'x' })).rejects.toThrow(/cannot decide its appeal/);
   });
 
@@ -65,7 +65,7 @@ describe.skipIf(!url)('compliance registers', () => {
     await expect(requests.decideItem(officer, r.id, contact.id, { action: 'leave_out' })).rejects.toThrow(/whole record/);
     await requests.decideItem(officer, r.id, contact.id, { action: 'ask', reason: 'Names another person', reviewer: reviewer.user.id });
     await expect(steps(officer, 'records_request', r.id, 'packet')).rejects.toThrow(/not open/);
-    await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person' })).rejects.toThrow(/License number/);
+    await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person' })).rejects.toThrow(/license number/);
     await requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person', license: 'ZZ-100' });
     const built = await steps(officer, 'records_request', r.id, 'packet');
     expect(built).toMatchObject({ status: 'ready', some_withheld: true });
@@ -101,11 +101,11 @@ describe.skipIf(!url)('compliance registers', () => {
   });
 
   it('keeps records under a legal hold, and sends an overdue item to the supervisor once', async () => {
-    const { placeHold, releaseHold } = await import('../../src/modules/compliance/program.js');
+    const { placeHold } = await import('../../src/modules/compliance/program.js');
     const other = (await engine.createRecord(officer, 'member', { first_name: 'Zztest', last_name: 'Held', date_of_birth: '1990-01-01' }, { system: true })).id;
-    const hold = await placeHold(officer, { matter: 'ZZTEST matter', member_id: other, reason: 'Lawsuit' });
-    await expect(engine.deleteRecord(backup, 'member', other)).rejects.toThrow(/legal hold/);
-    await releaseHold(officer, hold.id, 'Settled'); await engine.deleteRecord(officer, 'member', other, { system: true });
+    const hold = await placeHold(officer, { matter: 'ZZTEST matter', scope: 'member', ordered_by: 'ZZTEST Counsel', member_id: other, reason: 'Lawsuit' });
+    await expect(engine.deleteRecord(backup, 'member', other)).rejects.toThrow(/legal hold LH-/);
+    await steps(officer, 'legal_hold', hold.id, 'release', { reason: 'Settled' }); await engine.deleteRecord(officer, 'member', other, { system: true });
     await db.query(`update o_staff_profile set supervisor_id = $3 where agency_id = $1 and user_id = $2`, [agencyId, officer.user.id, backup.user.id]);
     f.setNow('2027-01-20T18:00:00Z');
     const first = await work.complianceUpkeep(agencyId); expect(first.escalated).toBeGreaterThan(0);

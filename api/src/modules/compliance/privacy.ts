@@ -195,7 +195,7 @@ export interface Concern {
   category: string; what_happened: string; done_so_far?: string | null; occurred_on?: string | null; discovered_at?: string | null; subject_user_id?: string | null; phi_involved?: string | null; ongoing?: boolean | null; device?: string | null; member_ids?: string[] | null; document_ids?: string[] | null;
   reported_from?: string | null; reporter_member_id?: string | null; reporter_name?: string | null; report_method?: string | null;
 }
-export async function reportConcern(ctx: Ctx, i: Concern, source = 'Staff report'): Promise<{ number: string }> {
+export async function reportConcern(ctx: Ctx, i: Concern, source = 'Staff report'): Promise<{ id: string; number: string }> {
   const found = protectedInfoIn(`${i.what_happened} ${i.done_so_far ?? ''}`); if (found) throw badRequest(`Remove the ${found}. Describe what happened without names, birth dates or ID numbers.`);
   if (i.reported_from === 'member' && !i.reporter_member_id) throw badRequest('Choose the member who reported it.');
   // Only what the reporter may open can be linked.
@@ -203,7 +203,7 @@ export async function reportConcern(ctx: Ctx, i: Concern, source = 'Staff report
   const { member_ids, ...fields } = i;
   const made = await sysCreate(ctx, PI, { ...fields, discovered_at: i.discovered_at ?? now().toISOString(), reported_from: i.reported_from ?? 'staff', phi_involved: i.phi_involved ?? 'undecided', ongoing: i.ongoing === true, source });
   if (member_ids?.length) await addAffected(ctx, made.id, member_ids, 'reported', { system: true });
-  return { number: String(made.number) };
+  return { id: made.id, number: String(made.number) };
 }
 
 /** Attacks that reached nothing, entered together: one closed line for each, outside the notice steps and the statistics of breaches. */

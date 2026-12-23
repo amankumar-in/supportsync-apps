@@ -27,6 +27,8 @@ export interface ComplianceSettings {
   licensed_facility: boolean;
   /** Civil Code 1798.82(b): whoever maintains data it does not own tells the owner at once. Whether it applies to the agency is for counsel. */
   tells_data_owner: boolean;
+  /** Whether the agency has decided that the information-blocking rules (45 CFR part 171) apply to it. Off until it says so. */
+  info_blocking_applies: boolean;
   /** Ways of sending that the agency has agreed on as secure. Member information leaves in a notice only by one of these. */
   secure_methods: string[];
   /** Settings the agency has confirmed with counsel or its contract. */
@@ -38,7 +40,7 @@ export const LAW = { inspect_business_days: 5, copies_days: 15, records_outer_da
 export const DEFAULTS: ComplianceSettings = {
   privacy_officer_id: null, backup_officer_id: null, ack_days: null, resolution_days: null, expedited_hours: null,
   inspect_business_days: LAW.inspect_business_days, copies_days: LAW.copies_days, accounting_business_days: 10, accounting_leaves_out_tpo: true, amendment_days: LAW.amendment_days, breach_days: LAW.breach_days,
-  triage_hours_critical: 1, triage_hours_other: 4, review_business_days: 10, fee_per_page: null, fee_cap: null, fee_source: null, plan_escalation_text: null, safety_review_days: 90, vendor_notice_business_days: 5, licensed_facility: false, tells_data_owner: true, secure_methods: ['plan_portal', 'secure_email', 'in_person'], confirmed: [],
+  triage_hours_critical: 1, triage_hours_other: 4, review_business_days: 10, fee_per_page: null, fee_cap: null, fee_source: null, plan_escalation_text: null, safety_review_days: 90, vendor_notice_business_days: 5, licensed_facility: false, info_blocking_applies: false, tells_data_owner: true, secure_methods: ['plan_portal', 'secure_email', 'in_person'], confirmed: [],
 };
 /** Built-in working values the research calls unconfirmed. They are shown with that label until someone confirms them. */
 export const UNCONFIRMED = ['accounting_business_days', 'triage_hours_critical', 'triage_hours_other', 'review_business_days', 'safety_review_days', 'vendor_notice_business_days', 'tells_data_owner'] as const;

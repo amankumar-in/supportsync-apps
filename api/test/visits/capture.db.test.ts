@@ -111,8 +111,8 @@ describe.skipIf(!url)('recording a session', () => {
     await engine.updateRecord(ana, 'note', note.id, { sensitive: true, restriction_reason: 'other' }, { system: true }); const plain: Ctx = { ...admin, can: (p) => p !== 'phi.sensitive' && admin.can(p) };
     expect((await rec.recordings(plain, r.id)).recordings).toHaveLength(0); await engine.updateRecord(ana, 'note', note.id, { sensitive: false }, { system: true });
     // A legal hold stops deletion; afterwards sound and words can go one by one.
-    const hold = await engine.createRecord(admin, 'legal_hold', { member_id: m, matter: 'ZZTEST hold', reason: 'ZZTEST' } as never, { system: true, skipHooks: true });
-    await expect(rec.deleteRecording(ana, r.id, saved.id!, 'ZZTEST asked')).rejects.toThrow(/legal hold/); await db.query(`update o_legal_hold set released_on = '2027-04-21' where id = $1`, [hold.id]);
+    const hold = await engine.createRecord(admin, 'legal_hold', { scope: 'member', ordered_by: 'ZZTEST Counsel', member_id: m, matter: 'ZZTEST hold', reason: 'ZZTEST' } as never, { system: true, skipHooks: true });
+    await expect(rec.deleteRecording(ana, r.id, saved.id!, 'ZZTEST asked')).rejects.toThrow(/cannot be deleted. Ask your Privacy Officer/); await db.query(`update o_legal_hold set released_on = '2027-04-21' where id = $1`, [hold.id]);
     await expect(rec.deleteRecording(ana, r.id, saved.id!, '')).rejects.toThrow(/Reason is required/);
     expect((await rec.deleteRecording(ana, r.id, saved.id!, 'ZZTEST asked', 'audio')).recordings[0]).toMatchObject({ has_audio: false, transcript_version: 2 }); expect((await rec.deleteRecording(ana, r.id, saved.id!, 'ZZTEST asked', 'transcript')).recordings).toHaveLength(0);
     expect(await kinds(r.id)).toEqual(expect.arrayContaining(['recording_asked', 'recording_agreed', 'recording_started', 'recording_paused', 'recording_resumed', 'recording_declined', 'recording_stopped', 'recording_saved', 'transcript_made', 'recording_deleted', 'transcript_deleted']));
@@ -177,7 +177,7 @@ describe.skipIf(!url)('recording a session', () => {
     expect(keepRule([rule(90, null, null), rule(30, 'p', null), rule(10, 'p', 'intake')], 'audio', 'p', 'intake')!.days).toBe(10); expect(keepRule([rule(90, null, null), rule(30, 'p', null)], 'audio', 'x', 'intake')!.days).toBe(90); expect(keepRule([], 'audio', null, null)).toBeNull(); expect(dueAt(rule(5, null, null), new Date(), null)).toBeNull();
     await run(admin, 'save_recording_rules', { keep: [{ what: 'audio', from: 'made', days: 30, program: null, noteType: null }, { what: 'transcript', from: 'signed', days: 0, program: null, noteType: null }] }); await fresh(ana, admin);
     const before = (await db.query(`select 1 from visit_recording where agency_id = $1 and deleted_at is null and audio_deleted_at is null`, [ana.agency.id])).length; expect(before).toBeGreaterThan(0); const s = await rec.storage(admin); expect(s).toMatchObject({ count: before, due: { audio: before } }); expect(s.bytes).toBeGreaterThan(0);
-    expect(await rec.deleteDue(ana.agency, new Date('2027-06-20T00:00:00Z'))).toEqual({ audio: 0, transcripts: 0 }); const hold = await engine.createRecord(admin, 'legal_hold', { matter: 'ZZTEST agency hold', reason: 'ZZTEST' } as never, { system: true, skipHooks: true });
+    expect(await rec.deleteDue(ana.agency, new Date('2027-06-20T00:00:00Z'))).toEqual({ audio: 0, transcripts: 0 }); const hold = await engine.createRecord(admin, 'legal_hold', { scope: 'agency', ordered_by: 'ZZTEST Counsel', matter: 'ZZTEST agency hold', reason: 'ZZTEST' } as never, { system: true, skipHooks: true });
     expect(await rec.deleteDue(ana.agency, new Date('2027-09-01T00:00:00Z'))).toEqual({ audio: 0, transcripts: 0 }); await db.query(`update o_legal_hold set released_on = '2027-06-21' where id = $1`, [hold.id]); expect((await rec.deleteDue(ana.agency, new Date('2027-09-01T00:00:00Z'))).audio).toBe(before);
   });
 

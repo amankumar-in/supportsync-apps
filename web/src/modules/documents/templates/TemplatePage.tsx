@@ -20,7 +20,7 @@ import { SendManyDrawer } from '../sign/SigningDialogs';
 import { KINDS, STATUS } from './TemplatesPage';
 
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
-interface Template { id: string; name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null }
+interface Template { id: string; name: string; kind: string; status: string; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null }
 const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'A person types it' }, { value: 'attested', label: 'A reviewer ticks it' }, { value: 'never_fill', label: 'Completed by hand' }];
 const NONE: Group[] = [];
 const DRAG = 'application/x-supportsync-field';
@@ -124,6 +124,8 @@ export function TemplatePage() {
           <Form layout="vertical" disabled={!editable}>
             <Form.Item label="Name" required {...red('name')}><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+            {t.kind === 'letter' && <Form.Item label="Used for"><Select allowClear value={t.letter_use ?? undefined} onChange={(v) => set({ letter_use: v ?? null })} options={(picklist('letter_use')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
+            {t.kind === 'letter' && <Form.Item label="Language"><Select showSearch={{ optionFilterProp: 'label' }} value={t.language ?? 'English'} onChange={(v) => set({ language: v })} options={(picklist('language')?.options ?? []).map((o) => ({ value: o.label, label: o.label }))} /></Form.Item>}
             <Form.Item label="Text" required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} /></Form.Item>
             <Form.Item label="Font size" required={signable} {...red('font_size')}><InputNumber min={9} max={18} precision={0} value={t.font_size ?? 11} onChange={(v) => set({ font_size: v ?? 11 })} /></Form.Item>
             {signable && (

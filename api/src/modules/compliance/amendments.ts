@@ -66,13 +66,13 @@ export const amendmentSteps: Step[] = [
       const drafts = await letters(ctx, r);
       return [
         { ...text('answer', 'Decision', { required: true }), options: [{ value: 'accepted', label: 'Accept' }, ...Object.keys(AMENDMENT_GROUNDS).map((k) => ({ value: `denied:${k}`, label: GROUND_LABEL[k]! }))] },
-        { ...area('amendment_reason', 'What was found and corrected', { required: true, help: 'Stands with the record, after the letter.' }), rows: 4 },
+        { ...area('amendment_reason', 'What was found', { required: true, help: 'Stands with the record, after the letter.' }), rows: 4 },
         ...(await letterAsks(ctx, r, 'Decision letter', '')).map((a): Ask => (a.key === 'letter' ? { ...a, drafts: { by: 'answer', text: drafts } } : a)),
       ];
     },
     run: async (ctx, r, v) => {
       const [decision, ground = null] = String(v.answer).split(':'); const on = String(v.letter_on); const refused = decision === 'denied';
-      const sent = await sendLetter(ctx, r, 'Decision on your request for a correction', v);
+      const sent = await sendLetter(ctx, 'records_request', r, 'Decision on your request for a correction', v);
       const patch: Record<string, unknown> = { ...(await finish(ctx, r, on, refused ? { status: 'denied' } : {})), amendment_decision: decision, amendment_ground: ground, amendment_reason: v.amendment_reason, letters: sent.letters };
       const doc = await fileAmendment(ctx, { ...r, ...patch } as RecordRow);
       if (!refused) await giveTask(ctx, O, r, 'told', 'Send the correction to those who need it for', (r.assigned_to as string | null) ?? ctx.user.id, null);
@@ -106,7 +106,7 @@ export const amendmentSteps: Step[] = [
     key: 'rebut', label: 'Answer the statement', open: (r, ctx) => decided(r, 'denied') && Boolean(r.disagreement) && !r.rebuttal && works(r, ctx), warning: 'Our answer goes with the record, and the member gets a copy.',
     asks: async (r, ctx) => (await letterAsks(ctx, r, 'Our answer', `Dear ${await who(ctx, r)},\n\nWe read the statement you sent us about your request ${String(r.number)}.\n\n[Our answer.]`)),
     run: async (ctx, r, v) => {
-      const sent = await sendLetter(ctx, r, 'Our answer to your statement', v); const patch = { rebuttal: String(v.letter).replace(/^Dear [^\n]*\n+/, '') };
+      const sent = await sendLetter(ctx, 'records_request', r, 'Our answer to your statement', v); const patch = { rebuttal: String(v.letter).replace(/^Dear [^\n]*\n+/, '') };
       return { patch: { ...patch, letters: sent.letters, amend_document_id: await fileAmendment(ctx, { ...r, ...patch } as RecordRow) } };
     },
   },

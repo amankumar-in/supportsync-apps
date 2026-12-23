@@ -41,6 +41,10 @@ definePicklist('document_kind', 'Document type', [
 definePicklist('document_template_kind', 'Template type', [
   c('letter', 'Letter'), c('packet', 'Packet (several pages)'), c('signable', 'Document to sign'), c('pdf_form', 'PDF form to fill in'),
 ], true);
+// Letters the product starts for the user: the text comes from the agency's active letter in the member's written language.
+definePicklist('letter_use', 'Letter', [
+  c('grievance_received', 'Grievance received'), c('grievance_result', 'Grievance result'), c('grievance_to_plan', 'Grievance sent to the health plan'), c('appeal_received', 'Appeal received'), c('appeal_result', 'Appeal result'),
+], true);
 definePicklist('document_template_status', 'Template status', [c('draft', 'Draft', 'default'), c('active', 'Active', 'green'), c('retired', 'Retired', 'default', true)], true);
 definePicklist('signature_status', 'Signature status', [
   c('draft', 'Draft', 'default'), c('sent', 'Sent', 'blue'), c('viewed', 'Opened', 'blue'), c('partly_signed', 'Partly signed', 'orange'),
@@ -149,7 +153,7 @@ defineObject({
   fields: [
     text('name', 'Template name', { required: true, searchable: true }), pick('kind', 'Kind', 'document_template_kind', { required: true, default: 'letter' }),
     pick('status', 'Status', 'document_template_status', { required: true, default: 'draft' }), pick('category', 'Default category', 'document_category'),
-    text('language', 'Language', { default: 'English' }), area('description', 'Description'),
+    text('language', 'Language', { default: 'English' }), pick('letter_use', 'Used for', 'letter_use', { visibleWhen: { field: 'kind', in: ['letter'] } }), area('description', 'Description'),
     { key: 'body', label: 'Text', type: 'textarea' },
     num('font_size', 'Font size (pt)', { default: 11, min: 9, max: 18 }),
     area('summary', 'Summary'), area('what_it_means', 'Signing meaning'),
@@ -163,7 +167,7 @@ defineObject({
     num('version', 'Version', { readOnly: true }), num('times_used', 'Use count', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'version', 'times_used', 'description'] },
+    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'letter_use', 'version', 'times_used', 'description'] },
     { key: 'text', label: 'Text', columns: 1, fields: ['body', 'font_size'] },
     { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'verbal_allowed', 'verbal_script'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_type', 'valid_months', 'wording_source'] },
