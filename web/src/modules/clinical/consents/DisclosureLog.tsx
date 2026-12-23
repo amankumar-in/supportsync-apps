@@ -4,7 +4,7 @@ import { App, Button, Checkbox, Drawer, Form, Input } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../../../lib/api';
-import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
+import { agencyToday, formatDate, formatDateTime, zoned } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput } from '../../../platform/FieldInput';
@@ -15,20 +15,21 @@ import { cPost, errorText, useMemberEpisodes, useRefreshClinical } from '../api'
 import { LoadError, usePickLabel } from '../shared';
 import { checkSharing, useDisclosures, type DisclosureRow, type ShareCheck } from './data';
 import { Part2Notice } from './Part2Notice';
+import { useWrongDisclosure } from '../../compliance/useWrongDisclosure';
 import { ShareDecisions } from './ShareCheck';
 
 export interface DisclosurePreset { recipientName?: string; recipientOrganizationId?: string | null; categories?: string[]; purpose?: string; outOfState?: boolean }
-interface Values { member?: string; recipient?: string; organization?: string | null; state?: string | null; purpose?: string; purposeDetail?: string; categories?: string[]; description?: string; route?: string | null; document?: string; byLaw?: boolean; law?: string; part2?: boolean }
+interface Values { member?: string; recipient?: string; organization?: string | null; state?: string | null; purpose?: string; purposeDetail?: string; categories?: string[]; description?: string; route?: string | null; document?: string; byLaw?: boolean; law?: string; part2?: boolean; at?: string; happened?: boolean }
 
 /** `memberId` is left out on the agency's log: the member is chosen here. */
 export function NewDisclosureDrawer({ open, onClose, memberId: fixed, preset }: { open: boolean; onClose: () => void; memberId?: string; preset?: DisclosurePreset | null }) {
   const { picklist, can } = useMeta(); const { message, modal } = App.useApp(); const refresh = useRefreshClinical();
-  const [form] = Form.useForm<Values>(); const [check, setCheck] = useState<ShareCheck | null>(null); const [problem, setProblem] = useState<string | null>(null); const [saving, setSaving] = useState(false); const [dirty, setDirty] = useState(false);
+  const [form] = Form.useForm<Values>(); const [check, setCheck] = useState<ShareCheck | null>(null); const [problem, setProblem] = useState<string | null>(null); const [saving, setSaving] = useState(false); const [dirty, setDirty] = useState(false); const wrong = useWrongDisclosure();
   const v = (Form.useWatch([], form) ?? {}) as Values; const memberId = fixed ?? v.member ?? undefined; const episodes = useMemberEpisodes(memberId);
 
   useEffect(() => {
     if (!open) return; setCheck(null); setProblem(null); setDirty(false); form.resetFields();
-    form.setFieldsValue({ recipient: preset?.recipientName, organization: preset?.recipientOrganizationId, categories: preset?.categories, purpose: preset?.purpose ?? 'care_coordination', state: preset?.outOfState ? undefined : 'CA' });
+    form.setFieldsValue({ recipient: preset?.recipientName, organization: preset?.recipientOrganizationId, categories: preset?.categories, purpose: preset?.purpose ?? 'care_coordination', state: preset?.outOfState ? undefined : 'CA', at: new Date().toISOString() });
   }, [open, preset, form]);
 
   // The answer is shown while the form is filled in, before anything is saved.
@@ -45,17 +46,21 @@ export function NewDisclosureDrawer({ open, onClose, memberId: fixed, preset }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, key]);
 
-  const part2 = !v.byLaw && Boolean(check?.decisions.some((d) => d.category === 'sud_part2' && d.allowed && d.consent_id)); const blocked = Boolean(check && !check.allowed && !v.byLaw);
+  const part2 = !v.byLaw && Boolean(check?.decisions.some((d) => d.category === 'sud_part2' && d.allowed && d.consent_id)); const refused = Boolean(check && !check.allowed && !v.byLaw); const blocked = refused && !v.happened;
   const save = async (x: Values) => {
     setSaving(true); setProblem(null);
     try {
-      await cPost('/disclosures', { memberId, episodeId: (episodes.data?.[0]?.id as string | undefined) ?? null, recipientName: x.recipient!.trim(), recipientOrganizationId: x.organization ?? null, recipientState: x.state, outOfState, purpose: x.purpose, purposeDetail: x.purposeDetail?.trim() || null, categories: x.categories, description: x.description!.trim(), route: x.route ?? null, documentRef: x.document?.trim() || null, requiredByLaw: x.byLaw ? x.law!.trim() : null, part2Notice: part2 && x.part2 === true });
-      void message.success('Disclosure logged'); refresh(); onClose();
+      const made = await cPost<{ disclosure: { number: string } }>('/disclosures', { memberId, episodeId: (episodes.data?.[0]?.id as string | undefined) ?? null, recipientName: x.recipient!.trim(), recipientOrganizationId: x.organization ?? null, recipientState: x.state, outOfState, purpose: x.purpose, purposeDetail: x.purposeDetail?.trim() || null, categories: x.categories, description: x.description!.trim(), route: x.route ?? null, documentRef: x.document?.trim() || null, requiredByLaw: x.byLaw ? x.law!.trim() : null, part2Notice: part2 && x.part2 === true, at: x.at, happened: refused });
+      refresh(); onClose();
+      if (!refused) { void message.success('Disclosure logged'); return; }
+      const why = check!.decisions.filter((d) => !d.allowed).map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' ');
+      wrong.ask({ number: made.disclosure.number, memberId, on: x.at ? zoned(x.at).format('YYYY-MM-DD') : undefined, why });
     } catch (e) { setProblem(e instanceof ApiError && e.status === 403 ? `${errorText(e)} Nothing was logged.` : errorText(e)); } finally { setSaving(false); }
   };
   const close = () => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose());
   const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }]; const pick = (label: string) => [{ required: true, message: `${label} is required.` }];
 
+  if (wrong.panel) return wrong.panel();
   return (
     <Drawer title="Log disclosure" open={open} onClose={close} size={640} className="ss-form-drawer" destroyOnHidden
       footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={saving} disabled={blocked} onClick={() => form.submit()}>Log disclosure</Button></div>}>
@@ -65,12 +70,14 @@ export function NewDisclosureDrawer({ open, onClose, memberId: fixed, preset }: 
           <Form.Item name="recipient" label="Recipient" rules={need('Recipient')}><Input maxLength={250} /></Form.Item>
           <Form.Item name="organization" label="Organization"><LookupInput object="organization" placeholder="Search organizations" onPick={(name) => { if (name && !form.getFieldValue('recipient')) form.setFieldValue('recipient', name); }} /></Form.Item>
           <Form.Item name="state" label="Recipient state" rules={pick('Recipient state')}><PicklistInput picklist="us_state" /></Form.Item>
+          <Form.Item name="at" label="Date and time" rules={pick('Date and time')}><DateInput showTime /></Form.Item>
           <Form.Item name="route" label="Submission method"><PicklistInput picklist="share_route" /></Form.Item>
           <Form.Item name="purpose" label="Purpose" rules={pick('Purpose')}><PicklistInput picklist="disclosure_purpose" /></Form.Item>
           <Form.Item name="purposeDetail" label="Purpose details"><Input maxLength={500} /></Form.Item>
         </div>
         <Form.Item name="categories" label="Information categories" rules={pick('Information categories')}><Checkbox.Group className="cp-kinds" options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         {check && <div className="ss-gap-bottom"><ShareDecisions check={check} /></div>}
+        {refused && <Form.Item name="happened" valuePropName="checked"><Checkbox>The information was already sent</Checkbox></Form.Item>}
         {part2 && memberId && <Form.Item name="part2" valuePropName="value" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that the notice page went with the records.'))) }]}><Part2Notice memberId={memberId} recipientName={v.recipient} organizationId={v.organization} purpose={v.purpose} /></Form.Item>}
         <Form.Item name="description" label="Description" extra="Documents or facts sent, without clinical detail" rules={need('Description')}><Input.TextArea rows={3} maxLength={10000} /></Form.Item>
         <Form.Item name="document" label="Document"><Input maxLength={250} /></Form.Item>
@@ -84,8 +91,8 @@ export function NewDisclosureDrawer({ open, onClose, memberId: fixed, preset }: 
 
 /** Where an entry stands beside its date: corrected, in error, or kept from the member for now. */
 function EntryTag({ row }: { row: DisclosureRow }) {
-  if (row.voided) return <Status tone="none">Entered in error</Status>;
-  if (row.corrected_by) return <Status tone="none">Corrected</Status>;
+  if (row.voided) return <span className="cp-replaced"><Status tone="none">Entered in error</Status></span>;
+  if (row.corrected_by) return <span className="cp-replaced"><Status tone="none">Replaced</Status></span>;
   if (row.suspended_until && row.suspended_until >= agencyToday()) return <Status tone="warn">Not shown to the member until {formatDate(row.suspended_until)}</Status>;
   return null;
 }

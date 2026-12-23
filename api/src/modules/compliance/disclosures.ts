@@ -12,10 +12,10 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, picklistOptions } from '../../platform/engine.js';
 import { disclosureCategories } from '../clinical/rules.js';
 import type { RecordRow } from '../../platform/types.js';
-import { sys, sysUpdate } from '../clinical/common.js';
+import { createTask, sys, sysUpdate } from '../clinical/common.js';
 import { textToPdf } from '../documents/pdf.js';
-import { displayName } from '../portal/service.js';
 import { manages } from './flow.js';
+import { officerFor } from './settings.js';
 
 const D = 'disclosure';
 /** The fingerprint of a file as it left. */
@@ -70,7 +70,7 @@ export async function part2Statement(ctx: Ctx, memberId: string, consentId: stri
   const c = await getRecord(ctx, 'consent', consentId, { system: true }); if (c.member_id !== memberId) throw badRequest('This consent belongs to another member.');
   const m = await getRecord(ctx, 'member', memberId, { system: true }); const list = await picklistOptions(ctx.agency.id, 'disclosure_category'); const kinds = ((c.categories as string[] | null) ?? []).map((k) => list.find((o) => o.value === k)?.label ?? k);
   const named = c.recipient_name || (c._labels as Record<string, string> | undefined)?.recipient_organization_id;
-  return [PART2_NOTICE, '', 'Scope of the consent', `Person: ${displayName(m as unknown as Parameters<typeof displayName>[0])}`, named ? `May be shared with: ${named}` : 'May be shared with: the health care partners named on the consent form', kinds.length ? `Information: ${kinds.join(', ')}` : 'Information: Substance use treatment records (Part 2)',
+  return [PART2_NOTICE, '', 'Scope of the consent', `Person: ${[m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')}`, named ? `May be shared with: ${named}` : 'May be shared with: the health care partners named on the consent form', kinds.length ? `Information: ${kinds.join(', ')}` : 'Information: Substance use treatment records (Part 2)',
     c.purpose ? `Purpose: ${c.purpose}` : 'Purpose: Care coordination', `Signed: ${words(c.signed_on) ?? 'Date not recorded'}`, c.expires_on ? `Ends: ${words(c.expires_on)}` : 'Ends: when the person takes it back'].join('\n');
 }
 export async function part2Page(ctx: Ctx, memberId: string, consentId: string): Promise<Buffer> {
@@ -111,6 +111,8 @@ export async function suspendAccounting(ctx: Ctx, id: string, s: Suspension): Pr
   const d = await getRecord(ctx, D, id); if (d.legal_basis !== 'required_by_law') throw badRequest('Only a disclosure to an oversight or law enforcement agency can be left out for a time (45 CFR 164.528(a)(2)).');
   if (s.stated_on > agencyToday(ctx)) throw fieldError('stated_on', 'Request date cannot be in the future.'); if (s.until <= agencyToday(ctx)) throw fieldError('until', 'Choose a day after today.');
   if (s.form === 'oral' && s.until > addDays(s.stated_on, 30)) throw fieldError('until', `A spoken request holds for 30 days at most, until ${words(addDays(s.stated_on, 30))}. Get it in writing for longer.`);
+  // Accounting lists it again by itself the day after; somebody looks whether the member got an accounting without it.
+  await createTask(ctx, { subject: `Check whether the member needs a new accounting: ${String(d.number)} is listed again`, assignee_id: (await officerFor(ctx.agency.id)) ?? ctx.user.id, due_date: addDays(s.until, 1), source: 'Compliance', source_key: `disclosure:${id}:suspended` });
   return sysUpdate(ctx, D, id, { suspended_until: s.until, suspended_for: s.asked_by.trim(), suspended_form: s.form, suspended_stated_on: s.stated_on }, `Left out of the member’s accounting until ${words(s.until)}: ${s.asked_by.trim()}`);
 }
 
@@ -120,7 +122,7 @@ const TPO = ['treatment', 'payment', 'operations', 'care_coordination'];
 export interface Accounted { id: string; number: string; disclosed_at: Date; recipient_name: string; recipient_address: string | null; recipient_state: string | null; purpose: string; purpose_detail: string | null; categories: string[]; description: string; legal_basis: string; basis_detail: string | null; correction: string | null }
 /**
  * What the accounting lists, 45 CFR 164.528(a) and (b): up to six years back. The law does not ask for disclosures for treatment, payment and operations, to the member,
- * or made with a signed authorization; an agency may leave those out. A disclosure under a pending law enforcement request is never listed, and staff are told how many there are.
+ * or made with a signed authorization; an agency may leave those out. One that nothing allowed is always listed. A disclosure under a pending law enforcement request is never listed, and staff are told how many there are.
  */
 export async function accountingRows(ctx: Ctx, memberId: string, o: { from?: string | null; to?: string | null; leaveOut: boolean }): Promise<{ rows: Accounted[]; from: string; to: string; suspended: number }> {
   const today = agencyToday(ctx); const oldest = `${Number(today.slice(0, 4)) - 6}${today.slice(4) === '-02-29' ? '-02-28' : today.slice(4)}`; const from = o.from && o.from > oldest ? o.from : oldest; const to = o.to && o.to < today ? o.to : today;
@@ -128,7 +130,7 @@ export async function accountingRows(ctx: Ctx, memberId: string, o: { from?: str
       from o_disclosure d where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ${CURRENT} order by d.disclosed_at desc`, [ctx.agency.id, memberId]);
   const inside = all.filter((d) => { const day = dayIn(ctx.agency.timezone, d.disclosed_at); return day >= from && day <= to; });
   const held = inside.filter((d) => d.suspended_until && d.suspended_until >= today);
-  const rows = inside.filter((d) => !held.includes(d)).filter((d) => !o.leaveOut || !(TPO.includes(d.purpose) || ['member_request', 'release_of_information', 'ascmi_permission', 'treatment_payment_operations', 'ab133'].includes(d.legal_basis)));
+  const rows = inside.filter((d) => !held.includes(d)).filter((d) => !o.leaveOut || d.legal_basis === 'none' || !(TPO.includes(d.purpose) || ['member_request', 'release_of_information', 'ascmi_permission', 'treatment_payment_operations', 'ab133'].includes(d.legal_basis)));
   return { rows, from, to, suspended: held.length };
 }
 

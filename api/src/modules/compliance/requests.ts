@@ -1,7 +1,7 @@
 // Records requests: copies, inspections, corrections and accountings of disclosures, from receipt to release.
 import { canDisclose } from '../clinical/consents.js';
 import { memberReach } from '../members/contact-use.js';
-import { addDays, agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing } from '../../lib/errors.js';
@@ -23,6 +23,7 @@ import { count, phoneText } from '../../lib/words.js';
 import { endAllTasks, endTask, fileLetter, giveTask, manages, personName, tell, type Ask, type Step } from './flow.js';
 import { longDay } from './grievances.js';
 import { buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
+import { complaintText, rightsContact } from './letters.js';
 import { LAW, recordsClock } from './rules.js';
 import { officerFor, settingsFor } from './settings.js';
 
@@ -284,11 +285,15 @@ async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
 }
 
 async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
-  const { rows, from, to, suspended } = await accountingRows(ctx, String(r.member_id), { from: r.from_date as string | null, to: r.to_date as string | null, leaveOut: leaveOutTpo }); const kinds = await picklistOptions(ctx.agency.id, 'disclosure_category'); const purposes = await picklistOptions(ctx.agency.id, 'disclosure_purpose'); const label = (l: typeof kinds, v: string) => l.find((o) => o.value === v)?.label ?? v;
-  const at = (v: unknown) => new Date(v as string).toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium' });
-  const m = await memberOf(ctx, r);
+  if (!ctx.agency.phone) throw badRequest('Add the agency’s phone number on Agency profile first. The accounting names it.');
+  const { rows, from, to, suspended } = await accountingRows(ctx, String(r.member_id), { from: r.from_date as string | null, to: r.to_date as string | null, leaveOut: leaveOutTpo });
+  const [kinds, purposes, bases, m, contact] = await Promise.all([picklistOptions(ctx.agency.id, 'disclosure_category'), picklistOptions(ctx.agency.id, 'disclosure_purpose'), picklistOptions(ctx.agency.id, 'disclosure_basis'), memberOf(ctx, r), rightsContact(ctx)]);
+  const label = (l: typeof kinds, v: string) => l.find((o) => o.value === v)?.label ?? v;
+  const at = (v: unknown) => longDay(dayIn(ctx.agency.timezone, new Date(v as string)));
+  const entry = (d: (typeof rows)[number]) => [`## ${at(d.disclosed_at)}: ${d.recipient_name}`, d.recipient_address ? `Address: ${d.recipient_address}` : '', `What was shared: ${d.description}`, `Kind of information: ${(d.categories ?? []).map((k) => label(kinds, k)).join(', ')}`,
+    `Why: ${label(purposes, d.purpose)}${d.purpose_detail ? `, ${d.purpose_detail}` : ''}`, d.legal_basis === 'none' ? 'This information was sent without your consent or another legal basis.' : `Legal basis: ${d.basis_detail || label(bases, d.legal_basis)}`].filter(Boolean).join('\n');
   // 45 CFR 164.528(b)(2): the date, who received it with the address if known, what was disclosed, and why.
-  const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n${leaveOutTpo ? 'Not listed: disclosures for treatment, payment and health care operations, to you, or that you authorized.\n' : ''}\n${rows.length ? rows.map((d) => `## ${at(d.disclosed_at)} · ${d.recipient_name}\n${d.recipient_address ? `Address: ${d.recipient_address}\n` : ''}Purpose: ${label(purposes, d.purpose)}${d.purpose_detail ? `, ${d.purpose_detail}` : ''}\nInformation: ${(d.categories ?? []).map((k) => label(kinds, k)).join(', ')}\nDescription: ${d.description}\nLegal basis: ${d.basis_detail || d.legal_basis.replace(/_/g, ' ')}`).join('\n\n') : 'No disclosures in this period.'}`;
+  const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n\nThis is a list of the times ${ctx.agency.name} shared your health information.${leaveOutTpo ? ' It does not list sharing for treatment, payment or health care operations, sharing with you, or sharing that you authorized.' : ''}\n\n${rows.length ? rows.map(entry).join('\n\n') : 'We did not share your health information in this period.'}\n\n## Questions and complaints\n${complaintText(contact, ctx.agency.name)}`;
   const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
   return { doc, listed: rows.length, suspended };
 }

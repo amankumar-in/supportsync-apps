@@ -964,14 +964,15 @@ defineObject({
     { key: 'main', label: 'Disclosure', columns: 2, fields: ['number', 'member_id', 'episode_id', 'recipient_name', 'recipient_organization_id', 'recipient_state', 'recipient_address', 'care_team_member_id', 'purpose', 'purpose_detail', 'categories', 'description', 'route', 'disclosed_at', 'disclosed_by', 'document_ref', 'files', 'referral_out_id'] },
     { key: 'basis', label: 'Legal basis', columns: 2, fields: ['legal_basis', 'consent_id', 'basis_detail', 'part2_notice'] },
   ],
-  listColumns: ['disclosed_at', 'member_id', 'recipient_name', 'recipient_state', 'purpose', 'categories', 'route', 'legal_basis', 'disclosed_by'],
+  listColumns: ['disclosed_at', 'member_id', 'recipient_name', 'purpose', 'categories', 'legal_basis', 'disclosed_by'],
   defaultSort: { field: 'disclosed_at', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       if (existing && !isSystemWrite(next)) throw badRequest('Entries of the disclosure log cannot be changed. Correct the entry instead.');
       // Every entry comes through writeDisclosure (modules/compliance/disclosures.ts), after the check of its own path.
       if (!existing && !isSystemWrite(next)) throw badRequest('Log a disclosure from the member’s record, so that the sharing check runs first.');
-      if (!existing && next.legal_basis === 'none') throw badRequest('Information cannot be shared without a legal basis.');
+      // One without a legal basis is only what already happened, and says why (logDisclosure, `happened`).
+      if (!existing && next.legal_basis === 'none' && !next.basis_detail) throw badRequest('Information cannot be shared without a legal basis.');
     },
     beforeDelete: () => { throw badRequest('Entries of the disclosure log are kept and cannot be deleted. Correct the entry instead.'); },
   },

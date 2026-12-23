@@ -4,7 +4,9 @@ import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } fr
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan, personId } from '../../lib/context.js';
+import { now } from '../../lib/clock.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
+import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask, settingsOf, sys, todayOf } from './common.js';
@@ -139,14 +141,16 @@ export async function canDiscloseMany(ctx: Ctx, request: Omit<DiscloseRequest, '
 export async function logDisclosure(ctx: Ctx, input: {
   memberId: string; episodeId?: string | null; recipientName: string; recipientOrganizationId?: string | null; careTeamMemberId?: string | null; outOfState?: boolean;
   purpose: string; purposeDetail?: string | null; categories: DisclosureCategory[]; description: string; route?: string | null; documentRef?: string | null; referralOutId?: string | null;
-  requiredByLaw?: string | null; recipientState?: string | null; files?: DisclosureFile[]; /** The notice of 42 CFR 2.32 went with substance use treatment records. */ part2Notice?: boolean; /** Where it was tried, for the list of refused tries. */ place?: string; at?: Date | null;
+  requiredByLaw?: string | null; recipientState?: string | null; files?: DisclosureFile[]; /** The notice of 42 CFR 2.32 went with substance use treatment records. */ part2Notice?: boolean; /** Where it was tried, for the list of refused tries. */ place?: string; at?: Date | null; /** The information already left: it is recorded as it was, also without a legal basis. Only a log entry by hand may say this. */ happened?: boolean;
 }): Promise<{ disclosure: RecordRow; decisions: ShareDecision[] }> {
   assertCan(ctx, 'disclosure.create');
   if (!input.categories.length) throw badRequest('Choose the kinds of information shared.');
   const check = await canDiscloseMany(ctx, { memberId: input.memberId, categories: input.categories, recipientName: input.recipientName, recipientOrganizationId: input.recipientOrganizationId, purpose: input.purpose, outOfState: input.outOfState });
   const lawful = Boolean(input.requiredByLaw?.trim());
   if (lawful && !ctx.can('phi.sensitive')) throw forbidden('A disclosure required by law is recorded by the privacy officer or a supervisor.');
-  if (!check.allowed && !lawful) {
+  if (input.at && input.at > now()) throw fieldError('at', 'Date and time cannot be in the future.');
+  const wrong = !check.allowed && !lawful && input.happened === true;
+  if (!check.allowed && !lawful && !wrong) {
     const blocked = check.decisions.filter((d) => !d.allowed);
     if (blocked.some((d) => d.next === 'offer_consent')) {
       await createTask(ctx, { subject: 'Offer the member a consent form: information could not be shared', member_id: input.memberId, episode_id: input.episodeId ?? null, type: 'signature_needed', source: 'Sharing check', source_key: `consent_offer:${input.memberId}` });
@@ -157,9 +161,9 @@ export async function logDisclosure(ctx: Ctx, input: {
     throw error;
   }
   const bases = [...new Set(check.decisions.map((d) => d.basis))];
-  const basis = lawful ? 'required_by_law' : bases.includes('ascmi_permission') ? 'ascmi_permission' : bases.includes('release_of_information') ? 'release_of_information' : bases.includes('ab133') ? 'ab133' : 'treatment_payment_operations';
-  const consentId = check.decisions.find((d) => d.category === 'sud_part2' && d.consent_id)?.consent_id ?? check.decisions.find((d) => d.consent_id)?.consent_id ?? null;
-  if (!lawful) needPart2Notice(input.categories, consentId, input.part2Notice);
+  const basis = wrong ? 'none' : lawful ? 'required_by_law' : bases.includes('ascmi_permission') ? 'ascmi_permission' : bases.includes('release_of_information') ? 'release_of_information' : bases.includes('ab133') ? 'ab133' : 'treatment_payment_operations';
+  const consentId = wrong ? null : check.decisions.find((d) => d.category === 'sud_part2' && d.consent_id)?.consent_id ?? check.decisions.find((d) => d.consent_id)?.consent_id ?? null;
+  if (!lawful && !input.happened) needPart2Notice(input.categories, consentId, input.part2Notice);
   const disclosure = await writeDisclosure(ctx, {
     memberId: input.memberId, episodeId: input.episodeId, recipientName: input.recipientName, recipientOrganizationId: input.recipientOrganizationId, careTeamMemberId: input.careTeamMemberId, recipientState: input.recipientState, outOfState: input.outOfState,
     purpose: input.purpose, purposeDetail: input.purposeDetail, categories: input.categories, description: input.description, route: input.route, documentRef: input.documentRef, files: input.files, referralOutId: input.referralOutId, legalBasis: basis, consentId,

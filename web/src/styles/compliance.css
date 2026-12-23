@@ -67,4 +67,8 @@ p.cp-quiet { padding: var(--ss-12) 0; }
 .cp-part2 { display: grid; gap: 8px; justify-items: start; padding: 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .cp-part2 > div { display: grid; gap: 2px; }
 @media (max-width: 575px) { .cp-pair { grid-template-columns: 1fr; } .cp-kinds.ant-checkbox-group { grid-template-columns: 1fr; } .cp-dates > :not(button) { width: calc(50% - 4px); } }
-.cp-kinds .ant-checkbox-wrapper { align-items: flex-start; }
+.cp-kinds .ant-checkbox-wrapper .ant-checkbox { align-self: flex-start; margin-top: 3px; }
+
+/* An entry that no longer counts is read as past. */
+tr:has(.cp-replaced) td.ant-table-cell :where(:not(.ant-tag, .ant-btn, .ant-btn *)) { color: var(--ant-color-text-tertiary); font-weight: 400; }
+tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); }

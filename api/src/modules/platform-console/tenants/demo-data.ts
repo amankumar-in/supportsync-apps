@@ -31,6 +31,8 @@ export async function addDemoStaff(agencyId: string, roles: Record<string, strin
 export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Promise<{ members: string[] }> {
   const today = agencyToday(ctx);
   const day = (n: number) => addDays(today, n);
+  // Letters name a phone number to call. 555-01xx is kept for fictional use.
+  await query(`update agency set phone = coalesce(phone, '8055550100') where id = $1`, [ctx.agency.id]);
   const yearStart = `${today.slice(0, 4)}-01-01`;
   const members: string[] = [];
   const make = (object: string, data: Record<string, unknown>) => createRecord(ctx, object, data, { system: true });
