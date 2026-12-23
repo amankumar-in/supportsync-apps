@@ -56,7 +56,7 @@ export interface PortalSettings {
   /** Youngest age for a member's own sign-in. Research default 12, a design choice, not statute. */
   min_member_age: number;
   /** Staff send member to-dos from templates only (PORT-096). */
-  todo_templates_only: boolean; message_topics?: boolean;
+  todo_templates_only: boolean; message_topics?: boolean; /** Days before a visit that the website asks the member to get ready. 0: off. */ prepare_days?: number;
   privacy_notice?: string;
   privacy_notice_es?: string;
   /** Sentence shown above the message box about how fast the team answers. Empty until the agency writes one. */

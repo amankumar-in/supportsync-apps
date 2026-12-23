@@ -412,9 +412,14 @@ describe.skipIf(!url)('member app journey', () => {
     const [row] = await db.query<{ status: string; checked_in_at: Date | null }>(`select status, checked_in_at from o_calendar_event where id = $1`, [soon]);
     expect(row!.status).toBe('checked_in'); expect(row!.checked_in_at).toBeTruthy();
     // Staff are told someone arrived, with no name in the notification.
-    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'A member has arrived for an appointment' order by created_at desc limit 1`);
+    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'Member arrived' order by created_at desc limit 1`);
     expect(`${note!.title} ${note!.body}`).not.toMatch(/Mila|Zztestportal/);
     expect(((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; arrived: boolean }>).find((a) => a.id === soon)!.arrived).toBe(true);
+    // Days ahead of a visit the website asks the member to get ready, only where the agency turned that on.
+    const ready = async () => ((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; prepare: boolean }>).find((a) => a.id === later)!.prepare;
+    expect(await ready()).toBe(false);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"prepare_days": 3}') where id = (select agency_id from o_member where id = $1)`, [memberId]);
+    expect(await ready()).toBe(true);
     // Asking for an appointment makes one task for staff and puts nothing on the calendar.
     const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
     expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');

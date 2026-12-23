@@ -119,7 +119,7 @@ function SignedIn() {
         <Route path="sign-item/:id" element={<SignItemPage me={data} />} />
         <Route path="form/:id" element={<FormItemPage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
-        <Route path="appointments" element={<AppointmentsPage />} />
+        <Route path="appointments" element={<AppointmentsPage me={data} />} />
         <Route path="appointments/book" element={<BookPage />} />
         <Route path="documents" element={<DocumentsPage self={Boolean(data.acting?.self)} />} />
         <Route path="documents/send" element={<SendFilePage />} />

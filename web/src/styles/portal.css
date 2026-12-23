@@ -48,6 +48,8 @@
 .pt-choices .ant-radio-wrapper { font-size: var(--ss-text-section); }
 .pt-ask-us.ant-btn { justify-self: start; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* A card's rows of buttons and its closed lists take the card's width, so that every visit lines up. */
+.pt-card > .pt-actions, .pt-card > .pt-ask, .pt-card > .ant-collapse { justify-self: stretch; }
 /* Spanish labels are longer: a button wraps its label sooner than widen the page. */
 .pt-main { grid-template-columns: minmax(0, 1fr); }
 .pt-main .ant-btn { height: auto; white-space: normal; }

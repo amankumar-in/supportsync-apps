@@ -2,6 +2,7 @@
 // (documents), forms and the care plan (clinical). Each part is shown only when the agency has that module, and
 // every read and action passes the member app's own visibility check first. If a module's tables are not there,
 // the part is reported as not available and the app hides it.
+import type { Ctx } from '../../lib/context.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { isDvService } from '../programs/services-list.js';
 import { query } from '../../db/client.js';
@@ -17,6 +18,7 @@ import { startVisitConsent, visitConsentForm, type VisitConsent } from '../conse
 import { publicAppointmentAction } from '../scheduling/booking.js';
 import { expandRows, instanceId, loadEventRow, loadRows, parseInstanceId, type EventRow } from '../scheduling/events.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
+import { systemCtxFor } from '../workflow/store.js';
 import { allowed, assertAllowed, episodeItem, episodeRules, displayName, followUp, logEvent, NEUTRAL, portalCtx, type View } from './service.js';
 
 const neutral = () => new HttpError(403, 'nothing_to_show', NEUTRAL);
@@ -41,7 +43,7 @@ async function staffNames(agencyId: string, ids: Array<string | null | undefined
 export interface PortalAppointment {
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
   how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** An earlier time: not asked for, asked for, or not possible for this one. */ earlier: 'can' | 'waiting' | null; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
-  can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean;
+  can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean; /** The agency asks the member to get ready for this visit. */ prepare: boolean;
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
 
@@ -62,6 +64,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
     const types = typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
     const again = await (await import('./self-booking.js')).againFor(view);
+    const prepareFrom = view.settings.prepare_days ?? 0;
     const typeName = new Map(types.map((t) => [t.id, t.name]));
     const waiting = await (await import('./waitlist.js')).waitingTypes(view);
     const rules = await episodeRules(view);
@@ -85,7 +88,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
           earlier: !past && oneOff && row.appointment_type_id ? (waiting.has(row.appointment_type_id) ? 'waiting' : 'can') : null,
           again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - 10 * 60_000,
-          can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
+          prepare: !past && prepareFrom > 0 && i.start.getTime() - at.getTime() <= prepareFrom * 86_400_000, can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
     const needed = new Map<VisitConsent, boolean>();
@@ -134,11 +137,9 @@ export async function arriveAtAppointment(view: View, id: string) {
   const { row } = await appointmentFor(view, id);
   if (['checked_in', 'in_session'].includes(row.status)) return { ok: true, message: 'We know you are here.' };
   if (!arrivalOpen(row, row.start_at, row.end_at, now())) throw conflict('You can tell us you are here from one hour before an in-person visit. Please tell the front desk.');
-  const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
-  await updateRecord(ctx, 'calendar_event', row.id, { status: 'checked_in', checked_in_at: now().toISOString() }, { system: true, reason: view.self ? 'The member said “I’m here” in the member website' : 'A helper said the member is here, in the member website' });
-  // No health detail in the notification: only that someone has arrived.
-  const { notify } = await import('../messaging/notify.js');
-  for (const userId of [...new Set([row.staff_id, row.organizer_id].filter((x): x is string => Boolean(x)))]) await notify(view.agency.id, userId, { kind: 'calendar', title: 'A member has arrived for an appointment', body: 'Open your calendar to see who.', link: '/calendar/day', urgent: true }).catch(() => undefined);
+  // The same step the front desk and the check-in tablet take, so there is one state and staff are told the same way.
+  const { changeStatus } = await import('../scheduling/actions.js');
+  await changeStatus({ ...systemCtxFor(view.agency), ip: view.ip } as Ctx, row.id, 'check_in', { note: view.self ? 'The member said “I’m here” in the member website' : 'A helper said the member is here, in the member website' });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_arrived', detail: { event: row.id } });
   return { ok: true, message: 'Thank you. We know you are here.' };
 }
