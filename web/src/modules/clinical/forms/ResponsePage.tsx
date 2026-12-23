@@ -4,13 +4,15 @@
 // addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
 // page on 2026-12-23.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, ConfigProvider, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
+import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { belongsTo } from '../../../lib/belongs';
 import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { api, ApiError, download } from '../../../lib/api';
+import { useSize } from '../../../ui/size';
+import { useWayBack } from '../../../lib/way-back';
 import { listRecords, useRecord } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { FieldValue } from '../../../platform/FieldValue';
@@ -33,7 +35,8 @@ import { ResponseStatus } from './status';
 import '../../../styles/assessment.css';
 
 const SOURCES = [{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }, { value: 'video', label: 'By video' }, { value: 'paper', label: 'From paper' }];
-const FILLED_BY: Record<string, string> = { member: 'Member', staff_assisted: 'Staff with member' };
+/** Who gave the form its answers, by name. */
+const writer = (r: { fill_source?: unknown }, name: string | null, member: string) => (r.fill_source === 'member' ? member === 'The member' ? member : `${member}, the member` : `${name || 'Staff'}${r.fill_source === 'staff_assisted' ? ', with the member' : ''}`);
 const ageOn = (born: string, day: string) => Number(day.slice(0, 4)) - Number(born.slice(0, 4)) - (day.slice(5) < born.slice(5) ? 1 : 0);
 const answers_ = (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`;
 
@@ -63,7 +66,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { message, modal } = App.useApp();
-  const { can, meta } = useMeta();
+  const { can, meta, personName } = useMeta();
   const client = useQueryClient();
   const refresh = useRefreshClinical();
   const ask = useAsk();
@@ -242,6 +245,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     ...[...written].map((k) => [k, ASSISTANT_MARK] as const),
   ]);
   const words = new Map(((r.unanswered as Unanswered[] | null) ?? []).map((u) => [u.field, unansweredWords(u)]));
+  const narrow = useSize() !== 'web'; const [overriding, setOverriding] = useState(false); const back = useWayBack(belongsTo(r, can) ?? (['assessment', 'instrument'].includes(r.category) ? { to: '/forms', label: 'Assessments' } : { to: '/forms/responses', label: 'Form responses' }));
   const memberName = (r._labels as Record<string, string> | undefined)?.member_id;
 
   // ----- The sections: the form's pages, or the titled sections of its only page -----
@@ -260,7 +264,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
 
   // ----- The one next step -----
   const isMemberReported = r.fill_source === 'member' && !r.verified && r.status !== 'draft';
-  const pendingReview = r.review_status === 'pending';
+  const pendingReview = r.review_status === 'pending'; const practice = r.practice_mode === true; const screening = Boolean(r.form_key?.startsWith('dhcs_8765')) && r.status !== 'draft' && !practice;
   const maySign = r.status === 'completed' && view.needsSignature !== false && can('notes.sign');
   const mayApprove = pendingReview && can('notes.cosign');
   const waiting = extra.signature_status === 'waiting';
@@ -276,6 +280,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     ...(drafting && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
     ...(correctable && !correcting ? [{ key: 'correct', label: 'Correct answers', onClick: () => setCorrecting(true) }] : []),
     ...(maySign && step !== 'sign' ? [{ key: 'sign', label: 'Sign form', onClick: sign }] : []),
+    ...(screening && !r.override && can('notes.sign') ? [{ key: 'override', label: 'Override result', onClick: () => setOverriding(true) }] : []),
     { key: 'pdf', label: 'Download PDF', onClick: () => void download(`/api/forms/responses/${r.id}/pdf`).catch((e: unknown) => void message.error(errorText(e))) },
     { key: 'print', label: 'Print', onClick: () => void navigate(`/forms/responses/${r.id}/print`) },
     ...(['signed', 'amended'].includes(r.status) && !pendingReview && can('form_response.edit') ? [{ key: 'review', label: 'Submit for review', onClick: () => void submitReview() }] : []),
@@ -298,12 +303,14 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button onClick={() => confirm(stillCarried)}>Confirm all</Button> },
     waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button onClick={() => void signHere()}>Sign in person</Button><Button type="link" onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
     extra.signature_status === 'declined' && { tone: 'bad', title: 'The signature was declined' },
-    view.watermark && { tone: 'info', title: view.watermark, why: 'Practice mode until the agency is designated to use this tool for referrals.' },
+    view.watermark && { tone: 'info', title: practice ? 'Practice only, not for referral' : view.watermark, why: 'Do not refer anyone from the result until the plan has designated your agency to use this tool.' },
   ];
 
   const saved = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState];
   const languages = def.languages.length > 1 && <ConfigProvider componentDisabled={false}><Segmented size="small" value={lang} onChange={(v) => setLang(v as Lang)} options={def.languages.map((l) => ({ value: l, label: l === 'es' ? 'Español' : 'English' }))} aria-label="Language" /></ConfigProvider>;
   const locked = correcting ? null : r.status === 'signed' || r.status === 'amended' ? `Locked since it was signed on ${formatDateTime(r.signed_at)}.` : r.status === 'completed' ? `Completed${r.completed_at ? ` ${formatDateTime(r.completed_at as string)}` : ''}. The answers can’t be changed.` : null;
+  const missingIn = (u: (typeof units)[number]) => needed.filter((e) => u.fields.some((f) => f.key === e.field.split('.')[0])).length;
+  const unitWords = (u: (typeof units)[number]) => { const miss = missingIn(u); return miss ? `${miss} missing` : `${u.fields.filter(answered).length} of ${u.fields.length}`; };
   const bar = (
     <div className={`rs-bar${needed.length && showErrors ? ' is-bad' : ''}`} role="status">
       {locked ? <><Icon name="lock" /><span>{locked}</span></> : <>
@@ -313,6 +320,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         <span className="rs-count">{done} of {total} answered</span>
       </>}
       <span className="rs-bar-end">
+        {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small">Sections</Button></Dropdown>}
         {drafting && <span className={saveState === 'failed' ? 'rs-unsaved' : undefined}>{saved}</span>}
         {saveState === 'failed' && <Button size="small" onClick={() => void flush()}>Try again</Button>}
         {languages}
@@ -323,7 +331,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const howShown = r.category !== 'note_template' && r.fill_source !== 'member' && (drafting || Boolean(extra.answer_source));
   const facts: Array<[string, ReactNode] | false> = [
     ['Date administered', formatDate(r.administered_on)],
-    ['Completed by', FILLED_BY[String(r.fill_source)] ?? 'Staff'],
+    [r.status === 'draft' ? 'Started by' : 'Completed by', r.status === 'draft' ? personName(String((r as unknown as { created_by?: string }).created_by ?? '')) || 'Staff' : writer(r, personName(String((r as unknown as { completed_by?: string }).completed_by ?? '')), memberName ?? 'The member')],
     howShown && ['Answers given', drafting
       ? <Select id="rs-given" className="ss-full" placeholder="Select" aria-label="Answers given" status={needsHow && showErrors ? 'error' : undefined} value={extra.answer_source ?? undefined} options={SOURCES} onChange={giveSource} />
       : SOURCES.find((x) => x.value === extra.answer_source)?.label ?? 'Not recorded'],
@@ -339,17 +347,17 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const side = (
     <>
       {next && <Side title="Next step"><p className="rs-next">{next}</p></Side>}
-      {units.length > 1 && <Side title="Sections"><ul className="rs-sections">{units.map((u) => {
-        const miss = needed.filter((e) => u.fields.some((f) => f.key === e.field.split('.')[0])).length; const count = u.fields.filter(answered).length;
+      {!narrow && units.length > 1 && <Side title="Sections"><ul className="rs-sections">{units.map((u) => {
+        const miss = missingIn(u); const count = u.fields.filter(answered).length;
         const state = miss ? 'is-miss' : count === u.fields.length ? 'is-done' : '';
-        return <li key={u.key}><button type="button" className={state} onClick={() => toUnit(u)}><Icon name={miss ? 'warning' : state ? 'check' : 'clock'} /><span>{u.title}</span><em>{miss ? `${miss} missing` : `${count} of ${u.fields.length}`}</em></button></li>;
+        return <li key={u.key}><button type="button" className={state} onClick={() => toUnit(u)}><Icon name={miss ? 'warning' : state ? 'check' : 'clock'} /><span>{u.title}</span><em>{unitWords(u)}</em></button></li>;
       })}</ul></Side>}
-      {scores.length > 0 && !evaluation?.stop && <Side title={scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} lang={lang} large={scores.length === 1} /></div>)}</Side>}
+      {scores.length > 0 && !evaluation?.stop && <Side title={practice ? 'Practice result' : scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} lang={lang} large={scores.length === 1} />{practice && <span className="rs-quiet">For practice only</span>}</div>)}</Side>}
       <Trend memberId={r.member_id} formKey={r.form_key} name={title} />
       {mild.length > 0 && <Side title="Alerts"><ul className="rs-alerts">{mild.map((a, i) => <li key={i}><SeverityTag severity={a.severity} /><span>{a.message}</span>{follow(a) && <small>{follow(a)}</small>}</li>)}</ul></Side>}
       {sud && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={patched} />}
       {level && r.status !== 'draft' && <LevelBlock responseId={r.id} held={level} levels={(def.scoring?.[0]?.bands ?? []).map((b) => tr(b.label, lang))} onDone={() => { void act('level', () => cGet<ResponseView>(`/responses/${r.id}`), 'Level of care recorded'); }} />}
-      {r.form_key?.startsWith('dhcs_8765') && r.status !== 'draft' && <ScreeningOverride responseId={r.id} memberId={r.member_id} override={r.override} onDone={patched} />}
+      {screening && <ScreeningOverride open={overriding} onClose={() => setOverriding(false)} responseId={r.id} memberId={r.member_id} override={r.override} onDone={patched} />}
     </>
   );
 
@@ -357,7 +365,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>
       <Page className="rs">
         {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
-        <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={belongsTo(r, can) ?? { to: '/forms/responses', label: 'Form responses' }}
+        <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
           actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
         <Notice of={notices} />
@@ -447,11 +455,10 @@ function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (
 }
 
 /** DHCS adult and youth screening: a practitioner of a license type the state lists may override the result, with a reason. */
-function ScreeningOverride({ responseId, memberId, override, onDone }: { responseId: string; memberId: string; override: Record<string, unknown> | null; onDone: (patch: Record<string, unknown>) => void }) {
+function ScreeningOverride({ open, onClose, responseId, memberId, override, onDone }: { open: boolean; onClose: () => void; responseId: string; memberId: string; override: Record<string, unknown> | null; onDone: (patch: Record<string, unknown>) => void }) {
   const ref = useClinicalReference();
   const { can } = useMeta();
   const { message } = App.useApp();
-  const [open, setOpen] = useState(false);
   const [attach, setAttach] = useState(false);
   const [reason, setReason] = useState<'HIGHER' | 'LOWER'>();
   const [rationale, setRationale] = useState('');
@@ -460,29 +467,25 @@ function ScreeningOverride({ responseId, memberId, override, onDone }: { respons
   const referrals = useQuery({ queryKey: ['records', 'referral_out', 'member', memberId], queryFn: () => listRecords('referral_out', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 }), enabled: attach });
   const o = ref.data?.screeningOverride;
   return (
-    <Side title="Result and referral">
-      <p className={override ? undefined : 'rs-quiet'}>{override ? `${override.outcome === 'refer_mhp' ? 'Refer to the county mental health plan' : 'Refer to the health plan'} · ${String(override.by_name ?? '')}, ${String(override.practitioner_type ?? '')} · ${String(override.rationale ?? '')}` : 'The result was not overridden'}</p>
-      <Space wrap>
-        {!override && license.data?.license && <Button onClick={() => setOpen(true)}>Override result</Button>}
-      </Space>
-      {!override && license.data && !license.data.license && <p className="rs-quiet">Your staff record has no verified license of a type that can override.</p>}
-      {can('referral_out.edit') && <Button className="ss-gap-top" onClick={() => setAttach(true)}>Attach to referral</Button>}
-      <Modal open={open} title="Override screening result" okText="Save override" okButtonProps={{ disabled: !reason || rationale.trim().length < 10 }} onCancel={() => setOpen(false)} destroyOnHidden
-        onOk={async () => { try { const r = await cPost<{ response: Record<string, unknown> }>(`/responses/${responseId}/override`, { reason, rationale }); onDone(r.response); setOpen(false); } catch (e) { void message.error(errorText(e)); } }}>
-        <Space orientation="vertical" className="ss-full">
+    <>
+      {override && <Side title="Clinical override"><p><b>{override.outcome === 'refer_mhp' ? 'Refer to the county mental health plan' : 'Refer to the health plan'}</b></p><p>{String(override.rationale ?? '')}</p><p className="rs-quiet">{[override.by_name, override.practitioner_type].filter(Boolean).map(String).join(', ')}</p></Side>}
+      {can('referral_out.edit') && <Side title="Referral"><Button onClick={() => setAttach(true)}>Attach to referral</Button></Side>}
+      <Modal open={open} title="Override screening result" okText="Save override" footer={license.data && !license.data.license ? <Button type="primary" onClick={onClose}>Close</Button> : undefined} okButtonProps={{ disabled: !reason || rationale.trim().length < 10 }} onCancel={onClose} destroyOnHidden
+        onOk={async () => { try { const r = await cPost<{ response: Record<string, unknown> }>(`/responses/${responseId}/override`, { reason, rationale }); onDone(r.response); onClose(); } catch (e) { void message.error(errorText(e)); } }}>
+        {license.data && !license.data.license ? <p>An override needs a verified license of a type the state lists. Your staff record has none. An administrator adds it to your staff profile.</p> : <Space orientation="vertical" className="ss-full">
           <span className="rs-quiet">{license.data?.license ? `${license.data.license.type} · ${license.data.license.standing}` : ''}</span>
           <Radio.Group value={reason} onChange={(e) => setReason(e.target.value)} className="cl-stack-radio">
             {Object.entries(o?.reasons ?? {}).map(([k, v]) => <Radio key={k} value={k}>{v.text}</Radio>)}
           </Radio.Group>
           <Input.TextArea placeholder="Rationale" value={rationale} onChange={(e) => setRationale(e.target.value)} autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} aria-label="Rationale" />
-        </Space>
+        </Space>}
       </Modal>
       <Modal open={attach} title="Attach to referral" okText="Attach to referral" okButtonProps={{ disabled: !referralId }} onCancel={() => setAttach(false)} destroyOnHidden
         onOk={async () => { try { await cPost(`/responses/${responseId}/attach-referral`, { referralId }); setAttach(false); void message.success('Attached'); } catch (e) { void message.error(errorText(e)); } }}>
         <Select className="ss-full" placeholder="Select referral" aria-label="Outgoing referral" value={referralId} onChange={setReferralId} loading={referrals.isLoading} notFoundContent="No outgoing referrals"
           options={(referrals.data?.records ?? []).map((x) => ({ value: String(x.id), label: `${String(x.number)} · ${String(x.organization_name ?? (x._labels as Record<string, string> | undefined)?.organization_id ?? 'Referral')}` }))} />
       </Modal>
-    </Side>
+    </>
   );
 }
 
