@@ -8,13 +8,13 @@ import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import { getCarePlan } from './careplans.js';
-import { sysUpdate } from './common.js';
+import { sysUpdate, todayOf } from './common.js';
 import { LIBRARY_GOALS } from './plan-library.js';
-import { planArea, sameGoal, sharedWords } from './rules.js';
+import { addDays, planArea, sameGoal, sharedWords, toDay } from './rules.js';
 
 type Row = Record<string, any>;
 const WHO = ['member', 'staff', 'family', 'outside_provider'] as const;
-const Objective = z.object({ text: z.string().trim().min(1).max(400).describe('The objective.'), target_date: z.iso.date().nullish().describe('Target date.'), status: z.string().max(40).nullish().describe('Status, for one that is on the goal already.') });
+const Objective = z.object({ text: z.string().trim().min(1).max(400).describe('The objective.'), target_date: z.iso.date().nullish().describe('Target date.'), days: z.number().int().min(1).max(3650).nullish().describe('Days from the start of the plan, when there is no date.'), status: z.string().max(40).nullish().describe('Status, for one that is on the goal already.') });
 const NewAction = z.object({ description: z.string().trim().min(1).max(600).describe('The action.'), responsible_type: z.enum(WHO).default('staff').describe('Who does it.'), frequency: z.string().trim().max(120).nullish().describe('How often.') });
 interface Fits { title: string; goal: string; source: string; objectives: Array<{ text: string; days: number | null }>; interventions: Array<{ description: string; responsible_type: string; frequency: string | null }> }
 
@@ -58,7 +58,7 @@ defineAction({
   run: async (ctx, i) => {
     const goal = await getRecord(ctx, 'care_plan_goal', i.goal_id); const plan = await getRecord(ctx, 'care_plan', String(goal.care_plan_id)); if (!['draft', 'returned'].includes(String(plan.status))) throw conflict('This care plan is no longer a draft. Start a new version to change it.');
     const mine = new Map((await query<Row>(`select id, status from o_care_plan_intervention where agency_id = $1 and goal_id = $2 and deleted_at is null`, [ctx.agency.id, i.goal_id])).map((a) => [String(a.id), a])); if (i.remove_action_ids.some((id) => !mine.has(id))) throw badRequest('One of these actions is not on this goal.');
-    await updateRecord(ctx, 'care_plan_goal', i.goal_id, { objectives: i.objectives.length ? i.objectives.map((o) => ({ text: o.text, target_date: o.target_date ?? null, status: o.status ?? 'not_started' })) : null });
+    await updateRecord(ctx, 'care_plan_goal', i.goal_id, { objectives: i.objectives.length ? i.objectives.map((o) => ({ text: o.text, target_date: o.target_date ?? (o.days ? addDays(toDay(plan.start_date) ?? todayOf(ctx), o.days) : null), status: o.status ?? 'not_started' })) : null });
     // An action that was worked on stays on the record as cancelled.
     for (const id of i.remove_action_ids) await updateRecord(ctx, 'care_plan_intervention', id, { status: 'cancelled' }, { reason: 'Did not fit the goal as reworded' });
     for (const [k, a] of i.add_actions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: plan.id, goal_id: i.goal_id, member_id: plan.member_id, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, position: mine.size + k + 1 });

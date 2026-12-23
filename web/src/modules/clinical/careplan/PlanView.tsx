@@ -5,7 +5,7 @@ import {
   ArrowDownOutlined, ArrowUpOutlined, BookOutlined, CheckCircleFilled, CheckOutlined, DeleteOutlined, DiffOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, LockOutlined,
   MinusCircleOutlined, PlusOutlined, PrinterOutlined, RiseOutlined, RollbackOutlined, SendOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Button, Card, Collapse, Dropdown, Empty, Form, Input, InputNumber, Modal, Progress, Radio, Select, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, ConfigProvider, Collapse, Dropdown, Empty, Form, Input, InputNumber, Modal, Progress, Radio, Select, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatPhone, agencyToday } from '../../../lib/format';
@@ -17,6 +17,9 @@ import { NewReferralDrawer } from '../referrals/NewReferral';
 import { CompareDrawer, TemplateDrawer } from './Compare';
 import { ActionDrawer, GoalDrawer, ProgressModal, SignatureModal, TeamDrawer } from './Editors';
 import { OBJECTIVE_STATUS, overdue, removeRow, responsibleText, saveRow, usePlan, type ActionRow, type GoalRow, type PlanRow, type PlanView, type TeamRow } from './data';
+import { act } from '../../cards/data';
+import { GoalSteps, type StepObjective } from './GoalSteps';
+import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 
 type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
@@ -128,6 +131,7 @@ function ActionLine({ action, view, run, onEdit }: { action: ActionRow; view: Pl
 }
 
 function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddAction, onEditAction }: { goal: GoalRow; index: number; siblings: GoalRow[]; view: PlanView; run: Run; onEdit: (goal: GoalRow) => void; onProgress: (goal: GoalRow) => void; onAddAction: (goalId: string) => void; onEditAction: (action: ActionRow) => void }) {
+  const off = ConfigProvider.useConfig().componentDisabled === true; const [steps, setSteps] = useState(false);
   const [referring, setReferring] = useState(false);
   const { can } = useMeta();
   const { modal } = App.useApp();
@@ -174,8 +178,8 @@ function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddA
           {can('referral_out.create') && !['met', 'discontinued'].includes(String(goal.status)) && <Button size="small" icon={<SendOutlined />} onClick={() => setReferring(true)}>Refer out</Button>}
           {view.can.edit && (
             <>
-              <Tooltip title="Move up"><Button size="small" type="text" icon={<ArrowUpOutlined />} aria-label="Move goal up" disabled={index === 0} onClick={() => move(-1)} /></Tooltip>
-              <Tooltip title="Move down"><Button size="small" type="text" icon={<ArrowDownOutlined />} aria-label="Move goal down" disabled={index === siblings.length - 1} onClick={() => move(1)} /></Tooltip>
+              <Tooltip title="Move up"><Button size="small" type="text" icon={<ArrowUpOutlined />} aria-label="Move goal up" disabled={off || index === 0} onClick={() => move(-1)} /></Tooltip>
+              <Tooltip title="Move down"><Button size="small" type="text" icon={<ArrowDownOutlined />} aria-label="Move goal down" disabled={off || index === siblings.length - 1} onClick={() => move(1)} /></Tooltip>
               <Tooltip title="Edit goal"><Button size="small" type="text" icon={<EditOutlined />} aria-label="Edit goal" onClick={() => onEdit(goal)} /></Tooltip>
               <Tooltip title="Remove goal"><Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="Remove goal" onClick={() => modal.confirm({ title: 'Remove goal and its interventions?', content: goal.goal, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(async () => { for (const a of goal.interventions) await removeRow('care_plan_intervention', a.id); await removeRow('care_plan_goal', goal.id); }, 'Goal removed') })} /></Tooltip>
             </>
@@ -183,6 +187,9 @@ function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddA
         </div>
       </header>
       <Progress percent={Math.round(Number(goal.progress_pct ?? 0))} size="small" status={goal.status === 'met' ? 'success' : goal.status === 'discontinued' ? 'exception' : 'normal'} aria-label={`Progress ${Math.round(Number(goal.progress_pct ?? 0))} percent`} />
+      {goal.steps_to_review && view.can.edit && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Objectives and interventions were made for “${goal.steps_for}”`} action={<Button size="small" onClick={() => setSteps(true)}>Review</Button>} />}
+      {steps && <GoalSteps episodeId={view.plan.episode_id} goal={{ text: goal.goal, domain: goal.domain, problem: goal.problem, measurable: goal.measurable }} objectives={(goal.objectives ?? []) as StepObjective[]} interventions={goal.interventions.filter((a) => a.status !== 'cancelled')} madeFor={goal.steps_for} onClose={() => setSteps(false)}
+        onSave={async (s) => { const ok = await run(() => act('set_goal_steps', { goal_id: goal.id, objectives: s.objectives.map((o) => ({ text: o.text, target_date: o.target_date ?? null, status: o.status ?? null, days: o.days ?? null })), add_actions: s.interventions.filter((a) => !a.id).map((a) => ({ description: a.description, responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), remove_action_ids: s.removed.map((a) => a.id!) }), 'Saved'); if (!ok) throw new Error('Not saved.'); }} />}
       {goal.member_words && <blockquote className="clp-quote">“{goal.member_words}”</blockquote>}
       {goal.problem && <div><span className="clp-cap">Problem</span><div className="cl-pre">{goal.problem}</div></div>}
       {(goal.core_services ?? []).length > 0 && <div className="clp-meta"><span className="clp-cap">ECM core services</span>{(goal.core_services ?? []).map((s) => <Tag key={s} variant="filled">{label('ecm_core_service', s)}</Tag>)}</div>}
@@ -333,7 +340,8 @@ function ParticipationCard({ view, run, onSign }: { view: PlanView; run: Run; on
 // ----- The whole plan -----
 export function CarePlanView({ planId, embedded, onOpenPlan }: { planId: string; embedded?: boolean; onOpenPlan: (id: string) => void }) {
   const query = usePlan(planId);
-  return <Loadable query={query} rows={10}>{(view) => <PlanBody view={view} embedded={embedded} onOpenPlan={onOpenPlan} reload={() => void query.refetch()} />}</Loadable>;
+  const { meta } = useMeta(); const pen = useDocumentPen('care_plan', planId, Boolean(query.data?.can.edit), query.refetch, query.data?.plan.updated_at);
+  return <Loadable query={query} rows={10}>{(view) => <DocumentPage pen={pen} me={meta.user.id} inside><PlanBody view={view} embedded={embedded} onOpenPlan={onOpenPlan} reload={() => void query.refetch()} /></DocumentPage>}</Loadable>;
 }
 
 function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embedded?: boolean; onOpenPlan: (id: string) => void; reload: () => void }) {
@@ -496,7 +504,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
         </ul>
       </Card>
 
-      <GoalDrawer open={Boolean(goalEdit)} onClose={() => setGoalEdit(null)} onSaved={done} plan={plan} goal={goalEdit?.goal} defaults={goalEdit?.domain ? { domain: goalEdit.domain, position: view.goals.length } : { position: view.goals.length }} />
+      <GoalDrawer ecm={view.ecm} open={Boolean(goalEdit)} onClose={() => setGoalEdit(null)} onSaved={done} plan={plan} goal={goalEdit?.goal} defaults={goalEdit?.domain ? { domain: goalEdit.domain, position: view.goals.length } : { position: view.goals.length }} />
       <ActionDrawer open={Boolean(actionEdit)} onClose={() => setActionEdit(null)} onSaved={done} plan={plan} goals={view.goals} team={view.team} action={actionEdit?.action} goalId={actionEdit?.goalId} progressOnly={!view.can.edit} />
       <TeamDrawer open={Boolean(teamEdit)} onClose={() => setTeamEdit(null)} onSaved={done} plan={plan} person={teamEdit?.person} />
       <ProgressModal goal={progressGoal} onClose={() => setProgressGoal(null)} onSaved={done} />

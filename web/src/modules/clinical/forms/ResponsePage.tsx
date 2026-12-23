@@ -14,18 +14,20 @@ import { Phrases } from '../notes/phrases';
 import { FormRenderer, focusFormField, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { tr, type Answers, type Lang } from '../forms-eval';
 import { LoadError, MemberLink, PageHead, SeverityTag, useAsk } from '../shared';
+import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 
 const STATUS: Record<string, { label: string; color?: string }> = { draft: { label: 'In progress', color: 'gold' }, completed: { label: 'Completed', color: 'blue' }, signed: { label: 'Signed', color: 'green' }, amended: { label: 'Amended', color: 'purple' } };
 
 export function ResponsePage() {
   const { id } = useParams();
   const query = useClinical<ResponseView>(['response', id], id ? `/responses/${id}` : null);
+  const { can, meta } = useMeta(); const writes = query.data?.response.status === 'draft' && can('form_response.edit'); const pen = useDocumentPen('form_response', id ?? '', writes, query.refetch, query.data?.response.updated_at);
   if (query.isLoading) return <div className="ss-page"><Card loading /></div>;
   if (query.error || !query.data) return <div className="ss-page"><LoadError page error={query.error} onRetry={() => void query.refetch()} /></div>;
-  return <ResponseScreen key={query.data.response.id} initial={query.data} />;
+  return <DocumentPage pen={pen} me={meta.user.id}><ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} reading={pen.reading} /></DocumentPage>;
 }
 
-function ResponseScreen({ initial }: { initial: ResponseView }) {
+function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Another window writes in it. */ reading: boolean }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { message, modal } = App.useApp();
@@ -36,7 +38,7 @@ function ResponseScreen({ initial }: { initial: ResponseView }) {
   const [view, setView] = useState<ResponseView>(initial);
   const r = view.response;
   const def = view.definition;
-  const editable = r.status === 'draft' && can('form_response.edit');
+  const editable = r.status === 'draft' && can('form_response.edit') && !reading;
   const [answers, setAnswers] = useState<Answers>(r.answers ?? {});
   const [lang, setLang] = useState<Lang>((r.language as Lang) ?? 'en');
   const [pageIndex, setPageIndex] = useState(0);
@@ -224,7 +226,7 @@ function ResponseScreen({ initial }: { initial: ResponseView }) {
               ...(r.due_date ? [{ key: 'due', label: 'Due', children: formatDate(r.due_date) }] : []),
               ...(r.prior_response_id ? [{ key: 'prior', label: 'Prior response', children: <a onClick={() => navigate(`/forms/responses/${r.prior_response_id}`)}>Open</a> }] : []),
               ...(r.link_expires_at ? [{ key: 'link', label: 'Member link', children: r.link_used_at ? `Used ${formatDateTime(r.link_used_at)}` : `Expires ${formatDateTime(r.link_expires_at)}` }] : []),
-              ...(def.source ? [{ key: 'src', label: 'Source', children: String(def.source) }] : []),
+              ...(def.source ? [{ key: 'src', label: 'Source', children: [def.source.name, def.source.edition].filter(Boolean).join(', ') }] : []),
             ]} />
             {def.license?.attribution && <Typography.Paragraph type="secondary" className="cl-muted">{def.license.attribution}</Typography.Paragraph>}
           </Card>

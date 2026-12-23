@@ -1,3 +1,4 @@
+import { registerPens } from './modules/clinical/pen.js';
 import { errorIn, spanishFor, wantsSpanish } from './lib/spanish.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -36,7 +37,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   await app.register(cors, {
     delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-language', 'x-activity-at', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition'], maxAge: 86400 }),
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-language', 'x-activity-at', 'x-window', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -96,6 +97,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     },
   });
 
+  // On the app itself, before any route: a hook inside one group of routes does not cover the others.
+  registerPens(app);
   await app.register(moduleRoutes);
   await app.register(platformRoutes);
   return app;

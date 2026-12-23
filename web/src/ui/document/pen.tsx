@@ -1,16 +1,18 @@
 // Who writes a draft now. One window holds the pen; every other window reads along, sees the name, and may take it over (modules/clinical/pen.ts).
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Input } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { Alert, App, Button, ConfigProvider, Input } from 'antd';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { API_URL } from '../../config';
+import { WINDOW_ID } from '../../lib/activity';
 import { activeAgency, api } from '../../lib/api';
 
+export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing';
 export interface Pen { state: 'checking' | 'mine' | 'other' | 'reading'; holder: { id: string; name: string; since: string } | null; tab: string; take: () => void; taking: boolean }
-const EVERY = 15_000;
+const EVERY = 15_000; let opened = 0;
 
-export function usePen(object: 'note' | 'care_plan', id: string, wanted: boolean): Pen {
+export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
   // Each open window has its own name, so that one person in two windows does not write over their own words.
-  const [tab] = useState(() => crypto.randomUUID());
+  const [tab] = useState(() => `${WINDOW_ID}:${++opened}`);
   const ask = useCallback((take?: boolean) => api<{ mine: boolean; holder: Pen['holder'] }>('/api/actions/hold_pen', { json: { object, record_id: id, tab, ...(take ? { take } : {}) } }), [object, id, tab]);
   const q = useQuery({ queryKey: ['pen', object, id, tab], queryFn: () => ask(), enabled: wanted, refetchInterval: EVERY, refetchIntervalInBackground: true, gcTime: 0, staleTime: 0 });
   const take = useMutation({ mutationFn: () => ask(true), onSuccess: () => void q.refetch() });
@@ -22,6 +24,9 @@ export function usePen(object: 'note' | 'care_plan', id: string, wanted: boolean
   }, [object, id, tab, wanted]);
   return { state: !wanted ? 'reading' : !q.data ? 'checking' : q.data.mine ? 'mine' : 'other', holder: q.data?.holder ?? null, tab, take: () => take.mutate(), taking: take.isPending };
 }
+
+/** Why a button is off while another window writes. */
+export const penReason = (pen: Pen, me: string): string | undefined => pen.state !== 'other' ? undefined : pen.holder?.id === me ? 'You are writing this in another window' : `${pen.holder?.name ?? 'Somebody else'} is writing this now`;
 
 /** Shown over a draft that somebody else is writing. */
 export function PenNotice({ pen, me }: { pen: Pen; me: string }) {
@@ -42,4 +47,18 @@ export function useKeptWords() {
       onOk: async () => { try { await navigator.clipboard.writeText(words); void message.success('Copied'); } catch { void message.error('Could not copy. Select the text and copy it yourself.'); throw new Error('not copied'); } onShow(); },
     });
   };
+}
+
+export interface DocumentPen { pen: Pen; /** Another window writes, or it is not known yet: nothing on this page may change the document. */ reading: boolean; /** Changes when the page should start again from the saved copy. */ copy: string; restart: () => void }
+/** One writer for a page that keeps its own copy while typing. Reading along, the saved words come in; getting the pen starts from the newest saved copy. */
+export function useDocumentPen(object: PenObject, id: string, writes: boolean, refetch: () => Promise<unknown>, stamp: unknown): DocumentPen {
+  const pen = usePen(object, id, writes); const [epoch, setEpoch] = useState(0); const [held, setHeld] = useState(false); const had = useRef(pen.state); const follows = pen.state === 'other' && !held;
+  useEffect(() => { if (pen.state !== 'other') return undefined; const t = window.setInterval(() => void refetch(), 5_000); return () => window.clearInterval(t); }, [pen.state, refetch]);
+  useEffect(() => { if (pen.state === 'mine' && had.current === 'other') void refetch().then(() => setEpoch((n) => n + 1)); if (pen.state === 'mine') setHeld(true); had.current = pen.state; }, [pen.state, refetch]);
+  const restart = useCallback(() => void refetch().then(() => { setHeld(false); setEpoch((n) => n + 1); }), [refetch]);
+  return { pen, reading: writes && pen.state !== 'mine', copy: follows ? `${epoch}-${String(stamp)}` : String(epoch), restart };
+}
+/** The page of a document: the notice on top, and every button and field off while another window writes. */
+export function DocumentPage({ pen, me, inside, children }: { pen: DocumentPen; me: string; /** The document stands inside a page or tab that has its own margins. */ inside?: boolean; children: ReactNode }) {
+  return <>{pen.pen.state === 'other' && <div className={inside ? undefined : 'ss-page cln-pen'}><PenNotice pen={pen.pen} me={me} /></div>}<ConfigProvider componentDisabled={pen.reading ? true : undefined}>{children}</ConfigProvider></>;
 }

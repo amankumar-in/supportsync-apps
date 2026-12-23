@@ -28,7 +28,7 @@ describe.skipIf(!url)('one person writes a draft at a time', () => {
     await expect(pen.requirePen(ana, 'note', note.id, A)).rejects.toThrow('ZZTEST Ben Cole is writing this now. Your last changes are not saved.'); await expect(pen.requirePen(ben, 'note', note.id, B)).resolves.toBeUndefined();
     // The take-over is in the note's history with both names, and the author cannot sign while Ben writes.
     const log = await db.query<{ user_name: string; summary: string }>(`select user_name, summary from audit_log where object = 'note' and record_id = $1 and summary like 'Took over%'`, [note.id]); expect(log).toEqual([{ user_name: 'ZZTEST Ben Cole', summary: 'Took over writing from ZZTEST Ana Rios' }]);
-    const author = note.author_id === ben.user.id ? ben : ana; const other = author === ana ? ben : ana; await hold(other, 'window-other', true); await expect(notes.signNote(author, note.id)).rejects.toThrow('is writing this now. Take over writing first, then sign.'); await hold(ben, B, true);
+    const author = note.author_id === ben.user.id ? ben : ana; const other = author === ana ? ben : ana; await hold(other, 'window-other', true); await expect(notes.signNote(author, note.id)).rejects.toThrow('is writing this now. Take over writing first.'); await hold(ben, B, true);
   });
   it('falls free when the holder goes quiet or leaves', async () => {
     const real = Date.now(); clock.setClockOffset((pen.PEN_SECONDS + 1) * 1000); expect((await hold(ana, A)).mine).toBe(true); clock.setClockOffset(0); void real;
@@ -39,5 +39,28 @@ describe.skipIf(!url)('one person writes a draft at a time', () => {
     const before = await engine.getRecord(ben, 'note', note.id); await notes.saveDraft(ben, note.id, { narrative: 'Ben wrote this.' }, { version: String(new Date(before.updated_at as string).toISOString()) });
     await expect(notes.saveDraft(ana, note.id, { narrative: 'Ana wrote this.' }, { version: String(new Date(before.updated_at as string).toISOString()) })).rejects.toMatchObject({ statusCode: 409 });
     expect((await engine.getRecord(ana, 'note', note.id)).narrative).toBe('Ben wrote this.');
+  });
+
+  it('names the documents of every way in', () => {
+    const id = '11111111-1111-4111-8111-111111111111'; const n = (m: string, r: string, p: object, b?: object) => pen.documentsNamed(m, r, p as Record<string, unknown>, b);
+    for (const r of ['/api/clinical/notes/:id/sign', '/api/clinical/responses/:id', '/api/clinical/care-plans/:id/submit', '/api/clinical/goals/:id/progress', '/api/plan-forms/:id/entries', '/api/closings/:id/close']) expect(n('POST', r, { id }), r).toEqual([id]);
+    expect(n('GET', '/api/clinical/notes/:id', { id })).toEqual([]); expect(n('PATCH', '/api/o/:object/:id', { object: 'care_plan_goal', id })).toEqual([id]); expect(n('PATCH', '/api/o/:object/:id', { object: 'task', id }, { note_id: id })).toEqual([]);
+    expect(n('POST', '/api/actions/:name', { name: 'write_with_ai' }, { record_id: id })).toEqual([id]); expect(n('POST', '/api/actions/:name', { name: 'set_goal_steps' }, { goal_id: id })).toEqual([id]); expect(n('POST', '/api/actions/:name', { name: 'hold_pen' }, { record_id: id })).toEqual([]);
+  });
+  it('refuses the same person’s second window and another person: a change, a signature, AI writing and an action, for a note, a care plan, a form and a closing', async () => {
+    const app = await (await import('../../src/app.js')).buildApp({ logger: false }); await app.ready();
+    const signIn = async (who: Ctx) => { const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: 'http://localhost:5183', 'content-type': 'application/json' }, payload: JSON.stringify({ email: who.user.email, password: 'violet-Harbor-lamp-1!' }) }); return [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '); };
+    const cookies = { ana: await signIn(ana), ben: await signIn(ben) }; const send = async (who: 'ana' | 'ben', window: string, method: 'POST' | 'PATCH' | 'DELETE', url: string, body: object = {}) => app.inject({ method, url, headers: { cookie: cookies[who], 'x-agency-id': ana.agency.id, 'x-window': window, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+    const run = async (object: string, record_id: string, tab: string) => (await (await import('../../src/platform/actions.js')).runAction(ana, 'hold_pen', { object, record_id, tab, take: true })) as import('../../src/modules/clinical/pen.js').Pen;
+    const make = (o: string, d: Record<string, unknown>) => engine.createRecord(ana, o, d, { system: true, skipHooks: true }); const member = String(note.member_id);
+    const program = await make('program', { name: 'ZZTEST ECM', type: 'ecm' }); const episode = await make('episode', { member_id: member, program_id: program.id, stage: 'closing' }); const plan = await make('care_plan', { member_id: member, episode_id: episode.id, status: 'draft', version: 1 }); const goal = await make('care_plan_goal', { care_plan_id: plan.id, member_id: member, domain: 'housing', goal: 'Keep the home.' });
+    const def = await make('form_definition', { key: `zz_pen_${Date.now()}`, name: 'ZZTEST Form' }); const form = await make('form_response', { form_id: def.id, member_id: member, status: 'draft', answers: {} }); const [closing] = await db.query<{ id: string }>(`insert into case_closing (agency_id, episode_id, member_id, status, created_at, updated_at) values ($1, $2, $3, 'in_progress', now(), now()) returning id`, [ana.agency.id, episode.id, member]);
+    for (const [o, id] of [['note', note.id], ['care_plan', plan.id], ['form_response', form.id], ['case_closing', closing!.id]] as const) expect((await run(o, id, 'window-one:1')).mine, o).toBe(true);
+    const ways: Array<['POST' | 'PATCH' | 'DELETE', string, object?]> = [['PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { narrative: 'Second window' } }], ['PATCH', `/api/o/note/${note.id}`, { narrative: 'Second window' }], ['POST', '/api/actions/write_with_ai', { place: 'note', record_id: note.id, field: 'narrative', label: 'Narrative', words: 'x', how: 'write' }],
+      ['PATCH', `/api/o/care_plan_goal/${goal.id}`, { goal: 'Second window' }], ['POST', '/api/actions/set_goal_steps', { goal_id: goal.id, objectives: [] }], ['POST', `/api/clinical/care-plans/${plan.id}/submit`], ['PATCH', `/api/clinical/responses/${form.id}`, { answers: {} }], ['POST', `/api/clinical/responses/${form.id}/complete`], ['POST', `/api/closings/${closing!.id}/close`], ['DELETE', `/api/o/care_plan/${plan.id}`]];
+    for (const who of ['ana', 'ben'] as const) for (const [m, u, b] of ways) { const r = await send(who, 'window-two', m, u, b); expect(r.statusCode, `${who} ${m} ${u}: ${r.body.slice(0, 200)}`).toBe(409); expect(r.json().message).toMatch(who === 'ana' ? /in another window/ : /ZZTEST Ana Rios is writing this now/); }
+    // Signing asks for the password first; the function itself refuses too.
+    await expect(notes.signNote({ ...ana, window: 'window-two' }, note.id)).rejects.toThrow(note.author_id === ana.user.id ? 'in another window' : 'Only the person who wrote');
+    const own = await send('ana', 'window-one', 'PATCH', `/api/o/care_plan_goal/${goal.id}`, { goal: 'Keep the home we have.' }); expect(own.statusCode, own.body).toBe(200); expect((await engine.getRecord(ana, 'note', note.id)).narrative).toBe('Ben wrote this.'); await app.close();
   });
 });

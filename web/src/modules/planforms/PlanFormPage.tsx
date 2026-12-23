@@ -19,6 +19,7 @@ import '../../styles/documents.css';
 import '../../styles/planforms.css';
 import { acknowledgeForm, bringInCarePlan, startSigning, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, withdrawFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
 import { dateFormats } from '../../lib/dates-input';
+import { DocumentPage, penReason, useDocumentPen } from '../../ui/document/pen';
 import { Back } from '../../ui/Page';
 
 type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel' | 'review' | 'return' | { hold: string };
@@ -29,11 +30,12 @@ const STEP = { draft: 0, finalized: 1, sent: 2, acknowledged: 3, superseded: 1, 
 export function PlanFormPage() {
   const { id = '' } = useParams();
   const { message } = App.useApp();
-  const { picklist, can } = useMeta();
+  const { picklist, can, meta } = useMeta();
   const relationships = (picklist('relationship')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const q = useQuery({ queryKey: ['plan-form', id], queryFn: () => getForm(id), refetchOnWindowFocus: true });
+  const pen = useDocumentPen('plan_form', id, Boolean(q.data?.status === 'draft' && q.data.can.edit && q.data.review?.status !== 'pending'), q.refetch, null);
   const blank = useQuery({ queryKey: ['plan-form-blank', id], queryFn: async () => (await fetchBytes(`/api/plan-forms/${id}/blank`)).data, staleTime: Infinity, enabled: Boolean(q.data) });
   const statement = useQuery({ queryKey: ['plan-form-statement'], queryFn: getStatement, staleTime: Infinity });
   const v = q.data;
@@ -97,7 +99,7 @@ export function PlanFormPage() {
     for (const c of v?.controls ?? []) map.set(c.page, [...(map.get(c.page) ?? []), c]);
     return map;
   }, [v?.controls]);
-  const editable = Boolean(v?.can.edit) && !v?.refusal;
+  const editable = Boolean(v?.can.edit) && !v?.refusal && !pen.reading;
   const needed = useMemo(() => new Set((v?.todo ?? []).map((t) => t.control)), [v?.todo]);
 
   const written = useAssistantAnswers('plan_form', v?.status === 'draft' ? id : undefined, String(version));
@@ -206,7 +208,7 @@ export function PlanFormPage() {
   };
 
   return (
-    <div className="ss-page pf-page">
+    <DocumentPage pen={pen} me={meta.user.id}><div className="ss-page pf-page">
       <header className="ss-page-head">
         <div>
           <Back to={back.to} label={back.label} />
@@ -219,16 +221,16 @@ export function PlanFormPage() {
           </Space>
         </div>
         <Space wrap>
-          <Button icon={<PrinterOutlined />} onClick={() => void openCopy(false)}>{v.status === 'draft' ? 'Preview or print' : 'Open final copy'}</Button>
-          <Button onClick={() => void openCopy(true)}>Download</Button>
+          <Button disabled={false} icon={<PrinterOutlined />} onClick={() => void openCopy(false)}>{v.status === 'draft' ? 'Preview or print' : 'Open final copy'}</Button>
+          <Button disabled={false} onClick={() => void openCopy(true)}>Download</Button>
           {v.status === 'draft' && v.can.edit && v.form.kind === 'care_plan' && !/DII/.test(v.form.id) && <Button loading={busy} onClick={() => void bring()}>Import care plan goals</Button>}
           {v.status === 'draft' && v.can.review && <Button onClick={() => void open('return')}>Return</Button>}
           {v.status === 'draft' && v.can.review && <Button type="primary" icon={<CheckCircleFilled />} loading={busy} onClick={() => void run('Approved.', () => decideFormReview(id, 'approved').then(set))}>Approve</Button>}
           {v.can.withdraw && <Button loading={busy} onClick={() => void run('Withdrawn from review.', () => withdrawFormReview(id).then(set))}>Withdraw from review</Button>}
           {v.status === 'draft' && v.can.edit && v.form.hasSignature && !awaitingReview && !signedHere && can('signature_request.create') && <Button icon={<SignatureOutlined />} loading={busy} onClick={() => void sign()}>{v.signing && v.signing.status !== 'completed' ? 'Open signature request' : 'Send for signature'}</Button>}
           {v.status === 'draft' && v.can.edit && <Button danger onClick={() => void open('cancel')}>Cancel draft</Button>}
-          {v.status === 'draft' && v.can.edit && awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : questions > 0 && answered === 0 ? 'No question is answered yet.' : '')}><Button type="primary" icon={<SendOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || (questions > 0 && answered === 0)} onClick={() => void open('review')}>{v.review?.status === 'returned' ? 'Resubmit for review' : 'Submit for review'}</Button></Tooltip>}
-          {v.status === 'draft' && v.can.edit && !awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'missing item' : `${v.todo.length} missing items`} first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
+          {v.status === 'draft' && v.can.edit && awaitingReview && <Tooltip title={penReason(pen.pen, meta.user.id) ?? v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : questions > 0 && answered === 0 ? 'No question is answered yet.' : '')}><Button type="primary" icon={<SendOutlined />} disabled={pen.reading || Boolean(v.refusal) || conflicts.length > 0 || (questions > 0 && answered === 0)} onClick={() => void open('review')}>{v.review?.status === 'returned' ? 'Resubmit for review' : 'Submit for review'}</Button></Tooltip>}
+          {v.status === 'draft' && v.can.edit && !awaitingReview && <Tooltip title={penReason(pen.pen, meta.user.id) ?? v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'missing item' : `${v.todo.length} missing items`} first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={pen.reading || Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
           {v.status === 'finalized' && v.can.act && !onFile && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record submission</Button>}
           {v.status === 'sent' && v.can.act && <Button type="primary" icon={<CheckCircleFilled />} onClick={() => void open('confirm')}>Record plan acknowledgment</Button>}
           {['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act && <Button onClick={() => void open('correct')}>Correct form</Button>}
@@ -455,6 +457,6 @@ export function PlanFormPage() {
           <Form.Item name="reason" label="Cancellation reason" rules={[{ required: true, whitespace: true, message: 'Cancellation reason is required.' }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
         </Form>
       </Modal>
-    </div>
+    </div></DocumentPage>
   );
 }

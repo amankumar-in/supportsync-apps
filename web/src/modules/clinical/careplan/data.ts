@@ -11,6 +11,7 @@ export interface ActionRow extends RecordRow {
   care_team_member_id: string | null; frequency: string | null; start_date: string | null; due_date: string | null; status: string; completed_on: string | null; task_id: string | null; notes: string | null; position: number | null;
 }
 export interface GoalRow extends RecordRow {
+  /** Reworded, and its steps are still those of `steps_for`. */ steps_to_review?: boolean; steps_for?: string | null;
   notes?: Array<{ id: string; number: string; service_date: string; type: string; status: string; progress_note: string | null; progress_pct: number | null }>;
   care_plan_id: string; domain: string; problem: string | null; goal: string; member_words: string | null; specific: string | null; measurable: string | null; achievable: string | null; relevant: string | null; time_bound: string | null;
   start_date: string | null; target_date: string | null; status: string; progress_pct: number | null; priority: string | null; strengths: string | null; barriers: string | null; objectives: Objective[] | null;
@@ -30,6 +31,7 @@ export interface PlanRow extends RecordRow {
 }
 export interface PlanVersion { id: string; number: string; version: number; status: string; approved_at: string | null; superseded_on: string | null; change_reason: string | null }
 export interface PlanView {
+  /** The plan of an ECM case: core services and the state's areas apply. */ ecm: boolean;
   plan: PlanRow; goals: GoalRow[]; team: TeamRow[]; versions: PlanVersion[]; domainCoverage: Array<{ key: string; label: string; state: 'goal' | 'no_need' | 'missing' }>; problems: string[];
   review: { due: string | null; overdue: boolean }; locked: boolean; can: { edit: boolean; approve: boolean }; tasksCreated?: number;
 }

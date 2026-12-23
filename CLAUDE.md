@@ -193,6 +193,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
+- **One writer**: a draft document (note, care plan, form, plan form, case closing) is written by one window at a time (`clinical/pen.ts`; `useDocumentPen` and `DocumentPage` on the web). `registerPens` refuses
+  every change, signature and AI text from another window or person; a new kind of document is added to its lists. A hook that must cover all routes is registered in `app.ts`, not in one group of routes.
 - **Signed statements**: a reason that the record contradicts (all goals met while one is open) needs a written explanation (`contradictions` in `casework/closing.ts`). A contact that took place has its time (`signingProblems`).
   A score with nothing answered is no score, and a range is named only when open questions cannot change it; `openIsZero` is for a tool whose own rule counts them as 0.
 - **Secure messages** have one store, the Inbox (`o_conversation`, `msg_message` with channel `secure`). The member app reads and writes them through `messaging/member-app.ts`; a helper has their own. Whether a person can open one is `portal/reads-messages.ts`.
