@@ -10,6 +10,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { fingerprint, signedText, type DocNode } from '../documents/signed-doc.js';
 import { block, checkPart, documentKind, keepPart, wordsOf, withoutComments, type Words } from '../documents/words.js';
 import { createTask } from './common.js';
+import { toDay } from './rules.js';
 
 type Row = Record<string, unknown>;
 documentKind('note', { label: 'Note', own: true, open: (n) => n.status === 'draft', fields: { note: { fields: ['narrative', 'member_response', 'plan', 'content'], maps: ['content'] } } });
@@ -45,6 +46,22 @@ export async function noteHead(ctx: Ctx, note: RecordRow) {
   ]);
   const list = allergies?.filter((a) => !a.no_known_allergies).map((a) => a.allergen) ?? [];
   return { agency: ctx.agency.name, program: p?.name ?? null, member: member ? `${String(member.preferred_name ?? '') || String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim() : null, born: (member?.date_of_birth as string | null | undefined) ?? null, allergies: allergies ? (list.length ? list.join(', ') : allergies.length ? 'No known allergies' : 'Not recorded') : null };
+}
+
+/** When the visit was booked, to be offered and never filled in: how long a visit took is what staff write. */
+export async function bookedTime(ctx: Ctx, note: RecordRow): Promise<{ start: string; end: string } | null> {
+  if (note.status !== 'draft' || note.start_time) return null; const [e] = await query<{ start: string; end: string }>(`select to_char(start_at at time zone $3, 'HH24:MI') as start, to_char(end_at at time zone $3, 'HH24:MI') as "end" from o_calendar_event where agency_id = $1 and deleted_at is null and all_day is not true and (note_id = $2 or roster @> jsonb_build_array(jsonb_build_object('note_id', $2::text))) limit 1`, [ctx.agency.id, note.id, ctx.agency.timezone]); return e ?? null;
+}
+
+// ----- What billing will make of it -----
+const PRICED = ['billable', 'service_code', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'place_of_service', 'episode_id', 'program_id', 'encounter_status', 'contact_method'];
+export const changesBilling = (patch: Row): boolean => PRICED.some((k) => patch[k] !== undefined);
+/** The code and units this draft would be billed with, by the same choice as its charge, or what would hold it. No amounts: they stay with billing. */
+export async function billingOutlook(ctx: Ctx, note: RecordRow): Promise<{ code: string | null; modifiers: string[]; units: number | null; missing: string | null } | null> {
+  if (note.status !== 'draft' || note.billable !== true || !note.member_id || !note.service_date || String(note.encounter_status ?? 'completed') !== 'completed') return null;
+  const { projectVisit } = await import('../billing/lines.js');
+  const r = await projectVisit(ctx, { member_id: String(note.member_id), staff_id: note.author_id as string | null, program_id: note.program_id as string | null, episode_id: note.episode_id as string | null, payer_id: null, date: toDay(note.service_date)!, minutes: Number(note.duration_minutes ?? 0), telehealth: ['02', '10'].includes(String(note.place_of_service ?? '')) || note.contact_method === 'video', service_code: (note.service_code as string | null) ?? null, self_pay: false }, new Map());
+  return { code: r.code, modifiers: r.modifiers, units: r.units, missing: r.missing };
 }
 
 // ----- Next steps -----

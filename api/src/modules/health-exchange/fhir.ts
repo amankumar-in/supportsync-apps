@@ -15,7 +15,10 @@ const concept = (e: Pick<Entry, 'code' | 'system' | 'name'>) => (e.code && e.sys
 
 // ---------- Out ----------
 
-export interface OutOptions { base: string; memberId: string; sender: Sender; labels: (list: string, value: unknown) => string; at: Date }
+export interface OutOptions { base: string; memberId: string; sender: Sender; labels: (list: string, value: unknown) => string; at: Date; /** Notice that goes with substance use treatment records (42 CFR 2.32). */ notice?: string }
+/** The standard labels for these records: under 42 CFR Part 2, not to be passed on without consent. */
+const PART2_LABELS = [{ system: `http://terminology.hl7.org/CodeSystem/v3-ActCode`, code: '42CFRPart2', display: '42 CFR Part 2' }, { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: 'NORDSCLCD', display: 'No redisclosure without consent directive' }];
+export const labelPart2 = (r: Resource, notice: string | undefined): Resource => (notice ? { ...r, meta: { ...(r.meta as Any | undefined), security: PART2_LABELS } } : r);
 const PROFILE: Record<string, string> = { problem: 'us-core-condition-problems-health-concerns', medication: 'us-core-medicationrequest', allergy: 'us-core-allergyintolerance', immunization: 'us-core-immunization', result: 'us-core-observation-lab', goal: 'us-core-goal', team: 'us-core-careteam', visit: 'us-core-encounter', procedure: 'us-core-procedure' };
 /** Which kinds of entry answer a search for a resource type. */
 export const KINDS_OF: Record<string, Entry['kind'][]> = { Condition: ['problem'], MedicationRequest: ['medication'], AllergyIntolerance: ['allergy'], Immunization: ['immunization'], Observation: ['result', 'vital', 'social'], Procedure: ['procedure'], FamilyMemberHistory: ['family'], DiagnosticReport: ['result'], Goal: ['goal'], CarePlan: ['goal'], CareTeam: ['team'], Encounter: ['visit'] };
@@ -74,7 +77,9 @@ export function resourcesOf(summary: Summary, o: OutOptions): Resource[] {
   ];
 }
 export function bundleOf(type: 'collection' | 'searchset', resources: Resource[], o: OutOptions, extra: Any = {}): Resource {
-  return { resourceType: 'Bundle', type, timestamp: o.at.toISOString(), ...extra, entry: resources.map((r) => ({ fullUrl: `${o.base}/${r.resourceType}/${r.id}`, resource: r, ...(type === 'searchset' ? { search: { mode: 'match' } } : {}) })) };
+  const entry: Any[] = resources.map((r) => ({ fullUrl: `${o.base}/${r.resourceType}/${r.id}`, resource: r, ...(type === 'searchset' ? { search: { mode: 'match' } } : {}) }));
+  if (o.notice) entry.push({ resource: { resourceType: 'OperationOutcome', issue: [{ severity: 'information', code: 'informational', diagnostics: o.notice }] }, ...(type === 'searchset' ? { search: { mode: 'outcome' } } : {}) });
+  return labelPart2({ resourceType: 'Bundle', type, timestamp: o.at.toISOString(), ...extra, entry }, o.notice);
 }
 export const provenanceOf = (resources: Resource[], o: OutOptions, id: string): Resource => ({ resourceType: 'Provenance', id, meta: { profile: [`${CORE}us-core-provenance`] }, target: resources.map((r) => ({ reference: `${r.resourceType}/${r.id}` })), recorded: o.at.toISOString(), agent: [{ type: coding(`${HL7}provenance-participant-type`, 'transmitter', 'Transmitter'), who: { reference: `Organization/${o.sender.id}`, display: o.sender.name } }] });
 

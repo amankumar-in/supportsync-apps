@@ -9,9 +9,10 @@ import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
 import { FieldInput } from './FieldInput';
 import { FieldValue } from './FieldValue';
-import { editableFields } from './RecordForm';
+import { editableFields, isNeeded } from './RecordForm';
 
-export const isFilled = (record: RecordRow, f: FieldDef) => { const v = record[f.key]; return Boolean(record._masked?.includes(f.key)) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
+/** `kept`: a record that only the product's own steps make. There a plain No says nothing. */
+export const isFilled = (record: RecordRow, f: FieldDef, kept = false) => { const v = kept && record[f.key] === false ? null : record[f.key]; return Boolean(record._masked?.includes(f.key)) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
 /** The sections with the fields this person may see. A link the software made to a record their role cannot open is left out. */
 export function sectionsOf(def: ObjectDef, record: RecordRow, can: (permission: string) => boolean) {
   const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined));
@@ -34,7 +35,7 @@ function EditableValue({ def, field, record, onOwner }: { def: ObjectDef; field:
   const among = !parent ? {} : at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
   const apply = async () => {
     const next = value === undefined || value === '' ? null : value;
-    if (field.required && (next === null || (Array.isArray(next) && !next.length))) { setError(`${field.label} is required.`); return; }
+    if (isNeeded(field, record) && (next === null || (Array.isArray(next) && !next.length))) { setError(`${field.label} is required.`); return; }
     if (JSON.stringify(record[field.key] ?? null) === JSON.stringify(next)) { setOpen(false); return; }
     // A choice that goes with this one and no longer fits is taken out with it.
     const values: Record<string, unknown> = { [field.key]: next, _version: record.updated_at };
@@ -66,8 +67,8 @@ function EditableValue({ def, field, record, onOwner }: { def: ObjectDef; field:
 export function RecordDetails({ def, record, said = [], canEdit, onOwner }: { def: ObjectDef; record: RecordRow; said?: string[]; canEdit: boolean; onOwner: () => void }) {
   const { can } = useMeta(); const [all = false, setAll] = usePreference<boolean>('show_empty_fields');
   const left = sectionsOf(def, record, can).map((s) => ({ ...s, fields: s.fields.filter((f) => !said.includes(f.key)) }));
-  const empty = left.reduce((n, s) => n + s.fields.filter((f) => !isFilled(record, f)).length, 0);
-  const sections = left.map((s) => (all ? s : { ...s, fields: s.fields.filter((f) => isFilled(record, f)) })).filter((s) => s.fields.length);
+  const empty = left.reduce((n, s) => n + s.fields.filter((f) => !isFilled(record, f, def.kept)).length, 0);
+  const sections = left.map((s) => (all && !def.kept ? s : { ...s, fields: s.fields.filter((f) => isFilled(record, f, def.kept)) })).filter((s) => s.fields.length);
   const may = canEdit ? editableFields(def, false) : new Map<string, FieldDef>();
   // The stage is moved on the line above, which asks for what the stage needs; a hidden value is only replaced in the form.
   const editable = (f: FieldDef) => may.has(f.key) && f.key !== def.stageField && !record._masked?.includes(f.key);
@@ -94,7 +95,7 @@ export function RecordDetails({ def, record, said = [], canEdit, onOwner }: { de
           ),
         }))}
       />
-      {empty > 0 && <Button type="text" className="rd-empty" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}
+      {empty > 0 && !def.kept && <Button type="text" className="rd-empty" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}
     </>
   );
 }
