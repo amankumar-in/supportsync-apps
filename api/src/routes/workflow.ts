@@ -18,7 +18,7 @@ import { publishAlone, withdrawFor } from '../modules/workflow/draft-check.js';
 import { compareInWords } from '../modules/workflow/describe.js';
 import { initWorkflowModule } from '../modules/workflow/index.js';
 import { runJobsOnce, startJobs } from '../modules/workflow/jobs.js';
-import { actorOf, idle, progress, Run, startInstance, stepView, taskTargets, subjectLabels, userNames, withInstance, type InstanceRow, type StepRow } from '../modules/workflow/runtime.js';
+import { actorOf, idle, progress, Run, startInstance, stepView, taskTargets, subjectLabels, userNames, withInstance, type InstanceRow, type StepRow, recountDeadlines } from '../modules/workflow/runtime.js';
 import { agencyPeople, agencySetup, saveAgencySetup } from '../modules/workflow/store.js';
 import { signableForms, typeName } from '../modules/workflow/words.js';
 import { workflowMessages } from '../modules/workflow/messages.js';
@@ -310,6 +310,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       }).optional(),
     }).parse(request.body);
     await saveAgencySetup(ctx.agency.id, ctx.user.id, body);
+    if (body.holidays || body.workweek) await recountDeadlines(ctx.agency.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed the business calendar or workflow settings', ip: ctx.ip });
     return { ok: true };
   });

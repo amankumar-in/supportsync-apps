@@ -14,8 +14,9 @@ import { DataTable } from '../../platform/DataTable';
 import '../../styles/tasks.css';
 
 interface Status { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
+interface Wait { backup?: number; supervisor?: number }
 type Priority = 'urgent' | 'high' | 'normal' | 'low';
-interface Setup { statuses: Status[]; memberRequired: string[]; dueDays: Record<Priority, number>; canEdit: boolean }
+interface Setup { consentDays?: number; authDays?: number; statuses: Status[]; memberRequired: string[]; evidenceTypes: string[]; escalation: Record<string, Wait>; deleteOthers: boolean; dueDays: Record<Priority, number>; canEdit: boolean }
 const COLORS = [{ value: 'default', label: 'Gray' }, { value: 'blue', label: 'Blue' }, { value: 'cyan', label: 'Cyan' }, { value: 'green', label: 'Green' }, { value: 'gold', label: 'Gold' }, { value: 'orange', label: 'Orange' }, { value: 'red', label: 'Red' }, { value: 'magenta', label: 'Magenta' }, { value: 'purple', label: 'Purple' }];
 const CATEGORIES = [{ value: 'open', label: 'To do' }, { value: 'in_progress', label: 'In progress' }, { value: 'waiting', label: 'Waiting' }, { value: 'done', label: 'Done' }, { value: 'cancelled', label: 'Canceled' }];
 const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 's_$1').slice(0, 40);
@@ -38,6 +39,7 @@ export function TodoSetupPage() {
         { key: 'templates', label: 'Templates', children: <ObjectListPage object="task_template" embedded /> },
         { key: 'subjects', label: 'Subjects', children: <SubjectsTab /> },
         { key: 'due', label: 'Due dates', children: <DueDatesTab /> },
+        { key: 'escalation', label: 'Escalation', children: <EscalationTab /> },
         { key: 'queues', label: 'Team queues', children: <QueuesTab /> },
       ]} />
     </div>
@@ -96,14 +98,20 @@ function CategoriesTab() {
     try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired } }); await refetch(); void message.success('Saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
+  const save = async (patch: { evidenceTypes?: string[]; deleteOthers?: boolean }) => {
+    try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, ...patch } }); await refetch(); void message.success('Saved'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
   return (
     <Card extra={<Link to="/setup/lists/task_type">Edit picklist</Link>}>
+      <Checkbox className="ss-gap-bottom" checked={data.deleteOthers} disabled={!data.canEdit} onChange={(e) => void save({ deleteOthers: e.target.checked })}>People who may delete tasks can also delete tasks and comments made by others</Checkbox>
       <DataTable opens={null} rowKey="value" dataSource={options} pagination={false} size="small"
         columns={[
           { title: 'Category', key: 'l', render: (_, o) => <Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag> },
           { title: 'Color', key: 'c', width: 160, render: (_, o) => <Select size="small" value={o.color ?? 'default'} disabled={!data.canEdit} onChange={(v) => void recolor(o.value, v)} aria-label={`Color for ${o.label}`} className="tk-status-select"
             options={COLORS.map((c) => ({ value: c.value, label: <Tag color={c.value === 'default' ? undefined : c.value}>{c.label}</Tag> }))} /> },
           { title: 'Member required', key: 'm', render: (_, o) => <Checkbox checked={data.memberRequired.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void toggle(o.value, e.target.checked)} aria-label={`${o.label} must be linked to a member`} /> },
+          { title: 'Evidence required', key: 'e', render: (_, o) => <Checkbox checked={data.evidenceTypes.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void save({ evidenceTypes: e.target.checked ? [...data.evidenceTypes, o.value] : data.evidenceTypes.filter((v) => v !== o.value) })} aria-label={`${o.label} needs evidence to complete`} /> },
         ]} />
     </Card>
   );
@@ -121,7 +129,12 @@ function DueDatesTab() {
     try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, dueDays } }); await refetch(); void message.success('Due dates saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
   };
+  const saveLead = async (lead: { consentDays: number; authDays: number }) => {
+    try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, ...lead } }); await refetch(); void message.success('Saved'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
   return (
+    <>
     <Card title="Default due dates for automatic tasks">
       <Form layout="vertical" initialValues={data.dueDays} onFinish={(v: Record<Priority, number>) => void save(v)} disabled={!data.canEdit}>
         <div className="todo-due">
@@ -133,6 +146,47 @@ function DueDatesTab() {
         </div>
         {data.canEdit && <Button type="primary" htmlType="submit" loading={saving}>Save</Button>}
       </Form>
+    </Card>
+    <Card title="When an ending date shows on My work" className="ss-gap-top">
+      <Form layout="vertical" initialValues={{ consentDays: data.consentDays ?? 30, authDays: data.authDays ?? 30 }} onFinish={(v: { consentDays: number; authDays: number }) => void saveLead(v)} disabled={!data.canEdit}>
+        <div className="todo-due">
+          <Form.Item name="consentDays" label="Consent expiring" rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={365} precision={0} suffix="days before" /></Form.Item>
+          <Form.Item name="authDays" label="Authorization ending" rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={365} precision={0} suffix="days before" /></Form.Item>
+        </div>
+        {data.canEdit && <Button type="primary" htmlType="submit">Save</Button>}
+      </Form>
+    </Card>
+    </>
+  );
+}
+
+/** How many days past its date a task waits before the backup, and then the supervisor, is told. Empty means nobody is. */
+function EscalationTab() {
+  const { message } = App.useApp();
+  const { picklist } = useMeta();
+  const { data, isPending, refetch } = useSetup();
+  const [rows, setRows] = useState<Record<string, Wait>>({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (data) setRows(data.escalation); }, [data]);
+  if (isPending || !data) return <Skeleton active />;
+  const types = [{ value: '*', label: 'All types' }, ...(picklist('task_type')?.options ?? []).filter((o) => o.active !== false)];
+  const save = async () => {
+    setSaving(true);
+    const escalation = Object.fromEntries(Object.entries(rows).filter(([, v]) => v.backup || v.supervisor));
+    try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, escalation } }); await refetch(); void message.success('Escalation saved'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
+  };
+  const cell = (who: keyof Wait, value: string, label: string) => <InputNumber size="small" min={1} max={who === 'backup' ? 90 : 180} precision={0} suffix="days" disabled={!data.canEdit} aria-label={`${label}: days before the ${who} is told`}
+    value={rows[value]?.[who] ?? null} onChange={(n) => setRows({ ...rows, [value]: { ...rows[value], [who]: n ?? undefined } })} />;
+  return (
+    <Card title="When an overdue task is passed up">
+      <DataTable opens={null} rowKey="value" dataSource={types} pagination={false} size="small"
+        columns={[
+          { title: 'Task type', key: 'l', render: (_, o) => o.label },
+          { title: 'Tell the backup after', key: 'b', width: 180, render: (_, o) => cell('backup', o.value, o.label) },
+          { title: 'Tell the supervisor after', key: 's', width: 200, render: (_, o) => cell('supervisor', o.value, o.label) },
+        ]} />
+      {data.canEdit && <Button type="primary" className="ss-gap-top" loading={saving} onClick={() => void save()}>Save</Button>}
     </Card>
   );
 }

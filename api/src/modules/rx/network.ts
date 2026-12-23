@@ -13,7 +13,11 @@ export interface PrescribingNetwork {
   send(request: SendRequest): Promise<{ reference: string }>;
   cancel(request: { agencyId: string; reference: string; reason: string }): Promise<void>;
   answerRequest(request: { agencyId: string; reference: string; decision: 'approved' | 'denied' | 'replaced'; reason: string | null }): Promise<void>;
-  /** Interaction, drug and condition, and dose range checks from the vendor's drug database. */
+  /**
+   * Interaction, drug and condition, and dose range checks from the vendor's drug database. The connection sends the complete list of what the
+   * member takes, restricted medications as well: a list with something left out gives a false "no warning". What may be sent, and under which
+   * agreement, is decided by counsel before a vendor is connected. An answer about a restricted medication is shown like RESTRICTED_MATCH (meds/chart-check.ts).
+   */
   drugWarnings(request: { agencyId: string; memberId: string; name: string }): Promise<DrugWarning[]>;
   coverage(request: { agencyId: string; memberId: string; name: string }): Promise<Coverage>;
   priorAuthorization(request: { agencyId: string; prescriptionId: string }): Promise<{ reference: string }>;

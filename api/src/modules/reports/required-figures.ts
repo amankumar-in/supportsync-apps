@@ -1,6 +1,7 @@
 // The figures of required reports, counted from signed and saved records. Each figure opens the list it counts, so a number is never a mystery.
 // The definitions below are the app's until the receiver confirms its own; the report says so.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -96,7 +97,9 @@ async function question(ctx: Ctx, set: string, key: string, s: Span): Promise<[s
   return [key === 'served' ? `select distinct on (n.member_id) n.member_id::text as id, n.member_id::text, m.last_name || ', ' || m.first_name as name, e.number as detail ${from}` : `select n.id::text, n.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(n.service_date, 'YYYY-MM-DD') as detail ${from}`, [ctx.agency.id, ids]];
 }
 const args = (ctx: Ctx, s: Span) => [ctx.agency.id, s.from, s.to, s.payerId];
-export async function figuresFor(ctx: Ctx, set: string, s: Span): Promise<FigureSet> { const f = FIGURES[set]!; const out: FigureSet = {}; for (const r of f.rows) { const [sql, values] = await question(ctx, set, r.key, s); const [n] = await query<{ n: number }>(`select count(*)::int as n from (${sql}) x`, values); out[r.key] = n!.n; } return out; }
+/** What is owed counts every record. The list behind a figure shows only what the person may open. */
+export const figuresFor = (ctx: Ctx, set: string, s: Span): Promise<FigureSet> => openTags('plan and state figures', () => countFigures(ctx, set, s));
+async function countFigures(ctx: Ctx, set: string, s: Span): Promise<FigureSet> { const f = FIGURES[set]!; const out: FigureSet = {}; for (const r of f.rows) { const [sql, values] = await question(ctx, set, r.key, s); const [n] = await query<{ n: number }>(`select count(*)::int as n from (${sql}) x`, values); out[r.key] = n!.n; } return out; }
 /** The invoice each session was sent on. Billing makes the invoice and its number; the evidence only names it. */
 async function invoiceOf(ctx: Ctx, rows: Array<{ id: string; member_id: string }>): Promise<Map<string, string>> {
   const { countyInvoiceNumbers } = await import('../billing/claim-county.js'); const sent = await countyInvoiceNumbers(ctx.agency.id, [...new Set(rows.map((r) => r.member_id))]); if (!sent.size) return new Map();

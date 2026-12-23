@@ -2,6 +2,7 @@ import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
 import { announceChange } from './refresh';
+import { restrictedHeader } from './restricted';
 
 const AGENCY_KEY = 'supportsync.agencyId';
 export const activeAgency = {
@@ -24,7 +25,7 @@ export class ApiError extends Error {
 
 function headers(json: boolean, extra?: HeadersInit): HeadersInit {
   const agencyId = activeAgency.get();
-  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...extra };
+  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...restrictedHeader(), ...extra };
 }
 
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {

@@ -40,7 +40,7 @@ export function RunBar() {
     <section className="tk-run" aria-label="Task queue">
       <span className="tk-run-at">{run.at + 1} of {run.ids.length}</span>
       <Link to={`/tasks?task=${id}`}>{task.data?.subject ?? (task.error ? 'Task no longer open' : 'Task')}</Link>
-      <span className="tk-run-do"><Button onClick={() => next(false)}>Skip</Button>{task.data && task.data.source !== 'workflow' && task.data.status !== 'done' && <Button type="primary" onClick={() => void finish()}>Mark complete</Button>}<Button type="text" icon={<Icon name="close" />} aria-label="End task queue" onClick={stop} /></span>
+      <span className="tk-run-do"><Button onClick={() => next(task.data?.status === 'done')}>{task.data?.status === 'done' ? 'Next task' : 'Skip'}</Button>{task.data && task.data.source !== 'workflow' && task.data.status !== 'done' && <Button type="primary" onClick={() => void finish()}>Mark complete</Button>}<Button type="text" icon={<Icon name="close" />} aria-label="End task queue" onClick={stop} /></span>
     </section>
   );
 }

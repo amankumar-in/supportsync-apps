@@ -3,6 +3,7 @@
 // corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
 // addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
 // page on 2026-12-23.
+import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -276,6 +277,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         : step === 'approve' ? <Button type="primary" loading={busy === 'decide'} onClick={() => void decide('approved')}>Approve</Button>
           : step === 'sign' ? <Button type="primary" loading={busy === 'sign'} onClick={sign}>Sign form</Button>
             : step === 'member' ? <Button type="primary" onClick={() => void signHere()}>Sign in person</Button> : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
+  const sensitive = useSensitiveTags('form_response', { id: r.id, memberId: r.member_id, tags: (r as { sensitive_tags?: string[] | null }).sensitive_tags }, r.status !== 'draft');
   const menu = [
     ...(step === 'missing' ? [{ key: 'complete', label: 'Complete form', onClick: () => void complete() }] : []),
     ...(drafting && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
@@ -287,7 +289,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     ...(['signed', 'amended'].includes(r.status) && !pendingReview && can('form_response.edit') ? [{ key: 'review', label: 'Submit for review', onClick: () => void submitReview() }] : []),
     ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', label: 'Amend form', onClick: () => void amend() }] : []),
     ...(r.status !== 'draft' ? [{ key: 'reassess', label: 'Reassess', onClick: () => void reassess() }] : []),
-    { key: 'history', label: 'Audit trail', onClick: () => void navigate(`/o/form_response/${r.id}`) },
+    ...sensitive.items, { key: 'history', label: 'Audit trail', onClick: () => void navigate(`/o/form_response/${r.id}`) },
     ...(!['signed', 'amended'].includes(r.status) && extra.signature_status !== 'signed' && can('form_response.delete') ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete response', danger: true, onClick: () => void remove() }] : []),
   ];
 
@@ -368,7 +370,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
           actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
-        <Notice of={[penSituation]} /><Notice of={notices} />
+        <Notice of={[penSituation]} />{sensitive.dialog}<Notice of={notices} />
         <Columns document side={side}>
           {bar}
           <article className="rs-paper">

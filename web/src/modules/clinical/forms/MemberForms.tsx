@@ -3,6 +3,7 @@ import { App, Button, Modal } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
+import { LeftOut } from '../../../platform/LeftOut';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -62,6 +63,7 @@ function PointRow({ form, memberId }: { form: FormRow; memberId: string }) {
   return (
     <div className="cl-points">
       <b>{form.name}</b>
+      <LeftOut />
       {q.data.rows.map((row) => <ol key={row.episodeId}>{row.points.map((p) => <li key={p.label}>{p.responseId ? <a onClick={() => navigate(`/forms/responses/${p.responseId}`)}>{p.label}</a> : <span>{p.label}</span>}<small>{formatDate(p.due)}</small><Status tone={POINT[p.state]?.[0] ?? 'none'}>{POINT[p.state]?.[1]}</Status></li>)}</ol>)}
     </div>
   );

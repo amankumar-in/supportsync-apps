@@ -1,216 +1,109 @@
-// Remittances: what payers say they paid. List, filters, lines waiting for a match, and adding one by file, paste or hand.
-import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { App, Badge, Button, Input, Select, Tabs, Typography } from 'antd';
-import { DatePicker } from '../../platform/pickers';
-import type { ColumnsType } from 'antd/es/table';
+// Remittances: what payers say they paid, split by what is left to do: lines to post, lines without a charge, payments the bank has not shown yet.
+// Follows the remittance lists of the leading claim products: claims posted and claims to post stand in each row. Older links with ?show= still work.
+import { App, Button, Input, InputNumber, Select, Tabs } from 'antd';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { formatDate, agencyToday } from '../../lib/format';
+import { useEffect, useState } from 'react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { DATE_FORMATS } from '../../lib/dates-input';
+import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
-import { Service } from './Service';
+import { DataTable } from '../../platform/DataTable';
+import { DatePicker } from '../../platform/pickers';
+import { searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Count, Head, MoreActions, Nothing, Page } from '../../ui/Page';
 import { listAll, useAll } from './data';
-import { PayerCredits } from './PayerCredits';
-import { PaymentBatches } from './PaymentBatches';
-import { DepositsTab } from './Deposits';
-import { RemitAddDrawer } from './RemitAdd';
-import { MatchTag } from './remitShared';
-import { BillingPage, LoadError, Money, NoAccess, NothingHere, PickTag, count, errorText, label, paths, saveCsv, usePhone, usePickLabel } from './shared';
+import { whyOpen } from './remitShared';
+import { Service } from './Service';
+import { count, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
 import type { RemitLine, Remittance } from './types';
-import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
-import { DATE_FORMATS } from '../../lib/dates-input';
 
-type Show = 'all' | 'to-post' | 'unreconciled' | 'unmatched' | 'batches' | 'deposits' | 'credits';
-const SHOWS: Show[] = ['all', 'to-post', 'unreconciled', 'unmatched', 'batches', 'deposits', 'credits'];
-const PRESETS: Record<Exclude<Show, 'unmatched' | 'deposits' | 'batches' | 'credits'>, Filter[]> = {
-  all: [],
-  'to-post': [{ field: 'unposted', op: 'gt', value: 0 }],
-  unreconciled: [{ field: 'status', op: 'ne', value: 'reconciled' }],
-};
-const EMPTY: Record<Show, string> = {
-  all: 'No remittances',
-  'to-post': 'No unposted remittances',
-  unreconciled: 'No unreconciled remittances',
-  unmatched: 'No unmatched lines',
-  deposits: '', batches: '', credits: '',
-};
-
-function UnmatchedLines() {
-  const phone = usePhone();
-  const rowOpens = useRowOpens<RemitLine>();
-  const [page, setPage] = useState(1);
-  const query = useRecords('remittance_line', { filters: [{ field: 'service_line_id', op: 'is_empty' }], sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 25 });
-  if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load unmatched lines" />;
-  const rows = (query.data?.records ?? []) as RemitLine[];
-  const open = (line: RemitLine) => `${paths.remittance(line.remittance_id)}?tab=unmatched`;
-  const opens: RowOpens<RemitLine> = { to: (line) => open(line) };
-  const card = (r: RemitLine, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
-  if (phone) {
-    if (!query.isLoading && !rows.length) return <NothingHere text={EMPTY.unmatched} />;
-    return (
-      <div className="bl-card-list">
-        {rows.map((line) => (
-          <div key={line.id} {...card(line, 'bl-card-item')}>
-            <div className="bl-card-item-head"><Link to={open(line)} className="ss-row-link">{label(line, 'remittance_id', 'Remittance')}</Link><Money value={line.paid} strong /></div>
-            <span>{line.patient_name ?? 'No name'} · {formatDate(line.service_date)} · <Service row={line} short inline /></span>
-            <MatchTag line={line} />
-          </div>
-        ))}
-      </div>
-    );
-  }
-  const columns: ColumnsType<RemitLine> = [
-    { title: 'Remittance', render: (_, line) => <Link to={open(line)} className="ss-row-link">{label(line, 'remittance_id', 'Open')}</Link> },
-    { title: 'Name on remittance', dataIndex: 'patient_name', render: (v: string | null) => v ?? <span className="ss-empty">—</span> },
-    { title: 'Payer claim number', render: (_, line) => <span className="bl-code">{line.claim_number_on_file ?? line.payer_claim_number ?? '—'}</span> },
-    { title: 'Service', render: (_, line) => <>{formatDate(line.service_date)}, <Service row={line} short /></> },
-    { title: 'Billed', align: 'right', render: (_, line) => <Money value={line.billed} /> },
-    { title: 'Paid', align: 'right', render: (_, line) => <Money value={line.paid} strong /> },
-    { title: 'Match status', render: (_, line) => <MatchTag line={line} /> },
-  ];
-  return (
-    <DataTable opens={opens}
-      className="bl-table" size="middle" rowKey="id" loading={query.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <NothingHere text={EMPTY.unmatched} /> }}
-      pagination={{ current: page, pageSize: 25, total: query.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (total) => count(total, 'line') }}
-    />
-  );
-}
+type Tab = 'post' | 'unmatched' | 'deposit' | 'all';
+const TABS: Tab[] = ['post', 'unmatched', 'deposit', 'all'];
+const OF: Record<Exclude<Tab, 'unmatched'>, Filter[]> = { post: [{ field: 'to_post', op: 'eq', value: true }], deposit: [{ field: 'status', op: 'ne', value: 'reconciled' }], all: [] };
+const EMPTY: Record<Tab, string> = { post: 'Nothing to post', unmatched: 'Every line has its charge', deposit: 'Every payment is reconciled', all: 'No remittances yet' };
+/** Older links, and the lists that now have a page of their own. */
+const MOVED: Record<string, string> = { credits: paths.unapplied, batches: paths.paymentBatches, deposits: paths.deposits, 'to-post': paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, unreconciled: `${paths.remittances}?tab=deposit`, all: `${paths.remittances}?tab=all` };
 
 export function RemittancesPage() {
-  const { can, picklist } = useMeta();
-  const { message } = App.useApp();
-  const phone = usePhone();
-  const pick = usePickLabel();
-  const [params, setParams] = useSearchParams();
-  const show: Show = SHOWS.includes(params.get('show') as Show) ? (params.get('show') as Show) : 'all';
-  const [search, setSearch] = useState('');
-  const [payerId, setPayerId] = useState<string | undefined>();
-  const [status, setStatus] = useState<string | undefined>();
-  const [range, setRange] = useState<[string, string] | null>(null);
-  const [page, setPage] = useState(1);
-  const [exporting, setExporting] = useState(false);
-  const adding = params.get('add') === '1';
-  const canPost = can('billing.post');
-  const canView = can('remittance.view');
+  const { can } = useMeta(); const [params] = useSearchParams(); const batch = params.get('batch'); const moved = MOVED[params.get('show') ?? ''];
+  if (batch) return <Navigate replace to={paths.paymentBatch(batch)} />;
+  if (params.get('add') === '1') return <Navigate replace to={paths.addRemittance} />;
+  if (moved) return <Navigate replace to={moved} />;
+  return can('remittance.view') ? <List /> : <Page><NoAccess what="see remittances" /></Page>;
+}
 
-  const filters = useMemo<Filter[]>(() => [
-    ...(show === 'unmatched' || show === 'deposits' || show === 'batches' || show === 'credits' ? [] : PRESETS[show]),
-    ...(payerId ? [{ field: 'payer_id', op: 'eq' as const, value: payerId }] : []),
-    ...(status ? [{ field: 'status', op: 'eq' as const, value: status }] : []),
-    ...(range ? [{ field: 'payment_date', op: 'between' as const, value: range }] : []),
-  ], [show, payerId, status, range]);
-  const listParams = { q: search || undefined, filters, sort: [{ field: 'payment_date', dir: 'desc' as const }, { field: 'number', dir: 'desc' as const }] };
-  const list = useRecords('remittance', { ...listParams, page, pageSize: 25 }, canView && !['unmatched', 'deposits', 'batches', 'credits'].includes(show));
-  const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, canView);
-  const toPost = useRecords('remittance', { filters: PRESETS['to-post'], pageSize: 1 }, canView);
-  const unreconciled = useRecords('remittance', { filters: PRESETS.unreconciled, pageSize: 1 }, canView);
-  const waitingDeposits = useRecords('bank_deposit', { filters: [{ field: 'status', op: 'eq', value: 'unmatched' }], pageSize: 1 }, canView && can('bank_deposit.view'));
-  const unmatched = useRecords('remittance_line', { filters: [{ field: 'service_line_id', op: 'is_empty' }], pageSize: 1 }, canView && can('remittance_line.view'));
-
-  if (!canView) return <BillingPage title="Remittances"><NoAccess what="see remittances" /></BillingPage>;
-
-  const update = (changes: Record<string, string | null>) => setParams((current) => {
-    const next = new URLSearchParams(current);
-    for (const [key, value] of Object.entries(changes)) { if (value === null) next.delete(key); else next.set(key, value); }
-    return next;
-  });
-  const reset = () => setPage(1);
-  const rows = (list.data?.records ?? []) as Remittance[];
-  const filtered = Boolean(search || payerId || status || range);
-
-  const exportCsv = async () => {
-    setExporting(true);
-    try {
-      const all = await listAll<Remittance>('remittance', listParams, 5000);
-      saveCsv(`remittances-${agencyToday()}.csv`,
-        ['Number', 'Payer', 'Check or trace number', 'Payment date', 'Method', 'Source', 'Paid', 'Paid on claims', 'Provider-level adjustments', 'Posted', 'Unposted', 'Status', 'Deposit date', 'Deposit amount', 'Deposit reference'],
-        all.map((r) => [r.number, label(r, 'payer_id', ''), r.payment_reference, r.payment_date, pick('payment_method', r.payment_method), pick('remit_source', r.source), r.total_paid, r.claims_paid, r.provider_adjustment_total, r.posted, r.unposted, pick('remit_status', r.status), r.deposit_date, r.deposit_amount, r.deposit_reference]));
-      message.success(`Exported ${count(all.length, 'remittance')}`);
-    } catch (e) { message.error(errorText(e, 'Export failed.')); }
-    finally { setExporting(false); }
-  };
-
-  const columns: ColumnsType<Remittance> = [
-    { title: 'Remittance', render: (_, r) => <Link to={paths.remittance(r.id)} className="ss-row-link">{r.number}</Link> },
-    { title: 'Payer', render: (_, r) => label(r, 'payer_id') },
-    { title: 'Check or trace number', render: (_, r) => (r.payment_reference ? <span className="bl-code">{r.payment_reference}</span> : <span className="ss-empty">—</span>) },
-    { title: 'Payment date', render: (_, r) => <span className="bl-nowrap">{formatDate(r.payment_date)}</span> },
-    { title: 'Method', render: (_, r) => pick('payment_method', r.payment_method) || <span className="ss-empty">—</span> },
-    { title: 'Paid', align: 'right', render: (_, r) => <Money value={r.total_paid} strong /> },
-    { title: 'Provider-level adjustments', align: 'right', render: (_, r) => (Number(r.provider_adjustment_total ?? 0) ? <Money value={r.provider_adjustment_total} /> : <span className="ss-empty">None</span>) },
-    { title: 'Posted', align: 'right', render: (_, r) => <Money value={r.posted ?? 0} /> },
-    { title: 'Unposted', align: 'right', render: (_, r) => (Number(r.unposted ?? 0) ? <Money value={r.unposted} strong /> : <span className="bl-muted">None</span>) },
-    { title: 'Status', render: (_, r) => <span className="bl-row"><PickTag list="remit_status" value={r.status} fallback="New" />{r.balanced === false && <PickTagWarn />}</span> },
-    { title: 'Source', render: (_, r) => pick('remit_source', r.source) },
+const KEYS = ['payer', 'status', 'source', 'from', 'to', 'least', 'most'] as const; type Key = (typeof KEYS)[number];
+function List() {
+  const { can, picklist } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const lines = can('remittance_line.view');
+  const asked = params.get('tab') as Tab; const tab: Tab = TABS.includes(asked) && (asked !== 'unmatched' || lines) ? asked : 'post'; const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as Record<Key, string | null>;
+  const [text, setText] = useState(params.get('q') ?? ''); const [q, setQ] = useState(text); const [page, setPage] = useState(1); const [busy, setBusy] = useState(false);
+  useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
+  const update = (changes: Partial<Record<Key | 'tab', string | null>>) => { setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); };
+  const filters: Filter[] = [
+    ...(p.payer ? [{ field: 'payer_id', op: 'eq' as const, value: p.payer }] : []), ...(p.status ? [{ field: 'status', op: 'eq' as const, value: p.status }] : []), ...(p.source ? [{ field: 'source', op: 'eq' as const, value: p.source }] : []),
+    ...(p.from && p.to ? [{ field: 'payment_date', op: 'between' as const, value: [p.from, p.to] }] : []), ...(p.least ? [{ field: 'total_paid', op: 'gte' as const, value: Number(p.least) }] : []), ...(p.most ? [{ field: 'total_paid', op: 'lte' as const, value: Number(p.most) }] : []),
   ];
-
-  const tabLabel = (text: string, n: number | undefined) => <span>{text} {n ? <Badge count={n} size="small" color="var(--ant-color-warning)" /> : null}</span>;
-
+  const of = (t: Tab) => (t === 'unmatched' ? [] : OF[t]); const ask = { q: q || undefined, filters: [...of(tab), ...filters], sort: [{ field: 'payment_date', dir: tab === 'post' ? 'asc' as const : 'desc' as const }, { field: 'number', dir: 'desc' as const }] };
+  const list = useRecords('remittance', { ...ask, page, pageSize: 50 }, tab !== 'unmatched'); const toPost = useRecords('remittance', { filters: OF.post, pageSize: 1 }); const toBank = useRecords('remittance', { filters: OF.deposit, pageSize: 1 }); const open = useRecords('remittance_line', { filters: [{ field: 'service_line_id', op: 'is_empty' }], pageSize: 1 }, lines);
+  const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, can('payer.view')); const rows = (list.data?.records ?? []) as Remittance[]; const on = filters.length; const names = (payers.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const options = (k: string) => (picklist(k)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  const one = (key: Key, name: string, list: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => update({ [key]: v ?? null })} showSearch={searchBox(list.length)} options={list} />;
+  const main = [one('payer', 'Payer', names), <DatePicker.RangePicker key="d" aria-label="Payment date" format={DATE_FORMATS} placeholder={['Paid from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => update({ from: d?.[0]?.format('YYYY-MM-DD') ?? null, to: d?.[1]?.format('YYYY-MM-DD') ?? null })} />];
+  const money = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} precision={2} prefix="$" placeholder={name} aria-label={name} value={p[key] ? Number(p[key]) : null} onChange={(v) => update({ [key]: v ? String(v) : null })} />;
+  const rest = [one('status', 'Status', options('remit_status')), one('source', 'Came as', options('remit_source')), money('least', 'Paid at least'), money('most', 'Paid at most')]; const restOn = [p.status, p.source, p.least, p.most].filter(Boolean).length;
+  const clear = () => { setText(''); setQ(''); update(Object.fromEntries(KEYS.map((k) => [k, null]))); };
+  const exportCsv = async () => {
+    setBusy(true);
+    try {
+      const all = await listAll<Remittance>('remittance', ask, 10000);
+      saveCsv(`remittances-${agencyToday()}.csv`, ['Number', 'Payer', 'Check or EFT number', 'Payment date', 'Method', 'Came as', 'Paid', 'Paid on claims', 'Provider adjustments', 'Claims posted', 'Claims to post', 'Posted', 'Not posted', 'Status', 'Deposit date', 'Deposit amount', 'Deposit reference'],
+        all.map((r) => [r.number, label(r, 'payer_id', ''), r.payment_reference, r.payment_date, pick('payment_method', r.payment_method), pick('remit_source', r.source), r.total_paid, r.claims_paid, r.provider_adjustment_total, r.claims_done, r.claims_waiting, r.posted, r.unposted, pick('remit_status', r.status), r.deposit_date, r.deposit_amount, r.deposit_reference]));
+      message.success(`${count(all.length, 'remittance')} exported`);
+    } catch (e) { message.error(errorText(e, 'Export failed.')); } finally { setBusy(false); }
+  };
+  const tabs = [{ key: 'post', label: <>To post{toPost.data?.total ? <Count n={toPost.data.total} /> : null}</> }, ...(lines ? [{ key: 'unmatched', label: <>Lines without a charge{open.data?.total ? <Count n={open.data.total} /> : null}</> }] : []), { key: 'deposit', label: <>Not reconciled{toBank.data?.total ? <Count n={toBank.data.total} /> : null}</> }, { key: 'all', label: 'All' }];
   return (
-    <BillingPage
-      title="Remittances"
-      actions={(
-        <>
-          {!['unmatched', 'deposits', 'batches', 'credits'].includes(show) && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportCsv()}>Export</Button>}
-          {canPost && <Button type="primary" icon={<PlusOutlined />} onClick={() => update({ add: '1' })}>Add remittance</Button>}
-        </>
-      )}
-    >
-      <Tabs
-        activeKey={show} onChange={(key) => { update({ show: key === 'all' ? null : key }); reset(); }}
-        items={[
-          { key: 'all', label: 'All' },
-          { key: 'to-post', label: tabLabel('Unposted', toPost.data?.total) },
-          { key: 'unreconciled', label: tabLabel('Unreconciled', unreconciled.data?.total) },
-          ...(can('remittance_line.view') ? [{ key: 'unmatched', label: tabLabel('Unmatched lines', unmatched.data?.total) }] : []),
-          { key: 'credits', label: 'Unapplied money' },
-          ...(can('payment_batch.view') ? [{ key: 'batches', label: 'Payment batches' }] : []),
-          ...(can('bank_deposit.view') ? [{ key: 'deposits', label: tabLabel('Bank deposits', waitingDeposits.data?.total) }] : []),
-        ]}
-      />
-      {show === 'credits' ? <PayerCredits /> : show === 'batches' ? <PaymentBatches batchId={params.get('batch')} onOpen={(b) => update({ batch: b })} /> : show === 'deposits' ? <DepositsTab /> : show === 'unmatched' ? <UnmatchedLines /> : (
-        <>
-          <div className="bl-toolbar">
-            <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Remittance or reference" aria-label="Search remittances" value={search} onChange={(e) => { setSearch(e.target.value); reset(); }} />
-            <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payerId} onChange={(v) => { setPayerId(v); reset(); }} showSearch={{ optionFilterProp: 'label' }} loading={payers.isLoading} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
-            <Select allowClear className="bl-filter" placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); reset(); }} options={(picklist('remit_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
-            <DatePicker.RangePicker
-              aria-label="Payment date" format={DATE_FORMATS} placeholder={['Paid from', 'Paid to']} value={range ? [dayjs(range[0]), dayjs(range[1])] : null}
-              onChange={(dates) => { setRange(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null); reset(); }}
-            />
-            <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void list.refetch()} />
-            {filtered && <Button type="link" onClick={() => { setSearch(''); setPayerId(undefined); setStatus(undefined); setRange(null); reset(); }}>Clear filters</Button>}
-          </div>
-          {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load remittances" /> : phone ? (
-            <div className="bl-card-list">
-              {!list.isLoading && !rows.length && <NothingHere text={filtered ? 'No matching remittances' : EMPTY[show]} />}
-              {rows.map((r) => (
-                <Link key={r.id} to={paths.remittance(r.id)} className="bl-card-item bl-rem-card">
-                  <div className="bl-card-item-head"><Typography.Text strong>{r.number}</Typography.Text><Money value={r.total_paid} strong /></div>
-                  <span>{label(r, 'payer_id')} · {formatDate(r.payment_date)}</span>
-                  {r.payment_reference && <span className="bl-code">{r.payment_reference}</span>}
-                  <span className="bl-row"><PickTag list="remit_status" value={r.status} fallback="New" />{Number(r.unposted ?? 0) > 0 && <span className="bl-hint">Unposted: <Money value={r.unposted} /></span>}</span>
-                </Link>
-              ))}
-              {(list.data?.total ?? 0) > 25 && <Button onClick={() => setPage(page + 1)} disabled={page * 25 >= (list.data?.total ?? 0)}>Next</Button>}
-            </div>
-          ) : (
-            <DataTable opens={{ to: (r) => paths.remittance(r.id) }}
-              className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <NothingHere text={filtered ? 'No matching remittances' : EMPTY[show]}>{canPost && !filtered && show === 'all' && <Button type="primary" icon={<PlusOutlined />} onClick={() => update({ add: '1' })}>Add remittance</Button>}</NothingHere> }}
-              pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (total) => count(total, 'remittance') }}
-            />
-          )}
-        </>
-      )}
-      <RemitAddDrawer open={adding && canPost} onClose={() => update({ add: null })} />
-    </BillingPage>
+    <Page className="ss-list">
+      <Head title="Remittances" actions={<><MoreActions items={[...(tab === 'unmatched' ? [] : [{ key: 'x', label: 'Export', disabled: busy, onClick: () => void exportCsv() }]), ...(can('billing_transaction.view') ? [{ key: 'p', label: 'Posted payments', onClick: () => navigate(paths.posted) }] : []), { key: 'u', label: 'Unapplied money', onClick: () => navigate(paths.unapplied) }, ...(can('payment_batch.view') ? [{ key: 'b', label: 'Payment batches', onClick: () => navigate(paths.paymentBatches) }] : []), ...(can('bank_deposit.view') ? [{ key: 'd', label: 'Bank deposits', onClick: () => navigate(paths.deposits) }] : []), { key: 'r', label: 'Posting rules', onClick: () => navigate(paths.postingRules) }]} />{can('billing.post') && <Button type="primary" onClick={() => navigate(paths.addRemittance)}>Add remittance</Button>}</>} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => update({ tab: t === 'post' ? null : t })} items={tabs} />
+      {tab === 'unmatched' ? <Unmatched /> : <>
+        <div className="ss-list-toolbar">
+          <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Number or check" aria-label="Search remittances" value={text} onChange={(e) => setText(e.target.value)} />
+          {phone ? <MoreFilters active={on}>{main}{rest}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}{(on > 0 || q) && <Button type="text" onClick={clear}>Clear</Button>}
+        </div>
+        {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load remittances" /> : (
+          <DataTable<Remittance> opens={{ to: (r) => paths.remittance(r.id) }} rowKey="id" loading={list.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Paid', 'Paid on', 'Claims', 'Status']} locale={{ emptyText: <Nothing title={on || q ? 'Nothing found' : EMPTY[tab]} /> }}
+            pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'remittance') }} columns={[
+              { title: 'Remittance', key: 'n', render: (_, r) => <><b className="ss-keep">{r.number}</b><span className="bl-under">{pick('remit_source', r.source)}</span></> },
+              { title: 'Payer', key: 'p', render: (_, r) => <><span className="bl-payer">{label(r, 'payer_id', r.payer_name_on_file ?? 'No payer')}</span>{r.payment_reference && <span className="bl-under">{pick('payment_method', r.payment_method)} {r.payment_reference}</span>}</> },
+              { title: 'Paid on', key: 'd', render: (_, r) => <span className="ss-keep">{formatDate(r.payment_date)}</span> },
+              { title: 'Claims', key: 'c', render: (_, r) => <ClaimsLeft r={r} /> },
+              { title: 'Status', key: 's', render: (_, r) => <PickTag list="remit_status" value={r.status} fallback="New" /> },
+              ...(tab === 'deposit' ? [{ title: 'Deposit', key: 'b', align: 'right' as const, render: (_: unknown, r: Remittance) => (r.deposit_amount === null || r.deposit_amount === undefined ? 'None yet' : <Money value={r.deposit_amount} />) }] : [{ title: 'Not posted', key: 'u', align: 'right' as const, render: (_: unknown, r: Remittance) => (Math.abs(Number(r.unposted ?? 0)) > 0.004 ? <Money value={r.unposted} /> : 'None') }]),
+              { title: 'Paid', key: 'a', align: 'right', render: (_, r) => <Money value={r.total_paid} strong /> },
+            ]} />
+        )}
+      </>}
+    </Page>
   );
 }
 
-function PickTagWarn() {
-  return <Typography.Text type="warning" className="bl-hint">Out of balance</Typography.Text>;
+function ClaimsLeft({ r }: { r: Remittance }) {
+  const done = Number(r.claims_done ?? 0); const left = Number(r.claims_waiting ?? 0); if (!done && !left) return <>None</>;
+  return <>{left ? `${left} to post` : `${done} posted`}{left > 0 && done > 0 && <span className="bl-under">{done} posted</span>}</>;
+}
+
+function Unmatched() {
+  const [page, setPage] = useState(1); const list = useRecords('remittance_line', { filters: [{ field: 'service_line_id', op: 'is_empty' }], sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 50 });
+  if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the lines" />;
+  return (
+    <DataTable<RemitLine> opens={{ to: (l) => `${paths.remittance(l.remittance_id)}?tab=unmatched` }} rowKey="id" loading={list.isLoading} dataSource={(list.data?.records ?? []) as RemitLine[]} scroll={{ x: 'max-content' }} cards={['Paid', 'Service', 'Why']} locale={{ emptyText: <Nothing title={EMPTY.unmatched} /> }}
+      pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'line') }} columns={[
+        { title: 'Name from payer', key: 'm', render: (_, l) => <><b className="ss-keep">{l.patient_name ?? 'No name'}</b><span className="bl-under">{l.claim_number_on_file ?? l.payer_claim_number ?? ''}</span></> }, { title: 'Remittance', key: 'r', render: (_, l) => label(l, 'remittance_id', '') },
+        { title: 'Service', key: 's', render: (_, l) => <>{formatDate(l.service_date)}<span className="bl-under"><Service row={l} short inline /></span></> }, { title: 'Why', key: 'w', render: (_, l) => <span className="bl-needs">{whyOpen(l)}</span> },
+        { title: 'Billed', key: 'b', align: 'right', render: (_, l) => <Money value={l.billed} /> }, { title: 'Paid', key: 'p', align: 'right', render: (_, l) => <Money value={l.paid} strong /> },
+      ]} />
+  );
 }

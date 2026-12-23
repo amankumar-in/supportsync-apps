@@ -1,6 +1,7 @@
 // Measures over time: assigned to the member once or on a schedule, answered in the member website or by a link, reminded, and drawn as a trend
 // with the care plan's versions and the member's transitions. Precedent: patient-reported outcome assignments (Epic MyChart questionnaire series,
 // SimplePractice measurement-based care). Answers arrive as member-reported (forms.publicSave) and are saved to no record until staff verify them.
+import { isOpened } from '../../platform/sensitive.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -105,10 +106,10 @@ export async function measureTrends(ctx: Ctx, memberId: string): Promise<{ measu
   assertCan(ctx, 'form_response.view');
   await getRecord(ctx, 'member', memberId);
   const rows = await query<{ id: string; form_key: string; form_name: string; on: string; total_score: number | string; score_band: string | null; sensitive: boolean | null; fill_source: string; verified: boolean | null }>(
-    `select id, form_key, form_name, to_char(coalesce(administered_on, agency_day(agency_id, completed_at)), 'YYYY-MM-DD') as on, total_score, score_band, sensitive, fill_source, verified from o_form_response
+    `select id, form_key, form_name, to_char(coalesce(administered_on, agency_day(agency_id, completed_at)), 'YYYY-MM-DD') as on, total_score, score_band, sensitive, sensitive_tags, fill_source, verified from o_form_response
       where agency_id = $1 and member_id = $2 and deleted_at is null and status <> 'draft' and total_score is not null and practice_mode is not true order by 4, created_at`, [ctx.agency.id, memberId]);
   const measures = new Map<string, Trend>();
-  for (const r of rows.filter((x) => ctx.can('phi.sensitive') || x.sensitive !== true)) {
+  for (const r of rows.filter((x) => ctx.can('phi.sensitive') || x.sensitive !== true || isOpened(x))) {
     const m = measures.get(r.form_key) ?? { formKey: r.form_key, name: r.form_name, points: [] };
     m.points.push({ id: r.id, on: r.on, score: Number(r.total_score), band: r.score_band, reported: r.fill_source === 'member' && r.verified !== true });
     measures.set(r.form_key, m);

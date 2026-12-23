@@ -2,6 +2,8 @@
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
 import '../modules/billing/payer-credit.js';
+import '../modules/billing/member-refunds.js';
+import '../modules/billing/sliding-fee.js';
 import '../modules/billing/service-funding.js';
 import { count } from '../lib/words.js';
 import * as pay from '../modules/billing/processor.js';
@@ -9,20 +11,23 @@ import * as stm from '../modules/billing/statements.js';
 import * as mb from '../modules/billing/member-billing.js';
 import { listCodeSets, loadEdition, searchCodes } from '../modules/billing/code-sets.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import * as papers from '../modules/billing/member-papers.js';
 import type { RecordRow } from '../platform/types.js';
 import { z } from 'zod';
 import { query } from '../db/client.js';
+import { openTags } from '../db/scope.js';
+import { payerFigures } from '../modules/billing/open-balance.js';
 import type { Ctx } from '../lib/context.js';
 import { assertCan, requireMember as signedIn } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, logFailure } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
-import { withoutDots } from '../modules/billing/restricted.js';
+import { codesHidden, withoutDots } from '../modules/billing/restricted.js';
 import { refuseWithoutRoute } from '../modules/billing/claim-hand.js';
 import * as claims from '../modules/billing/claims.js';
 import { batchClaims, batchState, payerFile } from '../modules/billing/batch-work.js';
-import { mineOf, requestIsMine, wholeFile } from '../modules/billing/access.js';
+import { mine, mineOf, requestIsMine, wholeFile } from '../modules/billing/access.js';
 import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
 import { describe999Error, parse277CA, parse999 } from '../modules/billing/edi-acks.js';
@@ -44,10 +49,13 @@ import { PROTECTED } from '../objects/setup-guard.js';
 import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
 import '../modules/billing/balances.js';
 import '../modules/billing/claim-extra.js';
+import '../modules/billing/rejection-work.js';
 import '../modules/billing/charge-templates.js';
 import '../modules/billing/charge-extras.js';
 import '../modules/billing/month-end.js';
 import { attachToBatch } from '../modules/billing/payment-batches.js';
+import { fieldError } from '../modules/billing/access.js';
+import { primaryRemittance } from '../modules/billing/remittance-work.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
 import { billingSettings, find, get, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
@@ -78,6 +86,10 @@ function payLimit(request: FastifyRequest, max: number): void {
   recent.push(at); payHits.set(request.ip, recent);
   if (payHits.size > 20000) for (const [k, v] of payHits) if (!v.some((t) => at - t < 60_000)) payHits.delete(k);
 }
+const paper = async (reply: FastifyReply, ctx: Ctx, made: papers.Paper, object: string, recordId: string) => {
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object, recordId, summary: `PDF made: ${made.name}` });
+  return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', `inline; filename="${made.name}"`).send(made.bytes);
+};
 let planTimer: NodeJS.Timeout | null = null;
 
 export async function billingRoutes(app: FastifyInstance) {
@@ -93,12 +105,12 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     // Each fix points at the record where it is made (the note or the attempt the charge came from, or the member),
     // because the person fixing it is often not a biller and cannot open charges.
-    const rows = await query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; since: Date; note_id: string | null; note_number: string | null; note_status: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null; authorization_id: string | null; contract_id: string | null; coverage_id: string | null; episode_id: string | null; rendering_user_id: string | null }>(
+    const rows = await openTags('billing', () => query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; since: Date; note_id: string | null; note_number: string | null; note_status: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null; authorization_id: string | null; contract_id: string | null; coverage_id: string | null; episode_id: string | null; rendering_user_id: string | null }>(
       `select f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, n.status as note_status, l.outreach_attempt_id as attempt_id,
               f.created_at as since, l.authorization_id, l.contract_id, l.coverage_id, l.episode_id, l.rendering_user_id,
               l.member_id, (select concat_ws(', ', m.last_name, m.first_name) from o_member m where m.id = l.member_id) as member_name
          from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.id = l.note_id and n.deleted_at is null
-        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by f.created_at, l.service_date`, [ctx.agency.id, ctx.user.id]);
+        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by f.created_at, l.service_date`, [ctx.agency.id, ctx.user.id]));
     // A fix stays with its owner when the member moves to someone else. The name does not.
     const open = await mineOf(ctx, 'member', [...new Set(rows.map((r) => r.member_id).filter((m): m is string => Boolean(m)))]);
     return { fixes: rows.map((r) => (r.member_id && !open.has(r.member_id) ? { ...r, member_id: null, member_name: 'Restricted' } : r)) };
@@ -114,7 +126,8 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/member-billing/settings', async (request) => { const ctx = await requireMember(request); return { settings: mb.memberBillingSettings(ctx), classes: mb.FINANCIAL_CLASSES, buckets: mb.AGING_BUCKETS, can_edit: ctx.can('setup.agency') || ctx.can('payer_contract.edit') }; });
   app.put('/api/billing/member-billing/settings', async (request) => {
     const body = z.object({ on: z.boolean().optional(), classes: z.array(z.enum(mb.FINANCIAL_CLASSES)).optional(), statementCycleDays: z.number().int().optional(), minimumBalance: z.number().optional(),
-      messages: z.record(z.enum(mb.AGING_BUCKETS), z.string().max(600)).optional(), defaultMessage: z.string().max(600).optional(), paymentOptions: z.string().max(600).optional(), processor: z.enum(['none', 'test']).optional() }).strict().parse(request.body);
+      messages: z.record(z.enum(mb.AGING_BUCKETS), z.string().max(600)).optional(), defaultMessage: z.string().max(600).optional(), paymentOptions: z.string().max(600).optional(), processor: z.enum(['none', 'test']).optional(),
+      payLinks: z.boolean().optional(), payLinkName: z.string().max(60).optional(), memberPlans: z.boolean().optional(), planMinPayment: z.number().optional(), planMaxMonths: z.number().int().optional(), planMinTotal: z.number().optional() }).strict().parse(request.body);
     return { settings: await mb.saveMemberBillingSettings(await requireMember(request), body as Partial<mb.MemberBillingSettings>) };
   });
   app.get('/api/billing/member-accounts', async (request) => mb.memberAccounts(await requireMember(request)));
@@ -148,7 +161,16 @@ export async function billingRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string } }>('/api/billing/receipts/:id', async (request) => mb.updateReceipt(await requireMember(request), params(request), Object.fromEntries(Object.entries(receiptInput(receiptBody.partial().parse(request.body))).filter(([, v]) => v !== undefined))));
   app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/issue', async (request) => mb.issueReceipt(await requireMember(request), params(request), z.object({ how: z.enum(['print', 'email', 'text']) }).parse(request.body).how));
   app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/void', async (request) => mb.voidReceipt(await requireMember(request), params(request), z.object({ comment: z.string().max(300) }).parse(request.body).comment));
-  app.get<{ Params: { id: string } }>('/api/billing/receipts/:id/text', async (request) => { const ctx = await requireMember(request); const { getRecord } = await import('../platform/engine.js'); const r = await getRecord(ctx, 'member_receipt', params(request)); return { print: mb.receiptText(ctx, r) }; });
+  // The papers of an account as PDF: the same file that is printed, saved and shown on the member website.
+  app.get<{ Params: { id: string } }>('/api/billing/receipts/:id/pdf', async (request, reply) => { const ctx = await requireMember(request); return paper(reply, ctx, await papers.receiptPdf(ctx, await getRecord(ctx, 'member_receipt', params(request))), 'member_receipt', params(request)); });
+  app.get<{ Params: { id: string } }>('/api/billing/statements/:id/pdf', async (request, reply) => { const ctx = await requireMember(request); const s = await stm.getStatement(ctx, params(request)); if (!s.content?.charges) throw badRequest('Nothing was kept of what this statement said. Make a new one.'); return paper(reply, ctx, await papers.statementPdf(ctx, s.content, String(s.number)), 'member_statement', String(s.id)); });
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/statement-preview/pdf', async (request, reply) => {
+    const q = z.object({ message: z.string().max(600).optional(), reasons: z.enum(['1']).optional() }).parse(request.query); const ctx = await requireMember(request);
+    return paper(reply, ctx, await papers.statementPdf(ctx, await stm.buildStatement(ctx, params(request), { message: q.message, withReasons: q.reasons === '1' }), null), 'member', params(request));
+  });
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/superbill/pdf', async (request, reply) => { const q = z.object({ from: date, to: date }).parse(request.query); const ctx = await requireMember(request); const b = await stm.superbill(ctx, params(request), q);
+    if (await codesHidden(ctx, b.services.map((s) => s.line_id))) throw forbidden('This superbill names a diagnosis from a restricted record. Someone approved for it can print it, or the member can download it on the member website.');
+    return paper(reply, ctx, await papers.superbillPdf(ctx, b), 'member', params(request)); });
   app.get('/api/billing/till', async (request) => {
     const q = z.object({ user_id: z.string().max(80).optional(), day: date.optional() }).parse(request.query);
     return mb.tillFor(await requireMember(request), { userId: q.user_id, day: q.day });
@@ -202,11 +224,11 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post('/api/billing/payments/text-link', async (request, reply) => {
     const body = z.object({ member_id: id, amount: z.number().positive().nullish() }).parse(request.body);
     const made = await pay.textPayLink(await requireMember(request), body.member_id, body.amount);
-    reply.code(201); return { id: made.transaction.id, number: made.transaction.number };
+    reply.code(201); return { id: made.transaction.id, number: made.transaction.number, waits: made.waits };
   });
   app.post('/api/billing/payments/charge', async (request, reply) => {
-    const body = z.object({ member_id: id, method_id: id, amount: z.number().positive(), source: z.enum(['phone', 'check_in', 'staff']).default('staff') }).parse(request.body);
-    reply.code(201); return pay.chargeMethod(await requireMember(request), { memberId: body.member_id, methodId: body.method_id, amount: body.amount, source: body.source });
+    const body = z.object({ member_id: id, method_id: id, amount: z.number().positive(), source: z.enum(['phone', 'check_in', 'staff']).default('staff'), key: z.string().max(60).optional() }).parse(request.body);
+    reply.code(201); return pay.chargeMethod(await requireMember(request), { memberId: body.member_id, methodId: body.method_id, amount: body.amount, source: body.source, ...(body.key ? { key: `staff:${body.member_id}:${body.key}` } : {}) });
   });
   app.post<{ Params: { id: string } }>('/api/billing/payments/:id/post', async (request) => pay.postTransaction(await requireMember(request), params(request)));
   app.post<{ Params: { id: string } }>('/api/billing/payments/:id/refund', async (request) => pay.requestRefund(await requireMember(request), params(request), z.object({ amount: z.number().positive(), reason: z.string().max(300) }).parse(request.body)));
@@ -221,18 +243,21 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = z.object({ method_id: id, total: z.number().positive(), installment: z.number().positive(), frequency: z.enum(['weekly', 'biweekly', 'monthly']), start_date: date, consented: z.boolean() }).parse(request.body);
     reply.code(201); return pay.createPlan(await requireMember(request), { memberId: params(request), methodId: body.method_id, total: body.total, installment: body.installment, frequency: body.frequency, startDate: body.start_date, consented: body.consented });
   });
-  app.post('/api/billing/payment-plans/consent-text', async (request) => { const body = z.object({ total: z.number().positive(), installment: z.number().positive(), frequency: z.enum(['weekly', 'biweekly', 'monthly']), start_date: date }).parse(request.body); return { text: pay.planConsentText(await requireMember(request), body.installment, body.frequency, body.total, body.start_date) }; });
+  app.post('/api/billing/payment-plans/consent-text', async (request) => { const body = z.object({ total: z.number().positive(), installment: z.number().positive(), frequency: z.enum(['weekly', 'biweekly', 'monthly']), start_date: date }).parse(request.body); return { text: pay.planConsentText(await requireMember(request), body.installment, body.frequency, body.total, body.start_date), ...pay.planCourse({ total: body.total, installment: body.installment, frequency: body.frequency, startDate: body.start_date }) }; });
   app.post<{ Params: { id: string } }>('/api/billing/payment-plans/:id/end', async (request) => pay.endPlan(await requireMember(request), params(request), z.object({ reason: z.string().max(300) }).parse(request.body).reason));
   app.post<{ Params: { id: string } }>('/api/billing/payment-plans/:id/resume', async (request) => pay.resumePlan(await requireMember(request), params(request)));
   app.post('/api/billing/payment-plans/run', async (request) => { const ctx = await requireMember(request); if (!ctx.can('billing.post')) throw forbidden('Your role does not allow you to take payments.'); return pay.runDuePlans(ctx); });
-  // The payment page a link opens. No sign-in: it shows the agency and the amount, never a name or a service.
-  app.get<{ Params: { token: string } }>('/api/public/pay/:token', async (request) => { payLimit(request, 30); const found = await pay.publicPayment(z.string().min(20).max(80).parse(request.params.token)); return { agency: found.agency, amount: found.amount, status: found.status, test: found.test }; });
+  // The payment page a link opens. No sign-in: a link that was sent asks for the member's date of birth before it shows an amount, and none shows a name or a service.
+  const link = (request: { params: { token: string } }) => z.string().min(20).max(80).parse(request.params.token); const proof = z.string().max(80).nullish();
+  app.get<{ Params: { token: string } }>('/api/public/pay/:token', async (request) => { payLimit(request, 30); const { row: _row, ...shown } = await pay.publicPayment(link(request), proof.parse(request.headers['x-pay-check'])); return shown; });
+  app.post<{ Params: { token: string } }>('/api/public/pay/:token/check', async (request) => { payLimit(request, 10); return pay.provePayer(link(request), z.object({ date_of_birth: date }).parse(request.body).date_of_birth); });
+  app.post<{ Params: { token: string } }>('/api/public/pay/:token/again', async (request) => { payLimit(request, 10); return pay.tryAgain(link(request), z.object({ key: proof }).parse(request.body ?? {}).key); });
   // Only the test processor has a page of ours; a real processor's own page answers through its webhook.
   app.post<{ Params: { token: string } }>('/api/public/pay/:token/test', async (request) => {
     payLimit(request, 10);
-    const token = z.string().min(20).max(80).parse(request.params.token);
-    const body = z.object({ outcome: z.enum(['approved', 'declined']) }).parse(request.body);
-    const found = await pay.publicPayment(token);
+    const token = link(request);
+    const body = z.object({ outcome: z.enum(['approved', 'declined']), key: proof }).parse(request.body);
+    const found = await pay.publicPayment(token, body.key); if (found.amount === null) throw badRequest('Give the date of birth first.');
     if (!found.test) throw badRequest('This payment is not a test payment.');
     return pay.completeLinkPayment(token, body.outcome === 'approved' ? { ok: true, label: 'Test card ending 4242' } : { ok: false, reason: 'The card was declined (test).' });
   });
@@ -281,11 +306,14 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = z.object({
       facility: facilityInput.transform(claims.facilityDefaults), separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['service_date', 'same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), holdEscalationDays: z.number().int().min(0).max(90), claimTargetDays: z.number().int().min(1).max(90), chargeApproval: z.boolean(), confirmNoteUnits: z.boolean(), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
-      contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
-      noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
+      contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoPostPayers: z.record(z.uuid(), z.boolean()), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
+      noResponseDays: z.number().int().min(1).max(365), statusCheckAfterDays: z.number().int().min(1).max(365).nullable(), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
     }).partial().parse(request.body);
-    const before = billingSettings(ctx); const settings = await saveBillingSettings(ctx, body as Parameters<typeof saveBillingSettings>[1]);
+    const before = billingSettings(ctx);
+    // A code leaves the case rate list here. A new one is a posting rule that a second person approves (posting-setup.ts).
+    const added = (body.caseRateCarcs ?? []).filter((c) => !before.caseRateCarcs.includes(c)); if (added.length) throw fieldError('caseRateCarcs', `Add ${added.join(', ')} as a posting rule. A second person approves it.`);
+    const settings = await saveBillingSettings(ctx, body as Parameters<typeof saveBillingSettings>[1]);
     void lines.recheckAfterSettings(ctx, before, settings).catch(logFailure('Checking charges after the billing settings changed'));
     return { settings };
   });
@@ -484,8 +512,8 @@ export async function billingRoutes(app: FastifyInstance) {
   /** The claim's own paper form with every value placed on it, for the print page. */
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/print', async (request) => {
     const ctx = await member(request, 'claim.view'); await refuseWithoutRoute(ctx, await get(ctx, 'claim', params(request)));
-    const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))); const copy = await claims.isCopy(ctx, params(request));
-    return doc.facility ? { kind: 'ub04', copy, account: doc.claimNumber, data: { sheets: ub04(doc).sheets } } : { kind: 'cms1500', copy, data: cms1500(doc, await claims.printedSignature(ctx, await get(ctx, 'claim', params(request)))) };
+    const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))); const copy = await claims.isCopy(ctx, params(request)); const benefits = await primaryRemittance(ctx, params(request));
+    return doc.facility ? { kind: 'ub04', copy, benefits, account: doc.claimNumber, data: { sheets: ub04(doc).sheets } } : { kind: 'cms1500', copy, benefits, data: cms1500(doc, await claims.printedSignature(ctx, await get(ctx, 'claim', params(request)))) };
   });
 
   app.patch<{ Params: { id: string } }>('/api/billing/claims/:id/facility', async (request) => {
@@ -715,7 +743,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { source: string; id: string } }>('/api/billing/payer-files/:source/:id', async (request, reply) => {
     const ctx = await member(request, 'claim.view');
     const f = await payerFile(ctx, z.enum(['batch', 'answer', 'status_out', 'status_in', 'eligibility_out', 'eligibility_in']).parse(request.params.source), id.parse(request.params.id));
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: (f.text.match(/NM1\*(IL|QC)\*/g) ?? []).length, object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w.-]/g, '_')}"`).header('X-File-SHA256', String(f.sha256 ?? '')).send(f.text);
   });
 
@@ -723,7 +751,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'billing.submit');
     const batch = await get(ctx, 'billing_batch', params(request));
     wholeFile(ctx); if (!batch.file_content) throw badRequest('This batch has no file.');
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${count(batch.claim_count, 'claim')}; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(batch.claim_count ?? 0), object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${count(batch.claim_count, 'claim')}; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${batch.file_name}"`).header('X-File-SHA256', String(batch.file_sha256)).send(batch.file_content);
   });
 
@@ -770,7 +798,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'billing.post');
     const body = z.object({
       payerId: id, paymentDate: date, paymentReference: z.string().max(80).nullable().optional(), paymentMethod: z.string().max(40).nullable().optional(), totalPaid: z.number(), notes: z.string().max(2000).nullable().optional(), post: z.boolean().optional(), batchItemId: id.optional(),
-      lines: z.array(z.object({ claimId: id, serviceLineId: id.nullable().optional(), paid: z.number(), allowed: z.number().nullable().optional(), adjustments: z.array(adjustment).max(20).optional(), remarkCodes: z.array(z.string().max(6)).max(10).optional(), payerClaimNumber: z.string().max(50).nullable().optional(), denied: z.boolean().optional(), reversal: z.boolean().optional() })).min(1).max(500),
+      lines: z.array(z.object({ claimId: id, serviceLineId: id.nullable().optional(), paid: z.number(), allowed: z.number().nullable().optional(), adjustments: z.array(adjustment).max(20).optional(), remarkCodes: z.array(z.string().max(6)).max(10).optional(), payerClaimNumber: z.string().max(50).nullable().optional(), denied: z.boolean().optional(), reversal: z.boolean().optional(), difference: z.enum(['pending', 'underpayment', 'posting_error']).nullable().optional(), comment: z.string().trim().max(500).nullable().optional() })).min(1).max(500),
     }).parse(request.body);
     reply.code(201);
     // A check in a payment batch: its claims are saved now and posted with the batch.
@@ -785,7 +813,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const { raw_835: _raw, ...remittance } = await get(ctx, 'remittance', params(request));
     const every = await rows(ctx, 'remittance_line', 't.remittance_id = $2', [remittance.id], 'order by t.created_at asc'); const open = await mineOf(ctx, 'remittance_line', every.map((l) => String(l.id))); const all = every.filter((l) => open.has(String(l.id)));
     const describe = (l: Row) => ({ ...l, adjustments: ((l.adjustments ?? []) as Row[]).map((a) => ({ ...a, meaning: ref.carcText(String(a.reason)), groupMeaning: ref.groupCodes[String(a.group)] ?? null })), remarks: String(l.remark_codes ?? '').split(/\s+/).filter(Boolean).map((code) => ({ code, meaning: ref.rarcText(code) })), claimStatusMeaning: ref.CLP_STATUS[String(l.claim_status_code)] ?? null });
-    return { remittance, hasFile: Boolean(_raw), hidden: every.length - all.length, lines: all.filter((l) => l.claim_id && l.service_line_id).map(describe), unmatched: all.filter((l) => !l.claim_id || !l.service_line_id).map(describe), ledger: await rows(ctx, 'billing_transaction', 't.remittance_id = $2 and t.claim_id is null', [remittance.id]) };
+    return { remittance, hasFile: Boolean(_raw), hidden: every.length - all.length, lines: all.filter((l) => l.claim_id && l.service_line_id).map(describe), unmatched: all.filter((l) => !l.claim_id || !l.service_line_id).map(describe), proposals: await posting.proposals(ctx, remittance, all), auto_post: posting.postsByItself(ctx, remittance.payer_id), ledger: await rows(ctx, 'billing_transaction', 't.remittance_id = $2 and t.claim_id is null', [remittance.id]) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/remittances/:id/post', async (request) => {
@@ -822,7 +850,10 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/write-offs/pending', async (request) => {
     const ctx = await member(request);
     anyOf(ctx, 'billing.write_off', 'billing.post');
-    return { requests: await rows(ctx, 'billing_transaction', `t.type in ('write_off', 'refund') and t.status = 'pending_approval'`, [], 'order by t.created_at asc'), canApprove: ctx.can('billing.write_off'), twoPeople: twoPeopleRequired(ctx) };
+    const p: unknown[] = []; const own = mine(ctx, 'member', 't.member_id', p, 1);
+    const list = await rows(ctx, 'billing_transaction', `t.type in ('write_off', 'refund') and t.status = 'pending_approval' and (t.member_id is null or ${own})`, p, 'order by t.created_at asc');
+    const names = new Map((await query<{ id: string; claim_number: string | null; member_name: string | null }>(`select t.id, c.number as claim_number, nullif(concat_ws(', ', m.last_name, m.first_name), '') as member_name from o_billing_transaction t left join o_claim c on c.id = t.claim_id and c.agency_id = t.agency_id left join o_member m on m.id = t.member_id and m.agency_id = t.agency_id where t.agency_id = $1 and t.id = any($2::uuid[])`, [ctx.agency.id, list.map((r) => r.id)])).map((r) => [r.id, r]));
+    return { requests: list.map((r) => ({ ...r, claim_number: names.get(r.id)?.claim_number ?? null, member_name: names.get(r.id)?.member_name ?? null })), canApprove: ctx.can('billing.write_off'), twoPeople: twoPeopleRequired(ctx) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/write-offs/:id/approve', async (request) => {
@@ -839,7 +870,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/balance', async (request) => {
     const ctx = await member(request, 'service_line.view');
     const a = await mb.memberAccount(ctx, params(request));
-    return { memberId: a.member.id, balance: a.balance, owed: a.owes, unapplied: a.unapplied_credit, not_billable: a.not_billable.reduce((n, l) => n + l.amount, 0) };
+    return { memberId: a.member.id, member_billing: a.settings.on, balance: a.balance, owed: a.owes, unapplied: a.unapplied_credit, not_billable: a.not_billable.reduce((n, l) => n + l.amount, 0), payer: ctx.can('rate.view') ? await payerFigures(ctx, params(request)) : null };
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/ledger', async (request) => {
@@ -852,20 +883,13 @@ export async function billingRoutes(app: FastifyInstance) {
     return mb.memberAccount(ctx, params(request));
   });
 
-  app.post<{ Params: { id: string } }>('/api/billing/members/:id/payments', async (request, reply) => {
-    const ctx = await member(request, 'billing.post');
-    const body = z.object({ amount: z.number().positive(), date, reference: z.string().max(80).nullable().optional(), serviceLineId: id.nullable().optional(), refund: z.boolean().optional() }).parse(request.body);
-    reply.code(201);
-    return { entry: await posting.postMemberPayment(ctx, { memberId: params(request), ...body }) };
-  });
-
   // ----- Reports -----
   // ----- Working a denial to an outcome -----
   const stepKind = z.enum(['dispute', 'appeal', 'reconsideration']);
   app.get<{ Params: { id: string } }>('/api/billing/follow-up/:id/work', async (request) => denials.view(await member(request, 'work_item.view'), params(request)));
   app.post<{ Params: { id: string } }>('/api/billing/follow-up/:id/steps', async (request, reply) => {
     const ctx = await member(request, 'work_item.edit');
-    const body = z.object({ kind: stepKind, level: z.number().int().min(1).max(5).optional(), sentOn: date, method: z.string().trim().max(80).nullable().optional(), reference: z.string().trim().max(80).nullable().optional(), note: z.string().trim().max(1000).nullable().optional() }).parse(request.body);
+    const body = z.object({ kind: stepKind, level: z.number().int().min(1).max(5).optional(), sentOn: date, method: z.string().trim().max(80).nullable().optional(), reference: z.string().trim().max(80).nullable().optional(), note: z.string().trim().max(1000).nullable().optional(), letter: z.string().trim().max(30_000).nullable().optional() }).parse(request.body);
     reply.code(201);
     return denials.recordStep(ctx, params(request), body);
   });

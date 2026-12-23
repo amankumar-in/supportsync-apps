@@ -2,12 +2,13 @@
 // the hash>/<SHA-256 of the content>. The name a person gave a file is never used as a path, the same
 // content is stored once per agency, and one agency's files are never in another agency's folder.
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { query } from '../../db/client.js';
+import { isSealedFile, openFile, sealFile } from '../../db/tags.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
@@ -181,12 +182,21 @@ export async function dropBuffer(agencyId: string, sha256: string): Promise<void
   await unlink(blobPath(agencyId, sha256)).catch(() => undefined); await query(`delete from doc_blob where agency_id = $1 and sha256 = $2 and scan_status = 'made_by_system'`, [agencyId, sha256]);
 }
 
-export const blobStream = (agencyId: string, sha256: string) => createReadStream(blobPath(agencyId, sha256));
+/** The contents as they were stored, also of a file that is sealed. Nobody reads the store in another way: a sealed file would come out unreadable. */
+export const readStored = async (agencyId: string, sha256: string): Promise<Buffer> => openFile(agencyId, sha256, await readFile(blobPath(agencyId, sha256)));
+/** Closes the contents of a tagged record's file with the second key, and drops its small picture. The same file on an ordinary record is read as before. It stays closed when a tag is taken off: whoever may open the record reads it the same way. */
+export async function sealBlobs(agencyId: string, hashes: string[]): Promise<void> {
+  for (const sha256 of new Set(hashes)) {
+    const target = blobPath(agencyId, sha256); const data = await readFile(target).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; }); if (!data) continue;
+    if (!isSealedFile(data)) { const tmp = `${target}.${randomBytes(6).toString('hex')}.tmp`; await writeFile(tmp, sealFile(agencyId, sha256, data), { mode: 0o600 }); await rename(tmp, target); }
+    await query(`delete from doc_thumb where agency_id = $1 and sha256 = $2`, [agencyId, sha256]);
+  }
+}
 
 /** Reads a stored file and refuses it when the bytes no longer match the hash they were stored under. */
 export async function readBlob(agencyId: string, sha256: string): Promise<Buffer> {
   let data: Buffer;
-  try { data = await readFile(blobPath(agencyId, sha256)); } catch { throw new HttpError(404, 'file_missing', 'The contents of this file could not be found in storage. Tell your administrator.'); }
+  try { data = await readStored(agencyId, sha256); } catch { throw new HttpError(404, 'file_missing', 'The contents of this file could not be found in storage. Tell your administrator.'); }
   if (sha256Of(data) !== sha256) {
     const { recordMismatch } = await import('./vault.js');
     await recordMismatch(agencyId, sha256);

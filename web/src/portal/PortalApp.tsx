@@ -2,10 +2,11 @@
 // large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
+import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
+import { Alert, App, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
 import { useBrand } from '../lib/brand';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
@@ -17,7 +18,7 @@ import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
-import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
+import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
 import { ConsentsPage } from './consents';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
@@ -27,10 +28,10 @@ import { HealthPage } from './health';
 import { BookPage } from './booking';
 import { DocumentPage, DocumentsPage, PrivacyPage, ReleasePage, SendFilePage } from './documents';
 import { MessagesPage } from './messages';
-import { AppointmentsPage, BillsPage, CarePlanPage, SettingsPage } from './pages';
+import { AppointmentsPage, BillsPage, CarePlanPage, ContactCheck, SettingsPage } from './pages';
 import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
-import { CantSignInPage, ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
+import { CantSignInPage, ForgotPage, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 
@@ -57,7 +58,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     { to: '/my/bills', label: t.bills, icon: 'billing', show: Boolean(me.billing && person?.scopes.includes('billing')) },
     { to: '/my/settings', label: t.settings, icon: 'settings', show: true },
   ];
-  const tabs = all.filter((x) => x.show);
+  // The agency's own name for a part stands in place of ours.
+  const named: Record<string, string> = { '/my/messages': 'messages', '/my/care-plan': 'care_plan', '/my/health': 'health', '/my/insurance': 'coverage', '/my/bills': 'billing' };
+  const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label }));
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   useBrand(me.agency?.color); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
@@ -85,6 +88,12 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
             <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>
           </div>
         </div>
+        {(me.places?.length ?? 0) > 1 && (
+          <div className="pt-head-in pt-people">
+            <label htmlFor="pt-place">{t.whichPlace}</label>
+            <Select id="pt-place" value={me.place} onChange={(id: string) => { atPlace(id); acting.set(null); queries.clear(); void queries.invalidateQueries(); navigate('/my'); }} options={me.places!.map((p) => ({ value: p.id, label: p.name }))} className="pt-person" />
+          </div>
+        )}
         {me.people.length > 1 && (
           <div className="pt-head-in pt-people">
             <label htmlFor="pt-person">{t.switchPerson}</label>
@@ -103,6 +112,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       )}
       <Drawer placement="bottom" size="auto" open={more} onClose={() => setMore(false)} title={t.more} className="pt-sheet">
         <nav aria-label={t.more}>{rest.map((tab) => page(tab, 20))}</nav>
+        <nav aria-label={t.recordsPart} onClick={() => setMore(false)}><Link to="/my/settings/records" className="pt-link">{t.records}</Link><Link to="/my/settings/grievance" className="pt-link">{t.grievancePart}</Link></nav>
         <div className="pt-sheet-own">{language}{out}</div>
       </Drawer>
     </div>
@@ -115,6 +125,20 @@ const signInFor = (at: { pathname: string; search: string }, reason?: string) =>
   const agency = new URLSearchParams(at.search).get('agency'); if (agency) ask.set('agency', agency);
   return `/my/sign-in${ask.size ? `?${ask}` : ''}`;
 };
+
+/** The terms changed since this person accepted them: they read the notice and agree before going on. */
+function TermsPage({ notice, onDone }: { notice?: string | null; onDone: () => void }) {
+  const { t } = usePortal(); const [agreed, setAgreed] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const accept = async () => { setBusy(true); setProblem(null); try { await papi('/api/portal/terms', { json: {} }); onDone(); } catch (e) { setProblem((e as PortalError).message || t.problem); } finally { setBusy(false); } };
+  return (
+    <>
+      <h1 className="pt-hello">{t.termsChanged}</h1>
+      {problem && <Alert type="error" showIcon title={problem} role="alert" />}
+      {notice && <Card><p className="pt-notice">{notice}</p></Card>}
+      <Card><p><Checkbox checked={agreed} onChange={(e) => setAgreed(e.target.checked)}>{t.terms}</Checkbox></p><div className="pt-actions"><Button type="primary" size="large" disabled={!agreed} loading={busy} onClick={() => void accept()}>{t.termsContinue}</Button></div></Card>
+    </>
+  );
+}
 
 function SignedIn() {
   const { t, setLang } = usePortal();
@@ -129,15 +153,18 @@ function SignedIn() {
   }
   const data = me.data!;
   if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
+  if (data.confirm_contact) return <Shell me={data}><ContactCheck onDone={() => void me.refetch()} /></Shell>;
+  if (data.terms_due) return <Shell me={data}><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
   return (
     <Shell me={data}>
       <Routes>
         <Route index element={<HomePage me={data} />} />
-        <Route path="todo/:id" element={<TodoPage />} />
+        <Route path="todo/:id" element={<TodoPage me={data} />} />
         <Route path="sign-item/:id" element={<SignItemPage me={data} />} />
         <Route path="form/:id" element={<FormItemPage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
-        <Route path="appointments" element={<AppointmentsPage me={data} />} />
+        <Route path="appointments" element={<AppointmentsPage />} />
+        <Route path="appointments/:id/check-in" element={<CheckInPage />} />
         <Route path="appointments/book" element={<BookPage />} />
         <Route path="documents" element={<DocumentsPage self={Boolean(data.acting?.self)} />} />
         <Route path="documents/send" element={<SendFilePage />} />
@@ -150,7 +177,7 @@ function SignedIn() {
         <Route path="health" element={<HealthPage refills={data.refills !== false} />} />
         <Route path="insurance" element={<InsurancePage />} />
         <Route path="bills" element={<BillsPage me={data} />} />
-        <Route path="settings" element={<SettingsPage me={data} />} />
+        <Route path="settings/:part?" element={<SettingsPage me={data} />} />
         <Route path="forms/:id" element={<FormFillPage />} />
         <Route path="*" element={<Navigate to="/my" replace />} />
       </Routes>
@@ -170,7 +197,10 @@ export function PortalApp() {
     <QueryClientProvider client={client}>
       <PortalContext.Provider value={value}>
         <ConfigProvider locale={lang === 'es' ? esES : enUS} theme={LARGE}>
+        {/* Its own App, so that questions and short messages are as large as the pages and speak their language. */}
+        <App component={false}>
         <Routes>
+          <Route path="start" element={<SheetPage />} />
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
           <Route path="forgot-password" element={<ForgotPage />} />
@@ -180,6 +210,7 @@ export function PortalApp() {
           <Route path="sign/:token" element={<PublicSignPage />} />
           <Route path="*" element={<SignedIn />} />
         </Routes>
+        </App>
         </ConfigProvider>
       </PortalContext.Provider>
     </QueryClientProvider>

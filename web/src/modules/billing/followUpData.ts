@@ -1,56 +1,47 @@
-// Words, filters and letter text for the denials and follow-up screens.
+// Tabs, filters, log lines and letter text for the denials and follow-up screens.
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
 import type { Filter } from '../../lib/types';
+import type { Group } from '../documents/merge/model';
 import type { Claim, RemitLine, WorkItem } from './types';
 
 export const OPEN_STATUSES = ['open', 'working', 'resubmitted', 'appealed'];
 export const CLOSED_STATUSES = ['resolved', 'written_off'];
 export const isOpen = (item: Pick<WorkItem, 'status'>) => !CLOSED_STATUSES.includes(item.status);
 
-export interface TabDef { key: string; label: string; filters: Filter[]; counts: (type: string, status: string) => boolean }
 const open: Filter = { field: 'status', op: 'in', value: OPEN_STATUSES };
-const ofType = (type: string): Filter => ({ field: 'type', op: 'eq', value: type });
-/** Rejections (before the payer processed the claim) and denials (after) are separate lists and separate counts. */
-export const TABS: TabDef[] = [
-  { key: 'open', label: 'Open', filters: [open], counts: (_t, s) => OPEN_STATUSES.includes(s) },
-  { key: 'rejection', label: 'Rejections', filters: [open, ofType('rejection')], counts: (t, s) => t === 'rejection' && OPEN_STATUSES.includes(s) },
-  { key: 'denial', label: 'Denials', filters: [open, ofType('denial')], counts: (t, s) => t === 'denial' && OPEN_STATUSES.includes(s) },
-  { key: 'underpayment', label: 'Underpayments', filters: [open, ofType('underpayment')], counts: (t, s) => t === 'underpayment' && OPEN_STATUSES.includes(s) },
-  { key: 'overpayment', label: 'Overpayments', filters: [open, ofType('overpayment')], counts: (t, s) => t === 'overpayment' && OPEN_STATUSES.includes(s) },
-  { key: 'no_response', label: 'No response', filters: [open, ofType('no_response')], counts: (t, s) => t === 'no_response' && OPEN_STATUSES.includes(s) },
-  { key: 'appealed', label: 'Appealed', filters: [{ field: 'status', op: 'eq', value: 'appealed' }], counts: (_t, s) => s === 'appealed' },
-  { key: 'resolved', label: 'Resolved', filters: [{ field: 'status', op: 'in', value: CLOSED_STATUSES }], counts: (_t, s) => CLOSED_STATUSES.includes(s) },
-];
-export const tabOf = (key: string | null) => TABS.find((t) => t.key === key) ?? TABS[0]!;
+const ofType = (type: string): Filter[] => [{ field: 'status', op: 'in', value: ['open', 'working', 'resubmitted'] }, { field: 'type', op: 'eq', value: type }];
+export const TABS = ['open', 'rejection', 'denial', 'underpayment', 'no_response', 'appealed', 'closed'] as const;
+export type FollowUpTab = (typeof TABS)[number];
+/** Rejections (before the payer processed the claim) and denials (after) are separate lists. What waits for the payer's decision stands under Appealed only. */
+export const TAB_FILTERS: Record<FollowUpTab, Filter[]> = {
+  open: [open], rejection: ofType('rejection'), denial: ofType('denial'), underpayment: ofType('underpayment'), no_response: ofType('no_response'),
+  appealed: [{ field: 'status', op: 'eq', value: 'appealed' }], closed: [{ field: 'status', op: 'in', value: CLOSED_STATUSES }],
+};
+export const inTab = (tab: FollowUpTab, type: string, status: string) => (tab === 'open' ? OPEN_STATUSES.includes(status) : tab === 'appealed' ? status === 'appealed' : tab === 'closed' ? CLOSED_STATUSES.includes(status) : type === tab && ['open', 'working', 'resubmitted'].includes(status));
 
-export interface WorklistFilters { q?: string; payer?: string; reason?: string; rootCause?: string; owner?: 'me' | 'none' | string; age?: string; deadline?: string }
+export const KEYS = ['payer', 'owner', 'reason', 'cause', 'program', 'staff', 'age', 'deadline', 'claim', 'amount'] as const;
+export type FilterKey = (typeof KEYS)[number];
+export type FollowUpFilters = Partial<Record<FilterKey, string | null>>;
 export const AGE_BANDS = [
-  { value: '0_30', label: '0–30 days', from: 30, to: 0 }, { value: '31_60', label: '31–60 days', from: 60, to: 31 },
-  { value: '61_90', label: '61–90 days', from: 90, to: 61 }, { value: 'over_90', label: 'Over 90 days', from: null, to: 91 },
+  { value: '0_30', label: 'Up to 30 days', from: 30, to: 0 }, { value: '31_60', label: '31 to 60 days', from: 60, to: 31 },
+  { value: '61_90', label: '61 to 90 days', from: 90, to: 61 }, { value: 'over_90', label: 'Over 90 days', from: null, to: 91 },
 ];
 export const DEADLINES = [
   { value: 'overdue', label: 'Overdue' }, { value: '7', label: 'Due in 7 days' }, { value: '14', label: 'Due in 14 days' }, { value: '30', label: 'Due in 30 days' }, { value: 'none', label: 'No deadline' },
 ];
 const day = (offset: number) => agencyDay().add(offset, 'day').format('YYYY-MM-DD');
-export function toFilters(f: WorklistFilters): Filter[] {
-  const out: Filter[] = [];
-  if (f.payer) out.push({ field: 'payer_id', op: 'eq', value: f.payer });
-  if (f.reason?.trim()) out.push({ field: 'payer_reason_codes', op: 'contains', value: f.reason.trim() });
-  if (f.rootCause) out.push({ field: 'root_cause', op: 'eq', value: f.rootCause });
-  if (f.owner === 'none') out.push({ field: 'assignee_id', op: 'is_empty' });
-  else if (f.owner) out.push({ field: 'assignee_id', op: 'in', value: [f.owner] });
+export function toFilters(f: FollowUpFilters): Filter[] {
+  const out: Filter[] = []; const eq = (field: string, value?: string | null) => { if (value) out.push({ field, op: 'eq', value }); }; const has = (field: string, value?: string | null) => { if (value) out.push({ field, op: 'contains', value }); };
+  eq('payer_id', f.payer); eq('claim_id', f.claim); eq('root_cause', f.cause); has('payer_reason_codes', f.reason); has('program_ids', f.program); has('staff_ids', f.staff);
+  if (f.owner === 'none') out.push({ field: 'assignee_id', op: 'is_empty' }); else if (f.owner) out.push({ field: 'assignee_id', op: 'in', value: [f.owner] });
+  if (Number(f.amount) > 0) out.push({ field: 'amount', op: 'gte', value: Number(f.amount) });
   const band = AGE_BANDS.find((b) => b.value === f.age);
-  if (band) {
-    out.push({ field: 'received_on', op: 'lte', value: day(-band.to) });
-    if (band.from !== null) out.push({ field: 'received_on', op: 'gte', value: day(-band.from) });
-  }
-  if (f.deadline === 'overdue') out.push({ field: 'deadline', op: 'lt', value: day(0) });
-  else if (f.deadline === 'none') out.push({ field: 'deadline', op: 'is_empty' });
+  if (band) { out.push({ field: 'received_on', op: 'lte', value: day(-band.to) }); if (band.from !== null) out.push({ field: 'received_on', op: 'gte', value: day(-band.from) }); }
+  if (f.deadline === 'overdue') out.push({ field: 'deadline', op: 'lt', value: day(0) }); else if (f.deadline === 'none') out.push({ field: 'deadline', op: 'is_empty' });
   else if (f.deadline) out.push({ field: 'deadline', op: 'gte', value: day(0) }, { field: 'deadline', op: 'lte', value: day(Number(f.deadline)) });
   return out;
 }
-export const hasFilters = (f: WorklistFilters) => Object.values(f).some((v) => v !== undefined && v !== '');
 
 // ----- Payer reason codes -----
 export interface CodeRef { list: 'carc' | 'rarc' | 'claim-status' | 'claim-status-category'; code: string; shown: string; kind: string }
@@ -104,8 +95,6 @@ export async function logAction(item: WorkItem, who: string, action: string, tex
   return saved;
 }
 
-export const OUTCOMES = ['Paid', 'Partially paid', 'Denial upheld · Written off', 'Withdrawn', 'Corrected and accepted', 'Refunded to payer', 'No action needed'];
-
 // ----- Letter -----
 export type LetterKind = 'appeal' | 'dispute' | 'reconsideration';
 export const LETTER_KINDS: Array<{ value: LetterKind; label: string }> = [
@@ -117,26 +106,33 @@ export interface LetterFacts {
   agencyName: string; agencyAddress: string; agencyPhone: string; agencyNpi: string; senderName: string; senderTitle: string; payerName: string; memberName: string; memberId: string;
   claimNumber: string; payerClaimNumber: string; serviceDates: string; codes: string; billed: string; paid: string; amount: string; reasonCodes: string; reasonText: string; remittanceDate: string; today: string;
 }
-export const MERGE_FIELDS: Array<{ key: keyof LetterFacts; label: string }> = [
-  { key: 'today', label: 'Today’s date' }, { key: 'payerName', label: 'Payer' }, { key: 'memberName', label: 'Member name' }, { key: 'memberId', label: 'Member ID' }, { key: 'claimNumber', label: 'Claim number' },
-  { key: 'payerClaimNumber', label: 'Payer claim number' }, { key: 'serviceDates', label: 'Dates of service' }, { key: 'codes', label: 'Service codes' }, { key: 'billed', label: 'Amount billed' }, { key: 'paid', label: 'Amount paid' },
-  { key: 'amount', label: 'Amount in question' }, { key: 'reasonCodes', label: 'Payer reason codes' }, { key: 'reasonText', label: 'Payer reason' }, { key: 'remittanceDate', label: 'Remittance date' },
-  { key: 'agencyName', label: 'Agency legal name' }, { key: 'agencyNpi', label: 'Agency NPI' }, { key: 'agencyAddress', label: 'Agency address' }, { key: 'agencyPhone', label: 'Agency phone' }, { key: 'senderName', label: 'Sender name' }, { key: 'senderTitle', label: 'Sender title' },
+export const LETTER_FIELDS: Group[] = [
+  { key: 'claim', label: 'Claim', fields: [{ path: 'claimNumber', label: 'Number' }, { path: 'payerClaimNumber', label: 'Payer’s claim number' }, { path: 'serviceDates', label: 'Dates of service' }, { path: 'codes', label: 'Service codes' }, { path: 'billed', label: 'Amount billed' }, { path: 'paid', label: 'Amount paid' }, { path: 'amount', label: 'Amount in question' }] },
+  { key: 'payer', label: 'Payer', fields: [{ path: 'payerName', label: 'Name' }, { path: 'reasonCodes', label: 'Reason codes' }, { path: 'reasonText', label: 'Reason' }, { path: 'remittanceDate', label: 'Remittance date' }] },
+  { key: 'member', label: 'Member', fields: [{ path: 'memberName', label: 'Name' }, { path: 'memberId', label: 'ID' }] },
+  { key: 'agency', label: 'Your agency', fields: [{ path: 'agencyName', label: 'Legal name' }, { path: 'agencyNpi', label: 'NPI' }, { path: 'agencyAddress', label: 'Address' }, { path: 'agencyPhone', label: 'Phone' }, { path: 'senderName', label: 'Sender name' }, { path: 'senderTitle', label: 'Sender title' }, { path: 'today', label: 'Today’s date' }] },
 ];
+const FIELD_NAME = new Map(LETTER_FIELDS.flatMap((g) => g.fields.map((x) => [x.path, ['Name', 'ID', 'Number', 'NPI', 'Address', 'Phone', 'Reason', 'Reason codes'].includes(x.label) ? `${g.key === 'agency' ? 'agency' : g.key} ${['ID', 'NPI'].includes(x.label) ? x.label : x.label.toLowerCase()}` : x.label] as const)));
+/** What the letter asks for and the records do not have, and what the person still has to write. */
+export const lettersGaps = (template: string, facts: LetterFacts) => ({
+  empty: [...new Set([...template.matchAll(/\{\{\s*(\w+)/g)].map((m) => m[1]!))].filter((k) => k in facts && k !== 'senderTitle' && !facts[k as keyof LetterFacts]).map((k) => FIELD_NAME.get(k) ?? k),
+  open: [...template.matchAll(/\[[^\]\n]{8,}\]/g)].length,
+});
 const BODY: Record<LetterKind, string> = {
   appeal: 'We are writing to appeal the denial of the claim below. We have reviewed the claim and the record of the service and believe it should be paid.\n\nReason given: {{reasonCodes}} {{reasonText}}\n\nWhy this decision should be changed:\n[Explain here in your own words. Name each document you are enclosing.]\n\nWe ask that the claim be reprocessed and paid at the contract rate.',
   dispute: 'We are writing to dispute the payment of the claim below. The amount paid is less than the rate in our contract.\n\nAmount billed: {{billed}}\nAmount paid: {{paid}}\nDifference requested: {{amount}}\nReason given: {{reasonCodes}} {{reasonText}}\n\nBasis for this dispute:\n[Name the contract section and rate. Name each document you are enclosing.]\n\nWe ask that the difference be paid.',
   reconsideration: 'We ask that the claim below be processed again.\n\nReason given: {{reasonCodes}} {{reasonText}}\n\nWhat has changed or what we believe was processed in error:\n[Explain here in your own words. Name each document you are enclosing.]',
 };
 const SUBJECT: Record<LetterKind, string> = { appeal: 'Appeal of claim denial', dispute: 'Provider payment dispute', reconsideration: 'Request to reprocess a claim' };
-/** The starting text of a letter, with merge fields in double braces. A person edits, prints and signs it. */
+/** The starting text of a letter, with the names of its fields. A person edits, prints and signs it. */
 export const letterTemplate = (kind: LetterKind, body?: string | null) => [
   '{{agencyName}}', '{{agencyAddress}}', '{{agencyPhone}}', '', '{{today}}', '', '{{payerName}}', 'Provider appeals and disputes', '',
   `Re: ${SUBJECT[kind]}`, 'Member: {{memberName}}, ID {{memberId}}', 'Claim number: {{payerClaimNumber}} (our number {{claimNumber}})', 'Dates of service: {{serviceDates}}', 'Services: {{codes}}', 'Billing provider NPI: {{agencyNpi}}', '',
   'To whom it may concern:', '', body?.trim() || BODY[kind], '', 'Enclosed:', '1. Copy of the claim', '2. Copy of the remittance advice dated {{remittanceDate}}', '3. [Other supporting documents]', '',
-  'Please contact me at the number above with any questions.', '', 'Sincerely,', '', '', '______________________________ (signature)', '{{senderName}}', '{{senderTitle}}',
+  'Please contact me at the number above with any questions.', '', 'Sincerely,', '', '', '',
+'{{senderName}}', '{{senderTitle}}',
 ].join('\n');
-export const mergeLetter = (template: string, facts: LetterFacts) => template.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => (key in facts ? facts[key as keyof LetterFacts] || `[${MERGE_FIELDS.find((f) => f.key === key)?.label ?? key}: not on file]` : whole));
+export const mergeLetter = (template: string, facts: LetterFacts) => template.replace(/\{\{\s*(\w+)[^}]*\}\}/g, (whole, key: string) => (key in facts ? facts[key as keyof LetterFacts] || (key === 'senderTitle' ? '' : `[${FIELD_NAME.get(key) ?? key}: not on file]`) : whole));
 
 export function serviceDates(claim: Claim | undefined, line: RemitLine | undefined): string {
   if (line?.service_date) return formatDate(line.service_date);

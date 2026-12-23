@@ -12,6 +12,7 @@ import { count } from '../../lib/words.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { entriesOf, entriesToReport, markReported, type StatusEntry } from '../intake/loop.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { enrollmentGaps } from '../casework/gates.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -127,7 +128,7 @@ const EPISODE_SQL = (program: string) => `
      and (e.closed_on is null or e.closed_on >= $3::date) and ${BEGINS_ON} <= $4::date
    order by m.last_name, m.first_name, e.created_at`;
 /** The ECM cases a file of this period is about, one per row. */
-export const ecmCasesFor = async (agencyId: string, payerId: string, from: string, to: string) => ecmCases(agencyId, await query<Record<string, unknown>>(EPISODE_SQL(isEcmSql('p')), [agencyId, payerId, from, to]));
+export const ecmCasesFor = async (agencyId: string, payerId: string, from: string, to: string) => openTags('plan and state figures', async () => ecmCases(agencyId, await query<Record<string, unknown>>(EPISODE_SQL(isEcmSql('p')), [agencyId, payerId, from, to])));
 
 /** Members the plan assigned in its member files who have no ECM episode yet: DHCS wants a row for every assigned
  *  member, including those still waiting for outreach (engagement 1) and those the plan marked Termed in the period. */
@@ -483,7 +484,7 @@ export async function startOutbound(ctx: Ctx, input: StartInput): Promise<Record
       : `${FILE_NAMES[input.kind].name} for this period is already being prepared (${f.number}). Open it instead.`);
   }
   const b = await buildContext(ctx, input.payerId, profileRecord, input.periodStart, input.periodEnd);
-  const built = await builders[input.kind](b);
+  const built = await openTags('plan and state figures', () => builders[input.kind](b));
   const file = await createRecord(ctx, 'exchange_file', {
     kind: input.kind, direction: 'outbound', status: 'draft', payer_id: input.payerId, profile_id: profileRecord.id, schema_version: SCHEMA_VERSION, practice: b.profile.status !== 'confirmed',
     period_start: input.periodStart, period_end: input.periodEnd, version, previous_file_id: previousId, prepared_by: ctx.user.id,
@@ -514,7 +515,7 @@ export async function changesSinceBuilt(ctx: Ctx, file: RecordRow): Promise<Reco
   const facts = (values: Row) => JSON.stringify(Object.entries(values).filter(([k, v]) => v !== '' && v !== null && v !== undefined && !skip.has(k)).sort(([x], [y]) => (x < y ? -1 : 1)));
   const stored = new Map((await query<StoredRow>(`select * from exchange_file_row where file_id = $1`, [file.id])).map((r) => [r.row_key ?? r.id, r]));
   const out: RecordChanges = { added: [], removed: [], changed: [] };
-  for (const row of await builders[kind](b)) {
+  for (const row of await openTags('plan and state figures', () => builders[kind](b))) {
     const before = stored.get(row.key);
     if (!before) out.added.push(row.memberLabel);
     else if (facts(before.values) !== facts(row.values) || (before.result?.held ?? null) !== (row.held ?? null)) out.changed.push(row.memberLabel);
@@ -535,7 +536,7 @@ export async function refreshOutbound(ctx: Ctx, fileId: string): Promise<RecordR
   const b = await buildContext(ctx, String(file.payer_id), profileRecord, day(file.period_start), day(file.period_end));
   const before = await query<StoredRow>(`select * from exchange_file_row where file_id = $1`, [fileId]);
   const keep = new Map(before.filter((r) => r.row_key).map((r) => [r.row_key!, { overrides: r.overrides ?? {}, excluded: r.excluded, excluded_reason: r.excluded_reason }]));
-  const built = await builders[file.kind as OutboundKind](b);
+  const built = await openTags('plan and state figures', () => builders[file.kind as OutboundKind](b));
   await storeRows(ctx, fileId, file.kind as OutboundKind, built, keep);
   await logEvent(ctx, fileId, 'rebuilt', `Updated from current records: ${built.length} row${built.length === 1 ? '' : 's'}.`);
   return saveCounts(ctx, fileId, { practice: b.profile.status !== 'confirmed' });

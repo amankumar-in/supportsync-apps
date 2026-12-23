@@ -5,19 +5,21 @@
 import { agencyToday } from '../../lib/format';
 import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Empty, Input, Modal, Popover, Skeleton, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Popover, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useMemo, useState, type DragEvent } from 'react';
+import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
-import { parseQuickAdd } from './quickAdd';
+import { BulkBar } from './BulkBar';
+import { groupTasks, type Group, type GroupField } from './grouping';
+import { QuickRow } from './QuickRow';
 import { TaskRowView, useTaskActions } from './TaskRowView';
 import { compareTasks, type TaskRow } from './taskUtils';
 
 export type MyLayout = 'list' | 'board' | 'calendar';
 export type MyShow = 'incomplete' | 'completed' | 'all';
-export type MySort = 'manual' | 'due' | 'priority' | 'alpha';
+export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'updated';
 interface Section { id: string; name: string; builtin: string | null; position: number }
 interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number }>; today: string }
 
@@ -27,11 +29,13 @@ const sorters: Record<Exclude<MySort, 'manual'>, (a: TaskRow, b: TaskRow) => num
   due: compareTasks,
   priority: (a, b) => (PRIORITY_RANK[a.priority ?? 'normal'] ?? 2) - (PRIORITY_RANK[b.priority ?? 'normal'] ?? 2) || compareTasks(a, b),
   alpha: (a, b) => a.subject.localeCompare(b.subject),
+  created: (a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')),
+  updated: (a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')),
 };
 
 export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
-export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay }: { layout: MyLayout; show: MyShow; sort: MySort; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
-  const { meta } = useMeta();
+export function MyTasks({ layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay }: { layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
+  const { meta, option } = useMeta();
   const { message, modal } = App.useApp();
   const actions = useTaskActions(onOpen);
   const me = meta.user.id;
@@ -46,6 +50,10 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
   });
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [anchor, setAnchor] = useState<string | null>(null);
+  // The row under which a new one is being written (Enter).
+  const [below, setBelow] = useState<string | null>(null);
   const today = board.data?.today ?? agencyToday();
 
   const bySection = useMemo(() => {
@@ -97,11 +105,22 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
     try { await api('/api/tasks/my/place', { json: { taskId, sectionId, position } }); actions.refresh(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not move task.'); }
   };
+  // Several at once keep their order, one after another, before the row they are dropped on.
+  const placeAll = async (ids: string[], sectionId: string, beforeId?: string) => {
+    if (ids.length === 1) { await place(ids[0]!, sectionId, beforeId); return; }
+    const rest = (bySection.get(sectionId) ?? []).filter((t) => !ids.includes(t.id));
+    const at = beforeId ? rest.findIndex((t) => t.id === beforeId) : -1;
+    const lo = at < 0 ? (rest.at(-1)?._pos ?? 0) : at === 0 ? rest[0]!._pos - 1 : rest[at - 1]!._pos;
+    const hi = at < 0 ? lo + ids.length + 1 : rest[at]!._pos;
+    try { for (const [i, taskId] of ids.entries()) await api('/api/tasks/my/place', { json: { taskId, sectionId, position: lo + ((hi - lo) * (i + 1)) / (ids.length + 1) } }); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not move tasks.'); }
+    actions.refresh();
+  };
   const drop = (sectionId: string, beforeId?: string) => (e: DragEvent) => {
     e.preventDefault(); e.stopPropagation();
     const id = e.dataTransfer.getData('text/task');
     setDragging(null);
-    if (id && id !== beforeId && sectionId !== OVERDUE) void place(id, sectionId, beforeId);
+    if (id && id !== beforeId && sectionId !== OVERDUE) void placeAll(selected.includes(id) ? selected : [id], sectionId, beforeId);
   };
   const dragProps = (t: TaskRow) => ({ draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/task', t.id); setDragging(t.id); }, onDragEnd: () => setDragging(null) });
 
@@ -183,7 +202,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
                   </div>
                 </div>
               ))}
-              {s.id !== OVERDUE && <InlineAdd sectionId={s.id} section={s} today={today} onAdded={actions.refresh} />}
+              {s.id !== OVERDUE && <QuickRow today={today} due={s.builtin === 'today' ? today : null} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
             </section>
           );
         })}
@@ -193,62 +212,81 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
   }
 
   const total = [...bySection.values()].reduce((n, l) => n + l.length, 0);
+  const all = [...bySection.values()].flat();
+  const label = (list: string, value: string) => option(list, value)?.label ?? value;
+  const grouped = group ? groupTasks([...all].sort(sort === 'manual' ? compareTasks : sorters[sort]), group, then, today, label) : null;
+  // Rows in the order they are on screen, for Shift-click.
+  const shownRows = grouped ? grouped.flatMap((g) => (g.parts ? g.parts.flatMap((p) => p.rows) : g.rows)) : ordered.flatMap((s) => (collapsed.includes(s.id) ? [] : bySection.get(s.id) ?? []));
+  const select = (id: string, how: 'one' | 'range') => {
+    const from = shownRows.findIndex((t) => t.id === anchor); const to = shownRows.findIndex((t) => t.id === id);
+    if (how === 'range' && from >= 0 && to >= 0) setSelected([...new Set([...selected, ...shownRows.slice(Math.min(from, to), Math.max(from, to) + 1).map((t) => t.id)])]);
+    else setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+    setAnchor(id);
+  };
+  const box = (t: TaskRow) => (selecting ? <Checkbox className="tk-select" checked={selected.includes(t.id)} onChange={() => select(t.id, 'one')} aria-label={`Select ${t.subject}`} /> : undefined);
+  const bar = <BulkBar tasks={all.filter((t) => selected.includes(t.id))} sections={grouped ? [] : movable} onMove={(ids, sectionId) => placeAll(ids, sectionId)} onDone={actions.refresh} onClear={() => setSelected([])} />;
+  const toggle = (id: string) => setCollapsed(collapsed.includes(id) ? collapsed.filter((x) => x !== id) : [...collapsed, id]);
+  const row = (t: TaskRow, key: string, extra?: { drag?: Record<string, unknown>; trailing?: ReactNode }) => (
+    <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} draggableProps={extra?.drag} trailing={extra?.trailing} leading={box(t)}
+      selected={selected.includes(t.id)} onSelect={(how) => select(t.id, how)} onAddBelow={() => setBelow(`${key}:${t.id}`)} />
+  );
+  const addBelow = (t: TaskRow, key: string, props: { values?: Record<string, unknown>; sectionId?: string; position?: number }) => (below === `${key}:${t.id}` ? (
+    <QuickRow key={`below-${t.id}`} today={today} label={`Add task below ${t.subject}`} autoFocus onClose={() => setBelow(null)} onAdded={(id) => { setBelow(`${key}:${id}`); actions.refresh(); }} {...props} />
+  ) : null);
+
+  if (grouped) {
+    const part = (g: Group, key: string, sub: boolean) => (
+      <section key={key} className={sub ? 'tk-subgroup' : 'tk-group tk-section'} aria-label={g.name}>
+        <div className="tk-section-head">
+          <button type="button" className="tk-section-toggle" aria-expanded={!collapsed.includes(key)} onClick={() => toggle(key)}>
+            <DownOutlined className={collapsed.includes(key) ? 'is-closed' : undefined} /> <span className="tk-section-name">{g.name}</span> <span className="tk-group-count">{g.rows.length}</span>
+          </button>
+        </div>
+        {!collapsed.includes(key) && (g.parts ? g.parts.map((p) => part(p, `${key}/${p.key}`, true)) : g.rows.map((t) => (
+          <div key={t.id}>{row(t, key)}{addBelow(t, key, { values: g.values })}</div>
+        )))}
+      </section>
+    );
+    return (
+      <div className="tk-list tk-list-my">
+        {bar}
+        {total === 0 && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />}
+        {grouped.map((g) => part(g, `g:${g.key}`, false))}
+      </div>
+    );
+  }
+
   return (
     <div className="tk-list tk-list-my">
+      {bar}
       {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
       {ordered.map((s) => {
         const list = bySection.get(s.id) ?? [];
         const closed = collapsed.includes(s.id);
+        const due = s.builtin === 'today' ? today : null;
         return (
           <section key={s.id} className={`tk-group tk-section${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
             <div className="tk-section-head">
-              <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => setCollapsed(closed ? collapsed.filter((x) => x !== s.id) : [...collapsed, s.id])}>
+              <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => toggle(s.id)}>
                 <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className="tk-section-name">{s.name}</span> <span className="tk-group-count">{list.length}</span>
               </button>
               {s.id !== OVERDUE && <Dropdown trigger={['click']} menu={sectionMenu(s)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>}
             </div>
             {!closed && (
               <>
-                {list.map((t) => (
+                {list.map((t, i) => (
                   <div key={t.id} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)}>
-                    <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} draggableProps={dragProps(t)} trailing={moveMenu(t, s.id)} />
+                    {row(t, s.id, { drag: dragProps(t), trailing: moveMenu(t, s.id) })}
+                    {addBelow(t, s.id, s.id === OVERDUE ? { values: { due_date: today } } : { sectionId: s.id, position: list[i + 1] ? (t._pos + list[i + 1]!._pos) / 2 : t._pos + 1, values: due ? { due_date: due } : undefined })}
                   </div>
                 ))}
-                {show !== 'completed' && s.id !== OVERDUE && <InlineAdd sectionId={s.id} section={s} today={today} onAdded={actions.refresh} />}
+                {show !== 'completed' && s.id !== OVERDUE && <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
               </>
             )}
           </section>
         );
       })}
       <Button type="text" icon={<PlusOutlined />} onClick={addSection} className="tk-add-section">Add section</Button>
-    </div>
-  );
-}
-
-/** "Add task" at the foot of a section (Asana adds the row in the section you are in). Typed dates, !priority and #labels work. */
-function InlineAdd({ sectionId, section, today, onAdded }: { sectionId: string; section: Section; today: string; onAdded: () => void }) {
-  const { meta } = useMeta();
-  const { message } = App.useApp();
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const add = async () => {
-    const parsed = parseQuickAdd(text, today, meta.people.filter((p) => p.status === 'active').map((p) => ({ id: p.id, name: p.name })));
-    if (!parsed.subject) return;
-    setBusy(true);
-    try {
-      const due = parsed.due ?? (section.builtin === 'today' ? today : null);
-      const created = await api<{ id: string }>('/api/o/task', { json: { subject: parsed.subject, due_date: due, due_time: parsed.time, priority: parsed.priority ?? 'normal', assignee_id: parsed.assigneeId ?? meta.user.id, labels: parsed.labels.length ? parsed.labels : undefined, recurrence: parsed.recurrence, status: 'open', type: 'to_do' } });
-      const mine = !parsed.assigneeId || parsed.assigneeId === meta.user.id;
-      if (mine) await api('/api/tasks/my/place', { json: { taskId: created.id, sectionId } });
-      setText(''); onAdded();
-      const person = meta.people.find((p) => p.id === parsed.assigneeId)?.name;
-      void message.success(mine ? `Added to ${section.name}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}` : `Assigned to ${person ?? 'user'}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}`);
-    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add.'); } finally { setBusy(false); }
-  };
-  return (
-    <div className="tk-inline-add">
-      <PlusOutlined aria-hidden />
-      <Input variant="borderless" size="small" placeholder="Add task" value={text} onChange={(e) => setText(e.target.value)} onPressEnter={() => void add()} disabled={busy} aria-label={`Add task to ${section.name}`} />
     </div>
   );
 }

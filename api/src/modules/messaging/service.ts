@@ -942,6 +942,9 @@ export async function mergeThreads(ctx: Ctx, targetId: string, sourceIds: string
   for (const id of [...new Set(sourceIds)].filter((s) => s !== targetId)) sources.push(await threadFor(ctx, id, 'edit'));
   if (!sources.length) throw badRequest('Choose at least one other conversation to merge.');
   if (sources.some((s) => s.member_id && target.member_id && s.member_id !== target.member_id)) throw badRequest('These conversations are about different members, so they cannot be merged.');
+  // One conversation has one set of readers.
+  const kinds = await query<{ t: string }>(`select distinct coalesce(array_to_string(sensitive_tags, ','), '') as t from ${T} where id = any($1::uuid[])`, [[targetId, ...sources.map((s) => s.id)]]);
+  if (kinds.length > 1) throw badRequest('Not everyone who reads one of these conversations may read the other, so they cannot be merged.');
   const at = now();
   await transaction(async (q) => {
     for (const source of sources) {

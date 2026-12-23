@@ -261,7 +261,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       const minimal = !clear.has(r.id);
       return { ...toIcsEvent(r, ctx.agency.timezone, { minimal, recurrenceId: master ? r.original_start : null }), ...(master ? { uid: master.ics_uid ?? `${master.id}@supportsync` } : {}) };
     });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported calendar "${calendar.name}" (${count(events.length, 'entry', 'entries')})`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: events.length, object: 'calendar_event', summary: `Exported calendar "${calendar.name}" (${count(events.length, 'entry', 'entries')})`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Content-Disposition', `attachment; filename="${calendar.name.replace(/[^\w -]+/g, '').trim() || 'calendar'}.ics"`).send(buildIcs(events, { name: calendar.name, timeZone: calendar.time_zone ?? ctx.agency.timezone, now: now() }));
   });
 

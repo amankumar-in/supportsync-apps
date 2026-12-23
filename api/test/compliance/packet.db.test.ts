@@ -7,6 +7,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
   beforeAll(async () => { f = await fixture(process.env.TEST_DATABASE_URL!); packet = await import('../../src/modules/compliance/packet.js'); sources = await import('../../src/modules/compliance/packet-sources.js'); }, 120_000);
   afterAll(async () => { await f.end(); });
   const make = (object: string, data: Record<string, unknown>) => f.engine.createRecord(f.officer, object, data, { system: true });
+  /** Signed on paper before the scan was asked for. */
+  const consent = (data: Record<string, unknown>) => f.engine.createRecord(f.officer, 'consent', { status: 'active', ...data }, { system: true, skipHooks: true });
   const person = async (data: Record<string, unknown> = {}) => (await make('member', { first_name: 'Zztest', last_name: `Packet${Math.floor(Math.random() * 1e6)}`, date_of_birth: '1980-01-01', ...data })).id;
   const ask = (member: string, more: Record<string, unknown> = {}) => f.engine.createRecord(f.officer, 'records_request', { member_id: member, kind: 'copies', requester: 'member', received_on: '2026-12-22', method: 'mail', ...more });
   const gathered = async (id: string) => { await f.steps(f.officer, 'records_request', id, 'gather'); return packet.itemsOf(f.officer, id); };
@@ -63,5 +65,51 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     await expect(decideItem(f.officer, r.id, of('Major depressive').id, { action: 'include' })).rejects.toThrow(/Say why/);
     await f.steps(f.officer, 'records_request', r.id, 'packet'); expect(await wordsOf(r.id)).not.toMatch(/depress|left out|not included/i);
     await decideItem(f.officer, r.id, of('Major depressive').id, { action: 'include', reason: 'The parent agreed to this care' }); expect((await gathered(r.id)).find((i) => i.id === of('Major depressive').id)?.state).toBe('included');
+  });
+
+  it('never tells a parent of the permission a member of 12 to 17 gave alone, in the packet or in the list of disclosures', async () => {
+    const m = await person({ date_of_birth: '2012-05-01' }); const parent = await make('member_contact', { member_id: m, first_name: 'Zztest', last_name: 'Parent', relationship: 'parent', is_guardian: true, authority_basis: 'Parent of a minor' });
+    const { createDocumentFromBuffer } = await import('../../src/modules/documents/files.js'); const { textToPdf } = await import('../../src/modules/documents/pdf.js');
+    const file = await createDocumentFromBuffer(f.officer, await textToPdf({ title: 'ZZTEST', body: 'ZZTEST', agencyName: 'ZZTEST' }), { name: 'ZZTEST own paper.pdf', mime: 'application/pdf', memberId: m } as never);
+    const own = await consent({ member_id: m, type: 'part2_own', choices: { SUD_PART2: 'Yes' }, signers: ['member'], signed_on: '2026-12-01', method: 'written', document_id: file.id });
+    const alone = await consent({ member_id: m, type: 'release_of_information', recipient_name: 'ZZTEST Clinic', categories: ['general_medical'], signers: ['member'], signed_on: '2026-12-01', method: 'written' });
+    const both = await consent({ member_id: m, type: 'telehealth_video', signers: ['representative'], signed_on: '2026-12-01', method: 'written', child_treatment: true });
+    const rep = { requester: 'representative', requester_name: 'Zztest Parent', contact_id: parent.id }; const r = await ask(m, rep); const items = await gathered(r.id); const state = (id: string) => items.find((i) => i.record_id === id)?.state;
+    expect([own.id, alone.id, file.id, both.id].map(state)).toEqual(['hidden', 'hidden', 'hidden', 'included']);
+    const { decideItem } = await import('../../src/modules/compliance/requests.js'); await expect(decideItem(f.officer, r.id, items.find((i) => i.record_id === own.id)!.id, { action: 'include', reason: 'ZZTEST' })).rejects.toThrow(/cannot go to a representative/);
+    await f.steps(f.officer, 'records_request', r.id, 'packet'); const words = await wordsOf(r.id); expect(words).toMatch(/Consent/); expect(words).not.toMatch(/own permission|own paper|substance use|not included/i);
+    // The member's own copy says it all.
+    const mine = await ask(m); expect((await gathered(mine.id)).find((i) => i.record_id === own.id)?.state).not.toBe('hidden');
+
+    // The member website: the papers of the member's own request, and a permission given alone, are not in the parent's documents.
+    const { onWebsite } = await import('../../src/modules/compliance/letters.js'); await f.steps(f.officer, 'records_request', mine.id, 'packet'); const own_ = await f.get('records_request', mine.id); await onWebsite(f.officer, own_, String(own_.packet_id));
+    await f.db.query(`update o_document set sensitive = false where id = $1`, [own_.packet_id]); await onWebsite(f.officer, own_, String(file.id));
+    const shared = await createDocumentFromBuffer(f.officer, await textToPdf({ title: 'ZZTEST', body: 'ZZTEST', agencyName: 'ZZTEST' }), { name: 'ZZTEST school letter.pdf', mime: 'application/pdf', memberId: m } as never); await (await import('../../src/modules/portal/sharing.js')).shareDocument(f.officer, m, String(shared.id));
+    const { listDocuments } = await import('../../src/modules/portal/wired.js'); const today = '2026-12-22'; const member = { id: m, date_of_birth: '2012-05-01', is_minor_consent: false, safety_hold: false };
+    const contact = { id: parent.id, member_id: m, is_guardian: true, may_discuss: true, may_schedule: true, may_receive_messages: true, may_sign: true, valid_from: null, valid_until: null, revoked_on: null, deleted: false };
+    const grant = { id: 'g', member_id: m, contact_id: parent.id, account_id: 'a', scopes: ['documents'], basis: 'guardian', starts_on: null, expires_on: null, revoked_at: null };
+    const see = async (viewer: object, self: boolean) => (await listDocuments({ agency: f.officer.agency, member, viewer, self, account: null, today, preview: true } as never)).documents.map((d) => String(d.name));
+    expect(await see({ kind: 'helper', accountId: 'a', grant, contact }, false)).toEqual(['ZZTEST school letter.pdf']); expect(await see({ kind: 'member', memberId: m }, true)).toHaveLength(3);
+
+    const { writeDisclosure } = await import('../../src/modules/compliance/disclosures.js'); const { query } = f.db;
+    const share = (recipientName: string, categories: string[], consentId: string | null) => writeDisclosure(f.officer, { memberId: m, recipientName, purpose: 'other', categories, description: `ZZTEST ${recipientName}`, legalBasis: consentId ? 'release_of_information' : 'required_by_law', consentId, basisDetail: 'ZZTEST' } as never);
+    await share('ZZTEST Quiet Program', ['sud_part2'], own.id); const counsel = await share('ZZTEST Counselor', ['mental_health'], null); const school = await share('ZZTEST School', ['general_medical'], both.id);
+    await query(`update agency set settings = jsonb_set(settings, '{compliance}', coalesce(settings->'compliance', '{}') || '{"accounting_leaves_out_tpo": false}') where id = $1`, [f.agencyId]);
+    const a = await ask(m, { ...rep, kind: 'accounting' }); const send = () => f.steps(f.officer, 'records_request', a.id, 'accounting', { delivery: 'pickup', released_on: '2026-12-22' });
+    await expect(send()).rejects.toThrow(/still has to decide on 1 entry/); await f.steps(f.officer, 'records_request', a.id, 'entries', { [`entry_${counsel.id}`]: 'leave_out', entries_reason: 'ZZTEST the member agreed to this care alone' });
+    const done = await send(); const [doc] = await query<{ text: string }>(`select content as text from doc_text where document_id = $1`, [done.packet_id]);
+    expect(doc!.text).toContain('ZZTEST School'); expect(doc!.text).not.toMatch(/Quiet Program|Counselor|substance|left out/i); expect(school.id).toBeTruthy();
+    // A member who consents to their own care: nothing at all for a representative.
+    await f.engine.updateRecord(f.officer, 'member', m, { is_minor_consent: true }, { system: true }); const b = await ask(m, { ...rep, kind: 'accounting' });
+    await expect(f.steps(f.officer, 'records_request', b.id, 'accounting', { delivery: 'pickup', released_on: '2026-12-22' })).rejects.toThrow(/consents to their own care/);
+  });
+
+  it('lists for a third party only the disclosures its release covers', async () => {
+    const m = await person(); const release = await consent({ member_id: m, type: 'release_of_information', recipient_name: 'ZZTEST Office', categories: ['general_medical'], purpose: 'ZZTEST', signers: ['member'], signed_on: '2026-12-01', expires_on: '2027-11-30', method: 'written' });
+    const { writeDisclosure } = await import('../../src/modules/compliance/disclosures.js');
+    for (const [recipientName, categories] of [['ZZTEST Lab', ['general_medical']], ['ZZTEST Therapist', ['general_medical', 'mental_health']]] as const) await writeDisclosure(f.officer, { memberId: m, recipientName, purpose: 'other', categories: [...categories], description: recipientName, legalBasis: 'release_of_information', consentId: release.id, basisDetail: 'ZZTEST' } as never);
+    const a = await ask(m, { kind: 'accounting', requester: 'third_party', requester_name: 'ZZTEST Office' }); await f.steps(f.officer, 'records_request', a.id, 'basis', { consent_id: release.id });
+    const done = await f.steps(f.officer, 'records_request', a.id, 'accounting', { delivery: 'pickup', released_on: '2026-12-22' }); const [doc] = await f.db.query<{ text: string }>(`select content as text from doc_text where document_id = $1`, [done.packet_id]);
+    expect(doc!.text).toContain('ZZTEST Lab'); expect(doc!.text).not.toContain('Therapist'); expect(JSON.stringify(done.steps ?? done)).toContain('1 disclosure not listed');
   });
 });

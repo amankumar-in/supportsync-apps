@@ -15,6 +15,7 @@ import { createDocument } from '../documents/files.js';
 import { activeSigners, newToken, type SignerStatus } from '../documents/signing.js';
 import { checkFileType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
 import { agencyHas } from '../platform-console/entitlements.js';
+import { givenAloneSql } from '../documents/minor-rules.js';
 import { startVisitConsent, visitConsentForm, type VisitConsent } from '../consents/portal.js';
 import { publicAppointmentAction } from '../scheduling/booking.js';
 import { expandRows, instanceId, loadEventRow, loadRows, parseInstanceId, type EventRow } from '../scheduling/events.js';
@@ -347,16 +348,18 @@ export async function callMeAboutSign(view: View, id: string) {
 
 // ---------- My documents (documents module) ----------
 
-interface DocRow { episodes: string[]; id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }
+interface DocRow { episodes: string[]; id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; /** Papers of a request that somebody else made, or a permission the member gave alone while under 18. */ others: boolean; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }
 
 async function documentRows(view: View): Promise<DocRow[]> {
   const rows = await query<DocRow>(
     `select d.id, d.name, d.kind, d.mime, d.size::int as size, d.sha256, d.sensitive, d.document_date::text as document_date, d.created_at, s.shared_at, s.viewed_at,
+            (exists (select 1 from doc_link l join o_records_request q on q.agency_id = l.agency_id and q.id = l.record_id where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'records_request' and (q.requester <> 'representative' or q.contact_id is distinct from $3::uuid))
+              or exists (select 1 from o_consent c where c.agency_id = d.agency_id and c.deleted_at is null and (c.document_id = d.id or c.signature_request_id in (select r.id from o_signature_request r where r.agency_id = d.agency_id and r.signed_document_id = d.id)) and ${givenAloneSql('c')})) as others,
             coalesce((select array_agg(l.record_id::text) from doc_link l where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'episode'), '{}') as episodes
        from o_document d left join portal_share s on s.agency_id = d.agency_id and s.kind = 'document' and s.ref_id = d.id and s.member_id = $2
-      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id]);
+      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id, view.viewer.kind === 'helper' ? view.viewer.contact?.id ?? null : null]);
   const rules = await episodeRules(view);
-  return rows.filter((d) => allowed(view, { scope: 'documents', sensitive: d.sensitive === true }).allow && rules.see('documents', ...d.episodes));
+  return rows.filter((d) => allowed(view, { scope: 'documents', sensitive: d.sensitive === true || d.others }).allow && rules.see('documents', ...d.episodes));
 }
 
 export async function listDocuments(view: View) {
@@ -410,7 +413,16 @@ export const readUpload = (agencyId: string, sha256: string) => readBlob(agencyI
 
 // ---------- Care plan and care team (clinical module) ----------
 
-const words = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : null);
+/** A stored value in the reader's words. A code never reaches a member's screen, and Spanish gets Spanish. */
+const WORDS: Record<string, [string, string]> = {
+  staff: ['Your care team', 'Su equipo de cuidado'], family: ['Family or helper', 'Familia o ayudante'], outside_provider: ['Outside provider', 'Proveedor de otra oficina'],
+  not_started: ['Not started', 'Sin empezar'], in_progress: ['In progress', 'En curso'], on_hold: ['On hold', 'En pausa'], met: ['Met', 'Logrado'], partly_met: ['Partly met', 'Logrado en parte'], not_met: ['Not met', 'No logrado'], discontinued: ['Stopped', 'Terminado'],
+  planned: ['Planned', 'Planeado'], done: ['Done', 'Hecho'], cancelled: ['Canceled', 'Cancelado'],
+  'Lead care manager': ['Lead care manager', 'Coordinador principal'], 'Care manager': ['Care manager', 'Coordinador de cuidado'], Supervisor: ['Supervisor', 'Supervisor'], Clinician: ['Clinician', 'Profesional clínico'], 'Primary care provider': ['Primary care provider', 'Médico de cabecera'],
+  'Behavioral health provider': ['Behavioral health provider', 'Proveedor de salud mental'], Psychiatrist: ['Psychiatrist', 'Psiquiatra'], Specialist: ['Specialist', 'Especialista'], 'Housing provider': ['Housing provider', 'Ayuda con vivienda'], 'Probation or parole contact': ['Probation or parole contact', 'Contacto de libertad condicional'],
+  'Social worker': ['Social worker', 'Trabajador social'], 'Family supporter': ['Family supporter', 'Apoyo familiar'], Caregiver: ['Caregiver', 'Cuidador'], Pharmacy: ['Pharmacy', 'Farmacia'], 'Health plan contact': ['Health plan contact', 'Contacto del plan de salud'], 'School contact': ['School contact', 'Contacto de la escuela'], Other: ['Other', 'Otro'],
+};
+const words = (value: string | null | undefined, lang: string) => (value ? WORDS[value]?.[lang === 'es' ? 1 : 0] ?? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : null);
 
 /** Services whose very name says something a helper was not given. */
 const PRIVATE_SERVICES = new Set(['substance_use_treatment', 'mental_health_services', 'domestic_violence_services', 'sobering_center']);
@@ -450,8 +462,8 @@ async function sharedPlan(view: View) {
     return {
       available: true, shared: true, shared_on: plan.summary_shared_at, summary: plan.summary, in_your_words: plan.member_words, strengths: plan.strengths, started_on: plan.start_date, review_due: plan.review_due,
       goals: goals.map((g) => ({
-        id: g.id, goal: g.goal, in_your_words: g.member_words, status: words(g.status), target_date: g.target_date, progress: g.progress_pct,
-        actions: actions.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, told: told.has(stepKey(a.id)), what: a.description, who: a.responsible_type === 'member' ? 'you' : (a.responsible_user_id ? staff.get(a.responsible_user_id)?.first : null) ?? a.responsible_name ?? words(a.responsible_type), how_often: a.frequency, due: a.due_date, status: words(a.status) })),
+        id: g.id, goal: g.goal, in_your_words: g.member_words, status: words(g.status, view.lang), target_date: g.target_date, progress: g.progress_pct,
+        actions: actions.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, told: told.has(stepKey(a.id)), what: a.description, who: a.responsible_type === 'member' ? 'you' : (a.responsible_user_id ? staff.get(a.responsible_user_id)?.first : null) ?? a.responsible_name ?? words(a.responsible_type, view.lang), how_often: a.frequency, due: a.due_date, status: words(a.status, view.lang) })),
       })),
     };
   });
@@ -488,7 +500,7 @@ export async function careTeam(view: View) {
     const rules = await episodeRules(view);
     for (const person of extra.filter((x) => rules.see('care_plan', x.episode_id))) {
       if (person.user_id && (person.user_id === view.member.care_manager_id || person.user_id === view.member.backup_care_manager_id)) continue;
-      people.push({ name: person.name, role: words(person.role), phone: person.phone ?? null, lead: false });
+      people.push({ name: person.name, role: words(person.role, view.lang), phone: person.phone ?? null, lead: false });
     }
   }
   return { office, people };

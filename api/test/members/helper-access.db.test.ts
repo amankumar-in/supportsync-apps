@@ -65,6 +65,16 @@ describe.skipIf(!url)('helper access', () => {
     expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('none');
   });
 
+  it('asks staff once to review a member whose parent’s access stopped at 18', async () => {
+    const { remindEndingGrants } = await import('../../src/modules/portal/service.js');
+    const [grant] = await db.query<{ id: string; member_id: string; basis: string }>(`select id, member_id, basis from portal_grant where revoked_at is null limit 1`);
+    await db.query(`update portal_grant set basis = 'parent_guardian_of_minor' where id = $1`, [grant!.id]);
+    await db.query(`update o_member set date_of_birth = '1990-01-01' where id = $1`, [grant!.member_id]);
+    await remindEndingGrants(); await remindEndingGrants();
+    expect(await db.query(`select 1 from o_task where source_key = $1`, [`turned_18:${grant!.member_id}`])).toHaveLength(1);
+    await db.query(`update portal_grant set basis = $2 where id = $1`, [grant!.id, grant!.basis]);
+  });
+
   it('keeps a sensitive Episode and an unnamed one out, and ends on the date', () => {
     const member = { id: memberId, date_of_birth: '1980-02-02', safety_hold: false, is_minor_consent: false };
     const contact = { id: helperId, member_id: memberId, is_guardian: false, may_discuss: true, may_schedule: true, may_receive_messages: false, may_sign: false, valid_from: null, valid_until: null, revoked_on: null, deleted: false };

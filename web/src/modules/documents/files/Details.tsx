@@ -1,5 +1,6 @@
 // A file's details panel, as in Drive: what it is, where it belongs, every version, who opened or changed it, the
 // records it is attached to, and its signature requests and sends.
+import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Switch, Tabs, Timeline, TreeSelect, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
@@ -96,6 +97,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   }, (error: unknown) => void message.error(errorText(error)));
   const setLock = (kind: 'lock' | 'checkout', forHours: number | null) => run(() => act('lock_document', { document_id: id, kind, hours: forHours }), kind === 'lock' ? 'Document locked' : 'Checked out').then((ok) => { if (ok) setLocking(false); });
   const isPdf = d?.mime === 'application/pdf';
+  const sensitive = useSensitiveTags('document', d && !d.deleted_at ? { id, memberId: d.member_id, tags: d.sensitive_tags } : null);
   const tools = !d || d.deleted_at ? [] : [
     can('document.create') && isPdf && { key: 'arrange', label: 'Arrange pages', onClick: () => setPages('arrange') },
     can('document.create') && isPdf && { key: 'mark', label: 'Mark up', onClick: () => setPages('mark') },
@@ -103,11 +105,12 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     can('document_send.create') && { key: 'send', label: 'Record a send', onClick: () => setSending('record') },
     can('document_send.create') && isPdf && { key: 'fax', label: 'Send by fax', onClick: () => setSending('fax') },
     lock && (lock.user_id === me || can('setup.customize')) && { key: 'unlock', label: lock.kind === 'checkout' ? 'Check in' : 'Unlock', onClick: () => void run(() => act('unlock_document', { document_id: id }), lock.kind === 'checkout' ? 'Checked in' : 'Unlocked') },
-    { key: 'verify', label: 'Check for changes', onClick: () => void verify() },
+    ...sensitive.items, { key: 'verify', label: 'Check for changes', onClick: () => void verify() },
   ].filter((x): x is { key: string; label: string; onClick: () => void } => Boolean(x));
 
   const details = !d ? null : (
     <>
+      {sensitive.dialog}
       <Notice of={[
         q.data!.newer && { tone: 'info', title: `Replaced by ${q.data!.newer.name}`, action: <Button size="small" onClick={() => onMade?.(q.data!.newer!.id)}>Open</Button> },
         d.mismatch && { tone: 'bad', title: 'This file no longer matches its hash', why: 'Stop and tell your administrator before using it.' },

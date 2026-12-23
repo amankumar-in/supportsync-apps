@@ -1,6 +1,7 @@
 // Measures for this member: what is assigned to them on a schedule, and each measure over time with care plan versions and transitions marked.
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, InputNumber, Modal, Radio, Select } from 'antd';
+import { LeftOut } from '../../../platform/LeftOut';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
@@ -38,6 +39,7 @@ export function MeasuresCard({ memberId, assigning, onAssigned }: { memberId: st
               { title: 'Sent', key: 's', render: (_, a) => (a.sent_on ? formatDate(String(a.sent_on)) : '') },
               { title: '', key: 'a', align: 'right', render: (_, a) => may && <Button size="small" onClick={() => void run('stop_measure', { assignment_id: a.id }, 'Measure stopped')}>Stop</Button> },
             ]} />}
+          {measures.length > 0 && <LeftOut />}
           {measures.map((m) => {
             const last = m.points[m.points.length - 1]!;
             return (

@@ -3,6 +3,7 @@
 // care plans, tasks, authorizations, documents, consents, outgoing referrals, transitions, charges and claims),
 // plus messages sent to them. Built from the audit trail, so it is complete and never edited. Each entry is
 // shown only if the viewer may see that kind of record; restricted notes need the sensitive-information right.
+import { orOpened } from '../../platform/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
@@ -30,7 +31,7 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: Timeli
   for (const object of allowed) {
     if (inCase && object !== 'episode' && !getObject(object)!.fields.some((f) => f.key === 'episode_id')) continue;
     if (object === 'member') { if (inCase) continue; parts.push(`select a.*, 'member' as obj from audit_log a where a.agency_id = $1 and a.object = 'member' and a.record_id = $2::text`); continue; }
-    const restricted = object === 'note' && !ctx.can('phi.sensitive') ? ` and (coalesce(r.sensitive, false) = false or r.created_by = $3)` : '';
+    const restricted = object === 'note' && !ctx.can('phi.sensitive') ? ` and (coalesce(r.sensitive, false) = false or r.created_by = $3${orOpened('r')})` : '';
     parts.push(`select a.*, '${object}' as obj from audit_log a join o_${object} r on r.id::text = a.record_id where a.agency_id = $1 and a.object = '${object}' and r.member_id = $2::uuid and r.agency_id = $1${restricted}${inCase ? ` and r.${object === 'episode' ? 'id' : 'episode_id'} = $${inCase}::uuid` : ''}`);
   }
   if (!parts.length) return { entries: [], more: false };

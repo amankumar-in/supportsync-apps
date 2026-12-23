@@ -64,20 +64,20 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     expect((await run(ana, 'list_reminder_run', { date: '2027-05-10' })).lines[0].answer).toBe('cancelled');
   });
 
-  it('reminds one date of a series with a link for that date only', async () => {
+  it('reminds one date of a series for that date only', async () => {
     const who = await member('Cedar'); const id = await visit(12, 9, who, { rrule: 'FREQ=WEEKLY;COUNT=3' });
     const [line] = (await run(ana, 'list_reminder_run', { date: '2027-05-19' })).lines;
     expect(line.instance_id).toBe(`${id}_20270519T090000`);
     expect((await run(ana, 'send_reminder_run', { date: '2027-05-19', instance_ids: [line.instance_id] })).sent).toBe(1);
-    const [own] = await db.query<any>(`select confirm_token, rrule from o_calendar_event where series_id = $1`, [id]);
-    expect(own.rrule).toBeNull(); expect((await outbox(who))[0].body).toContain(own.confirm_token);
+    const [own] = await db.query<any>(`select rrule from o_calendar_event where series_id = $1`, [id]);
+    expect(own.rrule).toBeNull(); expect((await outbox(who))[0].body).toContain('Wed, May 19'); // A text is one part long: it asks for a reply and carries no link.
     const [later] = (await run(ana, 'list_reminder_run', { date: '2027-05-19' })).lines;
     expect(later.state).toBe('already_reminded');
     expect((await run(ana, 'list_reminder_run', { date: '2027-05-26' })).lines[0].state).toBe('ready');
   });
 
   it('tells the most sensitive members only to call, by text and by email', async () => {
-    const dv = await member('Dogwood', { safety_flags: ['domestic_violence_concern'] }); const minor = await member('Elm', { is_minor_consent: true, ok_text: false, written_language: 'spanish' });
+    const dv = await member('Dogwood', { safe_phone: '8055550188', safety_flags: ['domestic_violence_concern'] }); const minor = await member('Elm', { is_minor_consent: true, ok_text: false, written_language: 'spanish' });
     const a = await visit(13, 9, dv); const b = await visit(13, 10, minor, { start_at: at(13, 14), end_at: at(13, 15) });
     expect((await run(ana, 'send_reminder_run', { date: '2027-05-13', instance_ids: [a, b] })).sent).toBe(2);
     expect((await outbox(dv))[0].body).toBe('ZZTEST Run Agency: Please call us. Reply STOP to opt out.');

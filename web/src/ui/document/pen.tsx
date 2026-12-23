@@ -1,4 +1,5 @@
 // Who writes a draft now. One window holds the pen; every other window reads along, sees the name, and may take it over (modules/clinical/pen.ts).
+import { restrictedHeader } from '../../lib/restricted';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { App, Button, ConfigProvider, Input } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -21,7 +22,7 @@ export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
   useEffect(() => {
     if (!wanted) return undefined;
     // Leaving the page puts the pen down at once; a closed laptop loses it after a short quiet time on the server.
-    const leave = () => { void fetch(`${API_URL}/api/actions/release_pen`, { method: 'POST', credentials: 'include', keepalive: true, headers: { 'content-type': 'application/json', ...(activeAgency.get() ? { 'x-agency-id': activeAgency.get()! } : {}) }, body: JSON.stringify({ object, record_id: id, tab }) }).catch(() => undefined); };
+    const leave = () => { void fetch(`${API_URL}/api/actions/release_pen`, { method: 'POST', credentials: 'include', keepalive: true, headers: { 'content-type': 'application/json', ...(activeAgency.get() ? { 'x-agency-id': activeAgency.get()! } : {}), ...restrictedHeader() }, body: JSON.stringify({ object, record_id: id, tab }) }).catch(() => undefined); };
     const hide = () => { sessionStorage.setItem(kept, tab); leave(); };
     window.addEventListener('pagehide', hide); return () => { window.removeEventListener('pagehide', hide); leave(); };
   }, [object, id, tab, wanted, kept]);

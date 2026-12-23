@@ -13,10 +13,8 @@ export interface BankLine { date: string; amount: number; description: string; r
 
 const DATE_WINDOW_DAYS = 5;
 
-/** Reads a bank statement export (CSV). Finds the date, amount (or credit/debit), description and reference columns by their names. */
-export function parseBankCsv(text: string): BankLine[] {
-  const rowsText = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
-  if (rowsText.length < 2) throw badRequest('The file has no transactions.');
+/** The cells of a CSV file, row by row. Empty rows are left out. */
+export function readCsv(text: string): string[][] {
   const split = (line: string) => {
     const out: string[] = []; let cur = ''; let quoted = false;
     for (let i = 0; i < line.length; i++) {
@@ -27,7 +25,14 @@ export function parseBankCsv(text: string): BankLine[] {
     out.push(cur);
     return out.map((v) => v.trim());
   };
-  const head = split(rowsText[0]!).map((h) => h.toLowerCase());
+  return text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim()).map(split);
+}
+
+/** Reads a bank statement export (CSV). Finds the date, amount (or credit/debit), description and reference columns by their names. */
+export function parseBankCsv(text: string): BankLine[] {
+  const [first, ...body] = readCsv(text);
+  if (!first || !body.length) throw badRequest('The file has no transactions.');
+  const head = first.map((h) => h.toLowerCase());
   const find = (...names: string[]) => head.findIndex((h) => names.some((nm) => h === nm || h.includes(nm)));
   const iDate = find('posting date', 'date', 'posted');
   const iAmount = head.findIndex((h) => h === 'amount');
@@ -45,8 +50,7 @@ export function parseBankCsv(text: string): BankLine[] {
     return null;
   };
   const out: BankLine[] = [];
-  for (const line of rowsText.slice(1)) {
-    const c = split(line);
+  for (const c of body) {
     const d = date(c[iDate]);
     const amount = iAmount >= 0 ? money(c[iAmount]) : money(c[iCredit]) - (iDebit >= 0 ? Math.abs(money(c[iDebit])) : 0);
     if (!d || !(amount > 0)) continue; // only credits can be payer payments

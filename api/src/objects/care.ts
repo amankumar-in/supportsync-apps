@@ -1,6 +1,8 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { openTags } from '../db/scope.js';
+import { readNote } from '../platform/notes.js';
 import { inOwnWords } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
@@ -10,7 +12,7 @@ import { now } from '../lib/clock.js';
 import { outreachGaps, refuseSecondCareManagement } from '../modules/casework/care-rules.js';
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, forbidden } from '../lib/errors.js';
 import { count, plainWords } from '../lib/words.js';
 import { guardSetup } from './setup-guard.js';
 import { defineObject } from '../platform/registry.js';
@@ -485,7 +487,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'episode', label: 'Episode', plural: 'Episodes', group: 'care', icon: 'solution', numberPrefix: 'EP', phi: true, stageField: 'stage', dateField: 'enrolled_on',
+  key: 'episode', taggable: true, label: 'Episode', plural: 'Episodes', group: 'care', icon: 'solution', numberPrefix: 'EP', phi: true, stageField: 'stage', dateField: 'enrolled_on',
   description: 'Member enrollment in a program',
   nameTemplate: '{number}',
   fields: [
@@ -848,15 +850,21 @@ defineObject({
   defaultSort: { field: 'name', dir: 'asc' },
 });
 
+/** Administrators always may; others only where the agency says so. */
+async function mayDeleteOthers(ctx: { agencyId: string; userId: string; query: <T>(sql: string, params?: unknown[]) => Promise<T[]> }): Promise<boolean> {
+  const [row] = await ctx.query<{ settings: { todo?: { deleteOthers?: boolean } }; key: string | null }>(`select a.settings, r.key from agency a left join membership m on m.agency_id = a.id and m.user_id = $2 left join role r on r.id = m.role_id where a.id = $1`, [ctx.agencyId, ctx.userId]);
+  return row?.settings?.todo?.deleteOthers === true || row?.key === 'agency_admin';
+}
+
 defineObject({
   key: 'task_template', label: 'Task template', plural: 'Task templates', group: 'setup', icon: 'copy',
   description: 'Task template',
   nameField: 'name',
   fields: [
     text('name', 'Template name', { required: true, searchable: true }), text('subject', 'Subject', { required: true }), pick('type', 'Category', 'task_type'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
-    num('due_in_days', 'Due after (days)', { min: 0, max: 365 }), area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, ref('queue_id', 'Queue', 'task_queue'), bool('active', 'Active', { default: true }),
+    num('due_in_days', 'Due after (days)', { min: 0, max: 365 }), area('description', 'Details'), area('subtask_list', 'Subtasks, one per line'), { key: 'checklist', label: 'Checklist', type: 'json' }, ref('queue_id', 'Queue', 'task_queue'), bool('active', 'Active', { default: true }),
   ],
-  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'queue_id', 'active', 'description'] }],
+  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'queue_id', 'active', 'description', 'subtask_list'] }],
   listColumns: ['name', 'subject', 'type', 'priority', 'due_in_days', 'active'],
   defaultSort: { field: 'name', dir: 'asc' },
 });
@@ -867,11 +875,14 @@ defineObject({
   nameField: 'subject',
   fields: [
     text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
-    date('due_date', 'Due date'), text('due_date_basis', 'Due date basis', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
+    date('due_date', 'Due date'), text('due_date_basis', 'Due date basis', { readOnly: true }),
+    // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
+    date('snoozed_until', 'Snoozed until', { readOnly: true }), date('working_date', 'Working date', { readOnly: true }), text('extension_reason', 'Reason for the extension', { readOnly: true, maxLength: 500 }),
+    datetime('escalated_backup_at', 'Backup told', { readOnly: true }), datetime('escalated_supervisor_at', 'Supervisor told', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
     user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
-    area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
+    area('description', 'Details'), json('description_rich', 'Formatted details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),
@@ -887,11 +898,15 @@ defineObject({
   defaultSort: { field: 'due_date', dir: 'asc' },
   hooks: {
     // A task the system asked for is finished or cancelled with a reason, so the work it stands for is never lost.
-    beforeDelete: (_ctx, raw) => { if (raw.source_key) throw badRequest('This task was created by the system. Complete it, or cancel it with a reason.'); },
+    beforeDelete: async (ctx, raw) => {
+      if (raw.source_key) throw badRequest('This task was created by the system. Complete it, or cancel it with a reason.');
+      // Somebody else's task is deleted only where the agency allows it (TASK-101).
+      if (ctx.userId && !ctx.userId.startsWith('system') && raw.created_by !== ctx.userId && !(await mayDeleteOthers(ctx))) throw forbidden('Only the person who made this task can delete it.');
+    },
     beforeSave: async (ctx, next, existing) => {
       // To Do setup: an agency status decides the fixed status it belongs to; some categories must be linked to a member.
       const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
-      const todo = (agency?.settings?.todo ?? {}) as { statuses?: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired?: string[] };
+      const todo = (agency?.settings?.todo ?? {}) as { statuses?: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired?: string[]; evidenceTypes?: string[] };
       if (typeof next.status_detail === 'string' && next.status_detail) {
         const detail = (todo.statuses ?? []).find((s) => s.key === next.status_detail);
         if (!detail) throw badRequest('That status is not in the agency’s list.');
@@ -918,6 +933,15 @@ defineObject({
       if (!existing && typeof next.queue_id === 'string' && next.queue_id && next.assignee_id === ctx.userId) next.assignee_id = null;
       const closing = next.status && ['done'].includes(String(next.status)) && existing?.status !== 'done';
       // A task finished by an automatic step has no person as its completer (the automation is not a member of the agency).
+      // A type of task that asks for proof is completed only with a file or a note on it (TASK-014).
+      if (closing && existing && ctx.userId !== 'system-automation' && (next.source ?? existing.source) !== 'workflow' && (todo.evidenceTypes ?? []).includes(type)) {
+        // A note with a sensitive tag is proof too; nothing is said about it.
+        const [proof] = await openTags('follow-up', () => ctx.query(`select 1 from doc_link where agency_id = $1 and object = 'task' and record_id = $2 union all select 1 from o_note where agency_id = $1 and from_task_id = $2 and deleted_at is null limit 1`, [ctx.agencyId, String(existing.id)]));
+        if (!proof) throw badRequest('This task needs evidence. Attach a file or write a note from it first.');
+      }
+      // Formatting of the description is kept beside its plain words; words written any other way drop it.
+      if (typeof next.description_rich === 'string') { const read = readNote(next.description_rich); next.description = read.text || null; next.description_rich = read.html; }
+      else if (next.description !== undefined && next.description !== existing?.description && next.description_rich === undefined) next.description_rich = null;
       if (closing) { next.completed_at = now().toISOString(); next.completed_by = ctx.userId === 'system-automation' ? null : ctx.userId; }
       if (next.status && next.status !== 'done' && existing?.status === 'done') { next.completed_at = null; next.completed_by = null; }
       // The person a task is assigned to owns it, so record access (own or team) always lets them see it.

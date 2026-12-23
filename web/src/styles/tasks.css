@@ -153,6 +153,10 @@
 .tk-section-toggle .anticon { font-size: 10px; color: var(--ant-color-text-secondary); transition: transform 0.15s; }
 .tk-section-toggle .anticon.is-closed { transform: rotate(-90deg); }
 .tk-section-name { font-size: 14px; }
+.tk-row.is-selected { background: var(--ant-color-primary-bg); }
+.tk-subgroup { padding-inline-start: var(--ss-16); }
+.tk-bulk { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-sunken); }
+.tk-bulk-pick.ant-select { width: calc(var(--ss-side) / 2); }
 .tk-inline-add { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 52px; color: var(--ant-color-text-tertiary); }
 .tk-inline-add .ant-input { padding-inline: 0; }
 .tk-add-section.ant-btn { margin: 6px 8px 10px; color: var(--ant-color-text-secondary); }
@@ -257,6 +261,10 @@
 .tk-detail .pg-fold > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tk-copy-checks .ant-checkbox-wrapper { display: flex; margin-bottom: var(--ant-margin-xs); }
+.tk-basis { flex-basis: 100%; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.tk-reactions { display: flex; flex-wrap: wrap; gap: var(--ss-4); margin-top: var(--ss-4); }
+.tk-reactions .is-mine.ant-btn { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
+.tk-comment-files { margin: var(--ss-4) 0 0; padding: 0; list-style: none; display: grid; gap: var(--ss-4); }
 .tk-waiting { color: var(--ant-color-warning-text); }
 
 .tk-create-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ant-margin); }
@@ -268,3 +276,19 @@
 .tk-work-alert { color: var(--ant-color-error-text); }
 .tk-add-field.ant-btn { justify-self: start; }
 .tk-filter-field { display: grid; gap: var(--ant-margin-xxs); }
+
+/* Print: the open task, or else the list, without the menu, the buttons and the boxes. */
+.tk-print-title { display: none; }
+.tk-wait { display: flex; flex-wrap: wrap; gap: var(--ss-space-2, 8px); }
+
+@media print {
+  .fr-menu, .fr-top, .fr-tabs, .tk-section-head .ant-btn, .tk-views, .tk-filterbar, .tk-inline-add, .tk-add-section, .tk-bulk, .tk-run, .tk-page .pg-actions, .tk-page .tk-row .ant-btn, .ant-message { display: none !important; }
+  .tk-print-title { display: block; }
+  .tk-layout { display: block; }
+  .tk-page .tk-row.tk-row-my { display: flex; }
+  .tk-row .tk-main { flex: 1; }
+  .tk-row .tk-check { border: 0; }
+  body:has(.tk-drawer) #root { display: none; }
+  body:has(.tk-drawer) :is(.ant-drawer, .ant-drawer-content-wrapper, .ant-drawer-section, .ant-drawer-body) { position: static !important; width: 100% !important; height: auto !important; overflow: visible !important; box-shadow: none !important; transform: none !important; visibility: visible !important; display: block !important; }
+  body:has(.tk-drawer) :is(.ant-drawer-mask, .ant-drawer-header, .tk-add-field, .tk-post, .tk-work button, .ant-mentions, .ant-input-affix-wrapper, .tk-detail .ant-btn-text) { display: none !important; }
+}

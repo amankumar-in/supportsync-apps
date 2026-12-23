@@ -3,9 +3,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { assertCan, requireMember } from '../../lib/context.js';
+import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
+import { assertSubject } from './files.js';
 import { disposition } from './http-files.js';
 import { fieldNames, mergeCatalog } from './merge.js';
 import { TRANSFORMS } from './pdf.js';
@@ -13,7 +14,9 @@ import { FILTERS } from './template.js';
 import { createDraft, createStarterContent, draftDetail, finalizeDraft, formControls, generateLetter, getTemplate, listDrafts, previewText, rejectDraft, renderLetter, reviseDraft, saveMapping } from './templates.js';
 
 const subject = z.object({ member_id: z.string().uuid().nullable().optional(), episode_id: z.string().uuid().nullable().optional(), object: z.string().nullable().optional(), record_id: z.string().uuid().nullable().optional() });
-const toSubject = (s: z.infer<typeof subject>) => ({ memberId: s.member_id ?? null, episodeId: s.episode_id ?? null, object: s.object ?? null, recordId: s.record_id ?? null });
+async function toSubject(ctx: Ctx, s: z.infer<typeof subject>) {
+  const about = { memberId: s.member_id ?? null, episodeId: s.episode_id ?? null, object: s.object ?? null, recordId: s.record_id ?? null }; await assertSubject(ctx, about); return about;
+}
 
 export async function templateRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { object?: string } }>('/api/documents/merge-fields', async (request) => {
@@ -26,7 +29,7 @@ export async function templateRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_template.view');
     const body = subject.extend({ body: z.string().max(200_000) }).parse(request.body);
-    const p = await previewText(ctx, body.body, toSubject(body));
+    const p = await previewText(ctx, body.body, await toSubject(ctx, body));
     return { ...p, missing: await fieldNames(ctx, p.missing), held: await Promise.all(p.held.map(async (h) => ({ ...h, field: (await fieldNames(ctx, [h.field]))[0]! }))) };
   });
 
@@ -34,7 +37,7 @@ export async function templateRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_template.view');
     const body = subject.extend({ body: z.string().max(200_000), name: z.string().max(200).optional(), font_size: z.number().min(9).max(18).optional() }).parse(request.body);
-    const { pdf } = await renderLetter(ctx, { name: body.name || 'Preview', body: body.body, font_size: body.font_size ?? null, version: 0 }, toSubject(body), true);
+    const { pdf } = await renderLetter(ctx, { name: body.name || 'Preview', body: body.body, font_size: body.font_size ?? null, version: 0 }, await toSubject(ctx, body), true);
     return reply.header('content-type', 'application/pdf').header('content-disposition', disposition('Preview.pdf', true)).header('cache-control', 'no-store').send(Buffer.from(pdf));
   });
 
@@ -60,7 +63,7 @@ export async function templateRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const body = subject.extend({ folder_id: z.string().uuid().nullable().optional(), name: z.string().max(160).optional(), sensitive: z.boolean().optional(), without_held: z.boolean().optional() }).parse(request.body ?? {});
     reply.code(201);
-    return generateLetter(ctx, request.params.id, { ...toSubject(body), folderId: body.folder_id ?? null, name: body.name, sensitive: body.sensitive, withoutHeld: body.without_held });
+    return generateLetter(ctx, request.params.id, { ...await toSubject(ctx, body), folderId: body.folder_id ?? null, name: body.name, sensitive: body.sensitive, withoutHeld: body.without_held });
   });
 
   // ----- PDF forms -----
@@ -81,7 +84,7 @@ export async function templateRoutes(app: FastifyInstance) {
     const body = subject.extend({ folder_id: z.string().uuid().nullable().optional() }).parse(request.body ?? {});
     if (!body.member_id && !body.record_id && !body.episode_id) throw badRequest('Choose the member this form is for.');
     reply.code(201);
-    return createDraft(ctx, request.params.id, { ...toSubject(body), folderId: body.folder_id ?? null });
+    return createDraft(ctx, request.params.id, { ...await toSubject(ctx, body), folderId: body.folder_id ?? null });
   });
 
   app.get<{ Querystring: { status?: string; member?: string; template?: string } }>('/api/documents/drafts', async (request) => {

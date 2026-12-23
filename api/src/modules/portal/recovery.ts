@@ -46,6 +46,12 @@ const askText = async (a: Account, code: string, dry: boolean) => {
   return answer?.sent === true || Boolean(dry && answer && 'checks' in answer && !answer.reasons.length);
 };
 
+/** Texts a code to this person's sign-in, under the sending rules. */
+export async function textNow(userId: string, code: string): Promise<boolean> {
+  const [account] = await accountsOf(userId);
+  return account ? askText(account, code, false) : false;
+}
+
 /** What the new-password page must ask for. A dead link asks for nothing: saving then says the link is dead. */
 export async function recoveryStart(token: string) {
   const userId = await userOfToken(token);

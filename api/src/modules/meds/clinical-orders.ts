@@ -1,11 +1,12 @@
 // Lab, imaging, equipment and service orders, followed until a licensed person has reviewed the result.
 // Precedent: athenaOne (an order stays open until its result is signed), Epic Results In Basket (abnormal and critical first).
 // Nothing is sent to a lab from here: electronic ordering is not connected, so staff print the requisition and record how it went.
+import { sendToPerson } from '../messaging/send.js';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden , logFailure } from '../../lib/errors.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, bool, date, datetime, pick, text, user } from '../../objects/helpers.js';
@@ -126,13 +127,16 @@ export async function enterResults(ctx: Ctx, id: string, input: ResultInput, fro
   if (poc && input.kit_expires_on! < (input.collected_on ?? input.resulted_on)) throw badRequest('This test kit had expired.');
   const flags = (await picklistOptions(ctx.agency.id, 'lab_flag')).map((o) => o.value); if (input.lines.some((l) => !flags.includes(l.flag))) throw badRequest('Choose a flag for each result.');
   const earlier = await query<{ id: string; test_name: string }>(`select id, test_name from o_lab_result where agency_id = $1 and order_id = $2 and deleted_at is null and replaced_by_id is null`, [ctx.agency.id, id]);
+  let shown = false;
   for (const { sensitive: protectedKind, ...l } of input.lines) {
     // A restricted result is never shared by itself: a provider decides at review.
     const sensitive = r.sensitive === true || protectedKind === true;
     const made = await sysCreate(ctx, 'lab_result', { member_id: r.member_id, order_id: id, ...l, test_name: l.test_name.trim(), collected_on: input.collected_on ?? (r.collected_at ? day(r.collected_at) : null), resulted_on: input.resulted_on, ordering_provider: r.ordering_name, lab_name: poc ? ctx.agency.name : input.lab_name ?? r.performer_name, source: from ? 'outside_record' : 'other', result_status: input.status === 'partial' ? 'preliminary' : input.status, review: 'needed', performed_by: poc ? ctx.user.id : null, lot_number: input.lot_number ?? null, kit_expires_on: input.kit_expires_on ?? null, document_id: input.document_id ?? null, sensitive, notes: input.notes ?? null,
       released_at: releaseFor(s, r.type) === 'immediate' && input.status !== 'partial' && !sensitive ? now().toISOString() : null });
+    if (made.released_at) shown = true;
     for (const old of earlier.filter((e) => e.test_name.toLowerCase() === l.test_name.trim().toLowerCase())) await sysUpdate(ctx, 'lab_result', old.id, { replaced_by_id: made.id, released_at: null }, input.status === 'corrected' ? 'Corrected result received' : 'Later result received');
   }
+  if (shown) await tellResultReady(ctx, String(r.member_id), id);
   const critical = input.lines.some((l) => l.flag === 'critical'); const abnormal = critical || input.lines.some((l) => ['high', 'low', 'abnormal'].includes(l.flag)); const who = reviewerOf(r, s) ?? String(r.responsible_id);
   await closeTask(ctx, `${ORDER}:${id}:overdue`); await closeTask(ctx, `${ORDER}:${id}:send`); await closeTask(ctx, `${ORDER}:${id}:review`);
   const subject = reviewerOf(r, s) ? 'Review the result of' : `Send the result to the ordering provider and record the review of`;
@@ -152,11 +156,16 @@ export async function reviewResults(ctx: Ctx, id: string, input: ReviewInput): P
   if (input.follow_up?.trim() && !input.follow_up_by) throw badRequest('Choose who does the follow-up.');
   const rows = await query<{ id: string; released_at: Date | null }>(`select id, released_at from o_lab_result where agency_id = $1 and order_id = $2 and deleted_at is null and replaced_by_id is null and review = 'needed'`, [ctx.agency.id, id]); const at = now().toISOString(); const by = reviews(ctx) && !input.outside_provider ? '' : `Reviewed by ${input.outside_provider}. `;
   for (const x of rows) await sysUpdate(ctx, 'lab_result', x.id, { review: 'reviewed', reviewed_by: ctx.user.id, reviewed_at: at, review_comment: `${by}${input.comment ?? ''}`.trim() || null, member_comment: input.release ? input.member_comment ?? null : null, released_at: input.release ? (x.released_at ? iso(x.released_at) : at) : null, withheld_reason: input.release ? null : input.withheld_reason });
+  if (input.release && rows.length) await tellResultReady(ctx, String(r.member_id), id);
   await closeTask(ctx, `${ORDER}:${id}:review`);
   if (input.follow_up?.trim()) await createTask(ctx, { subject: input.follow_up.trim(), member_id: String(r.member_id), episode_id: (r.episode_id as string | null) ?? null, assignee_id: input.follow_up_by, due_date: input.follow_up_due ?? agencyToday(ctx), source: 'Orders', source_key: `${ORDER}:${id}:follow_up:${at}`, priority: 'high' });
   const done = r.status !== 'partial'; if (done) await endTasks(ctx, id);
   return log(ctx, id, 'review', 'Result reviewed', `${by}${input.comment ?? ''}`.trim() || null, done ? { status: 'completed', completed_on: agencyToday(ctx) } : {});
 }
+
+/** The member hears that something is ready, never which test or what it showed (PORT-174); the sending rules decide whether and how. */
+const tellResultReady = (ctx: Ctx, memberId: string, orderId: string) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `result:${orderId}` })
+  .catch(logFailure('Result notice'));
 
 /** The next order of a standing order. The provider's signature on the standing order covers it. */
 export async function repeatOrder(ctx: Ctx, r: RecordRow): Promise<void> {

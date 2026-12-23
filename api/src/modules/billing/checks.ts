@@ -141,7 +141,7 @@ export interface LineFacts {
   units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean; /** The agency has every note’s units confirmed, and nobody did yet. */ toConfirm?: boolean; /** Typed units that differ from the rule. */ changed?: string | null };
   /** Why a diagnosis code on the charge cannot be billed for its date. */
   badDiagnoses?: string[];
-  coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
+  coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; /** Another health plan that pays before Medi-Cal on this date. */ otherFirst?: string | null; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
   authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; /** The plan's limits per day, week, month or amount that this charge would pass. */ limits?: Array<{ per: 'day' | 'week' | 'month' | 'amount'; max: number; used: number; needs: number }>; /** The plan approved another provider. */ provider?: { approved: string; certain: boolean } | null; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean ; /** Approved later than the flag on this service: a person links it. */ toLink?: boolean };
   duplicates: string[];
   coding?: EditFacts | null;
@@ -291,7 +291,8 @@ export function checkLine(f: LineFacts): LineCheckResult {
     else if (f.coverage.verified && f.coverage.verifiedActive === false) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The latest eligibility check says coverage was not active on ${L.service_date}.`, 'Intake coordinator');
     else if (!f.coverage.verified) add('coverage_not_verified', 'hold', 'coverage_not_verified', f.coverage.detail || `Coverage has not been verified for ${L.service_date}. Run an eligibility check.`, 'Intake coordinator');
     if (f.coverage.doubt) add('coverage_conflict', 'hold', 'eligibility_conflict', `Coverage change ${f.coverage.doubt.number} is open: ${f.coverage.doubt.summary}`, 'Lead care manager');
-    if (f.coverage.otherCoverage) add('other_coverage', 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
+    if (f.coverage.otherFirst) add('other_coverage', 'warning', 'other', `The member also has ${f.coverage.otherFirst} on ${L.service_date}. Medi-Cal pays after it, so bill ${f.coverage.otherFirst} first.`, 'Billing specialist');
+    else if (f.coverage.otherCoverage) add('other_coverage', 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
   }
 
   if (f.notEnrolled) add('member_not_enrolled', 'hold', 'member_not_enrolled', 'The member is not enrolled yet. This charge waits until the case moves to Enrolled.', 'Lead care manager');

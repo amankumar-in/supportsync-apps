@@ -33,9 +33,9 @@ const LINKS: Record<string, string> = {
   held: `${paths.charges}?show=held`, eligibility: '/eligibility', deadline: `${paths.charges}?show=deadline`, ready: `${paths.charges}?show=ready`,
   draft: `${paths.claims}?show=draft`, approved: `${paths.claims}?show=approved`, batches: `${paths.batches}?show=prepared`,
   waiting999: `${paths.batches}?show=waiting`, rejected: `${paths.claims}?show=rejected`, no_answer: `${paths.claims}?show=no_response`,
-  to_post: `${paths.remittances}?show=to-post`, unmatched: `${paths.remittances}?show=unmatched`, deposits: `${paths.remittances}?show=unreconciled`,
-  denials: `${paths.followUp}?type=denial`, underpaid: `${paths.followUp}?type=underpayment`, appeals: `${paths.followUp}?type=appealed`,
-  balance: `${paths.claims}?show=balance`, write_offs: `${paths.followUp}?view=write-offs`, overpayments: `${paths.followUp}?view=overpayments`,
+  to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
+  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`,
+  balance: `${paths.claims}?show=balance`, write_offs: `${paths.balances}?tab=approve`, overpayments: paths.overpayments,
 };
 
 const days = (date: string | null) => (date ? Math.round((Date.now() - Date.parse(`${date.slice(0, 10)}T00:00:00`)) / 86400000) : null);

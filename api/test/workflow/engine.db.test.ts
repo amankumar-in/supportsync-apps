@@ -588,4 +588,17 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('n_end')!.status).toBe('done');
     expect([...rows.values()].filter((r) => ['available', 'in_progress', 'blocked'].includes(r.status))).toHaveLength(0);
   });
+
+  it('counts running business-day deadlines again after the calendar changes, and keeps both dates', async () => {
+    // Uses a case that the tests above left running. The template's business-day steps come late in a case; a running step is marked as one, with the date an older calendar gave.
+    const [step] = await db.query<{ id: string; due: string; instance_id: string }>(`update wf_step set deadline = jsonb_set(jsonb_set(deadline, '{unit}', '"business_days"'), '{date}', to_jsonb(to_char(due_date - 3, 'YYYY-MM-DD'))), due_date = due_date - 3
+      where id = (select s.id from wf_step s join wf_instance i on i.id = s.instance_id where s.agency_id = $1 and i.status = 'active' and s.status = 'available' and s.due_date is not null and s.deadline ? 'date' and not (s.deadline ? 'overridden') order by s.step_key limit 1) returning id, instance_id, to_char(due_date, 'YYYY-MM-DD') as due`, [agencyId]);
+    expect(step).toBeTruthy();
+    expect(await runtime.recountDeadlines(agencyId)).toBeGreaterThan(0);
+    await settle();
+    const [after] = await db.query<{ due: string }>(`select to_char(due_date, 'YYYY-MM-DD') as due from wf_step where id = $1`, [step!.id]);
+    expect(after!.due > step!.due).toBe(true);
+    const [event] = await db.query<{ detail: { from: string; to: string } }>(`select detail from wf_event where instance_id = $1 and type = 'deadline_moved'`, [step!.instance_id]);
+    expect(event!.detail).toMatchObject({ from: step!.due, to: after!.due });
+  });
 });
