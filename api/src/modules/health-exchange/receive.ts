@@ -14,6 +14,7 @@ import { findDuplicates } from '../../routes/crm.js';
 import { closeTask, createTask, logEvent, notify, sysCreate, sysUpdate, todayOf } from '../clinical/common.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { cleanName, keepBuffer, readBlob, sha256Of } from '../documents/storage.js';
+import { fileMatchedResults } from './file-results.js';
 import { DOCUMENT_NAMES, readCcda, readCcr, type Zoned } from './ccda-read.js';
 import { readFhir } from './fhir.js';
 import { looksLikeHl7, readHl7 } from './hl7.js';
@@ -56,6 +57,16 @@ const facts = (ctx: Ctx, where: string, values: unknown[]) => query<MemberFacts>
 const idsOf = (p: Person) => p.ids.map((i) => i.value.trim().toUpperCase()).filter((v) => v.length >= 4);
 const compare = (m: MemberFacts, p: Person) => ({ name: flat(m.last_name) === flat(p.last_name) && flat(m.first_name) === flat(p.first_name), dob: Boolean(p.date_of_birth) && m.dob === p.date_of_birth, id: idsOf(p).some((v) => [m.number, m.cin, m.plan_member_id].some((x) => x?.toUpperCase() === v)) });
 
+/** A result that names our order number, with that member's name and birth date, is about that member: three facts that agree. */
+async function byOurOrder(ctx: Ctx, s: Summary): Promise<{ id: string; how: string } | null> {
+  const p = s.person; const numbers = [...new Set(s.entries.filter((e) => e.kind === 'result').map((e) => String(e.data.order_number ?? '')).filter(Boolean))];
+  if (!p?.date_of_birth || !numbers.length) return null;
+  const rows = await query<{ member_id: string }>(`select distinct member_id from o_clinical_order where agency_id = $1 and deleted_at is null and number = any($2)`, [ctx.agency.id, numbers]);
+  if (rows.length !== 1) return null;
+  const [m] = await facts(ctx, 'id = $2', [rows[0]!.member_id]); const same = m ? compare(m, p) : null;
+  return same?.name && same.dob ? { id: m!.id, how: 'Our order number, the same name and birth date' } : null;
+}
+
 /** The one member this is about for certain, or nobody. */
 export async function certainMember(ctx: Ctx, p: Person | null): Promise<{ id: string; how: string } | null> {
   if (!p?.date_of_birth || !idsOf(p).length) return null;
@@ -92,7 +103,7 @@ export async function receiveRecord(ctx: Ctx, input: Incoming): Promise<{ record
 }
 
 async function keepSummary(ctx: Ctx, s: Summary, format: Format, sha256: string, input: Incoming): Promise<RecordRow> {
-  const warnings = [...s.warnings]; const sure = await certainMember(ctx, s.person); let member = sure?.id ?? null; let how = sure?.how ?? null;
+  const warnings = [...s.warnings]; const sure = await certainMember(ctx, s.person) ?? await byOurOrder(ctx, s); let member = sure?.id ?? null; let how = sure?.how ?? null;
   if (input.memberId && member !== input.memberId) {
     const [m] = await facts(ctx, 'id = $2', [input.memberId]); const same = s.person ? compare(m!, s.person) : null;
     // Uploaded from a member's chart: it goes there when name and birth date agree. Otherwise staff look at it first.
@@ -137,11 +148,20 @@ export async function confirmMember(ctx: Ctx, id: string, memberId: string, how:
   const data = await readBlob(ctx.agency.id, String(r.sha256)); const items = await query<{ restricted: boolean }>(`select restricted from outside_item where agency_id = $1 and record_id = $2`, [ctx.agency.id, id]);
   // The file as received is filed on the member. It is sensitive when any entry in it is.
   const doc = await createDocumentFromBuffer(ctx, data, { name: `${r.title}${r.sender ? `, ${r.sender}` : ''}.${MIME[r.format as Format].ext}`.replace(/[\\/:]/g, '-'), mime: String(r.mime), category: 'clinical', memberId, links: [{ object: RECORD, recordId: id }], sensitive: items.some((i) => i.restricted), documentDate: (r.document_date as string | null) ?? null, source: 'outside_record', text: `${r.title} ${r.sender ?? ''} ${r.number}` });
-  const owner = await reviewerFor(ctx, memberId); const empty = !Number(r.to_review);
+  const owner = await reviewerFor(ctx, memberId);
   const saved = await sysUpdate(ctx, RECORD, id, { member_id: memberId, status: 'review', document_id: doc.id, matched_by: bySystem ? null : ctx.user.id, matched_at: now().toISOString(), matched_how: how.slice(0, 300), owner_user_id: owner }, 'Member confirmed');
   await closeTask(ctx, `${RECORD}:${id}:match`);
+  // Results of our own orders go to them now; the rest of the record waits for review.
+  const results = await fileMatchedResults(ctx, saved);
+  if (results.filed || results.warnings.length) {
+    const [left] = await query<{ n: number }>(`select count(*)::int as n from outside_item where agency_id = $1 and record_id = $2 and state = 'open' and kind = any($3)`, [ctx.agency.id, id, Object.keys(OBJECT_OF)]);
+    const all = !results.warnings.length && !left!.n;
+    const after = await sysUpdate(ctx, RECORD, id, { to_review: left!.n, warnings: [...new Set([...((saved.warnings as string[] | null) ?? []), ...results.warnings])], ...(all ? { status: 'done' } : {}) }, results.filed ? `${count(results.filed, 'result', 'results')} filed with the order` : undefined);
+    if (all) { await logEvent(ctx, RECORD, after, 'update', `Results filed with their orders: ${how}`); return after; }
+    Object.assign(saved, after);
+  }
   const stay = await query(`select 1 from outside_item where agency_id = $1 and record_id = $2 and kind = 'stay' limit 1`, [ctx.agency.id, id]); const urgent = stay.length > 0 && r.format === 'hl7';
-  await createTask(ctx, { subject: urgent ? `Review the hospital notice ${r.number}` : empty ? `Read outside record ${r.number}` : `Review outside record ${r.number}: ${count(Number(r.to_review), 'entry', 'entries')}`, priority: urgent ? 'high' : 'normal', assignee_id: owner, due_date: todayOf(ctx), member_id: memberId, source: 'Outside records', source_key: `${RECORD}:${id}:review` });
+  await createTask(ctx, { subject: urgent ? `Review the hospital notice ${r.number}` : !Number(saved.to_review) ? `Read outside record ${r.number}` : `Review outside record ${r.number}: ${count(Number(saved.to_review), 'entry', 'entries')}`, priority: urgent ? 'high' : 'normal', assignee_id: owner, due_date: todayOf(ctx), member_id: memberId, source: 'Outside records', source_key: `${RECORD}:${id}:review` });
   if (urgent) await notify(ctx, owner, 'A hospital notice arrived', 'Open it to see what is needed.', `/clinical/outside-records/${id}`);
   await logEvent(ctx, RECORD, saved, 'update', bySystem ? `Matched to the member: ${how}` : 'Member confirmed by staff');
   return saved;

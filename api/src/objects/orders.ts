@@ -7,7 +7,9 @@
 import { isSystemWrite } from './clinical.js';
 import { area, bool, date, datetime, json, multi, num, pick, ref, text, user } from './helpers.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
-import { badRequest } from '../lib/errors.js';
+import { dayIn, zoneOf } from '../lib/agency-date.js';
+import { now } from '../lib/clock.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import type { ObjectHooks } from '../platform/types.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -153,6 +155,24 @@ defineObject({
     { key: 'end', label: 'Completion', columns: 2, fields: ['signed_by', 'signed_at', 'completed_on', 'cancel_reason'] },
   ],
   listColumns: ['number', 'member_id', 'summary', 'type', 'status', 'priority', 'ordered_on', 'due_on', 'responsible_id'], defaultSort: { field: 'ordered_on', dir: 'desc' }, hooks: stepsOnly('An order', ['notes', 'responsible_id', 'due_on', 'tracking']),
+});
+
+// An electronic connection to a lab needs the agency's signed interface agreement with it first (CLIN-242). The agreement is kept
+// here; SupportSync has no connection to any lab yet, so orders go by requisition and results are typed in or uploaded either way.
+defineObject({
+  key: 'lab_agreement', label: 'Lab interface agreement', plural: 'Lab interface agreements', group: 'clinical', icon: 'api', hidden: true, noClone: true, writePermission: 'meds.manage', numberPrefix: 'LA', dateField: 'signed_on', nameTemplate: '{number}',
+  fields: [
+    ref('organization_id', 'Lab', 'organization', { required: true }), date('signed_on', 'Date signed', { required: true }), text('signed_by', 'Signed by', { required: true, maxLength: 160 }), ref('document_id', 'Agreement file', 'document', { required: true }), date('ends_on', 'End date'), area('notes', 'Notes', { maxLength: 1000 }),
+  ],
+  sections: [{ key: 'main', label: 'Agreement', columns: 2, fields: ['organization_id', 'signed_on', 'signed_by', 'document_id', 'ends_on', 'notes'] }],
+  listColumns: ['organization_id', 'signed_on', 'signed_by', 'ends_on'], defaultSort: { field: 'signed_on', dir: 'desc' },
+  hooks: {
+    beforeSave: async (ctx, next, existing) => {
+      const value = (k: string) => String((k in next ? next[k] : existing?.[k]) ?? '').slice(0, 10);
+      if (value('signed_on') > dayIn(await zoneOf(ctx.query, ctx.agencyId), now())) throw fieldError('signed_on', 'Date signed cannot be in the future.');
+      if (value('ends_on') && value('ends_on') < value('signed_on')) throw fieldError('ends_on', 'End date cannot be before the date signed.');
+    },
+  },
 });
 
 defineObject({
