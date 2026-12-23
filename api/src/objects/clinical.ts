@@ -137,6 +137,13 @@ list('share_route', 'Submission method', ['Secure message', 'Fax', 'Secure email
 list('referral_out_service', 'Service', ['Housing navigation', 'Housing deposits', 'Tenancy services', 'Recuperative care', 'Medically tailored meals', 'Food assistance', 'Transportation', 'Primary care', 'Mental health services', 'Substance use treatment', 'Dental', 'Vision', 'Benefits enrollment', 'Legal aid', 'In-home supportive services', 'Personal care', 'Respite', 'Employment', 'Education', 'Child care', 'Domestic violence services', 'Sobering center', 'Other']);
 list('referral_loop_status', 'Referral status', [c('pending', 'Pending', 'default'), c('accepted', 'Accepted', 'blue'), c('declined', 'Declined', 'orange'), c('outreach_initiated', 'Outreach Initiated', 'cyan'), c('loop_closed', 'Referral Loop Closed', 'green', true)], true);
 list('referral_loop_closure', 'Loop closure reason', [c('1', '1 Services Received'), c('2', '2 Service Provider Declined'), c('3', '3 Unable to Reach Member'), c('4', '4 Member No Longer Eligible for Services'), c('5', '5 Member No Longer Needs Services or Declines Services'), c('6', '6 Other'), c('7', '7 Authorization Denied (plan only)')], true);
+// Where a referral stands that no health plan tracks. An agency renames, reorders, adds and hides these; `closed` ends the referral, `required` is what a person is asked for on the way in (EXCH-158).
+list('referral_out_status', 'Status', [c('draft', 'Draft', 'default'), c('sent', 'Sent', 'blue'), c('needs_action', 'Needs action', 'gold'), c('in_review', 'In review', 'blue'), c('accepted', 'Accepted', 'green'), { ...c('declined', 'Declined', 'orange'), required: ['decline_reason'] }, c('service_scheduled', 'Service scheduled', 'blue'), c('service_provided', 'Service provided', 'green'),
+  { ...c('closed_resolved', 'Closed, resolved', 'default', true), outcome: 'won' as const }, { ...c('closed_unresolved', 'Closed, unresolved', 'default', true), outcome: 'lost' as const, required: ['outcome'] }]);
+// The plan's own answer about an authorization (DHCS Community Supports file guidance, codes 1 to 4).
+list('plan_auth_status', 'Authorization status', [c('approved', 'Approved', 'green'), c('under_review', 'Under Review', 'blue'), c('more_information', 'Need Additional Information from Referral Source', 'gold'), c('denied', 'Denied', 'red')], true);
+list('referral_network', 'External referral network', [c('unite_us', 'Unite Us'), c('findhelp', 'findhelp'), c('211', '211'), c('other', 'Other network')]);
+list('answer_source', 'Recorded by', [c('staff', 'Staff'), c('receiver', 'Receiving organization'), c('plan', 'Health plan')], true);
 list('referral_out_outcome', 'Outcome', [c('connected', 'Connected', 'green'), c('declined_by_member', 'Declined by member', 'orange'), c('declined_by_provider', 'Declined by provider', 'orange'), c('unable_to_reach', 'Unable to reach', 'gold'), c('no_longer_needed', 'No longer needed', 'default'), c('other', 'Other', 'default')]);
 list('supervision_format', 'Format', ['Individual', 'Triadic', 'Group', 'Case conference', 'Field observation', 'Chart review']);
 
@@ -1014,29 +1021,30 @@ defineObject({
 
 // ----- Referrals out -----
 defineObject({
-  key: 'referral_out', label: 'Outgoing referral', plural: 'Outgoing referrals', group: 'clinical', icon: 'send', numberPrefix: 'RO', phi: true, stageField: 'loop_status', dateField: 'follow_up_date', route: '/referrals-out',
+  key: 'referral_out', label: 'Outgoing referral', plural: 'Outgoing referrals', group: 'clinical', icon: 'send', numberPrefix: 'RO', phi: true, stageField: 'status', dateField: 'follow_up_date', route: '/referrals-out',
   description: 'Outgoing referrals',
   nameTemplate: '{number} {service}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('service', 'Service', 'referral_out_service', { required: true }), text('service_detail', 'Service details', { searchable: true }),
+    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('service', 'Service', 'referral_out_service', { required: true }), text('service_detail', 'Service details', { searchable: true }), ref('need_id', 'Need', 'need_category'), ref('resource_id', 'Directory listing', 'resource'),
     ref('organization_id', 'Receiving organization', 'organization'), text('organization_name', 'Organization name', { searchable: true }), ref('contact_id', 'Contact', 'contact'), text('contact_name', 'Contact name'), phone('contact_phone', 'Contact phone'),
-    area('reason', 'Referral reason'), area('what_was_sent', 'Information sent'), pick('route', 'Submission method', 'share_route'), date('sent_on', 'Date sent', { default: '$today' }), user('sent_by', 'Sent by', { default: '$me' }),
+    area('reason', 'Referral reason'), area('what_was_sent', 'Information sent'), pick('route', 'Submission method', 'share_route'), ref('route_id', 'Referral route', 'partner_route'), pick('external_network', 'External referral network', 'referral_network'), text('external_reference', 'Network reference number', { maxLength: 100, visibleWhen: { field: 'external_network', in: ['unite_us', 'findhelp', '211', 'other'] } }), date('sent_on', 'Date sent', { default: '$today' }), user('sent_by', 'Sent by', { default: '$me' }),
     pick('consent_basis', 'Sharing basis', 'sharing_basis', { required: true, default: 'none' }), ref('consent_id', 'Consent', 'consent'), ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }),
-    bool('plan_tracked', 'Plan-authorized service'), date('authorization_decision_on', 'Authorization decision date'), bool('plan_denied', 'Authorization denied'),
-    pick('loop_status', 'Referral status', 'referral_loop_status', { default: 'pending', readOnly: true }), date('last_status_on', 'Last status date', { readOnly: true }), json('status_history', 'Status history', { readOnly: true }),
+    bool('plan_tracked', 'Tracked by the health plan'), ref('payer_id', 'Health plan', 'payer', { requiredWhen: [{ field: 'plan_tracked', in: [true] }] }), pick('referral_type', 'Referral type', 'referral_type', { visibleWhen: { field: 'plan_tracked', in: [true] } }), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind', { visibleWhen: { field: 'plan_tracked', in: [true] } }),
+    pick('authorization_status', 'Authorization status', 'plan_auth_status', { readOnly: true }), date('authorization_decision_on', 'Authorization decision date', { readOnly: true }), bool('plan_denied', 'Authorization denied', { readOnly: true }),
+    pick('status', 'Status', 'referral_out_status', { readOnly: true }), text('decline_reason', 'Reason declined', { maxLength: 500, readOnly: true }), pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('last_status_on', 'Last status date', { readOnly: true }), json('status_history', 'Status history', { readOnly: true }),
     pick('closure_reason', 'Loop closure reason', 'referral_loop_closure', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }),
-    pick('outcome', 'Outcome', 'referral_out_outcome'), date('outcome_date', 'Outcome date'), area('outcome_notes', 'Outcome notes'), date('first_service_on', 'First service date'),
+    pick('outcome', 'Outcome', 'referral_out_outcome'), date('outcome_date', 'Outcome date'), area('outcome_notes', 'Outcome notes'), pick('outcome_source', 'Outcome recorded by', 'answer_source', { readOnly: true }), text('outcome_by', 'Outcome recorded by (name)', { readOnly: true }), date('first_service_on', 'First service date'),
     ref('screening_response_id', 'Screening', 'form_response', { readOnly: true }), area('screening_summary', 'Screening result', { readOnly: true }),
-    date('follow_up_date', 'Next follow-up date'), user('follow_up_owner_id', 'Follow-up owner', { default: '$me' }), ref('follow_up_task_id', 'Follow-up task', 'task', { readOnly: true }), num('follow_up_count', 'Follow-up count', { readOnly: true, default: 0 }),
+    date('follow_up_date', 'Next follow-up date'), user('follow_up_owner_id', 'Follow-up owner', { default: '$me' }), ref('follow_up_task_id', 'Follow-up task', 'task', { readOnly: true }), datetime('stale_since', 'Needs follow-up since', { readOnly: true }), num('follow_up_count', 'Follow-up count', { readOnly: true, default: 0 }),
     ref('prior_referral_id', 'Prior referral', 'referral_out'), ref('goal_id', 'Care plan goal', 'care_plan_goal'), ref('note_id', 'From note', 'note'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
   ],
   sections: [
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'prior_referral_id', 'screening_response_id', 'screening_summary'] },
-    { key: 'sent', label: 'Information sent', columns: 3, fields: ['what_was_sent', 'route', 'sent_on', 'sent_by', 'consent_basis', 'consent_id', 'disclosure_id'] },
-    { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['plan_tracked', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'first_service_on', 'outcome_notes'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'need_id', 'resource_id', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'prior_referral_id', 'screening_response_id', 'screening_summary'] },
+    { key: 'sent', label: 'Information sent', columns: 3, fields: ['what_was_sent', 'route', 'route_id', 'external_network', 'external_reference', 'sent_on', 'sent_by', 'consent_basis', 'consent_id', 'disclosure_id'] },
+    { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['status', 'decline_reason', 'plan_tracked', 'payer_id', 'referral_type', 'referrer_kind', 'authorization_status', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'outcome_source', 'outcome_by', 'first_service_on', 'outcome_notes'] },
     { key: 'follow', label: 'Follow-up', columns: 3, fields: ['follow_up_date', 'follow_up_owner_id', 'follow_up_task_id', 'follow_up_count'] },
   ],
-  listColumns: ['number', 'member_id', 'service', 'organization_name', 'sent_on', 'loop_status', 'outcome', 'follow_up_date', 'follow_up_owner_id'],
+  listColumns: ['number', 'member_id', 'service', 'organization_name', 'sent_on', 'status', 'loop_status', 'follow_up_date', 'follow_up_owner_id'],
   defaultSort: { field: 'sent_on', dir: 'desc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
@@ -1051,6 +1059,11 @@ defineObject({
       const sent = toDay(value('sent_on'));
       if (sent && sent > today) throw badRequest('The sent date cannot be in the future.');
       if (!existing && sent && !ctx.system && !String(value('reason') ?? '').trim()) throw badRequest('Referral reason is required.');
+      // A referral follows one of two paths: the state's statuses when a health plan tracks it, the agency's own when none does.
+      const tracked = value('plan_tracked') === true;
+      if (tracked && !value('payer_id')) next.payer_id = (await ctx.query<{ id: string }>(`select c.payer_id as id from o_coverage c join o_payer p on p.id = c.payer_id and p.type = 'medi_cal_mcp' where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and c.status = 'active' order by c.rank nulls last, c.effective_date desc nulls last limit 1`, [ctx.agencyId, value('member_id')]))[0]?.id ?? null;
+      if (tracked) { if (value('status')) next.status = null; } else { if (value('loop_status')) next.loop_status = null; if (!value('status')) next.status = sent ? 'sent' : 'draft'; }
+      if (next.outcome && !value('closed_on')) next.closed_on = toDay(value('outcome_date')) ?? today;
       if (!existing && next.follow_up_date === undefined && sent) next.follow_up_date = addDays(sent, settings.referralFollowUpDays);
       if (next.outcome && !value('outcome_date')) next.outcome_date = today;
       const outcomeDate = toDay(value('outcome_date'));
