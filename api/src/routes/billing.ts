@@ -245,7 +245,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/routes', async (request) => listRoutes(await requireMember(request)));
   app.get('/api/billing/readiness', async (request) => billingReadiness(await requireMember(request)));
   app.post('/api/billing/routes', async (request, reply) => {
-    const body = z.object({ payer_id: z.string().uuid(), transaction: z.enum(TRANSACTIONS as [string, ...string[]]), route_type: z.enum(['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse']) }).parse(request.body);
+    const body = z.object({ payer_id: z.string().uuid(), transaction: z.enum(TRANSACTIONS as [string, ...string[]]), route_type: z.enum(['portal', 'paper', 'fax', 'secure_email', 'phone', 'invoice', 'direct_edi', 'clearinghouse']) }).parse(request.body);
     reply.code(201); return addRoute(await requireMember(request), body as Parameters<typeof addRoute>[1]);
   });
   app.patch<{ Params: { id: string } }>('/api/billing/routes/:id', async (request) => saveRoute(await requireMember(request), z.string().uuid().parse(request.params.id), z.record(z.string(), z.unknown()).parse(request.body)));
@@ -503,7 +503,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/record-submission', async (request, reply) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ route: z.enum(['portal', 'paper', 'invoice']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), confirmation: z.string().max(120).nullable().optional() }).parse(request.body);
+    const body = z.object({ route: z.enum(['portal', 'paper', 'invoice']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), confirmation: z.string().max(120).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional() }).parse(request.body);
     reply.code(201);
     return claims.recordManualSubmission(ctx, params(request), body);
   });
@@ -795,8 +795,8 @@ export async function billingRoutes(app: FastifyInstance) {
   // ----- Member balance and statement -----
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/balance', async (request) => {
     const ctx = await member(request, 'service_line.view');
-    const s = await posting.memberStatement(ctx, params(request));
-    return { memberId: s.member.id, balance: s.balance, owed: s.owed, paid: s.paid, notice: s.notice };
+    const a = await mb.memberAccount(ctx, params(request));
+    return { memberId: a.member.id, balance: a.balance, owed: a.owes, unapplied: a.unapplied_credit, not_billable: a.not_billable.reduce((n, l) => n + l.amount, 0) };
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/ledger', async (request) => {
@@ -806,7 +806,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/statement', async (request) => {
     const ctx = await member(request, 'service_line.view');
-    return posting.memberStatement(ctx, params(request));
+    return mb.memberAccount(ctx, params(request));
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/members/:id/payments', async (request, reply) => {

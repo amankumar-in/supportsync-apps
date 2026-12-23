@@ -552,9 +552,10 @@ export async function setupRoutes(app: FastifyInstance) {
   const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
   app.get<{ Params: { id: string } }>('/api/members/:id/authorization', async (request) => (await import('../modules/casework/authorization.js')).authorizationPanel(await requireMember(request), z.string().uuid().parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/members/:id/authorization/request', async (request, reply) => {
-    const body = z.object({ route: z.enum(['portal', 'x12_278', 'fax', 'secure_email', 'phone']), requestedOn: dayString.nullable().optional(), expedited: z.boolean().optional(), unitsRequested: z.number().min(0).max(100000).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional(), overrideReason: z.string().max(1000).nullable().optional() }).parse(request.body);
+    const body = z.object({ planFormId: z.string().uuid().nullable().optional(), route: z.enum(['portal', 'x12_278', 'fax', 'secure_email', 'phone', 'mail', 'in_person']), requestedOn: dayString.nullable().optional(), expedited: z.boolean().optional(), unitsRequested: z.number().min(0).max(100000).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional(), overrideReason: z.string().max(1000).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional() }).parse(request.body);
+    const auth = await import('../modules/casework/authorization.js'); const ctx = await requireMember(request); auth.requireProof(body);
     reply.code(201);
-    return (await import('../modules/casework/authorization.js')).submitRequest(await requireMember(request), z.string().uuid().parse(request.params.id), body);
+    return auth.submitRequest(ctx, z.string().uuid().parse(request.params.id), body);
   });
   /** Closing a case (flow phase 14). */
   const closing = async () => closingModule;
@@ -583,8 +584,8 @@ export async function setupRoutes(app: FastifyInstance) {
     ...(() => { const b = z.object({ decision: z.enum(['approved', 'returned']), comment: z.string().max(2000).nullable().optional() }).parse(request.body); return [b.decision, b.comment] as const; })()));
   app.post<{ Params: { id: string } }>('/api/authorizations/:id/info-request', async (request) => (await import('../modules/casework/authorization.js')).recordInfoRequest(await requireMember(request), z.string().uuid().parse(request.params.id),
     z.object({ what: z.string().min(1).max(2000), askedOn: dayString.nullable().optional(), dueOn: dayString }).parse(request.body)));
-  app.post<{ Params: { id: string } }>('/api/authorizations/:id/info-reply', async (request) => (await import('../modules/casework/authorization.js')).recordInfoReply(await requireMember(request), z.string().uuid().parse(request.params.id),
-    z.object({ repliedOn: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/authorizations/:id/info-reply', async (request) => { const auth = await import('../modules/casework/authorization.js'); const ctx = await requireMember(request);
+    const body = z.object({ repliedOn: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional() }).parse(request.body); auth.requireProof(body); return auth.recordInfoReply(ctx, z.string().uuid().parse(request.params.id), body); });
   app.post<{ Params: { id: string } }>('/api/authorizations/:id/decision', async (request) => (await import('../modules/casework/authorization.js')).recordDecision(await requireMember(request), z.string().uuid().parse(request.params.id),
     z.object({ decision: z.enum(['approved', 'partial', 'denied']), decisionOn: dayString.nullable().optional(), planReference: z.string().max(60).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), unitsAuthorized: z.number().min(0).max(100000).nullable().optional(), reason: z.string().max(2000).nullable().optional(), evidenceSource: z.enum(['portal', 'letter', 'plan_file', 'electronic', 'phone']).nullable().optional(), evidenceDocumentId: z.uuid().nullable().optional() }).parse(request.body)));
   app.get<{ Querystring: { mine?: string } }>('/api/authorizations/worklist', async (request) => (await import('../modules/casework/auth-use.js')).authWorklist(await requireMember(request), { mine: request.query.mine === '1' }));

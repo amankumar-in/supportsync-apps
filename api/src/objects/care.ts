@@ -68,7 +68,8 @@ defineObject({
     text('provider_portal_url', 'Provider portal'), phone('provider_services_phone', 'Provider services phone'), email('edi_support_email', 'EDI support email'),
     text('claims_address', 'Paper claims address'), multi('counties', 'Counties served', 'county_ca'),
     bool('requires_auth_ecm', 'Authorization required'), num('renewal_lead_days', 'Renewal due (days before the end)', { default: 10, min: 0, max: 120, help: 'CenCal Health’s public guide says at least 10. Not confirmed by contract.' }), num('ack_window_days', 'Acknowledgment window (days)'),
-    pick('form_set', 'Plan forms', 'plan_form_set', { }), num('form_ack_days', 'Form acknowledgment (days)', { min: 1, max: 90 }),
+    pick('form_set', 'Plan forms', 'plan_form_set', { }), num('form_ack_days', 'Form acknowledgment (days)', { min: 1, max: 90 }), num('form_answer_days', 'Form answer (days)', { min: 1, max: 365 }), text('form_days_ref', 'Source of the form deadlines', { maxLength: 200, help: 'The contract, manual or letter that says so. Without it the deadlines show as Not confirmed.' }),
+    pick('form_route', 'Forms go by', 'plan_form_route', { }), pick('status_route', 'Referral statuses go by', 'status_route', { }),
 area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }), text('renewal_items_confirmed_ref', 'Renewal confirmation reference', { }),
     pick('assessment_source', 'Comprehensive assessment source', 'assessment_source', { }),
     area('notes', 'Notes'),
@@ -77,7 +78,7 @@ area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }
     { key: 'main', label: 'Payer', columns: 2, fields: ['name', 'short_name', 'type', 'status', 'organization_id', 'counties'] },
     { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'coding_edits', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
     { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },
-    { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_ack_days', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
+    { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_route', 'form_ack_days', 'form_answer_days', 'form_days_ref', 'status_route', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
   ],
   listColumns: ['name', 'type', 'payer_id', 'claim_route', 'timely_filing_days', 'status'],
   related: [{ object: 'coverage', field: 'payer_id', label: 'Members covered' }, { object: 'authorization', field: 'payer_id' }],
@@ -92,7 +93,7 @@ defineObject({
   fields: [
     text('first_name', 'First name', { required: true, searchable: true }), text('middle_name', 'Middle name'), text('last_name', 'Last name', { required: true, searchable: true }),
     text('suffix', 'Suffix', { maxLength: 10 }), text('preferred_name', 'Preferred name', { searchable: true }), text('former_names', 'Former names', { searchable: true }),
-    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death'), pick('death_source', 'How the death was learned', 'death_source', { visibleWhen: { field: 'status', in: ['deceased'] } }),
+    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death'), pick('death_source', 'How the death was learned', 'death_source'),
     pick('sex_at_birth', 'Sex assigned at birth', 'sex_at_birth'), pick('gender_identity', 'Gender identity', 'gender'), pick('pronouns', 'Pronouns', 'pronouns'),
     multi('race', 'Race', 'race'), pick('ethnicity', 'Ethnicity', 'ethnicity'), text('plan_race_code', 'Plan race and ethnicity code', { readOnly: true }),
     pick('status', 'Status', 'member_status', { default: 'prospect', required: true }),
@@ -202,11 +203,20 @@ defineObject({
   description: 'Other places the member can be reached',
   nameTemplate: '{contact_name}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('contact_name', 'Name of the person there', { required: true, maxLength: 160 }), pick('relationship', 'Relationship', 'relationship'),
+    ref('member_id', 'Member', 'member', { required: true }), ref('contact_id', 'Family or helper', 'member_contact'), text('contact_name', 'Name of the person or place there', { maxLength: 160 }), pick('relationship', 'Relationship', 'relationship'),
     ...address(), phone('phone', 'Phone'), bool('ok_call', 'OK to call'), bool('ok_text', 'OK to text'), bool('confidential', 'Confidential'), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Other address', columns: 2, fields: ['member_id', 'contact_name', 'relationship', 'phone', 'ok_call', 'ok_text', 'confidential', 'notes'] }, { key: 'address', label: 'Address', columns: 3, fields: addressKeys() }],
+  sections: [{ key: 'main', label: 'Other address', columns: 2, fields: ['member_id', 'contact_id', 'contact_name', 'relationship', 'phone', 'ok_call', 'ok_text', 'confidential', 'notes'] }, { key: 'address', label: 'Address', columns: 3, fields: addressKeys() }],
   listColumns: ['contact_name', 'relationship', 'phone', 'city', 'ok_call', 'confidential'],
+  // A person the member stays with is already in Family and helpers: the name, relationship and phone come from there.
+  hooks: {
+    beforeSave: async (ctx, next, existing) => {
+      const contact = (next.contact_id === undefined ? existing?.contact_id : next.contact_id) as string | null | undefined;
+      if (!contact) { if (!String(next.contact_name ?? existing?.contact_name ?? '').trim()) throw badRequest('Name the person or place, or choose a family member or helper.'); return; }
+      const [from] = await ctx.query<{ first_name: string; last_name: string; relationship: string | null; phone: string | null }>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agencyId, contact]);
+      if (from) Object.assign(next, { contact_name: `${from.first_name} ${from.last_name}`, relationship: from.relationship, phone: from.phone });
+    },
+  },
 });
 
 defineObject({
@@ -497,7 +507,7 @@ defineObject({
     num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider'), ref('coverage_id', 'Coverage', 'coverage'),
     pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
     date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('denial_reason', 'Denial reason', { visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
-    bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'),
+    bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
     area('info_requested', 'Information requested', { }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
     datetime('decision_overdue_flagged_at', 'Overdue decision flag date', { readOnly: true }), date('coverage_ended_on', 'Coverage ended: review', { readOnly: true }),
     num('expiry_alert_days', 'Expiry alert (days before end)', { readOnly: true }),

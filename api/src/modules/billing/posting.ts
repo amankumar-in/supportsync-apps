@@ -475,23 +475,6 @@ export async function approveOverpaymentReturn(ctx: Ctx, caseId: string): Promis
   return update(ctx, 'overpayment_case', caseId, { approved_by: ctx.user.id }, `Return of ${Number(c.amount ?? 0).toFixed(2)} approved`);
 }
 
-/** What a member owes after their payers have decided, and the lines behind it. */
-export async function memberStatement(ctx: Ctx, memberId: string) {
-  const member = await get(ctx, 'member', memberId);
-  const lines = await rows(ctx, 'service_line', 't.member_id = $2 and coalesce(t.patient_responsibility, 0) <> 0', [memberId], 'order by t.service_date asc');
-  const payments = await rows(ctx, 'billing_transaction', `t.member_id = $2 and t.type in ('patient_payment', 'refund') and t.status = 'posted'`, [memberId], 'order by t.posted_on asc');
-  const owed = round2(lines.reduce((s, l) => s + n(l.patient_responsibility), 0));
-  const paid = round2(payments.reduce((s, p) => s + n(p.amount), 0));
-  const address = member.confidential_address ? null : { street: member.mailing_street ?? member.street ?? null, unit: member.mailing_unit ?? member.unit ?? null, city: member.mailing_city ?? member.city ?? null, state: member.mailing_state ?? member.state ?? null, zip: member.mailing_zip ?? member.zip ?? null };
-  return {
-    member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, address, mailAllowed: Boolean(member.ok_mail) && !member.confidential_address },
-    statementDate: today(ctx), balance: round2(owed - paid), owed, paid,
-    lines: lines.map((l) => ({ chargeId: l.id, number: l.number, serviceDate: l.service_date, code: lineCode(l), charge: n(l.charge), payerPaid: n(l.paid), adjusted: n(l.adjusted), memberOwes: n(l.patient_responsibility) })),
-    payments: payments.map((p) => ({ id: p.id, date: p.posted_on, type: p.type, amount: n(p.amount), reference: p.reference ?? null })),
-    notice: 'Members with Medi-Cal cannot be billed for covered services. Check the member’s coverage before sending any statement.',
-  };
-}
-
 /** Ledger entry types that lower what is still owed on a charge (as recomputeLine counts them); the rest move money between parties or only record a decision. */
 const REDUCES = ['payment', 'recoupment', 'patient_payment', 'refund', 'adjustment', 'other_adjustment', 'write_off'];
 

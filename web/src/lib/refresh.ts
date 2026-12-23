@@ -1,9 +1,10 @@
 // After anything is changed, every panel on the page reloads, so none shows what was true before. Requests that only
-// read, or that save a draft while someone types, are left out.
+// read, that save a draft while someone types, or that say who is writing (asked every few seconds) are left out.
+// An action's first word says whether it only reads; api/test/web-refresh.test.ts holds this list against every action there is.
 import type { QueryClient } from '@tanstack/react-query';
 
 const CHANGED = 'supportsync:changed';
-const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|test|ecm-summary|signal|heartbeat)$|^\/api\/auth\/|^\/api\/actions\/(get|list|find|read)_/;
+const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|test|ecm-summary|signal|heartbeat)$|^\/api\/auth\/|^\/api\/actions\/(?!(read_card|propose_appointment_time|check_import)$)((get|list|find|read|search|show|check|compare|preview|propose|suggest|write|reconcile|verify)_|(hold|release)_pen$)/;
 
 export function announceChange(path: string, method: string) {
   if (method === 'GET' || READS.test(path.split('?')[0]!)) return;

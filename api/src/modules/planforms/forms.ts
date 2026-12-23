@@ -24,6 +24,7 @@ import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject 
 import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
 import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
+import { BY_HAND, blanksOf, HAND_KINDS, isByHand, viewByHand } from './hand.js';
 import { internal } from './internal.js';
 import { isMinor } from '../intake/elements.js';
 import { closeReview, createTask, openReview } from '../clinical/common.js';
@@ -219,6 +220,8 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
     payer: subject.payer ? { id: subject.payer.id, name: subject.payer.name } : null,
     member: subject.member ? { id: subject.member.id, name: `${String(subject.member.first_name)} ${String(subject.member.last_name)}` } : null,
     referralId: subject.referral?.id ?? null, episodeId: subject.episode?.id ?? null, identity: subject.identity, age: subject.age, canEdit: ctx.can('plan_form.edit'), forms,
+    // The plan's own forms worked by hand: the blanks kept for this payer, and what was made with them for this case.
+    hand: subject.payer ? { blanks: (await blanksOf(ctx.agency.id, String(subject.payer.id))).map((b) => ({ id: b.id, title: b.title, kind: b.kind, kind_label: HAND_KINDS[b.kind], edition: b.edition })), forms: existing.filter((r) => r.form_set === BY_HAND && r.status !== 'cancelled' && !existing.some((x) => x.correction_of_id === r.id && x.status !== 'cancelled')).map((r) => ({ ...summary(r), kind: r.form_kind, answer: r.answer ?? null, answerBy: r.answer_by ?? null })) } : null,
   };
 }
 
@@ -266,6 +269,7 @@ async function limits(set: FormSet, form: FormDef): Promise<Record<string, Field
 export async function load(ctx: Ctx, id: string): Promise<{ record: RecordRow; set: FormSet; form: FormDef; subject: Subject }> {
   need(ctx, 'view');
   const record = await getRecord(ctx, 'plan_form', id);
+  if (record.form_set === BY_HAND) throw conflict('This form is worked by hand. Record its steps on the form.');
   const { set, form } = defsOf(record);
   const subject = await loadSubject(ctx, { memberId: record.member_id as string | null, referralId: record.referral_id as string | null, episodeId: record.episode_id as string | null });
   return { record, set, form, subject };
@@ -427,10 +431,13 @@ export async function withdrawReview(ctx: Ctx, id: string) {
   return view(ctx, id);
 }
 
+/** A form by hand has no field map, only its title: enough to decide on its review. */
+async function handSubject(ctx: Ctx, id: string) { const record = await getRecord(ctx, 'plan_form', id); return { record, form: { title: String(record.form_title) }, subject: await loadSubject(ctx, { memberId: record.member_id as string | null, referralId: record.referral_id as string | null, episodeId: record.episode_id as string | null }) }; }
+
 /** The reviewer's decision on an assessment form. */
 export async function decideReview(ctx: Ctx, id: string, decision: 'approved' | 'returned', comment?: string | null) {
   if (!ctx.can('notes.cosign')) throw forbidden('Your role cannot review assessments.');
-  const { record, form, subject } = await load(ctx, id);
+  const hand = await isByHand(ctx.agency.id, id); const { record, form, subject } = hand ? await handSubject(ctx, id) : await load(ctx, id);
   if (record.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
   if (record.review_requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
@@ -438,8 +445,8 @@ export async function decideReview(ctx: Ctx, id: string, decision: 'approved' | 
   await closeReview(ctx, 'plan_form', id, 'assessment', decision, comment);
   if (decision === 'returned') {
     await createTask(ctx, { subject: `Assessment returned for changes: ${form.title}`, description: comment ?? null, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:plan_form:${id}` });
-  }
-  return view(ctx, id);
+  } else if (hand) await createTask(ctx, { subject: `Have ${form.title} signed`, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', source: 'Plan form', source_key: `plan_form:${id}:step` });
+  return hand ? viewByHand(ctx, id) : view(ctx, id);
 }
 
 /** A person clears a hold on a form, saying how its cause was resolved. Refused while the cause is still there. */
