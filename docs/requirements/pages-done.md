@@ -32,3 +32,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
 
 | `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
+| `/reports/schedules` (Schedules, Run history), `/reports/runs/:id`, the Schedule panel on a report and a dashboard | 2026-12-23 | Set up, run and opened from start to end on web; list looked at on phone in dark | |

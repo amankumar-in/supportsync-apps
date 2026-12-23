@@ -11,7 +11,9 @@ import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { Audience } from './audience.js';
 import { fiscalStartMonth } from './period.js';
+import { mayRead } from './sources.js';
 import { suppressionThreshold } from './suppress.js';
+import { usualFor, usualRoles } from './usual.js';
 import type { DashboardDefinition, ReportDefinition } from './types.js';
 
 const base = `id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade`;
@@ -27,6 +29,7 @@ export const REPORT_DDL = [
   `update report set audience = 'outside' where outside_sharing and audience <> 'outside'`,
   `create unique index if not exists report_library_idx on report (agency_id, library_key) where library_key is not null and deleted_at is null`,
   `create index if not exists report_agency_idx on report (agency_id, updated_at desc)`,
+  `alter table report add column if not exists usual_roles text[]`,
   `create table if not exists report_version (${base}, report_id uuid not null, version int not null, name text not null, description text, definition jsonb not null, note text, saved_by text, saved_by_name text, saved_at timestamptz not null default now())`,
   `create index if not exists report_version_idx on report_version (agency_id, report_id, version desc)`,
   `create table if not exists dashboard (${base}, name text not null, description text, definition jsonb not null default '{}', visibility text not null default 'private', shared_roles text[] not null default '{}',
@@ -44,6 +47,10 @@ export const REPORT_DDL = [
   `create table if not exists report_run (${base}, schedule_id uuid, target_kind text not null, target_id uuid, target_name text, status text not null default 'running', started_at timestamptz not null default now(), finished_at timestamptz,
      row_count int, file_name text, file_path text, file_format text, message text, delivered jsonb not null default '[]', triggered_by text, triggered_by_name text)`,
   `create index if not exists report_run_idx on report_run (agency_id, started_at desc)`,
+  // Every recipient has a copy of their own, made with their access. The file on a run itself is from before that and belongs to the owner only.
+  `create table if not exists report_run_copy (${base}, run_id uuid not null references report_run(id) on delete cascade, user_id text not null, user_name text, status text not null, message text, via text[] not null default '{}', row_count int, file_name text, file_path text, file_format text, created_at timestamptz not null default now(), unique (run_id, user_id))`,
+  `create index if not exists report_run_copy_idx on report_run_copy (agency_id, user_id, created_at desc)`,
+  `alter table report_schedule add column if not exists dropped jsonb not null default '[]'`,
   `create table if not exists report_settings (agency_id uuid primary key references agency(id) on delete cascade, config jsonb not null default '{}', updated_at timestamptz not null default now())`,
   // Email leaves through the shared outbox. Another module may have created this table first with its own columns; both shapes are handled when a row is queued.
   `create table if not exists outbox_message (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, channel text not null, to_address text, subject text, body text not null,
@@ -98,10 +105,9 @@ function checkSharing(visibility: unknown, roles: unknown): { visibility: 'priva
 
 export async function listReports(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
-  const visible = visibleSql(ctx, params); params.push(new Date(now().getTime() - 90 * 86_400_000));
-  return query<Record<string, unknown>>(
-    `select r.id, r.kind, r.name, r.description, r.folder_id, r.visibility, r.shared_roles, r.outside_sharing, r.audience, r.library_key, r.version, r.owner_id, u.name as owner_name, r.updated_at,
-            (select count(*)::int from report_recent x where x.agency_id = r.agency_id and x.kind = 'report' and x.item_id = r.id and x.at > $5) as people_90,
+  const visible = visibleSql(ctx, params);
+  const rows = await query<Record<string, unknown> & { id: string; kind: string; name: string; library_key: string | null; audience: string; object: string | null; usual_roles: string[] | null }>(
+    `select r.id, r.usual_roles, r.kind, r.name, r.description, r.folder_id, r.visibility, r.shared_roles, r.outside_sharing, r.audience, r.library_key, r.version, r.owner_id, u.name as owner_name, r.updated_at,
             (select max(at) from report_recent x where x.agency_id = r.agency_id and x.kind = 'report' and x.item_id = r.id) as last_used_at,
             (select count(*)::int from report_schedule s where s.agency_id = r.agency_id and s.target_id = r.id and s.deleted_at is null and not s.paused) as schedules,
             r.archived_at, r.official_at,
@@ -112,6 +118,9 @@ export async function listReports(ctx: Ctx) {
       where r.agency_id = $1 and r.deleted_at is null and ${visible} order by lower(r.name)`,
     params,
   );
+  // A report about records that the role may not open is no use to the person: it would only refuse. One that shows totals to everybody stays.
+  const open = rows.filter((r) => r.kind === 'pack' || r.audience !== 'internal' || !r.object || mayRead(ctx, r.object)); const usual = await usualFor(ctx, open);
+  return open.map((r) => ({ ...r, usual: usual.get(r.id) ?? null, usual_roles: usualRoles(r) }));
 }
 
 export async function getReport(ctx: Ctx, id: string, options: { system?: boolean } = {}): Promise<ReportRow> {
@@ -231,10 +240,9 @@ export async function deleteFolder(ctx: Ctx, id: string): Promise<void> {
 
 export async function listDashboards(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
-  const visible = visibleSql(ctx, params, 'd'); params.push(new Date(now().getTime() - 90 * 86_400_000));
+  const visible = visibleSql(ctx, params, 'd');
   return query<Record<string, unknown>>(
     `select d.id, d.name, d.description, d.visibility, d.shared_roles, d.default_roles, d.library_key, d.owner_id, u.name as owner_name, d.updated_at, jsonb_array_length(coalesce(d.definition->'widgets', '[]'::jsonb)) as widget_count,
-            (select count(*)::int from report_recent x where x.agency_id = d.agency_id and x.kind = 'dashboard' and x.item_id = d.id and x.at > $5) as people_90,
             (select max(at) from report_recent x where x.agency_id = d.agency_id and x.kind = 'dashboard' and x.item_id = d.id) as last_used_at,
             (select count(*)::int from report_schedule s where s.agency_id = d.agency_id and s.target_id = d.id and s.deleted_at is null and not s.paused) as schedules,
             d.archived_at, d.official_at,

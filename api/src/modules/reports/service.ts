@@ -1,24 +1,19 @@
 // What the report routes and the scheduler share: running saved reports, the outside-sharing
-// approval rule, exports, report packs, the ECM provider summary and scheduled delivery.
-import { moduleOn } from '../platform-console/holdings.js';
+// approval rule, exports, report packs, and the ECM provider summary.
 import { count } from '../../lib/words.js';
-import { mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import { query } from '../../db/client.js';
-import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifRefused } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { CONTENT_TYPES, describeFilters, formatValue, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
+import { CONTENT_TYPES, describeFilters, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
 import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
 import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
 import { namedRange, previousRange, todayIn } from './period.js';
 import { reportPicklists } from './sources.js';
 import { loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
-import { describeSchedule, nextRun, type ScheduleSpec } from './schedule.js';
-import { ctxForUser, getDashboard, getReport, getSettings, notify, queueEmail, type DashboardRow, type ReportRow } from './store.js';
+import { getReport, getSettings, type DashboardRow, type ReportRow } from './store.js';
 import type { DashboardFilters, ReportDefinition, ReportFilter, ReportResult } from './types.js';
 
 const PERIOD_NAMES: Record<string, string> = {
@@ -286,126 +281,5 @@ export async function exportEcmSummary(ctx: Ctx, input: EcmSummaryInput, format:
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordLabel: 'ECM provider summary', summary: `Exported the ECM provider summary for ${summary.period.text} as ${format.toUpperCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `ecm-provider-summary-${input.from}-to-${input.to}.${format}`, contentType: CONTENT_TYPES[format], rowCount: usable.length, format };
 }
-
-// ---------- Scheduled delivery ----------
-
-export interface ScheduleRow {
-  id: string; agency_id: string; name: string; target_kind: 'report' | 'dashboard'; target_id: string; spec: ScheduleSpec; timezone: string; format: ExportFormat;
-  recipients: { users?: string[]; emails?: string[] }; deliver_in_app: boolean; deliver_email: boolean; only_if_rows: boolean;
-  alert: { measure: string; op: 'gt' | 'gte' | 'lt' | 'lte'; value: number; repeat?: boolean } | null; alert_state: { met?: boolean; value?: number | null } | null;
-  filters: DashboardFilters | null; paused: boolean; next_run_at: string | null; last_run_at: string | null; last_status: string | null; owner_id: string;
-}
-
-const meets = (value: number, op: string, limit: number) => (op === 'gt' ? value > limit : op === 'gte' ? value >= limit : op === 'lt' ? value < limit : value <= limit);
-const OP_TEXT: Record<string, string> = { gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most' };
-
-/**
- * Runs one schedule now, as its owner (so the owner's record access and permissions apply), stores
- * the file, delivers it and writes the run history. Never throws: a failure becomes a failed run.
- */
-export async function executeSchedule(schedule: ScheduleRow, trigger: { userId: string | null; userName: string } = { userId: null, userName: 'Schedule' }): Promise<{ runId: string; status: string; message: string | null }> {
-  const started = now();
-  const runs = await query<{ id: string }>(`insert into report_run (agency_id, schedule_id, target_kind, target_id, status, started_at, triggered_by, triggered_by_name) values ($1,$2,$3,$4,'running',$5,$6,$7) returning id`,
-    [schedule.agency_id, schedule.id, schedule.target_kind, schedule.target_id, started, trigger.userId, trigger.userName]);
-  const runId = runs[0]!.id;
-  const finish = async (status: string, message: string | null, extra: { rows?: number; fileName?: string; filePath?: string; format?: string; delivered?: unknown[]; targetName?: string; alertState?: ScheduleRow['alert_state'] } = {}) => {
-    await query(`update report_run set status = $2, message = $3, finished_at = $4, row_count = $5, file_name = $6, file_path = $7, file_format = $8, delivered = $9, target_name = $10 where id = $1`,
-      [runId, status, message, now(), extra.rows ?? null, extra.fileName ?? null, extra.filePath ?? null, extra.format ?? null, JSON.stringify(extra.delivered ?? []), extra.targetName ?? null]);
-    await query(`update report_schedule set last_run_at = $2, last_status = $3, alert_state = coalesce($4, alert_state) where id = $1`, [schedule.id, started, status, extra.alertState ? JSON.stringify(extra.alertState) : null]);
-    return { runId, status, message };
-  };
-  try {
-    const ctx = await ctxForUser(schedule.agency_id, schedule.owner_id);
-    if (!ctx) return await finish('failed', 'The person who set up this schedule is no longer active in the agency. Someone else needs to take it over.');
-    if (!ctx.can('reports.view')) return await finish('failed', 'The schedule’s owner can no longer open reports.');
-    let file: ExportedFile;
-    let targetName: string;
-    let link: string;
-    let alertState: ScheduleRow['alert_state'] | undefined;
-    let alertLine: string | null = null;
-    if (schedule.target_kind === 'dashboard') {
-      const board = await getDashboard(ctx, schedule.target_id);
-      targetName = board.name;
-      link = `/dashboards/${board.id}`;
-      file = await exportDashboard(ctx, board, schedule.filters);
-    } else {
-      const report = await getReport(ctx, schedule.target_id);
-      targetName = report.name;
-      link = `/reports/${report.id}`;
-      if (report.kind === 'report' && (schedule.only_if_rows || schedule.alert)) {
-        const check = await runSaved(ctx, report, { dashboard: schedule.filters, details: false });
-        const total = check.rows.find((r) => r.total)?.cells.total;
-        if (schedule.only_if_rows && !(check.recordCount ?? 0)) return await finish('skipped', 'Nothing to send: the report had no records.', { targetName, rows: 0 });
-        if (schedule.alert) {
-          const index = check.measures.findIndex((m) => m.id === schedule.alert!.measure);
-          const value = index >= 0 ? total?.v[index] : null;
-          const met = typeof value === 'number' && meets(value, schedule.alert.op, Number(schedule.alert.value));
-          alertState = { met, value: typeof value === 'number' ? value : null };
-          const measure = check.measures[Math.max(index, 0)];
-          if (!met) return await finish('skipped', `No alert: ${measure?.label ?? 'the measure'} is ${typeof value === 'number' ? formatValue(value, measure?.format, measure?.decimals) : 'not available'}.`, { targetName, alertState });
-          if (schedule.alert_state?.met && !schedule.alert.repeat) return await finish('skipped', 'The alert was already sent and the measure has not gone back across the line since.', { targetName, alertState });
-          alertLine = `${measure?.label ?? 'The measure'} ${OP_TEXT[schedule.alert.op]} ${formatValue(Number(schedule.alert.value), measure?.format, measure?.decimals)}: it is now ${formatValue(value as number, measure?.format, measure?.decimals)}.`;
-        }
-      }
-      file = await exportReport(ctx, report, report.kind === 'pack' ? 'pdf' : schedule.format, { dashboard: schedule.filters, scheduled: true });
-    }
-    // The file is kept on disk, outside the database, under the agency's own folder.
-    const dir = path.resolve(env.UPLOAD_DIR, 'reports', schedule.agency_id);
-    await mkdir(dir, { recursive: true });
-    const filePath = path.join(dir, `${runId}.${file.format}`);
-    await writeFile(filePath, file.buffer);
-
-    const title = alertLine ? `Alert: ${targetName}` : `${targetName} is ready`;
-    const body = alertLine ?? `${describeSchedule(schedule.spec)}. Open it to see the report or download the file.`;
-    const delivered: Array<{ to: string; how: string }> = [];
-    const users = [...new Set(schedule.recipients.users?.length ? schedule.recipients.users : [schedule.owner_id])];
-    const members = await query<{ user_id: string; email: string; name: string }>(`select m.user_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and m.user_id = any($2::text[])`, [schedule.agency_id, users]);
-    for (const member of members) {
-      if (schedule.deliver_in_app) { await notify(schedule.agency_id, member.user_id, title, body, `/reports/runs/${runId}`, alertLine ? 'alert' : 'report'); delivered.push({ to: member.name, how: 'in the app' }); }
-      if (schedule.deliver_email) {
-        // The email carries no member information: it says the report is ready and links to it behind sign-in.
-        await queueEmail({ agencyId: schedule.agency_id, to: member.email, subject: title, body: `${body}\n\nSign in to SupportSync to open it: ${link}\nThe file is under Reports > Schedules > Run history.`, relatedId: runId, createdBy: schedule.owner_id, meta: { run_id: runId, schedule_id: schedule.id, attachment: { path: filePath, file_name: file.fileName, content_type: file.contentType, attach: false } } });
-        delivered.push({ to: member.email, how: 'by email' });
-      }
-    }
-    return await finish('sent', alertLine, { rows: file.rowCount, fileName: file.fileName, filePath, format: file.format, delivered, targetName, alertState });
-  } catch (error) {
-    return finish('failed', (error as Error).message.slice(0, 500));
-  }
-}
-
-let timer: NodeJS.Timeout | null = null;
-let running = false;
-
-/** Runs every schedule that is due. One at a time; a schedule is moved to its next time before it runs so it can never run twice. */
-export async function runDueSchedules(): Promise<number> {
-  if (running) return 0;
-  running = true;
-  let count = 0;
-  try {
-    for (let i = 0; i < 50; i += 1) {
-      const due = await query<ScheduleRow>(`select * from report_schedule where deleted_at is null and paused = false and next_run_at is not null and next_run_at <= $1 and ${moduleOn('agency_id', 'reports')} order by next_run_at limit 1`, [now()]);
-      const schedule = due[0];
-      if (!schedule) break;
-      const next = nextRun(schedule.spec, now(), schedule.timezone);
-      const claimed = await query(`update report_schedule set next_run_at = $2 where id = $1 and next_run_at <= $3 returning id`, [schedule.id, next, now()]);
-      if (!claimed.length) continue;
-      await executeSchedule(schedule);
-      count += 1;
-    }
-  } finally {
-    running = false;
-  }
-  return count;
-}
-
-export function startReportJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
-  if (timer) return;
-  const tick = () => { runDueSchedules().then((n) => { if (n) log.info({ runs: n }, 'Scheduled reports delivered'); }).catch((error: Error) => log.error({ error: error.message }, 'Scheduled reports failed')); };
-  timer = setInterval(tick, 60_000);
-  timer.unref();
-  setTimeout(tick, 20_000).unref();
-}
-export function stopReportJobs(): void { if (timer) clearInterval(timer); timer = null; }
 
 export { namedRange };

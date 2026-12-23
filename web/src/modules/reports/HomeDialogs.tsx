@@ -11,7 +11,7 @@ import { DateInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Status } from '../../ui/Page';
-import type { ReportsHome } from './api';
+import type { ReportSummary, ReportsHome } from './api';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -30,6 +30,18 @@ export function SettingsDialog({ open, home, onClose }: { open: boolean; home: R
         <Form.Item name="fiscalStart" label="Fiscal year starts in" rules={[{ required: true, message: 'Fiscal year start is required.' }]}><Select showSearch={searchBox(12)} options={MONTHS.map((label, i) => ({ value: i + 1, label }))} /></Form.Item>
         <Form.Item name="suppressThreshold" label="Smallest number shown to people outside the case team" rules={[{ required: true, message: 'Smallest number is required.' }]} extra={`At least ${s.minSuppressThreshold}. Source: ${s.thresholdSource}.`}><InputNumber min={s.minSuppressThreshold} max={1000} precision={0} /></Form.Item>
       </Form>
+    </Modal>
+  );
+}
+
+/** Which roles see a report on their short list. */
+export function UsualDialog({ report, home, onClose }: { report: ReportSummary | null; home: ReportsHome; onClose: () => void }) {
+  const [form] = Form.useForm(); const { busy, save } = useSave(onClose); const roles = home.roles.map((r) => ({ value: r.key, label: r.name }));
+  return (
+    <Modal open={Boolean(report)} title={report?.name} width={480} onCancel={onClose} onOk={() => form.submit()} okText="Save roles" confirmLoading={busy} destroyOnHidden>
+      {report && <Form form={form} layout="vertical" initialValues={{ roles: report.usual_roles.filter((r) => roles.some((x) => x.value === r)) }} onFinish={(v: { roles?: string[] }) => void save(() => act('set_report_usual_roles', { id: report.id, roles: v.roles ?? [] }), 'Roles saved')}>
+        <Form.Item name="roles" label="Usual for roles"><Select mode="multiple" options={roles} showSearch={searchBox(roles.length)} placeholder="No role" /></Form.Item>
+      </Form>}
     </Modal>
   );
 }

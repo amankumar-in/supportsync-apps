@@ -197,7 +197,7 @@ export function filterWords(def: ReportDefinition, objects: Map<string, Resolved
       if (isPerson && people.has(String(value))) return people.get(String(value))!;
       const option = picklists.get(picklist ?? '')?.find((o) => o.value === value);
       if (option) return option.label;
-      if (filter.op === 'relative') return String(value).replace(/_/g, ' ');
+      if (filter.op === 'relative') return value === 'past' || value === 'future' ? `the ${value}` : String(value).replace(/_/g, ' ');
       return /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(value)) ? 'a chosen record' : String(value);
     };
     const value = ['is_empty', 'is_not_empty', 'with', 'without'].includes(filter.op) ? '' : filter.op === 'between' && Array.isArray(filter.value) ? `${show(filter.value[0])} and ${show(filter.value[1])}` : Array.isArray(filter.value) ? filter.value.map(show).join(', ') : show(filter.value);

@@ -9,7 +9,7 @@ import { Head, Nothing, Notice, Page } from '../../ui/Page';
 import type { SavedDashboard } from './api';
 import { DashboardView } from './Dashboard';
 import { usePrintRecord } from './print';
-import { ScheduleDialog } from './Schedules';
+import { ScheduleDrawer } from './ScheduleForm';
 import { useShelf } from './shelf';
 
 const BACK = { to: '/reports?tab=dashboards', label: 'Dashboards' };
@@ -22,7 +22,7 @@ export function DashboardPage() {
     <Page>
       <Notice of={[d.archived_at && { tone: 'info', title: 'Archived', why: 'It is out of the lists and its schedules are paused.', action: d.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> }]} />
       <DashboardView dashboard={d} back={BACK} menu={[{ type: 'divider' }, ...shelf.items(item, can('reports.build') && can('data.export') ? [{ key: 'schedule', label: 'Schedule', onClick: () => setSchedule(true) }] : [])]} />
-      <ScheduleDialog open={schedule} target={{ kind: 'dashboard', id: d.id, name: d.name }} onClose={(done) => { setSchedule(false); if (done) navigate('/reports/schedules'); }} />
+      <ScheduleDrawer open={schedule} target={{ kind: 'dashboard', id: d.id, name: d.name }} onClose={(done) => { setSchedule(false); if (done) navigate('/reports/schedules'); }} />
     </Page>
   );
 }

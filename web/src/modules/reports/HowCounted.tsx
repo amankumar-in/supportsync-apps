@@ -45,3 +45,9 @@ export function HowCounted({ open, onClose, reportId, definition, title }: { ope
     </Drawer>
   );
 }
+
+/** A report without a single record says so once, with the filters that are on: a chart, a table and a list that are all empty say it three times. */
+export function NoRows({ reportId, things }: { reportId: string; things: string }) {
+  const how = useQuery({ queryKey: ['reports', 'how-counted', reportId], queryFn: () => api<HowCountedAnswer>('/api/reports/how-counted', { json: { reportId } }), retry: false });
+  return <Nothing title={`No ${things} match`}>{how.data && how.data.only.length > 0 && <span className="rp-filters"><b>Filters in this report</b>{how.data.only.map((x) => <span key={x}>{x}</span>)}</span>}</Nothing>;
+}

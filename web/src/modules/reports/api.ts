@@ -46,11 +46,11 @@ export interface DashboardDefinition { widgets: WidgetSpec[]; filters?: Dashboar
 export interface ReportSummary {
   id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; outside_sharing: boolean; library_key: string | null;
   version: number; owner_id: string | null; owner_name: string | null; updated_at: string; object: string | null; chart_type: string | null; favorite: boolean; opened_at: string | null;
-  audience: Audience; archived_at: string | null; official_at: string | null; people_90: number; last_used_at: string | null; schedules: number;
+  audience: Audience; /** Its place on this person's short list. */ usual: number | null; usual_roles: string[]; archived_at: string | null; official_at: string | null; last_used_at: string | null; schedules: number;
 }
 export interface DashboardSummary {
   id: string; name: string; description: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; owner_name: string | null;
-  updated_at: string; widget_count: number; favorite: boolean; opened_at: string | null; is_home: boolean; archived_at: string | null; official_at: string | null; people_90: number; last_used_at: string | null; schedules: number;
+  updated_at: string; widget_count: number; favorite: boolean; opened_at: string | null; is_home: boolean; archived_at: string | null; official_at: string | null; last_used_at: string | null; schedules: number;
 }
 export interface Folder { id: string; name: string; parent_id: string | null; position: number }
 /** internal: each reader sees their own records. totals: everyone sees the agency's totals, never the records. outside: only an approved copy leaves. */
@@ -71,11 +71,15 @@ export interface SavedReport {
 export interface SavedDashboard { id: string; name: string; description: string | null; definition: DashboardDefinition; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; favorite?: boolean; isHome?: boolean; canChange: boolean; archived_at?: string | null; official_at?: string | null }
 export interface ScheduleSpec { frequency: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'annually'; time: string; weekdaysOnly?: boolean; weekdays?: number[]; dayOfMonth?: number | 'last'; monthOfQuarter?: number; month?: number }
 export interface Schedule {
-  id: string; name: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; spec: ScheduleSpec; timezone: string; format: 'pdf' | 'xlsx' | 'csv'; recipients: { users?: string[] };
+  id: string; name: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; spec: ScheduleSpec; timezone: string; format: 'pdf' | 'xlsx' | 'csv'; recipients: { users?: string[]; roles?: string[] };
   deliver_in_app: boolean; deliver_email: boolean; only_if_rows: boolean; alert: { measure: string; op: 'gt' | 'gte' | 'lt' | 'lte'; value: number; repeat?: boolean } | null; filters: DashboardFilters | null;
-  paused: boolean; next_run_at: string | null; last_run_at: string | null; last_status: string | null; owner_id: string; owner_name: string | null; description: string;
+  paused: boolean; next_run_at: string | null; last_run_at: string | null; last_status: string | null; owner_id: string; owner_name: string | null; description: string; mine: boolean; dropped: Array<{ id: string; name: string; why: string }>;
 }
-export interface RunRow { id: string; schedule_id: string | null; target_kind: string; target_id: string | null; target_name: string | null; status: string; started_at: string; finished_at: string | null; row_count: number | null; file_name: string | null; file_format: string | null; message: string | null; delivered: Array<{ to: string; how: string }>; triggered_by_name: string | null; schedule_name?: string | null }
+export type CopyStatus = 'sent' | 'skipped' | 'no_access' | 'failed' | 'running';
+export interface RunRow {
+  id: string; schedule_id: string | null; target_kind: 'report' | 'dashboard'; target_id: string | null; target_name: string | null; status: CopyStatus; started_at: string; finished_at: string | null; row_count: number | null; file_name: string | null; file_format: string | null;
+  message: string | null; sent_count: number | null; triggered_by_name: string | null; schedule_name: string | null; mine: boolean; filters: DashboardFilters | null; copies?: Array<{ user_id: string; user_name: string | null; status: CopyStatus; message: string | null; via: string[] }>;
+}
 export interface FilterOptions { programs: Array<{ id: string; name: string }>; payers: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }>; fiscalStart: number; today: string }
 
 export interface RunBody { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; page?: number; pageSize?: number; details?: boolean; drill?: { rows?: Array<string | null>; cols?: Array<string | null>; measure?: string } | null; compare?: boolean }

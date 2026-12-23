@@ -13,12 +13,12 @@ import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
 import { PERIODS, useReportRun, useSavedReport, type DashboardFilters, type ReleaseRow, type SavedReport } from './api';
 import { DashboardFilterBar } from './FilterBar';
-import { HowCounted } from './HowCounted';
+import { HowCounted, NoRows } from './HowCounted';
 import { PackActions, PackBody } from './PackPage';
 import { usePrintRecord } from './print';
 import { SaveReportDialog } from './build/forms';
 import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
-import { ScheduleDialog } from './Schedules';
+import { ScheduleDrawer } from './ScheduleForm';
 import { useShelf } from './shelf';
 import { VersionHistory } from './VersionHistory';
 
@@ -102,11 +102,13 @@ export function ReportViewPage() {
             : !result ? <Skeleton active paragraph={{ rows: 8 }} /> : result.missing ? <MissingModule result={result} /> : (
               <div className={run.isFetching ? 'rp-result ss-widget-loading' : 'rp-result'}>
                 <p className="rp-asof">{!report.totalsOnly && !outside && result.recordCount !== null && <b>{result.recordCount.toLocaleString('en-US')} {things}, </b>}{formatDateTime(result.asOf)}{result.notApplied.length > 0 && `, all ${result.notApplied.map((x) => (x === 'date range' ? 'dates' : `${x}s`)).join(' and ')}`}</p>
+                {result.recordCount === 0 && !report.totalsOnly && !outside ? <NoRows reportId={report.id} things={things} /> : <>
                 {chartFirst && <ReportVisual result={result} definition={definition} height={320} onDrill={report.totalsOnly || outside ? undefined : setDrill} />}
                 {grouped && <Section title={chartFirst ? 'Figures' : 'Summary'} extra={result.groupCount > groups ? <span className="rp-top">First {groups} of {result.groupCount}</span> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={report.totalsOnly || outside ? undefined : setDrill} /></Section>}
                 <NotShownNote result={result} />
                 {result.details && definition.showDetails !== false && (grouped || chartFirst ? <Section title="Records" count={result.details.total}><DetailTable result={result} highlights={definition.highlights} loading={run.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} /></Section> : <DetailTable result={result} highlights={definition.highlights} loading={run.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} />)}
                 {!grouped && !chartFirst && !result.details && <ReportVisual result={result} definition={{ ...definition, chart: { ...definition.chart, type: 'metric' } }} height={160} />}
+                </>}
               </div>
             )}
           {outside && <Releases rows={report.releases} />}
@@ -117,7 +119,7 @@ export function ReportViewPage() {
         setSavingShare(true);
         try { await api(`/api/reports/${report.id}`, { method: 'PATCH', json: values }); void message.success('Report saved'); await client.invalidateQueries({ queryKey: ['reports'] }); setPanel(null); } catch (error) { void message.error((error as Error).message); } finally { setSavingShare(false); }
       }} />
-      <ScheduleDialog open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.name, isPack, outside }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
+      <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
       {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.name} />}
       {outside && <ReleaseDialog report={report} open={panel === 'release'} onClose={() => setPanel(null)} />}
       <DrillDrawer source={{ id: report.id, dashboard: filters }} target={drill} onClose={() => setDrill(null)} />

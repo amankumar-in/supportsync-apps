@@ -1,6 +1,7 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
 import '../modules/reports/required.js';
+import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
 import { decideRelease, releasedFile, releasesOf, requestRelease } from '../modules/reports/release.js';
 import '../modules/reports/shelf.js';
 import { howCounted } from '../modules/reports/metrics.js';
@@ -13,7 +14,7 @@ import { query } from '../db/client.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, fieldError, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { CONTENT_TYPES } from '../modules/reports/export.js';
 import { FUNCTIONS, parseFormula } from '../modules/reports/formula.js';
@@ -24,11 +25,11 @@ import { mayRead, sourcesFor } from '../modules/reports/sources.js';
 import { dashboardField, loadObjects, runReport } from '../modules/reports/run.js';
 import { describeSchedule, isValidTimezone, nextRun, type ScheduleSpec } from '../modules/reports/schedule.js';
 import {
-  ecmSummary, executeSchedule, exportDashboard, exportDefinition, exportEcmSummary, exportReport, periodText, checkAudience, readAs, runSaved, runWithComparison,
-  startReportJobs, stopReportJobs, type ExportedFile, type ScheduleRow,
+  ecmSummary, exportDashboard, exportDefinition, exportEcmSummary, exportReport, periodText, checkAudience, readAs, runSaved, runWithComparison,
+  type ExportedFile,
 } from '../modules/reports/service.js';
 import {
-  audienceOf, canChange, createDashboard, createReport, deleteDashboard, deleteFolder, deleteReport, getDashboard, getReport, getSettings, homeDashboard, listDashboards, listFolders, listReports, pinHome,
+  audienceOf, canChange, createDashboard, createReport, ctxForUser, deleteDashboard, deleteFolder, deleteReport, getDashboard, getReport, getSettings, homeDashboard, listDashboards, listFolders, listReports, pinHome,
   reportVersion, reportVersions, saveFolder, saveSettings, setFavorite, touchRecent, updateDashboard, updateReport,
 } from '../modules/reports/store.js';
 import { MIN_SUPPRESSION_THRESHOLD, SUPPRESSION_SOURCE } from '../modules/reports/suppress.js';
@@ -117,7 +118,7 @@ const scheduleInput = z.object({
   }),
   timezone: z.string().max(60).optional(),
   format: z.enum(['pdf', 'xlsx', 'csv']).default('pdf'),
-  recipients: z.object({ users: z.array(z.string().max(80)).max(100).default([]) }).default({ users: [] }),
+  recipients: z.object({ users: z.array(z.string().max(80)).max(100).default([]), roles: z.array(z.string().max(60)).max(30).default([]) }).default({ users: [], roles: [] }),
   deliverInApp: z.boolean().default(true),
   deliverEmail: z.boolean().default(false),
   onlyIfRows: z.boolean().default(false),
@@ -494,15 +495,18 @@ export async function reportRoutes(app: FastifyInstance) {
     const target = body.targetKind === 'dashboard' ? await getDashboard(ctx, body.targetId) : await getReport(ctx, body.targetId);
     if (body.alert && body.targetKind !== 'report') throw badRequest('An alert watches one measure of a report.');
     if (body.alert && 'definition' in target && !(target.definition as ReportDefinition).measures?.some((m) => m.id === body.alert!.measure)) throw badRequest('Choose one of the report’s measures for the alert.');
-    if (body.deliverEmail && 'outside_sharing' in target && target.outside_sharing) throw badRequest('Reports for outside sharing are exported by hand after approval, not sent on a schedule by email.');
+    if ('outside_sharing' in target && target.outside_sharing) throw badRequest('A report for readers outside the agency is downloaded after approval. It cannot run on a schedule.');
     if (!body.deliverInApp && !body.deliverEmail) throw badRequest('Choose at least one way to deliver: in the app or by email.');
     const users = [...new Set(body.recipients.users)];
     if (users.length) {
       const found = await query(`select user_id from membership where agency_id = $1 and status = 'active' and user_id = any($2::text[])`, [ctx.agency.id, users]);
       if (found.length !== users.length) throw badRequest('Every recipient has to be an active person in this agency.');
     }
+    const roles = [...new Set(body.recipients.roles)];
+    if (roles.length && (await query(`select key from role where agency_id = $1 and key = any($2::text[])`, [ctx.agency.id, roles])).length !== roles.length) throw badRequest('Choose recipients from the agency’s roles.');
+    if (!users.length && !roles.length) throw fieldError('recipients', 'Recipients are required.');
     const spec: ScheduleSpec = { ...body.spec, fiscalStart: await fiscal(ctx) };
-    return { timezone, target, spec, users, next: nextRun(spec, now(), timezone) };
+    return { timezone, target, spec, to: JSON.stringify({ users, roles }), next: nextRun(spec, now(), timezone) };
   }
 
   app.get('/api/reports/schedules', async (request) => {
@@ -512,10 +516,11 @@ export async function reportRoutes(app: FastifyInstance) {
     const rows = await query<ScheduleRow & Record<string, unknown>>(
       `select s.*, u.name as owner_name, coalesce(r.name, d.name) as target_name
          from report_schedule s left join "user" u on u.id = s.owner_id left join report r on r.id = s.target_id and s.target_kind = 'report' left join dashboard d on d.id = s.target_id and s.target_kind = 'dashboard'
-        where s.agency_id = $1 and s.deleted_at is null and ($2::boolean or s.owner_id = $3 or s.recipients->'users' ? $3) order by s.paused, s.next_run_at nulls last`,
-      [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id],
+        where s.agency_id = $1 and s.deleted_at is null and ($2::boolean or s.owner_id = $3 or s.recipients->'users' ? $3 or s.recipients->'roles' ? $4) order by s.paused, s.next_run_at nulls last`,
+      [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, ctx.role.key],
     );
-    return { schedules: rows.map(scheduleView), timezone: ctx.agency.timezone, canBuild: ctx.can('reports.build') };
+    // What stopped for somebody is for the person who looks after the schedule, not for the other recipients.
+    return { schedules: rows.map((row) => { const mine = row.owner_id === ctx.user.id || ctx.can('setup.roles'); return { ...scheduleView(row), mine, dropped: mine ? row.dropped : [], alert_state: null }; }), timezone: ctx.agency.timezone, canBuild: ctx.can('reports.build') };
   });
   app.post('/api/reports/schedules', async (request, reply) => {
     const ctx = await requireMember(request);
@@ -526,7 +531,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const rows = await query<ScheduleRow>(
       `insert into report_schedule (agency_id, name, target_kind, target_id, spec, timezone, format, recipients, deliver_in_app, deliver_email, only_if_rows, alert, filters, paused, next_run_at, owner_id, created_at, updated_at)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17) returning *`,
-      [ctx.agency.id, body.name ?? v.target.name, body.targetKind, body.targetId, JSON.stringify(v.spec), v.timezone, body.format, JSON.stringify({ users: v.users }), body.deliverInApp, body.deliverEmail, body.onlyIfRows,
+      [ctx.agency.id, body.name ?? v.target.name, body.targetKind, body.targetId, JSON.stringify(v.spec), v.timezone, body.format, v.to, body.deliverInApp, body.deliverEmail, body.onlyIfRows,
         body.alert ? JSON.stringify(body.alert) : null, body.filters ? JSON.stringify(body.filters) : null, body.paused ?? false, v.next, ctx.user.id, now()],
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'report_schedule', recordId: rows[0]!.id, recordLabel: rows[0]!.name, summary: `Scheduled "${v.target.name}": ${describeSchedule(v.spec)}`, ip: ctx.ip, userAgent: ctx.userAgent });
@@ -554,8 +559,8 @@ export async function reportRoutes(app: FastifyInstance) {
     const body = scheduleInput.parse(raw);
     const v = await scheduleValues(ctx, body);
     const rows = await query<ScheduleRow>(
-      `update report_schedule set name = $2, target_kind = $3, target_id = $4, spec = $5, timezone = $6, format = $7, recipients = $8, deliver_in_app = $9, deliver_email = $10, only_if_rows = $11, alert = $12, alert_state = null, filters = $13, paused = $14, next_run_at = $15, updated_at = $16 where id = $1 returning *`,
-      [existing.id, body.name ?? v.target.name, body.targetKind, body.targetId, JSON.stringify(v.spec), v.timezone, body.format, JSON.stringify({ users: v.users }), body.deliverInApp, body.deliverEmail, body.onlyIfRows,
+      `update report_schedule set name = $2, target_kind = $3, target_id = $4, spec = $5, timezone = $6, format = $7, recipients = $8, deliver_in_app = $9, deliver_email = $10, only_if_rows = $11, alert = $12, alert_state = null, dropped = '[]', filters = $13, paused = $14, next_run_at = $15, updated_at = $16 where id = $1 returning *`,
+      [existing.id, body.name ?? v.target.name, body.targetKind, body.targetId, JSON.stringify(v.spec), v.timezone, body.format, v.to, body.deliverInApp, body.deliverEmail, body.onlyIfRows,
         body.alert ? JSON.stringify(body.alert) : null, body.filters ? JSON.stringify(body.filters) : null, body.paused ?? existing.paused, v.next, now()],
     );
     return scheduleView(rows[0]!);
@@ -572,6 +577,16 @@ export async function reportRoutes(app: FastifyInstance) {
     const existing = await ownSchedule(ctx, request.params.id);
     return executeSchedule(existing, { userId: ctx.user.id, userName: ctx.user.name });
   });
+  /** Who would get nothing, and why, while the recipients are being chosen. */
+  app.post('/api/reports/schedules/recipients', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'reports.build');
+    const body = scheduleInput.pick({ targetKind: true, targetId: true, recipients: true }).parse(request.body ?? {});
+    await openTarget(ctx, body.targetKind, body.targetId);
+    const people = await recipientsOf(ctx.agency.id, body.recipients, ctx.user.id); const without: Array<{ id: string; name: string; why: string }> = []; const tried = new Set<string>();
+    for (const person of people) { const why = await whyNot(person.active ? await ctxForUser(ctx.agency.id, person.id) : null, body.targetKind, body.targetId, tried); if (why) without.push({ id: person.id, name: person.name, why }); }
+    return { people: people.length, without };
+  });
   /** Preview of the next few run times while a schedule is being set up. */
   app.post('/api/reports/schedules/preview', async (request) => {
     const ctx = await requireMember(request);
@@ -584,45 +599,41 @@ export async function reportRoutes(app: FastifyInstance) {
     return { description: describeSchedule(spec), timezone, runs };
   });
 
-  const runAccess = `($2::boolean or s.owner_id = $3 or s.recipients->'users' ? $3 or x.triggered_by = $3)`;
+  // A run is seen by the people who got a copy, by the owner and by those who manage roles. The file of a copy is only for the person it was made for.
+  const RUN = `select x.id, x.schedule_id, x.target_kind, x.target_id, coalesce(x.target_name, s.name) as target_name, x.started_at, x.finished_at, x.triggered_by_name, s.name as schedule_name,
+      case when $2::boolean or s.owner_id = $3 then x.status else c.status end as status, case when $2::boolean or s.owner_id = $3 then x.message else c.message end as message,
+      case when $2::boolean or s.owner_id = $3 then (select count(*)::int from report_run_copy k where k.run_id = x.id and k.status = 'sent') end as sent_count,
+      coalesce(c.file_name, case when s.owner_id = $3 then x.file_name end) as file_name, coalesce(c.file_format, case when s.owner_id = $3 then x.file_format end) as file_format, coalesce(c.file_path, case when s.owner_id = $3 then x.file_path end) as file_path,
+      coalesce(c.row_count, case when s.owner_id = $3 then x.row_count end) as row_count, s.filters, ($2::boolean or s.owner_id = $3) as mine
+    from report_run x left join report_schedule s on s.id = x.schedule_id left join report_run_copy c on c.run_id = x.id and c.user_id = $3
+   where x.agency_id = $1 and ($2::boolean or s.owner_id = $3 or c.id is not null)`;
+  type Run = { id: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; mine: boolean; file_path: string | null; file_name: string | null; file_format: 'csv' | 'xlsx' | 'pdf' | null };
+  const runsOf = (ctx: Ctx, more: string, value: string | null) => query<Run>(`${RUN} and ${more}`, [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, value]);
+  const shownRun = ({ file_path: _path, ...run }: Run) => run;
   app.get<{ Querystring: { scheduleId?: string } }>('/api/reports/runs', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const scheduleId = isUuid(request.query.scheduleId) ? request.query.scheduleId : null;
-    const runs = await query(
-      `select x.id, x.schedule_id, x.target_kind, x.target_id, coalesce(x.target_name, s.name) as target_name, x.status, x.started_at, x.finished_at, x.row_count, x.file_name, x.file_format, x.message, x.delivered, x.triggered_by_name, s.name as schedule_name
-         from report_run x left join report_schedule s on s.id = x.schedule_id
-        where x.agency_id = $1 and ${runAccess} and ($4::uuid is null or x.schedule_id = $4) order by x.started_at desc limit 200`,
-      [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, scheduleId],
-    );
-    return { runs };
+    return { runs: (await runsOf(ctx, `($4::uuid is null or x.schedule_id = $4) order by x.started_at desc limit 200`, isUuid(request.query.scheduleId) ? request.query.scheduleId! : null)).map(shownRun) };
   });
   app.get<{ Params: { id: string } }>('/api/reports/runs/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    if (!isUuid(request.params.id)) throw notFound('Run');
-    const rows = await query(
-      `select x.id, x.schedule_id, x.target_kind, x.target_id, coalesce(x.target_name, s.name) as target_name, x.status, x.started_at, x.finished_at, x.row_count, x.file_name, x.file_format, x.message, x.delivered, x.triggered_by_name
-         from report_run x left join report_schedule s on s.id = x.schedule_id where x.agency_id = $1 and x.id = $4 and ${runAccess}`,
-      [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, request.params.id],
-    );
-    if (!rows[0]) throw notFound('Run');
-    return rows[0];
+    const run = isUuid(request.params.id) ? (await runsOf(ctx, 'x.id = $4', request.params.id))[0] : undefined;
+    if (!run) throw notFound('Run');
+    const copies = run.mine ? await query(`select user_id, user_name, status, message, via from report_run_copy where run_id = $1 and agency_id = $2 order by status = 'sent', user_name`, [run.id, ctx.agency.id]) : [];
+    return { ...shownRun(run), copies };
   });
   app.get<{ Params: { id: string } }>('/api/reports/runs/:id/file', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
     assertCan(ctx, 'data.export');
-    if (!isUuid(request.params.id)) throw notFound('File');
-    const rows = await query<{ file_path: string | null; file_name: string | null; file_format: 'csv' | 'xlsx' | 'pdf' | null; target_name: string | null }>(
-      `select x.file_path, x.file_name, x.file_format, x.target_name from report_run x left join report_schedule s on s.id = x.schedule_id where x.agency_id = $1 and x.id = $4 and ${runAccess}`,
-      [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, request.params.id],
-    );
-    const run = rows[0];
+    const run = isUuid(request.params.id) ? (await runsOf(ctx, 'x.id = $4', request.params.id))[0] : undefined;
     // The stored path must sit inside this agency's own report folder.
     const root = path.resolve(env.UPLOAD_DIR, 'reports', ctx.agency.id);
     if (!run?.file_path || !run.file_format || !path.resolve(run.file_path).startsWith(root + path.sep)) throw notFound('File');
     try { await stat(run.file_path); } catch { throw notFound('File'); }
+    // A copy from last month is closed too when the person's role has changed since.
+    const why = await whyNot(ctx, run.target_kind, run.target_id); if (why) throw forbidden(`You can no longer open this file. ${why}.`);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report_run', recordId: request.params.id, recordLabel: run.target_name, summary: `Downloaded the delivered file "${run.file_name}"`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(createReadStream(run.file_path));
   });

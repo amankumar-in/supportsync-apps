@@ -78,14 +78,15 @@ export function Chart({ kind, points, height, words, short, order, whole = false
       const W = Math.max(40, width - gutter);
       if (flat) {
         const inRow = stacked ? 1 : series.length; const bar = inRow > 1 ? (labels ? 11 : Math.max(5, Math.min(9, 26 / inRow))) : cats.length < 4 ? Math.max(12, Math.min(32, (room - 24) / cats.length / 3)) : 12; const apart = labels && inRow > 1 ? 4 : 2; const few = cats.length < 4 && inRow === 1; const row = Math.max(Math.min((room - 24) / cats.length, few ? 104 : 56), 20 + (bar + apart) * inRow + 6);
-        const H = Math.ceil(row * cats.length); tall = Math.max(Math.min(room, 140), H + 24); const at = (v: number) => ((v - low) / (high - low)) * W; const seen = new Map<string, [number, number]>();
+        // A bar that carries its own figure needs no scale below it.
+        const plain = Boolean(labels) && !stacked; const H = Math.ceil(row * cats.length); tall = Math.max(Math.min(room, 140), H + (plain ? 4 : 24)); const at = (v: number) => ((v - low) / (high - low)) * W; const seen = new Map<string, [number, number]>();
         track = (_px, py) => { const i = Math.max(0, Math.min(cats.length - 1, Math.floor(py / row))); show(Math.min(W * 0.6, width - 200), row * i + row, cats[i]!); };
         // Few figures across a narrow plot: a tick whose words would touch the one before is left out.
         const written = ticks.reduce<number[]>((kept, t) => { const before = kept.at(-1); return before === undefined || at(t) - widthOf(short(t)) / 2 > at(before) + widthOf(short(before)) / 2 + 8 ? [...kept, t] : kept; }, []);
         drawing = (
           <>
-            {ticks.map((t) => <line key={t} className={t === 0 ? 'ch-base' : 'ch-grid'} x1={Math.round(at(t)) + 0.5} x2={Math.round(at(t)) + 0.5} y1={0} y2={H} />)}
-            {written.map((t) => <text key={t} className="ch-tick" x={at(t)} y={H + 18} textAnchor={t === low ? 'start' : 'middle'}>{short(t)}</text>)}
+            {ticks.filter((t) => !plain || t === 0).map((t) => <line key={t} className={t === 0 ? 'ch-base' : 'ch-grid'} x1={Math.round(at(t)) + 0.5} x2={Math.round(at(t)) + 0.5} y1={0} y2={H} />)}
+            {!plain && written.map((t) => <text key={t} className="ch-tick" x={at(t)} y={H + 18} textAnchor={t === low ? 'start' : 'middle'}>{short(t)}</text>)}
             {cats.map((c, i) => <text key={c} className="ch-cat" x={0} y={row * i + 14}>{cut(c, width - 8)}</text>)}
             {points.map((p, index) => {
               const i = catAt.get(p.x)!; const k = seriesAt.get(p.series)!; let from = 0;
@@ -132,10 +133,10 @@ export function Chart({ kind, points, height, words, short, order, whole = false
             const end = !many && points.at(-1); drawing = <>{grid}{names}{lines}{end && <text className="ch-value" x={mid(cats.length - 1) + 6} y={Math.max(12, at(end.y) - 11)} textAnchor="end">{short(end.y)}</text>}</>;
           } else {
             const inBand = stacked ? 1 : series.length; const bar = Math.max(2, Math.min(inBand > 1 ? 22 : 36, (band * (inBand > 1 ? 0.76 : 0.56) - (inBand - 1) * 2) / inBand)); const seen = new Map<string, [number, number]>();
-            const fits = labels && (inBand === 1 || stacked) && band > 24;
+            const fits = labels && (inBand === 1 || stacked) && band > 24; const plain = fits && !stacked;
             drawing = (
               <>
-                {grid}{names}
+                {plain ? <line className="ch-base" x1={0} x2={width} y1={Math.round(at(0)) + 0.5} y2={Math.round(at(0)) + 0.5} /> : grid}{names}
                 {points.map((p, index) => {
                   const i = catAt.get(p.x)!; const k = seriesAt.get(p.series)!; let from = 0;
                   if (stacked) { const s = seen.get(p.x) ?? [0, 0]; from = p.y < 0 ? s[0] : s[1]; seen.set(p.x, p.y < 0 ? [s[0] + p.y, s[1]] : [s[0], s[1] + p.y]); }

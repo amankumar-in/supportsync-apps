@@ -45,8 +45,9 @@
 .ss-rt td.ss-rt-total-col, .ss-rt th.ss-rt-total-col { font-weight: 600; border-inline-start: 1px solid var(--ant-color-border); }
 .ss-rt tbody tr:hover > td { background: var(--ant-color-fill-tertiary); }
 .ss-rt-hidden { color: var(--ant-color-text-quaternary); }
-.ss-rt-drill { font: inherit; color: inherit; background: none; border: 0; padding: 0 2px; margin: 0 -2px; cursor: pointer; border-radius: 3px; font-variant-numeric: tabular-nums; }
-.ss-rt-drill:hover { color: var(--ant-color-link); text-decoration: underline; }
+/* A figure that opens the records behind it is a link and looks like one, before anybody points at it. */
+.ss-rt-drill { font: inherit; color: var(--ant-color-link); background: none; border: 0; padding: 0 2px; margin: 0 -2px; cursor: pointer; border-radius: 3px; font-variant-numeric: tabular-nums; text-decoration: underline; text-decoration-color: var(--ant-color-border); text-underline-offset: 3px; }
+.ss-rt-drill:hover { text-decoration-color: currentColor; }
 .ss-rt-drill:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }
 
 /* Conditional highlighting */
@@ -178,9 +179,6 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 }
 
 /* ----- Schedules, ECM summary ----- */
-.ss-sched-days { min-width: 260px; }
-.ss-sched-select { width: 210px; }
-.ss-sched-measure { width: 220px; }
 .ss-ecm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 12px; align-items: start; }
 .ss-ecm-card .ant-typography { margin-bottom: 8px; }
 
@@ -204,7 +202,31 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
   .ss-rt-wrap { overflow: visible; border: 0; }
   .ss-rt thead th, .ss-rt .ss-rt-label { position: static; }
   .ss-rt th, .ss-rt td { white-space: normal; }
-  .ss-rt-drill { text-decoration: none; }
+  /* A figure that opens the records behind it is a link and looks like one, before anybody points at it. */
+.ss-rt-drill { font: inherit; color: var(--ant-color-link); background: none; border: 0; padding: 0 2px; margin: 0 -2px; cursor: pointer; border-radius: 3px; font-variant-numeric: tabular-nums; text-decoration: underline; text-decoration-color: var(--ant-color-border); text-underline-offset: 3px; }
 }
 .ss-chart-empty { display: flex; align-items: center; justify-content: center; min-height: 64px; height: 100%; text-align: center; padding: 8px; }
 .ss-narrow-page { max-width: 760px; }
+
+/* Fields that belong together stand side by side, and below each other on a phone. */
+.rp-pair, .rp-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
+.rp-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rp-pair .ant-picker, .rp-three .ant-input-number { width: 100%; }
+.rp-line { display: block; }
+@media (max-width: 600px) { .rp-pair, .rp-three { grid-template-columns: minmax(0, 1fr); } }
+
+/* The Reports page as people open it: names to click, no table. */
+.rp-you { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--ss-32); align-items: start; }
+.rp-you > :only-child { grid-column: 1 / -1; }
+.rp-short { list-style: none; margin: 0; padding: 0; }
+.rp-short li { border-bottom: 1px solid var(--ant-color-split); }
+.rp-short a { display: block; padding: var(--ss-12) 0; color: inherit; }
+.rp-short a:hover b { color: var(--ant-color-link); }
+.rp-short b { font-weight: 600; }
+.rp-short small { display: block; color: var(--ant-color-text-secondary); font-size: inherit; }
+.rp-short.is-wide, .rp-short.is-folders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--ss-32); }
+.rp-short.is-folders { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rp-short.is-folders a { display: flex; justify-content: space-between; align-items: center; }
+@media (max-width: 760px) { .rp-you, .rp-short.is-wide, .rp-short.is-folders { grid-template-columns: minmax(0, 1fr); } }
+
+.rp-filters { display: grid; gap: var(--ss-4); }

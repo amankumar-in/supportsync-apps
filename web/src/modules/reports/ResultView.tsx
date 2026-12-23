@@ -31,7 +31,7 @@ function totalCell(result: ReportResult): GridCell | undefined {
   return result.rows.find((r) => r.total)?.cells.total;
 }
 
-export function MetricView({ result, measure, target, goal = 'at_least' }: { result: ReportResult; measure?: string; target?: number; goal?: 'at_least' | 'at_most' }) {
+export function MetricView({ result, measure, target, goal = 'at_least', onDrill }: { result: ReportResult; measure?: string; target?: number; goal?: 'at_least' | 'at_most'; onDrill?: (target: DrillTarget) => void }) {
   const index = Math.max(0, result.measures.findIndex((m) => m.id === measure));
   const meta = result.measures[index];
   const cell = totalCell(result); const hidden = isHidden(cell, index);
@@ -43,7 +43,7 @@ export function MetricView({ result, measure, target, goal = 'at_least' }: { res
   const shown = hidden ? NOT_SHOWN : value === null || value === undefined ? (meta?.base ? 'No data' : formatMeasure(0, meta)) : formatMeasure(value, meta);
   return (
     <div className="ss-metric">
-      <span className={`ss-metric-value ss-num${hidden ? ' is-words' : ''}`}>{shown}</span>
+      {onDrill && meta && !result.suppressed && value ? <button type="button" className="ss-metric-value ss-num ss-rt-drill" aria-label={`${meta.label}: ${shown}. Show the records`} onClick={() => onDrill({ rows: [], cols: [], measure: meta.id, label: meta.label })}>{shown}</button> : <span className={`ss-metric-value ss-num${hidden ? ' is-words' : ''}`}>{shown}</span>}
       <span className="ss-metric-label">{meta?.label}</span>
       {base && <span className="ss-metric-base">{base}</span>}
       {target !== undefined && typeof value === 'number' && <span className="ss-metric-target"><Status tone={(goal === 'at_least' ? value >= target : value <= target) ? 'good' : 'warn'}>{(goal === 'at_least' ? value >= target : value <= target) ? 'On target' : goal === 'at_least' ? 'Below target' : 'Over target'}</Status> {goal === 'at_least' ? 'At least' : 'At most'} {formatMeasure(target, meta)}</span>}
@@ -207,7 +207,7 @@ export function ReportVisual({ result, definition, type, height, onDrill }: { re
   const kind = type ?? definition.chart.type;
   if (result.missing) return <MissingModule result={result} />;
   const grouped = result.rowGroups.length > 0;
-  if (kind === 'metric') return <MetricView result={result} measure={definition.chart.measure} target={definition.chart.target} goal={definition.chart.goal} />;
+  if (kind === 'metric') return <MetricView result={result} measure={definition.chart.measure} target={definition.chart.target} goal={definition.chart.goal} onDrill={onDrill} />;
   if (kind === 'gauge') return <GaugeView result={result} measure={definition.chart.measure} target={definition.chart.target} size={Math.max(100, Math.min(220, height - 40))} />;
   if (isChart(kind)) {
     if (!grouped) return <Nothing title="Nothing to draw yet">Group rows by a field to draw this chart.</Nothing>;
