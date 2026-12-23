@@ -53,7 +53,7 @@ export async function saveRecording(ctx: Ctx, id: string, input: { audio: Buffer
   const { visit } = await hostVisit(ctx, id);
   if (!input.audio.length) throw badRequest('The recording is empty.');
   if (input.audio.length > MAX_RECORDING) throw badRequest('The recording is too large to save. Record in shorter parts.');
-  if (!/^audio\/(webm|ogg|mp4)/.test(input.mime)) throw badRequest('Only a sound recording can be saved.');
+  if (!/^audio\/(webm|ogg|mp4)/.test(input.mime)) throw badRequest('Only an audio recording can be saved.');
   const run = input.captureId ? await captureOf(visit.id, input.captureId) : (await capturesOf(visit.id)).at(-1) ?? null;
   if (!run?.consents.length) throw badRequest('No recording with everyone’s consent was started in this visit, so nothing can be saved.');
   if (run.withdrawn?.choice === 'delete') { await writeLog(visit, { kind: 'recording_discarded', label: ctx.user.name, userId: ctx.user.id, detail: { reason: 'agreement taken back' } }); return { id: null, discarded: true }; }
@@ -116,9 +116,9 @@ export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
   await hostVisit(ctx, id); const { visit, rec } = await reach(ctx, id, recordingId);
   const stops = (await sessionGate(ctx.agency, visit, await askerOf(ctx.agency.id, ctx.user.id))).transcription;
   if (stops.length) throw conflict(`${stops[0]!.text} Nothing was sent. Write the note by hand.`);
-  if (rec.audio_deleted_at) throw badRequest('The sound of this recording was deleted.');
+  if (rec.audio_deleted_at) throw badRequest('The audio of this recording was deleted.');
   const settings = visitSettings(ctx.agency); const adapter = speechAdapter(ctx.agency, settings)!;
-  if ((await versionsOf(rec.id)).some((v) => v.source === 'corrected')) throw conflict('Somebody corrected this transcript. It is not made again.');
+  if ((await versionsOf(rec.id)).some((v) => v.source === 'corrected')) throw conflict('This transcript was corrected, so it can’t be created again.');
   const [claimed] = await query<{ bytes: Buffer }>(`update visit_recording set transcript_status = 'running', transcript_error = null where id = $1 and coalesce(transcript_status, '') <> 'running' returning bytes`, [rec.id]);
   if (!claimed) throw badRequest('A transcript is already being made.');
   const user = { id: ctx.user.id, name: ctx.user.name };
@@ -152,7 +152,7 @@ export async function correctTranscript(ctx: Ctx, id: string, recordingId: strin
   if (!ctx.can('note.edit')) throw forbidden('Your role does not allow you to correct transcripts.');
   const { visit, rec } = await reach(ctx, id, recordingId); const words = await wordsOf(rec.agency_id, rec.id);
   if (!words) throw badRequest('This recording has no transcript yet.');
-  if (words.version !== input.version) throw conflict(`${words.by ?? 'Somebody'} corrected this transcript in the meantime. Load it again.`);
+  if (words.version !== input.version) throw conflict(`${words.by ?? 'Someone'} corrected this transcript in the meantime. Load it again.`);
   const segments = words.segments.map((s) => ({ ...s })); let n = 0;
   for (const c of input.changes) {
     const s = segments[c.index]; if (!s) throw fieldError('changes', 'That passage is not in the transcript.');
@@ -198,7 +198,7 @@ export async function recordings(ctx: Ctx, id: string) {
 export async function recordingAudio(ctx: Ctx, id: string, recordingId: string, download = false): Promise<{ mime: string; bytes: Buffer }> {
   const { visit, rec } = await reach(ctx, id, recordingId);
   if (download && !may(ctx, 'recordings.download')) throw forbidden('Your role does not allow you to download recordings.');
-  if (rec.audio_deleted_at) throw badRequest('The sound of this recording was deleted.');
+  if (rec.audio_deleted_at) throw badRequest('The audio of this recording was deleted.');
   const [r] = await query<{ bytes: Buffer }>(`select bytes from visit_recording where id = $1`, [rec.id]);
   await trail(ctx, visit, download ? 'recording_downloaded' : 'recording_played', download ? 'Downloaded the session recording' : 'Played the session recording');
   return { mime: rec.mime, bytes: rec.sealed ? await openBytes(rec.agency_id, r!.bytes) : r!.bytes };

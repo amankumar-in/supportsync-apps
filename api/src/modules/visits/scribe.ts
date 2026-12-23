@@ -180,7 +180,7 @@ const keep = async (d: DraftRow, c: Content) => query(`update visit_scribe set s
 /** Only its writer sees a draft. Nobody else learns that one exists. */
 export async function draftOf(ctx: Ctx, id: string, open = true): Promise<DraftRow> {
   const [d] = await query<DraftRow>(`select * from visit_scribe where id = $1 and agency_id = $2 and owner_id = $3`, [id, ctx.agency.id, ctx.user.id]); if (!d) throw notFound('Draft'); if (d.member_id) await getRecord(ctx, 'member', d.member_id, { audit: false });
-  if (open && d.status !== 'ready') throw conflict({ approved: 'This draft was already approved.', rejected: 'This draft was already set aside.', expired: 'This draft was deleted because nobody approved it in time.', replaced: 'A newer draft took its place.', making: 'The draft is still being written.', failed: d.problem ?? 'The draft could not be made.', ready: '' }[d.status]); return d;
+  if (open && d.status !== 'ready') throw conflict({ approved: 'This draft was already approved.', rejected: 'This draft was already set aside.', expired: 'This draft expired and was deleted.', replaced: 'A newer draft took its place.', making: 'The draft is still being written.', failed: d.problem ?? 'The draft could not be made.', ready: '' }[d.status]); return d;
 }
 const banner = (d: DraftRow, c: Content | null) => (d.status !== 'ready' ? null : c?.simulated ? 'AI draft, not reviewed. Made from simulated text, not from the recording.' : 'AI draft, not reviewed');
 export async function shownDraft(ctx: Ctx, d: DraftRow) {

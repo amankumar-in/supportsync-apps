@@ -49,20 +49,20 @@ export function LiveVisit({ seat, media, now, onDone, onSpoken, ...tools }: Live
 
   const minutes = Math.max(0, Math.floor((now - new Date(v.startedAt ?? now).getTime()) / 60_000)); const endsIn = Math.ceil((new Date(v.appointment.end).getTime() - now) / 60_000);
   const tabs: SideTab[] = [
-    { key: 'checks', label: 'Checks', icon: 'shield', badge: openChecks(v), inBar: true, content: <Checks {...tools} onSpoken={onSpoken} /> }, { key: 'notes', label: 'Notes', icon: 'note', inBar: true, content: <Notes {...tools} beside /> }, { key: 'member', label: 'Safety', icon: 'firstAid', inBar: true, content: <MemberSafety {...tools} /> },
+    { key: 'checks', label: 'Visit checks', icon: 'shield', badge: openChecks(v), inBar: true, content: <Checks {...tools} onSpoken={onSpoken} /> }, { key: 'notes', label: 'Notes', icon: 'note', inBar: true, content: <Notes {...tools} beside /> }, { key: 'member', label: 'Safety', icon: 'firstAid', inBar: true, content: <MemberSafety {...tools} /> },
     { key: 'invite', label: 'Link and guests', icon: 'link', content: <Invite {...tools} onLocked={(on) => room.actions.tellLocked(on)} /> },
-    ...(v.settings.features.recording ? [{ key: 'recordings', label: 'Recordings and words', icon: 'sound' as const, content: <div className="vv-stack"><RecordingRows {...tools} /><LiveWords v={v} live /></div> }] : []), { key: 'log', label: 'Visit log', icon: 'history', content: <VisitLog {...tools} /> },
+    ...(v.settings.features.recording ? [{ key: 'recordings', label: 'Recording and transcript', icon: 'sound' as const, content: <div className="vv-stack"><RecordingRows {...tools} /><LiveWords v={v} live /></div> }] : []), { key: 'log', label: 'Visit log', icon: 'history', content: <VisitLog {...tools} /> },
   ];
-  const phone = v.checks.callback?.phone ?? v.member?.callbackPhone ?? null; const toPhone = <Button size="small" onClick={() => void run(() => setModality(v.id, 'audio_only').then(set), 'Changed to sound only')}>Go on by phone</Button>; const logCall = <Button size="small" onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button>;
+  const phone = v.checks.callback?.phone ?? v.member?.callbackPhone ?? null; const toPhone = <Button size="small" onClick={() => void run(() => setModality(v.id, 'audio_only').then(set), 'Switched to audio only')}>Continue by phone</Button>; const logCall = <Button size="small" onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button>;
   const unreachable = (p: RoomPeer) => ({ title: `${p.name} can’t be reached by video`, text: phone ? `Call ${formatPhone(phone)}.` : 'Call the member. No number is on file.', actions: <>{logCall}{toPhone}</> });
   if (room.status === 'connecting') return <Skeleton active />;
-  if (room.status === 'waiting') return <Nothing title="Waiting to be let in">The staff on this appointment let you in.</Nothing>;
-  if (room.status === 'removed' || room.status === 'invalid') return <Nothing title="You are no longer in this visit" action={<Button onClick={onDone}>Back to the visit</Button>} />;
+  if (room.status === 'waiting') return <Nothing title="In waiting room">The staff on this appointment admit you.</Nothing>;
+  if (room.status === 'removed' || room.status === 'invalid') return <Nothing title="You left the visit" action={<Button onClick={onDone}>Back to the visit</Button>} />;
   return (
     <RoomView room={room} media={media} t={t} lang="en" features={v.settings.features} staff visitId={v.id} member={v.member} ticket={seat.ticket} tabs={tabs} quickReplies={v.settings.quickReplies} unreachable={unreachable} onLeave={onDone}
       dropped={room.dropped && { title: `${room.dropped.name} lost the connection`, text: room.dropped.phone ?? phone ? `Call ${formatPhone(room.dropped.phone ?? phone!)}.` : 'No number is on file.', actions: <>{logCall}<Button size="small" type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }}
       recorder={{ level: sound.on ? sound.level : null, quiet: sound.quiet > 15, saving: sound.saving, problem: sound.problem, retry: sound.retry }}
-      header={<><b>{v.member?.name ?? v.appointment.title}</b><span>{minutes} min</span>{v.modality === 'audio_only' && <Status tone="info">Sound only</Status>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Status tone={endsIn <= 0 ? 'bad' : 'warn'}>{endsIn > 0 ? `${endsIn} min left` : 'Past the scheduled end'}</Status>}</>} />
+      header={<><b>{v.member?.name ?? v.appointment.title}</b><span>{minutes} min</span>{v.modality === 'audio_only' && <Status tone="info">Audio only</Status>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Status tone={endsIn <= 0 ? 'bad' : 'warn'}>{endsIn > 0 ? `${endsIn} min left` : 'Past scheduled end'}</Status>}</>} />
   );
 }
 async function frameOf(stream: MediaStream): Promise<Blob> {
@@ -76,7 +76,7 @@ export function MemberSafety({ v }: Pick<Tools, 'v'>) {
   const { option } = useMeta(); const m = v.member; const place = v.checks.location ? `${v.checks.location.description}, ${v.checks.location.state}` : null;
   return (
     <div className="vv-stack">
-      <div className="vv-emergency"><b>Emergency: call 911</b><span>{place ? `The member is at ${place}.` : 'Where the member is now is not confirmed yet.'}</span><span>Mental health crisis: call or text 988</span></div>
+      <div className="vv-emergency"><b>Emergency: call 911</b><span>{place ? `The member is at ${place}.` : 'Member location is not confirmed.'}</span><span>Mental health crisis: call or text 988</span></div>
       {m?.safetyHold && <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <a href={`/o/member/${m.id}?group=record`} target="_blank" rel="noreferrer">Safety instructions</a> }]} />}
       {!m ? <p className="vv-quiet">No member on this appointment</p> : <><Facts items={[['Language', `${m.language ? option('language', m.language)?.label ?? m.language : 'Not recorded'}${m.interpreterNeeded ? ', interpreter needed' : ''}`], ['Number to call', v.checks.callback?.phone ? formatPhone(v.checks.callback.phone) : m.callbackPhone ? formatPhone(m.callbackPhone) : 'None on file'], ...(m.emergencyContacts.length ? m.emergencyContacts.map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]) : [['Emergency contact', 'None on file'] as [string, string]])]} /></>}
     </div>
@@ -91,7 +91,7 @@ export function Notes({ v, refresh, beside }: Tools & { beside?: boolean }) {
   const open = async () => { setBusy(true); try { await save(text); const id = v.note?.id ?? (await startVisitNote(v.id)).id; refresh(); if (beside) window.open(`/notes/${id}`, 'visit-note', 'popup,width=820,height=900'); else window.location.assign(`/notes/${id}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
     <div className="vv-stack">
-      {v.note ? <p>{v.note.number}: {noteStatusLabel(v.note)}</p> : <><Input.TextArea aria-label="Notes" autoSize={{ minRows: beside ? 12 : 4, maxRows: 24 }} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void save(text)} placeholder="Notes for yourself. They become the text of the note." /><p className={failed ? 'vv-late' : 'vv-quiet'} role="status">{failed ? 'Not saved. It is tried again while you type.' : saved ? `Saved ${formatDateTime(saved)}` : ''}</p></>}
+      {v.note ? <p>{v.note.number}: {noteStatusLabel(v.note)}</p> : <><Input.TextArea aria-label="Notes" autoSize={{ minRows: beside ? 12 : 4, maxRows: 24 }} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void save(text)} placeholder="Added to the note after the visit." /><p className={failed ? 'vv-late' : 'vv-quiet'} role="status">{failed ? 'Not saved. Retrying.' : saved ? `Saved ${formatDateTime(saved)}` : ''}</p></>}
       {v.member && (v.note || can('note.create')) && beside && <div><Button icon={<Icon name="note" />} loading={busy} onClick={() => void open()}>{v.note ? 'Open note' : 'Write note'}</Button></div>}
     </div>
   );

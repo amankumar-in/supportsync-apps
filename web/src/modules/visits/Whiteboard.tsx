@@ -1,12 +1,13 @@
 // The shared whiteboard of a video visit: everyone in the room sees the same drawing as it is made. The host opens it
-// and decides whether others may draw. It is not saved with the visit: "Save a picture" downloads it to this device.
-import { ClearOutlined, CloseOutlined, DownloadOutlined, UndoOutlined } from '@ant-design/icons';
-import { Button, Popconfirm, Space, Switch, Tooltip, Typography } from 'antd';
+// and decides whether others may draw. It is not kept with the visit: "Save picture" downloads it to this device.
+import { Button, Switch } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Icon } from '../../ui/Icon';
+import { Ask } from './Ask';
+import type { VisitStrings } from './strings';
 import type { BoardState, BoardStroke } from './useRoom';
 
 const COLORS = ['#1f2937', '#1d4ed8', '#b91c1c', '#15803d', '#b45309', '#7e22ce'];
-const COLOR_NAMES = ['Black', 'Blue', 'Red', 'Green', 'Orange', 'Purple'];
 const WIDTHS = [2, 4, 8];
 
 function paint(canvas: HTMLCanvasElement, strokes: BoardStroke[], live: BoardStroke | null) {
@@ -23,14 +24,14 @@ function paint(canvas: HTMLCanvasElement, strokes: BoardStroke[], live: BoardStr
   }
 }
 
-export function Whiteboard({ board, me, host, onStroke, onUndo, onClear, onClose, onEveryone }: {
-  board: BoardState; me: string; host: boolean; onStroke: (s: BoardStroke) => void; onUndo: () => void; onClear: () => void; onClose: () => void; onEveryone: (on: boolean) => void;
+export function Whiteboard({ t, board, me, host, onStroke, onUndo, onClear, onClose, onEveryone }: {
+  t: VisitStrings; board: BoardState; me: string; host: boolean; onStroke: (s: BoardStroke) => void; onUndo: () => void; onClear: () => void; onClose: () => void; onEveryone: (on: boolean) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef<BoardStroke | null>(null);
   const [color, setColor] = useState(COLORS[0]!);
   const [width, setWidth] = useState(WIDTHS[1]!);
-  const [, tick] = useState(0);
+  const [, tick] = useState(0); const [clear, setClear] = useState(false);
   const mayDraw = host || board.everyone;
 
   const redraw = useCallback(() => { if (canvas.current) paint(canvas.current, board.strokes, drawing.current); }, [board.strokes]);
@@ -64,27 +65,28 @@ export function Whiteboard({ board, me, host, onStroke, onUndo, onClear, onClose
   const up = () => { const s = drawing.current; drawing.current = null; if (s) { onStroke(s); tick((n) => n + 1); } };
   const save = () => {
     const el = canvas.current; if (!el) return;
-    const a = document.createElement('a'); a.download = `whiteboard-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.png`; a.href = el.toDataURL('image/png'); a.click();
+    const a = document.createElement('a'); a.download = 'whiteboard.png'; a.href = el.toDataURL('image/png'); a.click();
   };
   const mine = board.strokes.some((s) => s.by === me);
 
   return (
-    <div className="vv-board" role="group" aria-label="Whiteboard">
+    <div className="vv-board" role="group" aria-label={t.board}>
       <div className="vv-board-bar">
-        <Space wrap size={6}>
-          {mayDraw && COLORS.map((c, i) => <button key={c} type="button" className={`vv-board-color vv-board-c${i}${color === c ? ' is-on' : ''}`} aria-label={`${COLOR_NAMES[i]} pen`} aria-pressed={color === c} onClick={() => setColor(c)} />)}
-          {mayDraw && WIDTHS.map((w, i) => <button key={w} type="button" className={`vv-board-width${width === w ? ' is-on' : ''}`} aria-label={['Thin', 'Medium', 'Thick'][i] + ' line'} aria-pressed={width === w} onClick={() => setWidth(w)}><span className={`vv-board-dot vv-board-dot${i}`} /></button>)}
-          {mayDraw && <Tooltip title="Undo last line"><Button size="small" icon={<UndoOutlined />} disabled={!mine} onClick={onUndo} aria-label="Undo last line" /></Tooltip>}
-          {host && <Popconfirm title="Clear the board for everyone?" okText="Clear" onConfirm={onClear}><Button size="small" icon={<ClearOutlined />}>Clear</Button></Popconfirm>}
-        </Space>
-        <Space wrap size={8}>
-          {host && <label className="vv-board-toggle"><Switch size="small" checked={board.everyone} onChange={onEveryone} aria-label="Everyone can draw" /> Everyone can draw</label>}
-          {!mayDraw && <Typography.Text type="secondary">Only the host can draw</Typography.Text>}
-          <Tooltip title="The whiteboard is not saved with the visit"><Button size="small" icon={<DownloadOutlined />} onClick={save}>Download image</Button></Tooltip>
-          {host && <Button size="small" icon={<CloseOutlined />} onClick={onClose}>Close whiteboard</Button>}
-        </Space>
+        {mayDraw && <div className="vv-board-pens">
+          <div className="vv-board-set">{COLORS.map((c, i) => <button key={c} type="button" className={`vv-board-color vv-board-c${i}${color === c ? ' is-on' : ''}`} aria-label={t.pen(t.pens[i]!)} aria-pressed={color === c} onClick={() => setColor(c)}><span /></button>)}</div>
+          <div className="vv-board-set">{WIDTHS.map((w, i) => <button key={w} type="button" className={`vv-board-width${width === w ? ' is-on' : ''}`} aria-label={t.lines[i]} aria-pressed={width === w} onClick={() => setWidth(w)}><span className={`vv-board-dot vv-board-dot${i}`} /></button>)}</div>
+          <Button type="text" icon={<Icon name="undo" />} disabled={!mine} onClick={onUndo}>{t.undoLine}</Button>
+          {host && <Button type="text" icon={<Icon name="trash" />} disabled={!board.strokes.length} onClick={() => setClear(true)}>{t.clearBoard}</Button>}
+        </div>}
+        {!mayDraw && <span className="vv-quiet">{t.onlyHostDraws}</span>}
+        <div className="vv-board-do">
+          {host && <label className="vv-board-toggle"><Switch size="small" checked={board.everyone} onChange={onEveryone} aria-label={t.everyoneDraws} />{t.everyoneDraws}</label>}
+          <Button type="text" icon={<Icon name="download" />} onClick={save}>{t.savePicture}</Button>
+          {host && <Button icon={<Icon name="close" />} onClick={onClose}>{t.closeBoard}</Button>}
+        </div>
       </div>
-      <canvas ref={canvas} className={`vv-board-canvas${mayDraw ? ' is-draw' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Shared drawing area" />
+      <canvas ref={canvas} className={`vv-board-canvas${mayDraw ? ' is-draw' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label={t.boardArea} />
+      {clear && <Ask title="Clear whiteboard" ok="Clear whiteboard" danger onClose={() => setClear(false)} onOk={async () => { onClear(); }}><p>The drawing is cleared for everyone in the visit.</p></Ask>}
     </div>
   );
 }

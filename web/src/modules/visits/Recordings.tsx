@@ -20,13 +20,13 @@ export const recsKey = (visitId: string) => ['visit-recordings', visitId];
 export const useRecordings = (v: VisitView | undefined) => useQuery({ queryKey: recsKey(v?.id ?? ''), queryFn: () => getRecordings(v!.id), enabled: Boolean(v?.can.host), refetchInterval: (q) => (q.state.data?.recordings.some((r) => r.transcript_status === 'running') ? 4000 : false) });
 export function transcriptState(r: Rec) {
   if (r.transcript) return r.transcript_source === 'simulator' ? <Status tone="warn">Simulated transcript</Status> : <Status tone="good">{r.corrected_by ? 'Transcript corrected' : 'Transcript ready'}</Status>;
-  if (r.transcript_status === 'running') return <Status tone="info">Writing the transcript</Status>; if (r.transcript_status === 'failed') return <Status tone="bad">Transcript failed</Status>; return <Status tone="none">No transcript</Status>;
+  if (r.transcript_status === 'running') return <Status tone="info">Transcribing</Status>; if (r.transcript_status === 'failed') return <Status tone="bad">Transcript failed</Status>; return <Status tone="none">No transcript</Status>;
 }
-export const dueWords = (r: Rec) => (r.held ? 'Kept while a legal hold is on' : [r.has_audio && r.audio_due && `sound until ${formatDate(r.audio_due)}`, r.transcript && r.transcript_due && `words until ${formatDate(r.transcript_due)}`].filter(Boolean).join(', '));
+export const dueWords = (r: Rec) => (r.held ? 'On legal hold' : [r.has_audio && r.audio_due && `audio until ${formatDate(r.audio_due)}`, r.transcript && r.transcript_due && `transcript until ${formatDate(r.transcript_due)}`].filter(Boolean).join(', '));
 
 /** The reason is asked before anything recorded is deleted. */
 export function DeleteDialog({ title, ok, children, onOk, onClose }: { title: string; ok: string; children?: string; onOk: (reason: string) => Promise<unknown>; onClose: () => void }) {
-  return <Ask title={title} ok={ok} danger onClose={onClose} onOk={(x: { reason?: string }) => onOk(x.reason!.trim())}><p>{children ?? 'This can’t be undone. What was written into a signed note stays.'}</p><Form.Item name="reason" label="Reason" rules={neededText('Reason')}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={300} /></Form.Item></Ask>;
+  return <Ask title={title} ok={ok} danger onClose={onClose} onOk={(x: { reason?: string }) => onOk(x.reason!.trim())}><p>{children ?? 'This can’t be undone. Signed notes are not changed.'}</p><Form.Item name="reason" label="Reason" rules={neededText('Reason')}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={300} /></Form.Item></Ask>;
 }
 
 export function RecordingRows({ v, run, refresh }: Pick<Tools, 'v' | 'run' | 'refresh'>) {
@@ -35,15 +35,15 @@ export function RecordingRows({ v, run, refresh }: Pick<Tools, 'v' | 'run' | 're
   const { recordings, captures } = q.data;
   return (
     <div className="vv-stack">
-      {captures.map((c) => <div key={c.id} className="vv-choice"><span><b>{c.name}</b> took back the agreement {formatDateTime(c.at)}. Ask them what happens to the recorded part.</span><Button size="small" onClick={() => setChoice(c)}>Enter their choice</Button></div>)}
-      {!recordings.length && !captures.length && <p className="vv-quiet">{v.endedAt ? 'Nothing was recorded.' : 'A recording appears here when it is stopped.'}</p>}
+      {captures.map((c) => <div key={c.id} className="vv-choice"><span><b>{c.name}</b> took back the agreement {formatDateTime(c.at)}. Ask them what happens to the recorded part.</span><Button size="small" onClick={() => setChoice(c)}>Record decision</Button></div>)}
+      {!recordings.length && !captures.length && <p className="vv-quiet">{v.endedAt ? 'No recordings' : 'Recordings appear when they are stopped.'}</p>}
       {recordings.length > 0 && <ul className="vv-recs">{recordings.map((r) => (
-        <li key={r.id}><Link to={`/visits/${v.id}/recordings/${r.id}`}><Icon name="sound" size={20} /><span><b>{formatDateTime(r.started_at ?? r.created_at)}</b><small>{[minutesOf(r.seconds), !r.has_audio && 'sound deleted', dueWords(r)].filter(Boolean).join(', ')}</small></span>{transcriptState(r)}<Icon name="next" /></Link>
-          {r.waits_for_member && <p className="vv-late">Not opened until {r.withdrawn?.name ?? 'the member'} has chosen to keep or delete it.</p>}{r.transcript_status === 'failed' && <p className="vv-late">{r.transcript_error} <Button size="small" onClick={() => void run(() => api(`/api/visits/${v.id}/recordings/${r.id}/transcribe`, { json: {} })).then(again)}>Try again</Button></p>}</li>
+        <li key={r.id}><Link to={`/visits/${v.id}/recordings/${r.id}`}><Icon name="sound" size={20} /><span><b>{formatDateTime(r.started_at ?? r.created_at)}</b><small>{[minutesOf(r.seconds), !r.has_audio && 'audio deleted', dueWords(r)].filter(Boolean).join(', ')}</small></span>{transcriptState(r)}<Icon name="next" /></Link>
+          {r.waits_for_member && <p className="vv-late">On hold until {r.withdrawn?.name ?? 'the member'} has chosen to keep or delete it.</p>}{r.transcript_status === 'failed' && <p className="vv-late">{r.transcript_error} <Button size="small" onClick={() => void run(() => api(`/api/visits/${v.id}/recordings/${r.id}/transcribe`, { json: {} })).then(again)}>Try again</Button></p>}</li>
       ))}</ul>}
       {choice && (
-        <Ask title="Enter their choice" ok="Save choice" onClose={() => setChoice(null)} onOk={async (x: { choice?: string }) => { await act('record_withdrawn_choice', { visit_id: v.id, capture_id: choice.id, choice: x.choice }); again(); }}>
-          <p>{choice.name} decides about the part that was recorded before.</p><Form.Item name="choice" label={`What did ${choice.name} choose?`} rules={needed('A choice')}><Choose label="Choice" options={[{ value: 'keep', label: 'Keep it', note: 'It stays with the visit.' }, { value: 'delete', label: 'Delete it', note: 'Sound and words are deleted now. This can’t be undone.' }]} /></Form.Item>
+        <Ask title="Record decision" ok="Save decision" onClose={() => setChoice(null)} onOk={async (x: { choice?: string }) => { await act('record_withdrawn_choice', { visit_id: v.id, capture_id: choice.id, choice: x.choice }); again(); }}>
+          <p>{choice.name} decides about the part that was recorded before.</p><Form.Item name="choice" label={`What did ${choice.name} choose?`} rules={needed('A choice')}><Choose label="Decision" options={[{ value: 'keep', label: 'Keep', note: 'Kept with the visit.' }, { value: 'delete', label: 'Delete', note: 'The audio and transcript are deleted. This can’t be undone.' }]} /></Form.Item>
         </Ask>
       )}
     </div>
@@ -55,7 +55,7 @@ interface LiveLine { id: string; at: string; speaker: string; role: string | nul
 export function useLiveLines(v: VisitView | undefined, live: boolean) { return useQuery({ queryKey: ['visit-live-transcript', v?.id], queryFn: () => api<{ lines: LiveLine[] }>(`/api/visits/${v!.id}/live-transcript`), enabled: Boolean(v?.can.host && v.place === 'video'), refetchInterval: live ? 5000 : false }); }
 export function LiveWords({ v, live, onNote }: { v: VisitView; live: boolean; onNote?: () => void }) {
   const { message } = App.useApp(); const client = useQueryClient(); const q = useLiveLines(v, live); const [del, setDel] = useState(false); const [busy, setBusy] = useState(false); const lines = q.data?.lines ?? []; const again = () => client.invalidateQueries({ queryKey: ['visit-live-transcript', v.id] });
-  if (!lines.length) return <p className="vv-quiet">{live ? 'Nothing written down yet. Words are kept while captions and the recording are both on.' : 'No words were written down during this visit.'}</p>;
+  if (!lines.length) return <p className="vv-quiet">{live ? 'No live transcript. It is saved while captions and recording are both on.' : 'No live transcript'}</p>;
   const first = new Date(lines[0]!.at).getTime(); const shown: Passage[] = lines.map((l) => ({ at: Math.max(0, (new Date(l.at).getTime() - first) / 1000), speaker: l.speaker, text: l.text, language: l.language }));
   const toNote = async () => { setBusy(true); try { await api(`/api/visits/${v.id}/live-transcript/to-note`, { json: {} }); await client.invalidateQueries({ queryKey: ['visit'] }); void message.success('Added to the note'); onNote?.(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
