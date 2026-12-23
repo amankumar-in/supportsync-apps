@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
@@ -14,11 +15,12 @@ import { getObject } from '../../platform/registry.js';
 import { adapterFor, channelStatus } from './adapters.js';
 import { notify, notifyMany } from './notify.js';
 import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, type Person, PERSON_OBJECTS, recentCount } from './people.js';
-import {
+import { langOf, type MergeData,
   type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, evaluateSend, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
   type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
 import { loadAgency, messagingSettings, type MessagingSettings, userSetting } from './settings.js';
+import { safeContactProblem } from '../programs/groups.js';
 import './tables.js';
 
 const T = 'o_conversation';
@@ -484,6 +486,7 @@ export const publicApiUrl = () => env.BETTER_AUTH_URL.replace(/\/+$/, '').replac
 export interface DecideInput {
   person: Person | null; participant?: Pick<ParticipantRow, 'kind' | 'phone' | 'email' | 'name'> | null; channel: Channel; purpose: Purpose; body: string; subject?: string | null;
   fromApprovedTemplate: boolean; /** Said instead of the general wording reason, e.g. when one language version is not approved. */ wordingNote?: string | null; urgentReason?: string | null; recipients?: number; excludeOutboxId?: string | null; signature?: string | null; at?: Date; memberSafetyHoldSensitive?: boolean;
+  /** What a message of the product is for (send.ts): it says whether it may go out after the case closed, and whether the number must be confirmed first. */ use?: SendUse; episodeId?: string | null;
 }
 export interface Decided { decision: SendDecision; outside: { subject: string | null; body: string } | null; address: string | null; connectionReason: string | null; settings: MessagingSettings; sharedWith: number }
 
@@ -498,19 +501,20 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const counts = channel === 'sms' ? await recentCount(agency.id, channel, address, at, input.excludeOutboxId) : { day: 0, week: 0 };
   // During a safety hold the only outside wording is "Please call us"; the channel list shows what that purpose would allow.
   const purpose: Purpose = input.memberSafetyHoldSensitive && person?.safetyHold && person.kind === 'member' ? 'sensitive' : input.purpose;
+  const use: SendUseRule | null = input.use ? SEND_USES[input.use] : null; const caseClosed = use && !use.afterClose && person?.memberId ? await caseIsClosed(agency.id, person.memberId, input.episodeId ?? null) : false;
   const outside = outsideChannel ? composeOutside(channel, purpose, input.body, {
-    agencyName: settings.displayName, link: settings.secureLink, subject: input.subject, signature: input.signature,
+    agencyName: settings.displayName, link: settings.secureLink, subject: input.subject, signature: input.signature, lang: langOf(person?.language),
     unsubscribeUrl: channel === 'email' && address ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null,
   }) : null;
   const decision = evaluateSend({
     channel, purpose, body: input.body, outsideBody: outside?.body, fromApprovedTemplate: input.fromApprovedTemplate, now: at,
     urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason },
-    agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && (!person || person.kind === 'member' || person.kind === 'helper') },
+    agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
     recipient: {
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified, optedOut: state.optedOut,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false,
     },
-    member: person ? { safetyHold: person.safetyHold } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
+    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now())) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
   });
   if (outsideChannel && !person && decision.checks.some((c) => c.code === 'permission' && !c.passed)) {
     const check = decision.checks.find((c) => c.code === 'permission')!;
@@ -542,13 +546,13 @@ export async function templatesFor(agencyId: string, userId: string | null): Pro
       where agency_id = $1 and deleted_at is null and (coalesce(scope, 'team') = 'team' or owner_id = $2 or $2 is null) order by name`, [agencyId, userId]);
 }
 
-/** A template filled in for one person, in their language when a version exists. */
-export async function renderFor(agency: AgencyRow, templates: TemplateRow[], templateId: string, person: Person | null, me: { name: string; title?: string | null } | null) {
+/** A template filled in for one person, in their language when a version exists. `more` adds groups of merge fields of the caller, for example {{event.date}}. */
+export async function renderFor(agency: AgencyRow, templates: TemplateRow[], templateId: string, person: Person | null, me: { name: string; title?: string | null } | null, more: MergeData = {}) {
   const settings = messagingSettings(agency);
   const { template, usedFallback } = pickVariant(templates, templateId, person?.language, settings.defaultLanguage);
   if (!template) throw badRequest('That template no longer exists.');
   const member = person?.kind === 'helper' && person.memberName ? { firstName: person.memberName.split(' ')[0] ?? '', lastName: person.memberName.split(' ').slice(1).join(' '), name: person.memberName } : null;
-  const data = mergeData(person, { agency: { name: settings.displayName, phone: settings.helpPhone }, me, link: settings.secureLink, member });
+  const data = { ...more, ...mergeData(person, { agency: { name: settings.displayName, phone: settings.helpPhone }, me, link: settings.secureLink, member }) };
   const body = renderTemplate(template.body, data);
   const subject = template.subject ? renderTemplate(template.subject, data) : null;
   return { template, usedFallback, body: body.text, subject: subject?.text ?? null, missing: [...new Set([...body.missing, ...(subject?.missing ?? [])])] };

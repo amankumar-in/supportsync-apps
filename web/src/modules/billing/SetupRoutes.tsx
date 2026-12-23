@@ -20,7 +20,7 @@ interface Route {
   onboarding: Record<string, { done: boolean; on?: string | null; reference?: string | null }> | null; approved_at: string | null; last_used_at: string | null; status_reason: string | null;
   gaps: string[]; electronic: boolean; _labels?: Record<string, string | null>;
 }
-interface Register { payers: Array<{ id: string; name: string }>; routes: Route[]; onboarding: Step[]; can_edit: boolean; can_approve: boolean; two_people: boolean }
+interface Register { payers: Array<{ id: string; name: string }>; routes: Route[]; onboarding: Step[]; allowed: Record<string, string[]>; can_edit: boolean; can_approve: boolean; two_people: boolean }
 interface Readiness { contracts: Array<{ contract_id: string; name: string; payer: string; program: string | null; ready: boolean; missing: Array<{ item: string; why: string; where: string }> }> }
 
 const call = <T,>(path: string, method: 'POST' | 'PATCH', json: unknown) => api<T>(`/api/billing${path}`, { method, json });
@@ -109,7 +109,7 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
                   {open.status !== 'approved' && open.gaps.length > 0 && <Alert type="info" showIcon title="Missing before approval" description={<ul className="bl-ready-list">{open.gaps.map((g) => <li key={g}>{g}</li>)}</ul>} />}
                   {open.status === 'approved' && <Alert type="success" showIcon title={`Approved ${open.approved_at ? formatDate(open.approved_at) : ''}`} description="Changing the submission method or evidence removes approval until the route is approved again." />}
                   <Form form={form} layout="vertical" requiredMark={false} disabled={!canEdit || open.status === 'retired'}>
-                    <Form.Item name="route_type" label="Submission method"><Select options={['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'].map((v) => ({ value: v, label: name('route_type', v) }))} /></Form.Item>
+                    <Form.Item name="route_type" label="Submission method"><Select options={(data.allowed[open.transaction] ?? []).map((v) => ({ value: v, label: name('route_type', v) }))} /></Form.Item>
                     <div className="bl-two">
                       <Form.Item name="owner_user_id" label="Owner"><UserInput /></Form.Item>
                       <Form.Item name="backup_user_id" label="Backup"><UserInput /></Form.Item>

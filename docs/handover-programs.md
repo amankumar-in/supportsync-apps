@@ -29,8 +29,8 @@ Only the server side of area 13 is written, and not all of it. **No screen exist
 `benefits`: CHW warning from the rule, approved remediation counts as spoken for. Program types added: prerelease, maternal, medicare; `street` now reads Field Medicine. Readiness registry record types corrected to match (`bh`, `street`).
 
 ## Half done
-- `dvGroupProblem` and `dvContactProblem` (`county.ts`) are tested but **nothing calls them**. Until class registration, the roster and reminders do, the domestic violence rules are not enforced there.
-- `dv.roster` is a new permission. New agencies' administrators get it; existing agencies need a start-up step like `compliance/role-sync.ts`.
+- Domestic violence groups are enforced (`programs/groups.ts`): `checkGroup` on every save of a calendar entry, `safeContactProblem` in the one check before a message (`messaging/rules.ts`, `safe_contact`) and `unsafeAddress` when it leaves. `authorizedFor` says who may be served: a plan authorization or a county referral.
+- `dv.roster` reaches the standard roles of existing agencies once through `compliance/role-sync.ts`.
 - `remediation_item.charge_id` is never written, so a delivered item leaves the reservation by its status only.
 - `group_size` and `pregnancy_notice_days`, `chw_continuation`, `outreach_days`, `provider_change_days` partly: check each has a user; a rule that nothing reads should be used or removed.
 - The county report due date falls back to 15 days after the month when the contract rule is empty. It is marked not confirmed.

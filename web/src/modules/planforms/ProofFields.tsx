@@ -1,0 +1,28 @@
+// Proof that staff sent something themselves: a confirmation number or a file. One of the two is required, and the form says so before it is saved.
+import { Alert, App, Button, Form, Input, Upload } from 'antd';
+import { useState } from 'react';
+import { Icon } from '../../ui/Icon';
+import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
+
+export interface ProofFile { id: string; name: string }
+/** A file for one record, uploaded to it at once. */
+export function FileField({ object, record, value, onChange, label = 'Select file' }: { object: string; record: string; value?: ProofFile; onChange?: (f: ProofFile) => void; label?: string }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  return <>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Upload accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff" maxCount={1} showUploadList={false} customRequest={({ file, onSuccess, onError }) => { setProblem(null); uploadFile('/api/documents/upload', file as File, { object, record_id: record, on_duplicate: 'keep_both' }, () => undefined).done.then((r) => { const doc = (r.results ?? []).find((x) => x.document)?.document; if (!doc) throw new Error((r.results ?? [])[0]?.message ?? 'The file was not saved.'); onChange?.({ id: doc.id, name: doc.name }); onSuccess?.(doc); }).catch((e: unknown) => { setProblem(errorText(e)); onError?.(e as Error); }); }}><Button icon={<Icon name="upload" />}>{value ? value.name : label}</Button></Upload></>;
+}
+
+/** Opens the proof that is on file. */
+export function ProofLink({ id, label = 'Proof' }: { id: string; label?: string }) {
+  const { message } = App.useApp(); const open = async () => { const f = await fetchBytes(`/api/documents/${id}/content`); saveBytes(f.data, f.type, f.name); };
+  return <Button type="link" size="small" icon={<Icon name="file" />} onClick={(e) => { e.stopPropagation(); void open().catch((x) => message.error(errorText(x))); }}>{label}</Button>;
+}
+/** `also` names another field of the form that proves it as well, such as the payer's claim number. */
+export function ProofFields({ object, record, max = 200, also }: { object: string; record: string; max?: number; also?: string }) {
+  const oneOf = ({ getFieldValue }: { getFieldValue: (n: string) => unknown }) => ({ validator: () => (String(getFieldValue('reference') ?? '').trim() || getFieldValue('proof') || (also && String(getFieldValue(also) ?? '').trim()) ? Promise.resolve() : Promise.reject(new Error('A confirmation number or a file is required.'))) });
+  return (
+    <Form.Item label="Proof of sending: a number or a file" required>
+      <Form.Item name="reference" dependencies={also ? ['proof', also] : ['proof']} rules={[oneOf]}><Input maxLength={max} placeholder="Confirmation number" aria-label="Confirmation number" /></Form.Item>
+      <Form.Item name="proof" noStyle><FileField object={object} record={record} label="Select file, such as the fax report" /></Form.Item>
+    </Form.Item>
+  );
+}

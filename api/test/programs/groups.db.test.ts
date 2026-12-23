@@ -11,7 +11,7 @@ describe.skipIf(!url)('groups under a county referral', () => {
   const person = async (more: Record<string, unknown> = {}) => { n += 1; return make('member', { first_name: 'ZZTEST', last_name: `Group${n}`, date_of_birth: '1980-01-01', county: 'santa_barbara', phone: `805555010${n % 10}`, ok_text: true, ...more }); };
   const referred = async (member: any, service: string) => {
     const r = await make('county_authorization', { member_id: member.id, program_id: id.capts, payer_id: id.county, service, source: 'ZZTEST', received_at: new Date().toISOString(), referral_number: `ZZ-${n}-${service}`, people: 'One', start_date: today, end_date: addDays(today, 90), units: 9, document_id: id.paper });
-    await act('verify_county_referral', { id: r.id, confirmed: ['service', 'people', 'dates', 'units'] }); return r;
+    await act('accept_county_referral', { id: r.id, confirmed: ['service', 'people', 'dates', 'units'] }); return r;
   };
   const session = async (day: number, more: Record<string, unknown> = {}, as = ctx) => (await actions.createEvent(as, { kind: 'appointment', title: 'ZZTEST Tuesday circle', is_group: true, appointment_type_id: id.type, program_id: id.capts, start_at: `${addDays(today, day)}T18:00:00Z`, end_at: `${addDays(today, day)}T19:00:00Z`, address: 'ZZTEST 12 Hidden Way', location_type: 'address', ...more }, { check_conflicts: false })).event as any;
   const add = (event: any, member: any, as = ctx) => actions.changeRoster(as, event.id, { add: [member.id] });
@@ -64,6 +64,18 @@ describe.skipIf(!url)('groups under a county referral', () => {
     const sent = (await outbox()).at(-1)!; expect(sent.body).toContain('your appointment'); expect(`${sent.subject} ${sent.body}`).not.toMatch(/circle|Safety|Hidden|class /i);
     const token = /class\/([\w-]+)/.exec(sent.body)![1]!; const page = await classes.publicClassInvite(token); expect(page).toMatchObject({ title: 'Appointment', topic: null, where: null, neutral: true });
     await db.query(`update o_county_authorization set safe_contact_on = $2 where id = $1`, [survivorRef.id, addDays(today, -31)]); expect((await classes.sendClassReminders(ctx, group.id, null)).sent).toBe(0);
+  });
+
+  it('no other way of writing goes around the check: a staff message, a helper, or a message that waited', async () => {
+    const { sendToPerson } = await import('../../src/modules/messaging/send.js'); const { deliverDue } = await import('../../src/modules/messaging/sender.js'); const { queueOutbox } = await import('../../src/modules/scheduling/tables.js'); const p = await person({ phone: '8055550177', email: 'zztest.p@example.test', ok_email: true }); const words = { en: 'Please call us when you can.' };
+    const ask = (to: any) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to, channel: 'email', use: 'workflow_notice', words, subject: 'Please call us', ask: true }) as Promise<any>; const codes = async (to: any) => ((await ask(to)).checks ?? []).filter((c: any) => !c.passed).map((c: any) => c.code);
+    expect(await codes({ memberId: p.id })).not.toContain('safe_contact'); const ref = await referred(p, 'dv_survivor'); expect(await codes({ memberId: p.id })).toContain('safe_contact');
+    const helper = await make('member_contact', { member_id: p.id, first_name: 'ZZTEST', last_name: 'Helper', email: 'zztest.h@example.test', may_receive_messages: true }, false); expect(await codes({ helperId: helper.id })).toContain('safe_contact');
+    await act('confirm_safe_contact', { id: ref.id, safe: true }); expect(await codes({ memberId: p.id })).not.toContain('safe_contact'); expect(await codes({ helperId: helper.id })).not.toContain('safe_contact');
+    // The check runs out while two messages wait: the one to the member stays here, the one about the member to somebody else goes.
+    const mine = await queueOutbox({ agencyId: ctx.agency.id, channel: 'sms', to: '(805) 555-0177', body: 'ZZTEST reminder', memberId: p.id, kind: 'member_reminder', at: new Date() } as any); const theirs = await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: 'zztest.partner@example.test', subject: 'ZZTEST', body: 'ZZTEST', memberId: p.id, kind: 'interpreter_request', at: new Date() } as any);
+    await db.query(`update o_county_authorization set safe_contact_on = $2 where id = $1`, [ref.id, addDays(today, -31)]); await deliverDue(200);
+    const rows = await db.query<{ id: string; status: string; error: string | null }>(`select id, status, error from outbox_message where id = any($1::uuid[])`, [[mine, theirs]]); expect(rows.find((r) => r.id === mine)).toMatchObject({ status: 'blocked', error: 'Contact details need a safety check first.' }); expect(rows.find((r) => r.id === theirs)!.error ?? '').not.toContain('safety check');
   });
 
   it('attendance can still be marked after the referral has closed, and a date of a series keeps its people', async () => {

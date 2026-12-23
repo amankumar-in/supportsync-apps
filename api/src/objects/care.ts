@@ -76,7 +76,8 @@ defineObject({
     text('provider_portal_url', 'Provider portal'), phone('provider_services_phone', 'Provider services phone'), email('edi_support_email', 'EDI support email'),
     text('claims_address', 'Paper claims address'), multi('counties', 'Counties served', 'county_ca'),
     bool('requires_auth_ecm', 'Authorization required'), num('renewal_lead_days', 'Renewal due (days before the end)', { default: 10, min: 0, max: 120, help: 'CenCal Health’s public guide says at least 10. Not confirmed by contract.' }), num('ack_window_days', 'Acknowledgment window (days)'),
-    pick('form_set', 'Plan forms', 'plan_form_set', { }), num('form_ack_days', 'Form acknowledgment (days)', { min: 1, max: 90 }),
+    pick('form_set', 'Plan forms', 'plan_form_set', { }), num('form_ack_days', 'Form acknowledgment (days)', { min: 1, max: 90 }), num('form_answer_days', 'Form answer (days)', { min: 1, max: 365 }), text('form_days_ref', 'Source of the form deadlines', { maxLength: 200, help: 'The contract, manual or letter that says so. Without it the deadlines show as Not confirmed.' }),
+    pick('form_route', 'Forms go by', 'plan_form_route', { }), pick('status_route', 'Referral statuses go by', 'status_route', { }),
 area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }), text('renewal_items_confirmed_ref', 'Renewal confirmation reference', { }),
     pick('assessment_source', 'Comprehensive assessment source', 'assessment_source', { }),
     area('notes', 'Notes'),
@@ -85,7 +86,7 @@ area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }
     { key: 'main', label: 'Payer', columns: 2, fields: ['name', 'short_name', 'type', 'status', 'organization_id', 'counties'] },
     { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'coding_edits', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
     { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },
-    { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_ack_days', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
+    { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_route', 'form_ack_days', 'form_answer_days', 'form_days_ref', 'status_route', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
   ],
   listColumns: ['name', 'type', 'payer_id', 'claim_route', 'timely_filing_days', 'status'],
   related: [{ object: 'coverage', field: 'payer_id', label: 'Members covered' }, { object: 'authorization', field: 'payer_id' }],
@@ -99,14 +100,18 @@ defineObject({
   nameTemplate: '{last_name}, {first_name}',
   fields: [
     text('first_name', 'First name', { required: true, searchable: true }), text('middle_name', 'Middle name'), text('last_name', 'Last name', { required: true, searchable: true }),
-    text('suffix', 'Suffix', { maxLength: 10 }), text('preferred_name', 'Preferred name', { searchable: true }), text('former_names', 'Former names'),
-    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death'),
+    text('suffix', 'Suffix', { maxLength: 10 }), text('preferred_name', 'Preferred name', { searchable: true }), text('former_names', 'Former names', { searchable: true }),
+    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death'), pick('death_source', 'How the death was learned', 'death_source'),
     pick('sex_at_birth', 'Sex assigned at birth', 'sex_at_birth'), pick('gender_identity', 'Gender identity', 'gender'), pick('pronouns', 'Pronouns', 'pronouns'),
     multi('race', 'Race', 'race'), pick('ethnicity', 'Ethnicity', 'ethnicity'), text('plan_race_code', 'Plan race and ethnicity code', { readOnly: true }),
     pick('status', 'Status', 'member_status', { default: 'prospect', required: true }),
+    pick('inactive_reason', 'Reason inactive', 'member_inactive_reason', { visibleWhen: { field: 'status', in: ['inactive'] } }), date('inactive_on', 'Inactive since', { visibleWhen: { field: 'status', in: ['inactive'] } }),
     text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true, unique: true }), text('mbi', 'Medicare ID (MBI)', { format: 'mbi', sensitive: true }),
-    text('ssn', 'Social Security number', { format: 'ssn', sensitive: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
-    phone('phone', 'Main phone', { searchable: true }), phone('phone_alt', 'Alternate phone'), email('email', 'Email', { searchable: true }),
+    text('ssn', 'Social Security number', { format: 'ssn', sensitive: true, offByDefault: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
+    phone('phone', 'Main phone', { searchable: true }), pick('phone_type', 'Main phone type', 'phone_type'), bool('phone_no_calls', 'Do not call the main phone'),
+    phone('phone_alt', 'Alternate phone'), pick('phone_alt_type', 'Alternate phone type', 'phone_type'), bool('phone_alt_no_calls', 'Do not call the alternate phone'), bool('phone_alt_ok_voicemail', 'OK to leave voicemail on the alternate phone'), bool('phone_alt_ok_text', 'OK to text the alternate phone'),
+    bool('confidential_phone', 'Confidential phone numbers'),
+    email('email', 'Email', { searchable: true }), bool('email_declined', 'Declined to give an email address'),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), text('best_time', 'Best time to contact'),
     /* No default: empty means nobody has asked, which is not the same as no. Sending needs a yes either way. */
     bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_text', 'OK to text'), bool('ok_email', 'OK to email'), bool('ok_mail', 'OK to mail'),
@@ -120,14 +125,14 @@ defineObject({
     multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), area('safety_notes', 'Safety notes', { sensitive: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
-    ref('photo_id', 'Photo', 'document'), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160 }), text('occupation', 'Occupation', { maxLength: 120 }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60 }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
+    ref('photo_id', 'Photo', 'document'), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
     bool('is_minor_consent', 'Minor consent', { }), pick('registry_sharing', 'Immunization registry sharing', 'registry_sharing', { readOnly: true }), date('registry_asked_on', 'Told about the registry on', { readOnly: true }),
     area('about', 'What matters to the member'), tags('tags', 'Tags'),
   ],
   sections: [
-    { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'sex_at_birth', 'gender_identity', 'pronouns', 'race', 'ethnicity', 'date_of_death'] },
+    { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_alt', 'email', 'preferred_contact', 'best_time', 'ok_voicemail', 'ok_text', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
@@ -140,7 +145,8 @@ defineObject({
   related: [
     { object: 'episode', field: 'member_id', label: 'Program episodes' }, { object: 'referral', field: 'member_id' }, { object: 'coverage', field: 'member_id', label: 'Coverage' },
     { object: 'authorization', field: 'member_id' }, { object: 'outreach_attempt', field: 'member_id', label: 'Outreach' }, { object: 'note', field: 'member_id' },
-    { object: 'task', field: 'member_id' }, { object: 'member_contact', field: 'member_id', label: 'Family and helpers' }, { object: 'document', field: 'member_id', label: 'Documents' },
+    { object: 'task', field: 'member_id' }, { object: 'member_contact', field: 'member_id', label: 'Family and helpers' }, { object: 'member_contact', field: 'linked_member_id', label: 'Listed as a helper for' }, { object: 'member_address', field: 'member_id', label: 'Other addresses' },
+    { object: 'document', field: 'member_id', label: 'Documents' },
   ],
   defaultSort: { field: 'last_name', dir: 'asc' },
   noClone: true,
@@ -164,6 +170,15 @@ defineObject({
       }
       // Lifting a safety hold opens the member's address and messages again: it takes its own permission.
       if (existing?.safety_hold === true && next.safety_hold === false && !(next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')]) { const [may] = await ctx.query<{ ok: boolean }>(`select 'safety.lift_hold' = any(r.permissions) as ok from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId]); if (!may?.ok) throw badRequest('Your role does not allow you to lift a safety hold. Ask a supervisor or the privacy officer.'); }
+      // Declining an email is an answer: the address is cleared and nothing is sent by email.
+      if (next.email_declined === true) { next.email = null; next.ok_email = false; }
+      else if (typeof next.email === 'string' && next.email && existing?.email_declined === true && next.email_declined === undefined) next.email_declined = false;
+      // A person who makes a member inactive or records a death says why or how it is known.
+      if (next.status === 'inactive' && existing?.status !== 'inactive') {
+        if (!ctx.system && !next.inactive_reason) throw badRequest('Choose why the member is inactive.');
+        next.inactive_on ??= await todayAt(ctx.query, ctx.agencyId);
+      } else if (next.status !== undefined && next.status !== 'inactive' && existing?.status === 'inactive') { next.inactive_reason = null; next.inactive_on = null; }
+      if (!ctx.system && next.date_of_death && !existing?.date_of_death && !(next.death_source ?? existing?.death_source)) throw badRequest('Say how the death was learned.');
       if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
     },
@@ -177,17 +192,39 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('first_name', 'First name', { required: true }), text('last_name', 'Last name', { required: true }),
     pick('relationship', 'Relationship', 'relationship'), phone('phone', 'Phone'), email('email', 'Email'), pick('language', 'Language', 'language'),
-    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), ...address(),
+    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
     bool('may_discuss', 'May discuss care', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
     text('authority_basis', 'Authority basis', { }), date('authority_verified_on', 'Authority verified date'), user('authority_verified_by', 'Verified by'),
     date('valid_from', 'Valid from'), date('valid_until', 'Valid until'), date('revoked_on', 'Revoked date'), area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'email', 'language', 'is_emergency', 'lives_with', 'is_guarantor'] },
+    { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'email', 'language', 'is_emergency', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'linked_member_id'] },
     { key: 'address', label: 'Address', columns: 3, collapsed: true, fields: addressKeys() },
     { key: 'authority', label: 'Authority', columns: 2, fields: ['is_guardian', 'may_discuss', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_verified_on', 'authority_verified_by', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
   ],
   listColumns: ['first_name', 'last_name', 'relationship', 'phone', 'is_emergency', 'is_guardian', 'may_discuss', 'valid_until'],
+});
+
+// Another place to reach the member: a relative's, a shelter, a friend's. Each says whose it is and whether calls and texts are allowed.
+defineObject({
+  key: 'member_address', label: 'Other address', plural: 'Other addresses', group: 'care', icon: 'environment', hidden: true, phi: true,
+  description: 'Other places the member can be reached',
+  nameTemplate: '{contact_name}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), ref('contact_id', 'Family or helper', 'member_contact'), text('contact_name', 'Name of the person or place there', { maxLength: 160 }), pick('relationship', 'Relationship', 'relationship'),
+    ...address(), phone('phone', 'Phone'), bool('ok_call', 'OK to call'), bool('ok_text', 'OK to text'), bool('confidential', 'Confidential'), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Other address', columns: 2, fields: ['member_id', 'contact_id', 'contact_name', 'relationship', 'phone', 'ok_call', 'ok_text', 'confidential', 'notes'] }, { key: 'address', label: 'Address', columns: 3, fields: addressKeys() }],
+  listColumns: ['contact_name', 'relationship', 'phone', 'city', 'ok_call', 'confidential'],
+  // A person the member stays with is already in Family and helpers: the name, relationship and phone come from there.
+  hooks: {
+    beforeSave: async (ctx, next, existing) => {
+      const contact = (next.contact_id === undefined ? existing?.contact_id : next.contact_id) as string | null | undefined;
+      if (!contact) { if (!String(next.contact_name ?? existing?.contact_name ?? '').trim()) throw badRequest('Name the person or place, or choose a family member or helper.'); return; }
+      const [from] = await ctx.query<{ first_name: string; last_name: string; relationship: string | null; phone: string | null }>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agencyId, contact]);
+      if (from) Object.assign(next, { contact_name: `${from.first_name} ${from.last_name}`, relationship: from.relationship, phone: from.phone });
+    },
+  },
 });
 
 defineObject({
@@ -494,7 +531,7 @@ defineObject({
     num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider'), ref('coverage_id', 'Coverage', 'coverage'),
     pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
     date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('denial_reason', 'Denial reason', { visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
-    bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'),
+    bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
     area('info_requested', 'Information requested', { }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
     datetime('decision_overdue_flagged_at', 'Overdue decision flag date', { readOnly: true }), date('coverage_ended_on', 'Coverage ended: review', { readOnly: true }),
     num('expiry_alert_days', 'Expiry alert (days before end)', { readOnly: true }),

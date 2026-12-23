@@ -1,5 +1,5 @@
-import { registerPens } from './modules/clinical/pen.js';
 import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
+import { registerPens } from './modules/clinical/pen.js';
 import { errorIn, spanishFor, wantsSpanish } from './lib/spanish.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';

@@ -2,6 +2,7 @@
 // the sending rules at the moment each message leaves, wakes snoozed conversations, warns about
 // replies that are nearly due, advances broadcasts and sends notification summaries.
 // Turned off with DISABLE_JOBS (tests and one-off scripts).
+import { isSendUse } from './uses.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -14,6 +15,7 @@ import { loadPerson } from './people.js';
 import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
 import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
 import { loadAgency, messagingSettings } from './settings.js';
+import { unsafeAddress } from '../programs/groups.js';
 
 interface OutboxRow {
   id: string; agency_id: string; channel: string; to: string | null; to_address: string | null; subject: string | null; body: string; status: string; kind: string | null; attempts: number;
@@ -63,6 +65,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (!channel || !address) return finish(row, 'failed', { error: 'This message has no address to go to.' });
   // Nothing goes to, or about, a member who is recorded as deceased, whichever part of the product queued it.
   if (row.member_id && (await query(`select 1 from o_member where agency_id = $1 and id = $2 and date_of_death is not null`, [row.agency_id, row.member_id])).length) return finish(row, 'blocked', { error: 'The member is recorded as deceased. No message is sent.' });
+  // The same for contact details whose safety check ran out while the message waited, for example for the end of quiet hours. The answer to STOP or HELP still goes.
+  if (row.member_id && row.meta.staff !== true && !['optout_confirmation', 'help_reply'].includes(row.kind ?? '')) { const unsafe = await unsafeAddress(row.agency_id, row.member_id, address); if (unsafe) return finish(row, 'blocked', { error: unsafe }); }
   // An off switch holds what is waiting; it goes out when the switch is turned back. Emails that let people sign in, and the answer to STOP or HELP, always go.
   const urgent = row.meta.staff === true || ['optout_confirmation', 'help_reply', 'password_reset', 'invitation', 'staff_invitation', 'portal_invite', 'safety'].includes(row.kind ?? '');
   const off = urgent ? null : await switchedOff(channel === 'sms' ? 'texting' : 'email', row.agency_id) ?? await switchedOff('read_only', row.agency_id);
@@ -87,7 +91,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const built = await decide(agency, {
       person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
       fromApprovedTemplate: row.meta.from_template === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
-      excludeOutboxId: row.id, signature: (row.meta.signature as string | null) ?? null,
+      excludeOutboxId: row.id, signature: (row.meta.signature as string | null) ?? null, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null } : {}),
     });
     const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
     if (built.decision.outcome === 'block' || built.connectionReason) {

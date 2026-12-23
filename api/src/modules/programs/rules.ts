@@ -50,14 +50,14 @@ export async function programRules(ctx: Ctx, programId: string, payerId: string 
 }
 
 defineAction({
-  name: 'view_program_rules', title: 'View program rules', effect: 'read', permission: ['program_rule.view'], description: 'The rules of a program for one health plan, each with its source and whether the plan confirmed it.',
+  name: 'show_program_rules', title: 'View program rules', effect: 'read', permission: ['program_rule.view'], description: 'The rules of a program for one health plan, each with its source and whether the plan confirmed it.',
   input: z.object({ program_id: z.uuid('Program is required.').describe('The program.'), payer_id: z.uuid().nullish().describe('The health plan. Leave out for the values that hold for every plan.') }),
   run: (ctx, i) => programRules(ctx, i.program_id, i.payer_id ?? null),
 });
 defineAction({
   name: 'set_program_rule', title: 'Set program rule', effect: 'change', permission: ['program_rule.edit'], description: 'Sets the value of one rule for a program and a health plan. A confirmed value needs the document it comes from. With a later start date the current value stays in effect until the day before.',
   input: z.object({
-    program_id: z.uuid('Program is required.').describe('The program.'), payer_id: z.uuid().nullish().describe('The health plan. Leave out for every plan.'), rule_key: z.string().min(1).describe('The rule, from view_program_rules.'), value: z.string().trim().max(60).nullish().describe('The new value: a whole number, yes or no, or one of the listed choices.'),
+    program_id: z.uuid('Program is required.').describe('The program.'), payer_id: z.uuid().nullish().describe('The health plan. Leave out for every plan.'), rule_key: z.string().min(1).describe('The rule, from show_program_rules.'), value: z.string().trim().max(60).nullish().describe('The new value: a whole number, yes or no, or one of the listed choices.'),
     confirmed: z.boolean().default(false).describe('True only when the plan or the law says so in a document.'), source_document: z.string().trim().max(200).nullish().describe('The document.'), source_edition: z.string().trim().max(80).nullish().describe('Its edition or date.'), source_page: z.string().trim().max(80).nullish().describe('Page or section.'),
     effective_from: z.iso.date().nullish().describe('The first day the value holds. Leave out for today.'), notes: z.string().trim().max(1000).nullish().describe('Notes.'),
   }),

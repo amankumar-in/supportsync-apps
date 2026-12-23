@@ -75,12 +75,14 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   if (member.safety_hold) cautions.push('A safety hold is on this member. Check the safety notes before any contact, and do not leave messages.');
   if (member.interpreter_needed) cautions.push('The member needs an interpreter.');
   if (member.date_of_death) cautions.push('The member is recorded as deceased.');
+  if (member.phone_no_calls && member.phone) cautions.push('Do not call the main phone.');
+  if (member.phone_alt_no_calls && member.phone_alt) cautions.push('Do not call the alternate phone.');
   return {
     member: {
       id: member.id, name: [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' '), phone: member.phone ?? null, phone_alt: member.phone_alt ?? null, email: member.email ?? null,
       language: member.spoken_language ?? null, best_time: member.best_time ?? null, preferred_contact: member.preferred_contact ?? null,
       ok_voicemail: (member.ok_voicemail as boolean | null) ?? null, ok_text: (member.ok_text as boolean | null) ?? null, ok_email: (member.ok_email as boolean | null) ?? null, ok_mail: (member.ok_mail as boolean | null) ?? null,
-      quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
+      phone_no_calls: member.phone_no_calls === true, phone_alt_no_calls: member.phone_alt_no_calls === true, phone_alt_ok_voicemail: (member.phone_alt_ok_voicemail as boolean | null) ?? null, quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
     },
     cautions, helpers,
     episode: episode ? { id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,

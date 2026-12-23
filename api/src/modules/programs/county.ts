@@ -46,7 +46,7 @@ const load = async (ctx: Ctx, id: string): Promise<RecordRow> => getRecord(ctx, 
 const id = z.uuid('County referral is required.').describe('The county referral.');
 
 defineAction({
-  name: 'verify_county_referral', title: 'Verify county referral', effect: 'change', permission: ['county_authorization.edit'], description: 'A person confirms that the service, the people, the dates and the units match the county’s original document. Then the referral can be used: the case opens and units can be counted.',
+  name: 'accept_county_referral', title: 'Verify county referral', effect: 'change', permission: ['county_authorization.edit'], description: 'A person confirms that the service, the people, the dates and the units match the county’s original document. Then the referral can be used: the case opens and units can be counted.',
   input: z.object({ id, member_id: z.uuid().nullish().describe('The member the referral is for, when it is not on the referral yet.'), confirmed: z.array(z.enum(['service', 'people', 'dates', 'units'])).describe('Each part a person compared with the original. All four are needed.') }),
   run: async (ctx, i) => {
     const r = await load(ctx, i.id); if (r.status !== 'received') throw conflict('This referral is already verified.'); const left = TO_VERIFY.filter((x) => !i.confirmed.includes(x.key)); if (left.length) throw fieldError('confirmed', `Compare with the original: ${left.map((x) => x.label.toLowerCase()).join(', ')}.`);
@@ -114,7 +114,7 @@ export async function countyLedger(ctx: Ctx, countyId: string) {
   });
   const used = lines.reduce((n, l) => n + (l.units ?? 0), 0); return { authorized: Number(r.units ?? 0), used: Number(r.units_used ?? used), remaining: Number(r.units ?? 0) - Number(r.units_used ?? used), sessions: lines };
 }
-defineAction({ name: 'view_county_ledger', title: 'View units by session', effect: 'read', permission: ['county_authorization.view'], description: 'The units a county authorized, used and left, with the session that used each.', input: z.object({ id }), run: (ctx, i) => countyLedger(ctx, i.id) });
+defineAction({ name: 'show_county_ledger', title: 'View units by session', effect: 'read', permission: ['county_authorization.view'], description: 'The units a county authorized, used and left, with the session that used each.', input: z.object({ id }), run: (ctx, i) => countyLedger(ctx, i.id) });
 defineAction({
   name: 'set_county_session', title: 'Set units and invoice line', effect: 'change', permission: ['county_authorization.edit'], description: 'Sets how many units one session used, or whether it goes on the invoice. Each is set on its own; the attendance on the roster is not changed.',
   input: z.object({ id, event_id: z.uuid('Session is required.').describe('The group session.'), units: z.number().min(0).max(24).optional().describe('Units used.'), invoice: z.boolean().nullable().optional().describe('Whether the session goes on the invoice. Null: not decided.'), note: z.string().trim().max(300).optional().describe('Note.') }),
@@ -162,7 +162,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'view_county_referral', title: 'View county referral', effect: 'read', permission: ['county_authorization.view'], description: 'A county referral with its versions, units by session, contact dates and closing checklist.', input: z.object({ id }),
+  name: 'show_county_referral', title: 'View county referral', effect: 'read', permission: ['county_authorization.view'], description: 'A county referral with its versions, units by session, contact dates and closing checklist.', input: z.object({ id }),
   run: async (ctx, i) => {
     const r = await load(ctx, i.id); const ids = await chain(ctx.agency.id, r.id); const versions = await query<{ id: string; number: string; version: number; status: string; units: number; start_date: string; end_date: string; received: string }>(`select id, number, version, status, units::float as units, to_char(start_date, 'YYYY-MM-DD') as start_date, to_char(end_date, 'YYYY-MM-DD') as end_date, to_char(agency_day(agency_id, received_at), 'YYYY-MM-DD') as received from o_county_authorization where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null order by version desc`, [ctx.agency.id, ids]);
     const at = { program_id: r.program_id, payer_id: r.payer_id }; const today = agencyToday(ctx); const contact = await ruleFor(query, ctx.agency.id, at, 'county_contact_days', today); const booking = await ruleFor(query, ctx.agency.id, at, 'county_booking_days', today);

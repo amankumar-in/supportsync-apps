@@ -18,7 +18,7 @@ export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work
   const stored = day(episode.assessment_done); if (stored) return { state: 'done', on: stored, link: null, planName };
   if (source.source === 'plan') {
     if (await finalPlanAssessment(A, String(episode.id))) return { state: 'done', on: null, link: null, planName };
-    const [form] = await query<{ id: string; status: string }>(`select id, status from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and deleted_at is null and status not in ('superseded', 'cancelled') order by created_at desc limit 1`, [A, episode.id]);
+    const [form] = await query<{ id: string; status: string }>(`select id, status from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and deleted_at is null and status not in ('superseded', 'cancelled', 'rejected') order by created_at desc limit 1`, [A, episode.id]);
     return { state: form ? 'draft' : 'none', on: null, link: form ? `/plan-forms/${form.id}` : null, planName };
   }
   const [r] = await query<{ id: string; status: string; review_status: string | null; on: string | null }>(

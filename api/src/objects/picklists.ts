@@ -38,6 +38,7 @@ list('card_capture', 'Card capture', [c('camera', 'Camera'), c('file', 'Scanner 
 list('payer_type', 'Payer type', [c('medi_cal_mcp', 'Medi-Cal managed care plan'), c('medi_cal_ffs', 'Medi-Cal fee-for-service'), c('medicare_b', 'Medicare Part B'), c('medicare_advantage', 'Medicare Advantage'), c('county', 'County'), c('commercial', 'Commercial'), c('grant', 'Grant'), c('self_pay', 'Self-pay')], true);
 list('coding_edits', 'National coding edits', [c('not_confirmed', 'Not confirmed: warn'), c('applies', 'The payer applies them: hold'), c('not_used', 'The payer does not use them')], true);
 list('correction_method', 'Correction method', [c('electronic_replacement', 'Electronic replacement and void (837P frequency 7 and 8)'), c('payer_portal', 'Payer portal'), c('paper_form', 'Payer correction form'), c('not_confirmed', 'Not confirmed', 'orange')], true);
+list('status_route', 'Referral status method', [c('return_file', 'Monthly return file'), c('portal', 'Plan’s provider portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('phone', 'Phone'), c('mail', 'Mail'), c('in_person', 'Handed over in person')], true);
 list('claim_route', 'Claim submission method', [c('edi_837p', 'Electronic claim (837)'), c('portal', 'Payer portal entry'), c('invoice', 'Invoice'), c('paper', 'Paper claim form')], true);
 list('active_status', 'Status', [c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default')]);
 
@@ -48,6 +49,9 @@ list('pronouns', 'Pronouns', ['She/her', 'He/him', 'They/them', 'Other', 'Declin
 list('race', 'Race', ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'Native Hawaiian or Pacific Islander', 'White', 'Other', 'Declined to answer']);
 list('ethnicity', 'Ethnicity', ['Hispanic or Latino', 'Not Hispanic or Latino', 'Declined to answer']);
 list('housing_status', 'Housing status', ['Housed', 'At risk of losing housing', 'Staying with others', 'Shelter', 'Unsheltered', 'Vehicle', 'Institution', 'Unknown']);
+list('phone_type', 'Phone type', [c('mobile', 'Mobile'), c('home', 'Home'), c('work', 'Work'), c('shelter', 'Shelter or program'), c('other', 'Other')]);
+list('member_inactive_reason', 'Reason a member is inactive', [c('moved', 'Moved out of the area'), c('closed', 'Services ended'), c('unreachable', 'Unable to reach'), c('request', 'Asked to stop'), c('duplicate', 'Entered by mistake'), c('other', 'Other')]);
+list('death_source', 'How a death was learned', [c('family', 'Family or helper'), c('hospital', 'Hospital or provider'), c('plan', 'Health plan'), c('public_record', 'Public record'), c('other', 'Other')]);
 list('member_status', 'Member status', [c('prospect', 'Prospect', 'default'), c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default'), c('deceased', 'Deceased', 'default')]);
 list('safety_flag', 'Safety flags', ['Confidential address', 'Do not leave voicemail', 'Do not send mail', 'Domestic violence concern', 'Visit in pairs', 'Interpreter needed', 'Hearing or vision support', 'No fixed address']);
 list('relationship', 'Relationship to member', ['Parent', 'Legal guardian', 'Spouse or partner', 'Child', 'Sibling', 'Other relative', 'Friend', 'Conservator', 'Authorized representative', 'Foster parent', 'Social worker', 'Other']);

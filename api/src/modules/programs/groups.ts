@@ -2,7 +2,8 @@
 // Domestic violence groups: their own permission, survivor and accountability participants never together, a safe-contact check before every message, neutral words (PROG-227).
 // Group counseling: the size per facilitator is a program rule, and going past it opens a review (PROG-228).
 import { query } from '../../db/client.js';
-import { addDays, agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
+import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import type { HookContext } from '../../platform/types.js';
@@ -50,6 +51,12 @@ export function assertGroupService(ctx: Ctx, next: unknown, before?: unknown): v
 /** Why a message may not go to a member now, in words that give nothing away to people outside the group. Every message to a member asks this first. */
 export async function safeContactProblem(agencyId: string, memberId: string, today: string): Promise<string | null> {
   return (await dvContactProblem(query, agencyId, memberId, today)) ? 'Contact details need a safety check first.' : null;
+}
+/** The same at the moment a message leaves: only for a number or address of the member or of their helpers, so that mail about the member to a plan or partner goes on. */
+export async function unsafeAddress(agencyId: string, memberId: string, address: string): Promise<string | null> {
+  const [agency] = await query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]); const problem = agency ? await safeContactProblem(agencyId, memberId, dayIn(agency.timezone, now())) : null; if (!problem) return null;
+  const theirs = await query<{ a: string | null }>(`select unnest(array[phone, phone_alt, email]) as a from o_member where agency_id = $1 and id = $2 union all select unnest(array[phone, email]) from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [agencyId, memberId]);
+  const same = (x: string) => (x.includes('@') ? x.trim().toLowerCase() : x.replace(/\D/g, '').slice(-10)); return theirs.some((r) => r.a && same(r.a) === same(address)) ? problem : null;
 }
 /** Asks the person who holds the referral to make that check. One task per referral, closed by the check. */
 export async function askSafeContact(ctx: Ctx, memberId: string, fallback: string | null): Promise<void> {
