@@ -687,16 +687,19 @@ export async function queue(ctx: Ctx) {
   const { loadRows } = await import('../scheduling/events.js');
   const rows = (await loadRows(ctx.agency.id, from, to, {})).filter((r) => r.kind === 'appointment' && placeOf(r) !== 'in_person' && !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(r.status));
   const { instances } = await expandRows(ctx.agency.id, rows, from, to, ctx.agency.timezone);
-  const out: Array<Record<string, unknown>> = [];
+  const out: Array<Record<string, unknown>> = []; const today = dayIn(ctx.agency.timezone, at);
+  const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...new Set(instances.map((i) => i.row.staff_id).filter(Boolean))]])).map((u) => [u.id, u.name]));
   for (const i of instances) {
     // Only appointments this person is on, or may open under the calendar's rules, are listed.
     if (!(await mayOpen(ctx, i.row))) continue;
     const occurrence = i.key && !i.exception ? i.key : '';
     const [visit] = await query<VisitRow>(`select * from video_visit where agency_id = $1 and event_id = $2 and occurrence = $3`, [ctx.agency.id, i.row.id, occurrence]);
+    // Today's, and one from last night that is still going on.
+    if (dayIn(ctx.agency.timezone, i.start) !== today && visit?.status !== 'open') continue;
     const seats = visit ? await seatsOf(visit.id) : [];
     const [member] = i.row.member_id && (await getRecord(ctx, 'member', i.row.member_id).then(() => true, () => false)) ? await query<{ first_name: string; last_name: string; preferred_name: string | null }>(`select first_name, last_name, preferred_name from o_member where id = $1 and agency_id = $2`, [i.row.member_id, ctx.agency.id]) : [];
     out.push({
-      eventRef: occurrence ? `${i.row.id}_${occurrence}` : i.row.id, visitId: visit?.id ?? null, place: placeOf(i.row), title: i.row.title, start: i.start, end: i.end, mine: involved(i.row, ctx.user.id),
+      eventRef: occurrence ? `${i.row.id}_${occurrence}` : i.row.id, visitId: visit?.id ?? null, place: placeOf(i.row), title: i.row.title, start: i.start, end: i.end, mine: involved(i.row, ctx.user.id), staffName: names.get(String(i.row.staff_id)) ?? null,
       memberName: member ? `${member.preferred_name || member.first_name} ${member.last_name}` : null, status: visit?.status ?? 'not_started', outcome: visit?.outcome ? OUTCOMES[visit.outcome] : null,
       waiting: seats.filter((s) => s.state === 'waiting').map((s) => ({ id: s.id, name: s.name, role: s.guest_role ?? s.role, since: s.joined_at })),
       inVisit: seats.filter((s) => s.state === 'admitted' && !s.left_at).length,

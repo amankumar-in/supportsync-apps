@@ -38,8 +38,8 @@ export async function visitRoutes(app: FastifyInstance) {
   app.get('/api/visits/queue', async (request) => visits.queue(await requireMember(request)));
   app.post('/api/visits/for-event', async (request) => visits.openForEvent(await requireMember(request), z.object({ event: z.string().min(36).max(60) }).parse(request.body).event));
   app.get('/api/visits/history', async (request) => {
-    const q = z.object({ member: z.string().uuid().optional(), staff: z.string().max(80).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), outcome: z.string().max(30).optional(), note: z.enum(['none', 'draft', 'signed']).optional(), q: z.string().max(80).optional() }).parse(request.query);
-    return care.sessionHistory(await requireMember(request), { memberId: q.member, staffId: q.staff, from: q.from, to: q.to, outcome: q.outcome, noteStatus: q.note, q: q.q });
+    const q = z.object({ member: z.string().uuid().optional(), staff: z.string().max(80).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), outcome: z.string().max(30).optional(), note: z.enum(['none', 'draft', 'signed']).optional(), finish: z.literal('1').optional(), q: z.string().max(80).optional() }).parse(request.query);
+    return care.sessionHistory(await requireMember(request), { memberId: q.member, staffId: q.staff, from: q.from, to: q.to, outcome: q.outcome, noteStatus: q.note, toFinish: q.finish === '1', q: q.q });
   });
   app.post<{ Params: { id: string } }>('/api/visits/:id/staff-notes', async (request) => care.saveStaffNotes(await requireMember(request), id.parse(request.params).id, z.object({ text: z.string().max(20000) }).parse(request.body).text));
   app.post<{ Params: { id: string } }>('/api/visits/:id/invite-staff', async (request) => care.inviteStaff(await requireMember(request), id.parse(request.params).id, ...((b: { user_id: string; purpose: 'care' | 'observe' }) => [b.user_id, b.purpose] as const)(z.object({ user_id: z.string().min(1).max(80), purpose: z.enum(['care', 'observe']).default('care') }).parse(request.body))));

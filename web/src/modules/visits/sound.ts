@@ -7,6 +7,8 @@ import { ApiError } from '../../lib/api';
 import { sendRecording } from './api';
 
 const TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+/** What this browser records in, or null. */
+export const recordType = (): string | null => pickMime();
 const pickMime = () => TYPES.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) ?? null;
 export const canRecord = () => typeof AudioContext !== 'undefined' && pickMime() !== null;
 /** One file stays well under what the server takes; a longer session is saved in parts. */

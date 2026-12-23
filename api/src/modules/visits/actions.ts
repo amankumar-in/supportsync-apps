@@ -6,7 +6,7 @@ import { assertCan, type Ctx } from '../../lib/context.js';
 import { conflict } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { invalidateAgencySetup } from '../../platform/engine.js';
+import { invalidateAgencySetup, picklistOptions } from '../../platform/engine.js';
 import { listProcessors } from '../platform-console/processors.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { prerequisites } from './capture.js';
@@ -67,7 +67,10 @@ const save = async (ctx: Ctx, change: (c: Record<string, unknown>) => void, summ
 export async function captureRules(ctx: Ctx) {
   const settings = visitSettings(ctx.agency);
   return { recording: settings.features.recording, capture: settings.capture, scribe: settings.scribe, spoken_fields: Object.entries(SPOKEN_FIELDS).map(([key, label]) => ({ key, label })), missing: await prerequisites(ctx.agency), tags: Object.entries(TAGS).map(([key, label]) => ({ key, label })), storage: await rec.storage(ctx), can: { edit: ctx.can('setup.customize'), stop: ctx.can('compliance.manage'), tags: ctx.can('privacy.grant_sensitive') },
-    services: (await listProcessors()).map((p) => ({ id: p.id, service: p.service, name: p.name, purpose: p.purpose, countries: p.countries, agreement: p.baa_reference ? p.baa_signed_on : null, approved: Boolean(p.approved_at) })), fictional: isFictionalOnly(ctx.agency) };
+    services: (await listProcessors()).map((p) => ({ id: p.id, service: p.service, name: p.name, purpose: p.purpose, countries: p.countries, agreement: p.baa_reference ? p.baa_signed_on : null, approved: Boolean(p.approved_at) })), fictional: isFictionalOnly(ctx.agency),
+    // What the exceptions and draft rules are chosen from.
+    programs: await query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]), roles: await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
+    note_types: (await picklistOptions(ctx.agency.id, 'note_type')).filter((o) => o.active !== false).map((o) => ({ id: o.value, name: o.label })), templates: await scribe.templateParts(ctx) };
 }
 defineAction({ name: 'get_recording_rules', title: 'See recording rules', effect: 'read', permission: ['calendar_event.view'], description: 'When sessions may be recorded, transcribed and drafted from, what is still missing for each, how long recordings are kept, and how much is stored.', input: z.object({}), run: (ctx) => { if (!ctx.can('setup.customize') && !ctx.can('compliance.manage') && !ctx.can('privacy.grant_sensitive')) assertCan(ctx, 'setup.customize'); return captureRules(ctx); } });
 

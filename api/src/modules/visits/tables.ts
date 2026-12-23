@@ -55,7 +55,7 @@ registerDdl(
   `alter table video_visit add column if not exists capture_declined jsonb`,
   // One recording from start to stop: who agreed, every pause, how it ended, and what the person who took their agreement back wants done.
   `create table if not exists visit_capture (
-     id uuid primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, started_at timestamptz not null, ended_at timestamptz, ended_reason text,
+     id uuid primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null references agency(id) on delete cascade, started_at timestamptz not null, ended_at timestamptz, ended_reason text,
      started_by text, started_by_name text, consents jsonb not null default '[]', pauses jsonb not null default '[]', withdrawn jsonb)`,
   `create index if not exists visit_capture_visit_idx on visit_capture (visit_id, started_at)`,
   `alter table visit_recording add column if not exists capture_id uuid`,
@@ -67,33 +67,33 @@ registerDdl(
   `alter table video_visit add column if not exists consent_ask_at timestamptz`,
   // The words of a recording. The machine's own text is version 1; every correction is a version more, with who made it.
   `create table if not exists visit_transcript (
-     id uuid primary key default gen_random_uuid(), recording_id uuid not null references visit_recording(id) on delete cascade, agency_id uuid not null, version int not null, source text not null, sealed bytea not null,
+     id uuid primary key default gen_random_uuid(), recording_id uuid not null references visit_recording(id) on delete cascade, agency_id uuid not null references agency(id) on delete cascade, version int not null, source text not null, sealed bytea not null,
      made_at timestamptz not null, made_by text, made_by_name text, unique (recording_id, version))`,
-  `create table if not exists visit_recording_share (recording_id uuid not null references visit_recording(id) on delete cascade, agency_id uuid not null, user_id text not null, shared_by text not null, reason text not null, shared_at timestamptz not null, primary key (recording_id, user_id))`,
+  `create table if not exists visit_recording_share (recording_id uuid not null references visit_recording(id) on delete cascade, agency_id uuid not null references agency(id) on delete cascade, user_id text not null, shared_by text not null, reason text not null, shared_at timestamptz not null, primary key (recording_id, user_id))`,
   `alter table visit_caption add column if not exists capture_id uuid`,
   `alter table visit_caption add column if not exists seconds real`,
   `alter table visit_caption add column if not exists sealed bytea`,
-  `create table if not exists visit_personal_room (agency_id uuid not null, user_id text not null, token text not null unique, made_at timestamptz not null, primary key (agency_id, user_id))`,
+  `create table if not exists visit_personal_room (agency_id uuid not null references agency(id) on delete cascade, user_id text not null, token text not null unique, made_at timestamptz not null, primary key (agency_id, user_id))`,
   // Pictures and videos of the waiting room. They are shown to anybody who has a visit link, so they hold no personal information.
-  `create table if not exists visit_media (id uuid primary key default gen_random_uuid(), agency_id uuid not null, name text not null, mime text not null, bytes bytea not null, size int not null, made_by text not null, made_at timestamptz not null)`,
+  `create table if not exists visit_media (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, mime text not null, bytes bytea not null, size int not null, made_by text not null, made_at timestamptz not null)`,
   // Files sent in the chat and pictures taken in a visit. The bytes are sealed, and go away when the visit ends unless they were filed on the member.
   `create table if not exists visit_file (
-     id uuid primary key default gen_random_uuid(), visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, kind text not null default 'chat', seat_id uuid, by_name text not null, name text not null, mime text not null, size int not null,
+     id uuid primary key default gen_random_uuid(), visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null references agency(id) on delete cascade, kind text not null default 'chat', seat_id uuid, by_name text not null, name text not null, mime text not null, size int not null,
      sealed bytea, scanned text, at timestamptz not null, agreed jsonb, document_id uuid)`,
   `create index if not exists visit_file_visit_idx on visit_file (visit_id)`,
-  `create table if not exists visit_chat (id bigserial primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, at timestamptz not null, by_name text not null, sealed bytea not null)`,
+  `create table if not exists visit_chat (id bigserial primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null references agency(id) on delete cascade, at timestamptz not null, by_name text not null, sealed bytea not null)`,
   `alter table video_visit add column if not exists chat_document_id uuid`,
   `alter table video_visit add column if not exists private boolean not null default false`,
   `alter table visit_staff_invite add column if not exists purpose text not null default 'care'`,
   `alter table visit_staff_invite add column if not exists agreed jsonb`,
   // What staff dictated after a session, or as a file, waiting to become a draft.
   `create table if not exists visit_dictation (
-     id uuid primary key default gen_random_uuid(), agency_id uuid not null, owner_id text not null, owner_name text not null, member_id uuid, visit_id uuid references video_visit(id) on delete set null, name text not null, mime text not null, size int not null, seconds int,
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, owner_id text not null, owner_name text not null, member_id uuid, visit_id uuid references video_visit(id) on delete set null, name text not null, mime text not null, size int not null, seconds int,
      sealed bytea, words bytea, status text not null, problem text, simulated boolean not null default false, made_at timestamptz not null, matched_at timestamptz, deleted_at timestamptz)`,
   `create index if not exists visit_dictation_owner_idx on visit_dictation (agency_id, owner_id, made_at)`,
   // Drafts of notes and of summaries for the member. The text is sealed, belongs to its writer alone until approved, and is deleted when it expires.
   `create table if not exists visit_scribe (
-     id uuid primary key default gen_random_uuid(), agency_id uuid not null, visit_id uuid references video_visit(id) on delete cascade, dictation_id uuid references visit_dictation(id) on delete cascade, owner_id text not null, owner_role text, member_id uuid, kind text not null, status text not null, stage text, problem text,
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, visit_id uuid references video_visit(id) on delete cascade, dictation_id uuid references visit_dictation(id) on delete cascade, owner_id text not null, owner_role text, member_id uuid, kind text not null, status text not null, stage text, problem text,
      options jsonb not null default '{}', template_form_id uuid, template_version int, note_type text, sealed bytea, model text, config text, created_at timestamptz not null, made_at timestamptz, session_ended_at timestamptz, expires_at timestamptz, warned_at timestamptz,
      decided_at timestamptz, decided_by text, decided_by_name text, edit_class text, kept real, rating text, rating_reasons jsonb, rating_text text, note_id uuid, sent_at timestamptz)`,
   `create index if not exists visit_scribe_visit_idx on visit_scribe (visit_id)`,

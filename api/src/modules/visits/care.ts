@@ -109,22 +109,24 @@ export async function followUpAfterOutcome(ctx: Ctx, visit: VisitRow, outcome: O
   await createRecord(ctx, 'task', { subject: `Reschedule video visit: ${OUTCOMES[outcome].toLowerCase()}`, member_id: visit.member_id, episode_id: visit.episode_id ?? null, assignee_id: visit.host_id ?? ctx.user.id, due_date: due, priority: 'normal', status: 'open', source_key: key, description: `Video visit outcome: ${OUTCOMES[outcome]}. Contact the member and book a new time.` }, { system: true });
 }
 
-export interface HistoryFilter { memberId?: string | null; staffId?: string | null; from?: string | null; to?: string | null; outcome?: string | null; q?: string | null; noteStatus?: 'none' | 'draft' | 'signed' | null }
+export interface HistoryFilter { memberId?: string | null; staffId?: string | null; from?: string | null; to?: string | null; outcome?: string | null; q?: string | null; noteStatus?: 'none' | 'draft' | 'signed' | null; /** Only the person's own ended sessions that still need an outcome or a signed note. */ toFinish?: boolean }
 
 /** Every video session the person may see, newest first, with its outcome, length and note. */
 export async function sessionHistory(ctx: Ctx, filter: HistoryFilter = {}) {
   if (!ctx.can('calendar_event.view')) throw forbidden('Your role does not include appointments.');
-  const where = ['v.agency_id = $1']; const params: unknown[] = [ctx.agency.id];
+  // A session that nobody opened yet is an appointment: it stands in the calendar and in today's visits.
+  const where = ['v.agency_id = $1', `(v.started_at is not null or v.outcome is not null or v.status <> 'not_started')`]; const params: unknown[] = [ctx.agency.id];
   const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace(/\?/g, `$${params.length}`)); };
   if (filter.memberId) add('v.member_id = ?', filter.memberId);
   if (filter.staffId) add('(v.host_id = ? or e.staff_id = ?)', filter.staffId);
-  if (filter.from) add(`coalesce(v.started_at, e.start_at) >= ?::date`, filter.from);
-  if (filter.to) add(`coalesce(v.started_at, e.start_at) < (?::date + 1)`, filter.to);
+  if (filter.from) { params.push(ctx.agency.timezone, filter.from); where.push(`(coalesce(v.started_at, e.start_at) at time zone $${params.length - 1})::date >= $${params.length}::date`); };
+  if (filter.to) { params.push(ctx.agency.timezone, filter.to); where.push(`(coalesce(v.started_at, e.start_at) at time zone $${params.length - 1})::date <= $${params.length}::date`); }
+  if (filter.toFinish) { add(`v.host_id = ?`, ctx.user.id); where.push(`v.status = 'ended' and (v.outcome is null or (v.outcome in ('completed', 'interrupted') and (v.note_id is null or n.status = 'draft')))`); }
   if (filter.outcome === 'none') where.push('v.outcome is null'); else if (filter.outcome) add('v.outcome = ?', filter.outcome);
   if (filter.noteStatus === 'none') where.push('v.note_id is null'); else if (filter.noteStatus === 'signed') where.push(`n.status in ('signed', 'amended')`); else if (filter.noteStatus === 'draft') where.push(`n.status in ('draft', 'pending_cosign')`);
   if (filter.q?.trim()) add(`((m.first_name || ' ' || m.last_name) ilike ? or m.number ilike ? or e.title ilike ?)`, `%${filter.q.trim()}%`);
   const rows = await query<Record<string, unknown>>(
-    `select v.id, v.member_id, v.status, v.modality, v.outcome, v.started_at, v.ended_at, v.host_id, v.note_id, e.title, e.start_at, e.staff_id, m.first_name, m.last_name, m.number as member_number,
+    `select v.id, v.member_id, v.status, v.place, v.modality, v.outcome, v.started_at, v.ended_at, v.host_id, v.note_id, e.title, e.start_at, e.staff_id, m.first_name, m.last_name, m.number as member_number,
             n.number as note_number, n.status as note_status, hu.name as host_name, su.name as staff_name,
             (select count(*)::int from visit_seat s where s.visit_id = v.id and s.admitted_at is not null) as attendees
        from video_visit v join o_calendar_event e on e.id = v.event_id left join o_member m on m.id = v.member_id left join o_note n on n.id = v.note_id and n.deleted_at is null
@@ -140,9 +142,9 @@ export async function sessionHistory(ctx: Ctx, filter: HistoryFilter = {}) {
     sessions: rows.filter((r) => !r.member_id || allowed.has(String(r.member_id))).map((r) => {
       const mine = seats.filter((s) => s.visit_id === r.id);
       return {
-        id: r.id, title: r.title, scheduled: r.start_at, started_at: r.started_at, ended_at: r.ended_at, status: r.status, modality: r.modality, outcome: r.outcome, outcome_label: r.outcome ? OUTCOMES[r.outcome as Outcome] : null,
+        id: r.id, title: r.title, scheduled: r.start_at, started_at: r.started_at, ended_at: r.ended_at, status: r.status, place: r.place ?? 'video', modality: r.modality, outcome: r.outcome, outcome_label: r.outcome ? OUTCOMES[r.outcome as Outcome] : null,
         member: r.member_id ? { id: r.member_id, name: `${String(r.first_name ?? '')} ${String(r.last_name ?? '')}`.trim(), number: r.member_number } : null,
-        staff: (r.host_name as string) ?? (r.staff_name as string) ?? null, attendees: r.attendees, minutes: timeTogether(mine, r.ended_at ? new Date(String(r.ended_at)) : null, r.ended_at ? new Date(String(r.ended_at)) : at).minutes,
+        staff: (r.host_name as string) ?? (r.staff_name as string) ?? null, attendees: r.attendees, minutes: r.place && r.place !== 'video' ? (r.started_at && r.ended_at ? Math.round((new Date(String(r.ended_at)).getTime() - new Date(String(r.started_at)).getTime()) / 60_000) : 0) : timeTogether(mine, r.ended_at ? new Date(String(r.ended_at)) : null, r.ended_at ? new Date(String(r.ended_at)) : at).minutes,
         note: r.note_id && r.note_number ? { id: r.note_id, number: r.note_number, status: r.note_status } : null,
       };
     }),

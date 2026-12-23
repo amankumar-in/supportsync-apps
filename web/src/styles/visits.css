@@ -13,6 +13,7 @@ p.vv-late { margin: 0; }
 .vv-link { display: flex; gap: var(--ss-8); }
 .vv-choice { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; justify-content: space-between; }
 .vv-ask-foot, .vv-leave { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; justify-content: flex-end; }
+.ant-modal .ant-modal-footer .vv-ask-foot { flex: 1; }
 .vv-ask-foot > span { flex: 1; }
 .vv-column.ant-checkbox-group { display: grid; gap: var(--ss-8); }
 .vv-half { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-16); }
@@ -294,8 +295,23 @@ p.vv-late { margin: 0; }
 .vv-breakout-say { display: flex; margin-top: 6px; }
 
 /* Visit history: filters. */
-.vv-filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.vv-filter-grow { flex: 1 1 240px; }
-.vv-filter.ant-select { min-width: 150px; }
-.vv-filter-row > .ant-select { min-width: 170px; }
-.vv-filter-date { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.vv-tools { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; margin-bottom: var(--ss-12); }
+.vv-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ss-12); }
+.vv-copy { display: flex; gap: var(--ss-8); }
+.vv-take { display: grid; gap: var(--ss-12); }
+.vv-take p { margin: 0; }
+.vv-take audio { width: 100%; }
+.vv-take-state { display: flex; gap: var(--ss-8); align-items: center; }
+
+/* Settings */
+.vv-needs { display: grid; gap: var(--ss-4); margin: 0 0 var(--ss-12); padding: 0; list-style: none; color: var(--ss-warn); }
+.vv-needs svg { margin-inline-end: var(--ss-8); vertical-align: -3px; }
+.vv-except { margin: 0 0 var(--ss-12); color: var(--ss-ink-2); }
+.vv-piles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-side)), 1fr)); gap: var(--ss-24); margin-top: var(--ss-16); }
+.vv-list-checks.ant-checkbox-group { display: grid; gap: var(--ss-8); }
+.vv-media { display: grid; gap: var(--ss-8); }
+.vv-media img, .vv-media video { max-width: 100%; max-height: var(--ss-side); border-radius: var(--ss-radius); }
+.pg-section > header + .cals-row, .pg-section > header + .cals-row-switch { border-top: 0; }
+.pg-section > header .pg-choose { display: flex; flex: none; white-space: nowrap; }
+.vv-switch + .vv-switch { border-top: 1px solid var(--ss-line); }
+.vv-switch .cals-row { border-top: 0; }

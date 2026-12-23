@@ -53,6 +53,8 @@ async function mayUse(ctx: Ctx, templateId: string): Promise<void> { const allow
 /** Templates a draft may follow, for the person's list. */
 export async function draftTemplates(ctx: Ctx, noteType?: string) { const allowed = visitSettings(ctx.agency).scribe.templates; return (await noteTemplatesFor(ctx, noteType)).forms.filter((t) => !allowed || allowed.includes(t.id)).map((t) => ({ id: t.id, name: String(t.name) })); }
 async function definitionOf(ctx: Ctx, id: string | null, version?: number | null): Promise<{ def: FormDefinition | null; version: number | null }> { if (!id) return { def: null, version: null }; const f = await publishedForm(ctx, id, version ?? undefined); if (f.form.category !== 'note_template') throw fieldError('template_form_id', 'Choose a note template.'); return { def: f.definition, version: f.version }; }
+/** Every published note template with the parts a draft may fill, for the agency's draft rules. */
+export async function templateParts(ctx: Ctx) { return Promise.all((await noteTemplatesFor(ctx)).forms.map(async (t) => ({ id: t.id, name: String(t.name), sections: sectionsOf((await definitionOf(ctx, t.id)).def).map(({ key, label }) => ({ key, label })) }))); }
 /** The person's choice, else the note that is already started, else the template of the appointment type, else their usual one. */
 async function templateFor(ctx: Ctx, visit: VisitRow | null, chosen: string | null | undefined): Promise<string | null> {
   if (chosen !== undefined) { if (chosen) await mayUse(ctx, chosen); return chosen; } const allowed = visitSettings(ctx.agency).scribe.templates; const ok = (id: string | null | undefined) => (id && (!allowed || allowed.includes(id)) ? id : null);

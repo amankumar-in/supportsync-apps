@@ -39,8 +39,8 @@ export interface VisitView {
   can: { host: boolean; cosign: boolean };
 }
 export interface VisitNote { id: string; number: string; status: string; signedAt: string | null; author: string | null }
-export interface Session { id: string; title: string; scheduled: string; started_at: string | null; ended_at: string | null; status: string; modality: string; outcome: string | null; outcome_label: string | null; member: { id: string; name: string; number: string } | null; staff: string | null; attendees: number; minutes: number; note: { id: string; number: string; status: string } | null }
-export interface QueueVisit { eventRef: string; visitId: string | null; title: string; start: string; end: string; mine: boolean; place: VisitView['place']; memberName: string | null; status: string; outcome: string | null; waiting: Array<{ id: string; name: string; role: string; since: string }>; inVisit: number; window: 'early' | 'open' | 'expired'; joinFrom: string }
+export interface Session { id: string; title: string; scheduled: string; started_at: string | null; ended_at: string | null; status: string; place: VisitView['place']; modality: string; outcome: string | null; outcome_label: string | null; member: { id: string; name: string; number: string } | null; staff: string | null; attendees: number; minutes: number; note: { id: string; number: string; status: string } | null }
+export interface QueueVisit { eventRef: string; visitId: string | null; title: string; start: string; end: string; mine: boolean; place: VisitView['place']; staffName: string | null; memberName: string | null; status: string; outcome: string | null; waiting: Array<{ id: string; name: string; role: string; since: string }>; inVisit: number; window: 'early' | 'open' | 'expired'; joinFrom: string }
 export const OUTCOMES: Array<{ value: string; label: string; help: string }> = [
   { value: 'completed', label: 'Completed', help: 'The visit took place' },
   { value: 'interrupted', label: 'Interrupted', help: 'Started but not finished' },

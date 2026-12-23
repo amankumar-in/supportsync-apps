@@ -76,7 +76,7 @@ export async function oneDictation(ctx: Ctx, id: string) {
 export async function myDictations(ctx: Ctx) {
   const rows = await query<Dictation & { draft: string | null; note_id: string | null; member: string | null }>(`select d.id, d.name, d.seconds, d.status, d.problem, d.made_at, d.visit_id, d.member_id, s.status as draft, s.note_id, trim(coalesce(nullif(m.preferred_name, ''), m.first_name) || ' ' || m.last_name) as member
     from visit_dictation d left join o_member m on m.id = d.member_id left join lateral (select status, note_id from visit_scribe s where s.dictation_id = d.id and s.status <> 'replaced' order by created_at desc limit 1) s on true where d.agency_id = $1 and d.owner_id = $2 and d.deleted_at is null order by (d.member_id is null) desc, d.made_at desc limit 200`, [ctx.agency.id, ctx.user.id]);
-  return { stops: await stopsFor(ctx, null), dictations: rows, waiting: rows.filter((r) => !r.member_id && r.status !== 'failed').length };
+  return { stops: await stopsFor(ctx, null), templates: await draftTemplates(ctx), dictations: rows, waiting: rows.filter((r) => !r.member_id && r.status !== 'failed').length };
 }
 /** The sound is kept as long as an unapproved draft. Its text goes with it once the note is written. */
 export async function tendDictations(): Promise<void> {
