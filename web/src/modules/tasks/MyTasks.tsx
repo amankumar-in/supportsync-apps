@@ -5,7 +5,7 @@
 import { agencyToday } from '../../lib/format';
 import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Empty, Input, Modal, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Input, Modal, Popover, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState, type DragEvent } from 'react';
 import { api } from '../../lib/api';
@@ -265,6 +265,12 @@ function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: { tasks: T
     e.preventDefault(); const id = e.dataTransfer.getData('text/task'); const t = tasks.find((x) => x.id === id);
     if (t && t.due_date?.slice(0, 10) !== day) { const before = t.due_date; void actions.patch(t, { due_date: day }).then(() => actions.undoable(`Due ${dayjs(day).format('ddd, MMM D')}`, () => void actions.patch(t, { due_date: before }, 'Date restored'))); }
   };
+  // Two lines: the time, then as much of the subject as fits.
+  const item = (t: TaskRow, key: string) => (
+    <button key={t.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/task', t.id)} className={`tk-cal-item${t.status === 'done' ? ' is-done' : ''}${key < today && t.status !== 'done' ? ' is-overdue' : ''}`} onClick={() => onOpen(t.id)} title={t.subject}>
+      <span>{t.due_time ? <strong>{dayjs(`2000-01-01T${t.due_time}`).format('h:mm A')} </strong> : null}{t.subject}</span>
+    </button>
+  );
   return (
     <div className="tk-cal">
       <div className="tk-cal-head">
@@ -283,10 +289,12 @@ function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: { tasks: T
           return (
             <div key={key} role="gridcell" className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={dropOn(key)}>
               {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add task on ${d.format('dddd, MMMM D')}`} title="Add task">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
-              {list.slice(0, 4).map((t) => (
-                <button key={t.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/task', t.id)} className={`tk-cal-item${t.status === 'done' ? ' is-done' : ''}${key < today && t.status !== 'done' ? ' is-overdue' : ''}`} onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>
-              ))}
-              {list.length > 4 && <Tag className="tk-cal-more">+{list.length - 4} more</Tag>}
+              {list.slice(0, 3).map((t) => item(t, key))}
+              {list.length > 3 && (
+                <Popover trigger="click" title={d.format('dddd, MMM D')} content={<div className="tk-cal-all">{list.map((t) => item(t, key))}</div>}>
+                  <Button type="link" size="small" className="tk-cal-more">+{list.length - 3} more</Button>
+                </Popover>
+              )}
             </div>
           );
         })}
