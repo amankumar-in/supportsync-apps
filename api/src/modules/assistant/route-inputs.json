@@ -1307,6 +1307,7 @@
 {"method":"POST","path":"/api/reports/schedules/recipients","body":{"type":"object","properties":{"targetKind":{"type":"string","enum":["report","dashboard"]},"targetId":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"},"recipients":{"default":{"users":[],"roles":[]},"type":"object","properties":{"users":{"default":[],"maxItems":100,"type":"array","items":{"type":"string","maxLength":80}},"roles":{"default":[],"maxItems":30,"type":"array","items":{"type":"string","maxLength":60}}}}},"required":["targetKind","targetId"]}},
 {"method":"GET","path":"/api/reports/settings"},
 {"method":"PUT","path":"/api/reports/settings","body":{"type":"object","properties":{"fiscalStart":{"type":"integer","minimum":1,"maximum":12},"suppressThreshold":{"type":"integer","minimum":11,"maximum":1000},"agingDays":{"minItems":1,"maxItems":8,"type":"array","items":{"type":"integer","minimum":1,"maximum":3650}}}}},
+{"method":"GET","path":"/api/resources/shares/:id/paper"},
 {"method":"POST","path":"/api/rx/prescriptions/:id/approve","body":{"type":"object","properties":{"route":{"type":"string","enum":["electronic","print","fax","chart"]},"override_reason":{"anyOf":[{"type":"string","maxLength":500},{"type":"null"}]},"code":{"anyOf":[{"type":"string","maxLength":10},{"type":"null"}]}},"required":["route"]}},
 {"method":"GET","path":"/api/rx/prescriptions/:id/pdf"},
 {"method":"GET","path":"/api/sales/requests"},

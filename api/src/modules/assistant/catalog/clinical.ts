@@ -3,6 +3,7 @@ import { route, skip } from '../catalog.js';
 
 route('GET /api/clinical/settings', 'get_clinical_settings', 'Get clinical settings', 'read', 'Returns the agency\'s clinical documentation settings, their meanings and the defaults.');
 route('PATCH /api/clinical/settings', 'update_clinical_settings', 'Change clinical settings', 'change', 'Changes the agency\'s clinical settings; send only the settings to change. Needs the permission to customize setup.', { fields: { noteLateEntryHours: 'hours after which a note is a late entry', noteSignDueHours: 'hours allowed to sign a note', cosignRoles: 'roles whose notes need a co-signature', transitionTasks: 'tasks to raise for each transition type, each with subject, dueDays and priority', transitionAckHours: 'hours to acknowledge a transition before it goes to the backup', reassessmentMonths: 'months until an assessment is due again, or null for none' } });
+skip('file download', 'GET /api/resources/shares/:id/paper');
 route('GET /api/clinical/reference', 'get_clinical_reference_lists', 'Get clinical reference lists', 'read', 'Returns the fixed clinical lists: consent form types, care plan domains, disclosure categories, referral closure reasons and the screening override rules.');
 route('POST /api/clinical/upkeep', 'run_clinical_upkeep', 'Run daily clinical upkeep', 'change', 'Runs the daily consent and referral upkeep now.');
 
