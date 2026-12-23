@@ -25,7 +25,7 @@ interface Column { field: FieldDef | null; key: string; at: number; label?: numb
 const bare = (v: string) => (/^'[=+\-@\t\r]/.test(v) ? v.slice(1) : v);
 /** The columns in the order the export writes them. A field that this agency does not have is said, not dropped. */
 async function columnsOf(agencyId: string, t: OwnTable): Promise<{ columns: Column[]; unknown: string[] }> {
-  const fields = (await resolveObject(agencyId, t.kind)).fields.filter((f) => !SECRET.test(f.key)); const taken = new Set<number>(); const find = (label: string) => { const i = t.headers.findIndex((h, k) => !taken.has(k) && (h === label || h.replace(/ \(\d+\)$/, '') === label)); if (i >= 0) taken.add(i); return i; };
+  const fields = (await resolveObject(agencyId, t.kind)).fields.filter((f) => !SECRET.test(f.key) && !f.sql); const taken = new Set<number>(); const find = (label: string) => { const i = t.headers.findIndex((h, k) => !taken.has(k) && (h === label || h.replace(/ \(\d+\)$/, '') === label)); if (i >= 0) taken.add(i); return i; };
   const columns: Column[] = []; for (const f of fields) { if (f.type === 'lookup' || f.type === 'user') { const at = find(`${f.label} ID`); const label = find(f.label); if (at >= 0) columns.push({ field: f, key: f.key, at, label }); } else { const at = find(f.label); if (at >= 0) columns.push({ field: f, key: f.key, at }); } }
   for (const own of ['Record ID', 'Created', 'Created by ID', 'Created by', 'Last changed']) find(own); return { columns, unknown: t.headers.filter((_, i) => !taken.has(i)) };
 }

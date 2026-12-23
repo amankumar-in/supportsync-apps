@@ -47,6 +47,9 @@ export async function proveIdentity(given: string, input: { date_of_birth?: stri
   if (!link) throw notFound('Form');
   if (link.attempts >= MAX_TRIES) throw new HttpError(410, 'link_locked', 'This link is locked after too many tries. Ask your care team for a new one.');
   if (link.expires_at.getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
+  // The try is counted before the answer is known: many guesses sent at the same moment are many tries.
+  const [tried] = await query<{ attempts: number }>(`update form_link set attempts = attempts + 1 where token_hash = $1 and attempts < $2 returning attempts`, [link.token_hash, MAX_TRIES]);
+  if (!tried) throw new HttpError(410, 'link_locked', 'This link is locked after too many tries. Ask your care team for a new one.');
   let ok = false;
   if (link.identity_check === 'code') ok = link.code_hash === sha(`${token}:${String(input.code ?? '').replace(/\D/g, '')}`);
   else {
@@ -56,8 +59,7 @@ export async function proveIdentity(given: string, input: { date_of_birth?: stri
     ok = Boolean(row?.dob) && String(input.date_of_birth ?? '').slice(0, 10) === (row!.dob!.length > 10 ? dayIn(row!.timezone, new Date(row!.dob!)) : row!.dob);
   }
   if (!ok) {
-    await query(`update form_link set attempts = attempts + 1 where token_hash = $1`, [link.token_hash]);
-    const left = MAX_TRIES - link.attempts - 1;
+    const left = MAX_TRIES - tried.attempts;
     throw badRequest(left > 0 ? `That does not match our records. You have ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'This link is locked after too many tries. Ask your care team for a new one.');
   }
   const proof = randomBytes(24).toString('base64url');

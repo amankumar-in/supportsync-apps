@@ -4,6 +4,9 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-app { min-height: 100%; font-family: var(--ant-font-family); color: var(--ant-color-text); background: var(--ant-color-bg-layout); }
 .ss-full { width: 100%; }
 .ss-num { font-variant-numeric: tabular-nums; }
+.ss-duration { display: flex; gap: var(--ss-8); }
+.ss-duration > * { flex: 1; min-width: 0; }
+.ss-rating { font-size: inherit; white-space: nowrap; }
 .ss-empty { color: var(--ant-color-text-tertiary); }
 .ss-phone-note { color: var(--ss-bad); font-weight: 600; }
 .ss-field-note { color: var(--ss-warn); font-weight: 600; }
