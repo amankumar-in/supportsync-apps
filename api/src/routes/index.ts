@@ -12,6 +12,7 @@ import { installPartners } from '../modules/crm/partners.js';
 import { installLeadQueues } from '../modules/crm/queues.js';
 import '../modules/crm/stage-facts.js';
 import '../modules/crm/forecast.js';
+import '../modules/duplicates/pairs.js';
 import '../modules/records/record-page.js';
 import '../modules/records/list-work.js';
 import { installCampaigns } from '../modules/crm/campaigns.js';

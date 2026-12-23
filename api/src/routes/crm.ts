@@ -1,3 +1,4 @@
+import { fieldError } from '../platform/actions.js';
 // Relationship management beyond plain records: finding and merging duplicates (with undo),
 // turning a lead into a member and referral or into a partner organization, keeping "last contact"
 // current from the timeline, and public lead capture forms.
@@ -20,6 +21,7 @@ import { allObjects, getObject } from '../platform/registry.js';
 import { readImage } from '../modules/cards/ocr.js';
 import { refreshScore } from '../modules/crm/scoring.js';
 import { readPerson } from '../modules/crm/business-card.js';
+import { notSameAs } from '../modules/duplicates/pairs.js';
 import { convertInput, convertLead } from '../modules/crm/convert.js';
 import { checkFileType, discard, receive } from '../modules/documents/storage.js';
 import { formConfig, listForms, saveForm, showForm, submitForm, tryForm } from '../modules/crm/forms.js';
@@ -132,13 +134,30 @@ function referencesTo(objectKey: string): Array<{ table: string; field: string }
   return allObjects().flatMap((o) => o.fields.filter((f) => f.type === 'lookup' && f.ref === objectKey).map((f) => ({ table: tableOf(o), field: f.key })));
 }
 
+/** Tables beside the record types that name a record: by `member_id`, or by the pair `object` and `record_id`. Read from the database, so a new one is not forgotten. */
+async function linkedTables(objectKey: string): Promise<Array<{ table: string; field: string; id: string; byObject: boolean }>> {
+  const own = new Set([...allObjects().map((o) => tableOf(o)), 'activity', 'attachment', 'activity_link', 'member_group_item', 'crm_campaign_person', 'audit_log', 'merge_log', 'duplicate_decision']);
+  const columns = await query<{ table: string; names: string[] }>(
+    `select c.table_name as table, array_agg(c.column_name::text) as names from information_schema.columns c join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
+      where c.table_schema = current_schema() and c.column_name in ('id', 'agency_id', 'member_id', 'object', 'record_id', 'document_id') group by c.table_name`);
+  return columns.flatMap((t): Array<{ table: string; field: string; id: string; byObject: boolean }> => {
+    if (own.has(t.table) || !t.names.includes('agency_id')) return [];
+    const key = t.names.includes('id') ? 'id' : t.table === 'doc_link' ? 'document_id' : null;
+    if (!key) return [];
+    if (objectKey === 'member' && t.names.includes('member_id')) return [{ table: t.table, field: 'member_id', id: key, byObject: false }];
+    return t.names.includes('object') && t.names.includes('record_id') && !t.names.includes('member_id') ? [{ table: t.table, field: 'record_id', id: key, byObject: true }] : [];
+  });
+}
+
 export async function crmRoutes(app: FastifyInstance) {
   app.post('/api/duplicates/check', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ object: z.string(), values: z.record(z.string(), z.unknown()), excludeId: z.string().uuid().optional() }).parse(request.body);
     if (!ctx.can(`${body.object}.view`)) throw forbidden();
     // How many matches stay closed to this person is not told either: that someone is on file is already an answer.
-    return { candidates: (await duplicatesFor(ctx, body.object, body.values, body.excludeId)).candidates };
+    const all = await findDuplicates(ctx, body.object, body.values, body.excludeId); const seen = await visibleIds(ctx, body.object, all.map((c) => c.id));
+    // A match the person may not open is never named. When its facts already identify the person, they are sent to a supervisor (MEMB-113).
+    return { candidates: all.filter((c) => seen.has(c.id)), askSupervisor: body.object === 'member' && all.some((c) => !seen.has(c.id) && identifies(c.reasons)) };
   });
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/duplicates', async (request) => {
@@ -152,7 +171,8 @@ export async function crmRoutes(app: FastifyInstance) {
       `select m.id, m.duplicate_id, m.merged_at, u.name as merged_by from merge_log m left join "user" u on u.id = m.merged_by where m.agency_id = $1 and m.object = $2 and m.master_id = $3 and m.undone_at is null order by m.merged_at desc`,
       [ctx.agency.id, def.key, request.params.id],
     );
-    return { supported: true, candidates: (await duplicatesFor(ctx, def.key, raw, request.params.id)).candidates, merges };
+    const different = await notSameAs(ctx.agency.id, def.key, request.params.id);
+    return { supported: true, candidates: (await duplicatesFor(ctx, def.key, raw, request.params.id)).candidates.filter((c) => !different.has(c.id)), merges };
   });
 
   /**
@@ -161,11 +181,16 @@ export async function crmRoutes(app: FastifyInstance) {
    */
   app.post<{ Params: { object: string } }>('/api/o/:object/merge', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ masterId: z.string().uuid(), duplicateId: z.string().uuid(), values: z.record(z.string(), z.unknown()).optional() }).parse(request.body);
+    const body = z.object({ masterId: z.string().uuid(), duplicateId: z.string().uuid(), values: z.record(z.string(), z.unknown()).optional(), reason: z.string().trim().max(500).optional() }).parse(request.body);
     const objectKey = request.params.object;
     const def = getObject(objectKey);
     if (!def || !MATCH_RULES[objectKey]) throw badRequest('These records cannot be merged.');
     if (!ctx.can(`${objectKey}.edit`) || !ctx.can(`${objectKey}.delete`)) throw forbidden('Merging needs permission to change and delete these records.');
+    // Members are one person's chart: only an identity steward joins two, and says why (MEMB-111, MEMB-112, SCRM-163).
+    if (objectKey === 'member') {
+      if (!ctx.can('data.merge_members')) throw forbidden('Member records are merged by a supervisor. Ask your supervisor to merge these two.');
+      if (!body.reason) throw fieldError('reason', 'Reason is required.');
+    }
     if (body.masterId === body.duplicateId) throw badRequest('Choose two different records.');
     const master = await getRecord(ctx, objectKey, body.masterId);
     const duplicate = await getRecord(ctx, objectKey, body.duplicateId);
@@ -207,15 +232,31 @@ export async function crmRoutes(app: FastifyInstance) {
       if (placed.length) moved.push({ table: 'crm_campaign_person', field: 'record_id', ids: placed.map((r) => r.id) });
       const grouped = await q<{ id: string }>(`update member_group_item i set member_id = $1 where i.member_id = $2 and i.agency_id = $3 and not exists (select 1 from member_group_item k where k.group_id = i.group_id and k.member_id = $1) returning i.id`, [master.id, duplicate.id, ctx.agency.id]);
       if (grouped.length) moved.push({ table: 'member_group_item', field: 'member_id', ids: grouped.map((r) => r.id) });
+      // Everything else kept about the record: files linked to it, and every table that names it. A row the kept record
+      // already has its own of (one sign-in for the member website, say) stays where it is, and the undo knows that.
+      for (const other of await linkedTables(objectKey)) {
+        await q('savepoint moved');
+        try {
+          const rows = await q<{ id: string }>(`update ${other.table} set ${other.field} = $1 where ${other.field} = $2 and agency_id = $3${other.byObject ? ' and object = $4' : ''} returning ${other.id} as id`, [master.id, duplicate.id, ctx.agency.id, ...(other.byObject ? [objectKey] : [])]);
+          if (rows.length) moved.push({ table: other.table, field: other.field, ids: rows.map((r) => r.id) });
+          await q('release savepoint moved');
+        } catch (error) {
+          if ((error as { code?: string }).code !== '23505') throw error;
+          await q('rollback to savepoint moved');
+        }
+      }
       await q(`insert into activity_link (activity_id, agency_id, object, record_id) select activity_id, agency_id, object, $1 from activity_link where record_id = $2 and agency_id = $3 on conflict do nothing`, [master.id, duplicate.id, ctx.agency.id]);
       await q(`update ${table} set deleted_at = $2, updated_at = $2, updated_by = $3 where id = $1`, [duplicate.id, at, ctx.user.id]);
       await q(`insert into merge_log (agency_id, object, master_id, duplicate_id, master_before, repointed, merged_by, merged_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [
         ctx.agency.id, objectKey, master.id, duplicate.id, JSON.stringify({ master: masterBefore, duplicate: duplicateRaw }), JSON.stringify(moved), ctx.user.id, at,
       ]);
+      // Who had the restricted records of one of the two open asks again, with a reason, for the joined record.
+      if (objectKey === 'member') await q(`update tag_opening set ended_at = $3 where agency_id = $1 and member_id = any($2::uuid[]) and ended_at is null`, [ctx.agency.id, [master.id, duplicate.id], at]);
       return moved;
     }));
-    let movedCount = 0; for (const r of repointed) movedCount += (await query<{ n: number }>(`select count(*)::int as n from ${r.table} where id = any($1::uuid[])`, [r.ids]))[0]!.n;
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'merge', object: objectKey, recordId: master.id, recordLabel: String(master._name ?? ''), summary: `Merged ${String(duplicate._name ?? 'a duplicate')} into this record (${movedCount} linked items moved)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    const ids = new Map((await linkedTables(objectKey)).map((l) => [l.table, l.id])); let movedCount = 0;
+    for (const r of repointed) if (!r.table.startsWith('tag_')) movedCount += (await query<{ n: number }>(`select count(*)::int as n from ${r.table} where ${ids.get(r.table) ?? 'id'} = any($1::uuid[])`, [r.ids]))[0]!.n;
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'merge', object: objectKey, recordId: master.id, recordLabel: String(master._name ?? ''), summary: `Merged ${String(duplicate._name ?? 'a duplicate')} into this record (${movedCount} linked items moved)${body.reason ? `. Reason: ${body.reason}` : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
     return { ok: true, moved: movedCount };
   });
 
@@ -225,6 +266,11 @@ export async function crmRoutes(app: FastifyInstance) {
       `select * from merge_log where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!log || log.undone_at) throw notFound('Merge');
     if (!ctx.can(`${log.object}.edit`) || !ctx.can(`${log.object}.delete`)) throw forbidden();
+    const { reason } = z.object({ reason: z.string().trim().max(500).optional() }).parse(request.body ?? {});
+    if (log.object === 'member') {
+      if (!ctx.can('data.merge_members')) throw forbidden('A merge of members is undone by a supervisor.');
+      if (!reason) throw fieldError('reason', 'Reason is required.');
+    }
     const def = getObject(log.object)!;
     const table = tableOf(def);
     const safeTables = new Set([...allObjects().map((o) => tableOf(o)), 'activity', 'attachment', 'crm_relationship', 'crm_campaign_person', 'member_group_item']);
@@ -241,17 +287,20 @@ export async function crmRoutes(app: FastifyInstance) {
       sets.push(`custom = $${params.length}`);
       await q(`update ${table} set ${sets.join(', ')}${extra} where id = $1`, params);
     };
+    const linked = await linkedTables(log.object);
     await openTags('keeping', () => transaction(async (q) => {
+      if (log.object === 'member') await q(`update tag_opening set ended_at = $3 where agency_id = $1 and member_id = any($2::uuid[]) and ended_at is null`, [ctx.agency.id, [log.master_id, log.duplicate_id], now()]);
       for (const move of log.repointed) {
-        if (!safeTables.has(move.table) || !/^[a-z_][a-z0-9_]*$/.test(move.field)) continue;
-        await q(`update ${move.table} set "${move.field}" = $1 where id = any($2::uuid[]) and "${move.field}" = $3`, [log.duplicate_id, move.ids, log.master_id]);
+        const other = linked.find((l) => l.table === move.table && l.field === move.field);
+        if ((!other && !safeTables.has(move.table)) || !/^[a-z_][a-z0-9_]*$/.test(move.field)) continue;
+        await q(`update ${move.table} set "${move.field}" = $1 where ${other?.id ?? 'id'} = any($2::uuid[]) and "${move.field}" = $3`, [log.duplicate_id, move.ids, log.master_id]);
       }
       // The kept record goes back to how it was first, which frees any unique value it took; then the duplicate returns.
       await restore(q, log.master_id, log.master_before.master);
       await restore(q, log.duplicate_id, log.master_before.duplicate, ', deleted_at = null');
       await q(`update merge_log set undone_at = $2, undone_by = $3 where id = $1`, [log.id, now(), ctx.user.id]);
     }));
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'unmerge', object: log.object, recordId: log.master_id, summary: 'Undid a merge', ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'unmerge', object: log.object, recordId: log.master_id, summary: `Undid a merge${reason ? `. Reason: ${reason}` : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
     return { ok: true, restoredId: log.duplicate_id };
   });
 

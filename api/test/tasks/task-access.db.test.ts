@@ -196,4 +196,45 @@ describe.skipIf(!url)('task access and links', () => {
     await service.addComment(admin, task.id, `Zztest comment words @[Ben Cho](${ben.user.id})`);
     for (const who of [ana, ben]) { const said = (await inbox(who)).join('\n'); expect(said).not.toContain('lab result of this person'); expect(said).not.toContain('comment words'); expect(said).toContain('Task T-'); }
   });
+
+  it('completes a type of task that asks for evidence only with a file or a note on it, and keeps others’ tasks unless the agency allows deleting them', async () => {
+    const tasks = await import('../../src/modules/tasks/my.js');
+    await tasks.saveTodoSettings(admin, { statuses: [], memberRequired: [], evidenceTypes: ['call'], deleteOthers: false });
+    const fresh = async (ctx: Ctx): Promise<Ctx> => ({ ...ctx, agency: (await db.query<Ctx['agency']>(`select * from agency where id = $1`, [ctx.agency.id]))[0]! });
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest proof', type: 'call', assignee_id: ana.user.id });
+    await expect(engine.updateRecord(ana, 'task', task.id, { status: 'done' })).rejects.toThrow(/needs evidence/);
+    await db.query(`insert into doc_link (agency_id, document_id, object, record_id, created_at) values ($1, gen_random_uuid(), 'task', $2, now())`, [admin.agency.id, task.id]);
+    await engine.updateRecord(ana, 'task', task.id, { status: 'done' });
+    // Ana did not make this task.
+    await expect(engine.deleteRecord(ana, 'task', task.id)).rejects.toThrow(/Only the person who made this task/);
+    await tasks.saveTodoSettings(await fresh(admin), { statuses: [], memberRequired: [], deleteOthers: true });
+    await engine.deleteRecord(ana, 'task', task.id);
+    await tasks.saveTodoSettings(await fresh(admin), { statuses: [], memberRequired: [], evidenceTypes: [], deleteOthers: false });
+  });
+
+  it('keeps formatting beside the plain words of a description, and drops it when the words are written another way', async () => {
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest words', assignee_id: ana.user.id, description_rich: '<ul><li><b>Zztest</b> one</li></ul><script>x()</script>' });
+    expect(task.description).toBe('- Zztest one');
+    expect(String(task.description_rich)).not.toContain('script');
+    const plain = await engine.updateRecord(admin, 'task', task.id, { description: 'Zztest plain' });
+    expect(plain.description_rich ?? null).toBeNull();
+  });
+
+  it('takes formatted comments and reactions, orders subtasks and counts them', async () => {
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest parent', assignee_id: ana.user.id });
+    const comment = await service.addComment(admin, task.id, '', { rich: '<div><b>Zztest</b> done</div>', mentions: [ana.user.id] });
+    const [row] = await db.query<{ body: string; meta: { rich: string; mentions: string[] } }>(`select body, meta from activity where id = $1`, [comment.id]);
+    expect(row).toMatchObject({ body: 'Zztest done', meta: { mentions: [ana.user.id] } });
+    expect((await service.reactToComment(ana, comment.id, '👍')).on).toBe(true);
+    expect((await service.reactToComment(ana, comment.id, '👍')).on).toBe(false);
+    await expect(service.reactToComment(ben, comment.id, '👍')).rejects.toThrow();
+    const a = await engine.createRecord(admin, 'task', { subject: 'Zztest sub a', parent_task_id: task.id, assignee_id: ana.user.id });
+    const b = await engine.createRecord(admin, 'task', { subject: 'Zztest sub b', parent_task_id: task.id, assignee_id: ana.user.id });
+    await service.orderSubtasks(admin, task.id, [b.id, a.id]);
+    const order = await db.query<{ id: string }>(`select id from o_task where parent_task_id = $1 order by position`, [task.id]);
+    expect(order.map((r) => r.id)).toEqual([b.id, a.id]);
+    await engine.updateRecord(admin, 'task', b.id, { status: 'done' });
+    expect((await service.subtaskCounts(admin))[task.id]).toEqual([1, 2]);
+  });
 });
+

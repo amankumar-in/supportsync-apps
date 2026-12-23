@@ -202,7 +202,18 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
     const ctx = await requireMember(request);
-    return withoutOwnScreen(ctx, request.params.object, [await getRecord(ctx, request.params.object, request.params.id, { audit: true })])[0];
+    const record = await getRecord(ctx, request.params.object, request.params.id, { audit: true }).catch(async (e: unknown) => {
+      // A task that is there but closed to this person says so, and the refusal is kept (TASK-015).
+      if (request.params.object === 'task' && isUuid(request.params.id) && ctx.can('task.view')) {
+        const [there] = await query<{ number: string | null }>(`select number from o_task where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
+        if (there) {
+          await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'refused', object: 'task', recordId: request.params.id, recordLabel: there.number ?? '', summary: 'Refused: tried to open a task they may not see', ip: ctx.ip, userAgent: ctx.userAgent });
+          throw forbidden('You cannot open this task. It is assigned to someone else, or is about a record you may not see.');
+        }
+      }
+      throw e;
+    });
+    return withoutOwnScreen(ctx, request.params.object, [record])[0];
   });
 
   app.patch<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
@@ -355,7 +366,9 @@ export async function platformRoutes(app: FastifyInstance) {
     const rows = await query<{ user_id: string; object: string; record_id: string }>(`select user_id, object, record_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!rows[0]) throw notFound('Entry');
     await getRecord(ctx, rows[0].object, rows[0].record_id, { deleted: true }); // Only for people who may open the record.
-    if (rows[0].user_id !== ctx.user.id && !ctx.can('setup.users')) throw forbidden('Only the person who wrote this can delete it.');
+    // A task comment by somebody else goes only where the agency allows it (TASK-101).
+    const others = rows[0].object === 'task' && ctx.can('task.delete') && (ctx.agency.settings?.todo as { deleteOthers?: boolean } | undefined)?.deleteOthers === true;
+    if (rows[0].user_id !== ctx.user.id && !ctx.can('setup.users') && !others) throw forbidden('Only the person who wrote this can delete it.');
     await query(`update activity set deleted_at = $3 where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, now()]);
     return reply.code(204).send();
   });
