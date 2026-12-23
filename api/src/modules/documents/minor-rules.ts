@@ -39,6 +39,9 @@ export const childSignsToo = (of: { age: number | null; treatment: boolean; mino
 export const mayPermitOwnSud = (age: number | null): boolean => isMinorAge(age) && !underOwnAge(age);
 /** The consent type of that paper. It is never one of the state form's types, so it replaces and renews nothing of the parent's. */
 export const OWN_SUD_CONSENT = 'part2_own';
+/** SQL: the consent `alias` is one the member gave, declined or took back alone while under 18. A parent, guardian or other representative is never told that it exists. */
+export const givenAloneSql = (alias: string): string =>
+  `(${alias}.type = '${OWN_SUD_CONSENT}' or (${alias}.signers @> array['member'] and not ${alias}.signers @> array['representative'] and exists (select 1 from o_member gm where gm.id = ${alias}.member_id and gm.agency_id = ${alias}.agency_id and ${alias}.signed_on < gm.date_of_birth + interval '${rules.adultAge} years')))`;
 
 /** Why a permission to share substance use information, given on a signed form, is not in force. */
 export type SudHold = 'child_too' | 'only_member';

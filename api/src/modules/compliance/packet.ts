@@ -151,8 +151,8 @@ const plain = (s: string) => s.split('\n').map((l) => (/^(#{1,2} |-{3,}\s*$|\*\*
 /** Internal bookkeeping that is not part of the care record. */
 const SKIP = new Set(['content_hash', 'number', 'link_token_hash', 'claims_hold', 'starred', 'sha256', 'draft_version', 'visit_id', 'lineage_id', 'outside_id']);
 
-/** Fields that nobody but the member gets: how to reach a person whose address or phone is confidential, and why it is. */
-const PRIVATE_FIELDS = /^(confidential_|safety_|location_notes$|unsafe_)/;
+/** Fields that nobody but the member gets: how to reach a person whose address or phone is confidential, why it is, and whether a child gets substance use treatment. */
+const PRIVATE_FIELDS = /^(confidential_|safety_|location_notes$|unsafe_|child_treatment$)/;
 /** Takes the member's confidential address and phone out of the text for anyone but the member. */
 function guard(member: RecordRow, own: boolean): (text: string) => string {
   if (own) return (t) => t;

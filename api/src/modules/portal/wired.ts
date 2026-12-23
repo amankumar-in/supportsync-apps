@@ -15,6 +15,7 @@ import { createDocument } from '../documents/files.js';
 import { activeSigners, newToken, type SignerStatus } from '../documents/signing.js';
 import { checkFileType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
 import { agencyHas } from '../platform-console/entitlements.js';
+import { givenAloneSql } from '../documents/minor-rules.js';
 import { startVisitConsent, visitConsentForm, type VisitConsent } from '../consents/portal.js';
 import { publicAppointmentAction } from '../scheduling/booking.js';
 import { expandRows, instanceId, loadEventRow, loadRows, parseInstanceId, type EventRow } from '../scheduling/events.js';
@@ -347,16 +348,18 @@ export async function callMeAboutSign(view: View, id: string) {
 
 // ---------- My documents (documents module) ----------
 
-interface DocRow { episodes: string[]; id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }
+interface DocRow { episodes: string[]; id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; /** Papers of a request that somebody else made, or a permission the member gave alone while under 18. */ others: boolean; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }
 
 async function documentRows(view: View): Promise<DocRow[]> {
   const rows = await query<DocRow>(
     `select d.id, d.name, d.kind, d.mime, d.size::int as size, d.sha256, d.sensitive, d.document_date::text as document_date, d.created_at, s.shared_at, s.viewed_at,
+            (exists (select 1 from doc_link l join o_records_request q on q.agency_id = l.agency_id and q.id = l.record_id where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'records_request' and (q.requester <> 'representative' or q.contact_id is distinct from $3::uuid))
+              or exists (select 1 from o_consent c where c.agency_id = d.agency_id and c.deleted_at is null and (c.document_id = d.id or c.signature_request_id in (select r.id from o_signature_request r where r.agency_id = d.agency_id and r.signed_document_id = d.id)) and ${givenAloneSql('c')})) as others,
             coalesce((select array_agg(l.record_id::text) from doc_link l where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'episode'), '{}') as episodes
        from o_document d left join portal_share s on s.agency_id = d.agency_id and s.kind = 'document' and s.ref_id = d.id and s.member_id = $2
-      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id]);
+      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id, view.viewer.kind === 'helper' ? view.viewer.contact?.id ?? null : null]);
   const rules = await episodeRules(view);
-  return rows.filter((d) => allowed(view, { scope: 'documents', sensitive: d.sensitive === true }).allow && rules.see('documents', ...d.episodes));
+  return rows.filter((d) => allowed(view, { scope: 'documents', sensitive: d.sensitive === true || d.others }).allow && rules.see('documents', ...d.episodes));
 }
 
 export async function listDocuments(view: View) {

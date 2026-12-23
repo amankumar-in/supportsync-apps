@@ -114,6 +114,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   about. Their tasks and notifications give the item number only. A member under a legal hold cannot have records deleted.
 - The member app has scopes (`modules/portal/access.ts`); a new page gets one there, and a helper sees it only when granted. Restricted
   rows go through the same check (`decide`). A lab result shows only after it is shared.
+- What a member of 12 to 17 permitted alone is never told to a parent, guardian or helper, not even that something was left out: `givenAloneSql` (`documents/minor-rules.ts`) finds it, for records packets, the accounting of disclosures
+  and the documents of the member website. A new way in which a helper gets papers, lists or letters asks it too. The papers of a member's own records request are for the member only.
 - What a member does in the member app is recorded with `portalCtx` and no staff author, and shown to them in English and Spanish.
 - A second person approves what one person must not decide alone, and the person who asked cannot approve.
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
