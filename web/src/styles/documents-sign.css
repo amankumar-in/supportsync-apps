@@ -90,6 +90,7 @@
 .ss-sig-suggest .ant-checkbox-wrapper { align-items: flex-start; padding: var(--ss-8) var(--ss-12); margin: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
 .sg-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .sg-name small, .sg-results small, .sg-history small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.sg-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); }
 .sg-quiet { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .sg-filters { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-12); }
 .sg-filters > * { flex: 0 1 var(--ss-card); min-width: 0; }
@@ -112,15 +113,23 @@
 .sg-palette .ant-select { flex: 0 1 var(--ss-menu); min-width: 160px; }
 .sg-palette .ant-btn[draggable='true'] { cursor: grab; }
 .sg-palette .ant-btn.is-on { border-color: var(--ant-color-primary); color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
-.sg-props { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-12); align-items: flex-end; padding: var(--ss-12); margin-bottom: var(--ss-12); background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); }
-.sg-props label { display: grid; gap: var(--ss-4); font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); flex: 0 1 var(--ss-menu); min-width: 140px; }
+.sg-props { display: flex; flex-direction: column; gap: var(--ss-12); }
+.sg-props label:not(.ant-checkbox-wrapper) { display: grid; gap: var(--ss-4); font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.sg-props > .ant-btn { align-self: flex-start; }
+.sg-props-acts { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .sg-code { display: block; word-break: break-all; font-size: var(--ss-text-small); }
 .sg-unseen { fill: var(--ant-color-bg-container); }
 .sg-unseen-words { fill: var(--ant-color-text); }
 @media (min-width: 901px) {
   .sg-page .pg-side { grid-template-columns: minmax(0, 1fr); }
+  .sg-page .pg-side:has(.sg-fieldside) { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100vh - var(--ss-top) - var(--ss-32)); overflow: auto; }
+}
+/* Below the two-column width the settings of a chosen box stay at the foot of the screen, over the page. */
+@media (max-width: 900px) {
+  .sg-fieldside { position: fixed; inset-inline: 0; bottom: var(--ss-bottom); z-index: 20; max-height: 45vh; overflow: auto; padding: var(--ss-12) var(--ss-pad); background: var(--ant-color-bg-elevated); box-shadow: var(--ant-box-shadow-secondary); }
 }
 @media (max-width: 600px) {
+  .sg-page h1 .pg-status { margin-inline-start: var(--ss-4); }
   .sg-foot > * { flex: 1; }
   .sg-two { grid-template-columns: 1fr; }
   .sg-filters > * { flex-basis: 100%; }
@@ -172,5 +181,10 @@
 .ss-sign-files, .ss-sign-asked { list-style: none; margin: 0 0 var(--ss-8); padding: 0; display: grid; gap: var(--ss-8); }
 .ss-sign-files li { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; justify-content: space-between; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .ss-sign-files small, .ss-sign-asked span { display: block; color: var(--ant-color-text-secondary); }
-.ss-sign-wrong { color: var(--ant-color-error); }
+.ss-sign-wrong { display: block; color: var(--ant-color-error); }
+/* A place that was sent empty. On the paper itself only the outline and a wash, so the words stay readable. */
+.ss-sign .ss-sign-field-missing .ss-sign-field-box { stroke: var(--ant-color-error); stroke-width: 2; fill: var(--ant-color-error); fill-opacity: 0.16; }
+.ss-sign-words-field.is-missing button, .ss-sign-check.ant-checkbox-wrapper.is-missing, .ss-sign-modal .is-missing canvas, .ss-sign .is-missing canvas { border-color: var(--ant-color-error); }
+.sg-pad.is-missing canvas { border-color: var(--ant-color-error); }
+.ss-sign-words fieldset.is-missing, .ss-sign-options.is-missing, .ss-sign-block .is-missing .pg-choose { outline: 1px solid var(--ant-color-error); border-radius: var(--ant-border-radius-lg); }
 .ss-sign-words-label { display: block; font-weight: 600; }

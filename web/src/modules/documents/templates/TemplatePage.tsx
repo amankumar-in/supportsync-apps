@@ -1,11 +1,11 @@
 // One template: the text with its merge fields and a preview with a real member, or an agency's own PDF with merge fields
 // dragged onto its boxes. A health plan's form is never mapped here.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Switch, Typography } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
 import { getDocument } from 'pdfjs-dist';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
-import { api } from '../../../lib/api';
+import { api, ApiError } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import { LookupInput } from '../../../platform/FieldInput';
 import { Columns, Head, Notice, Nothing, Page, Side, Status } from '../../../ui/Page';
@@ -39,6 +39,8 @@ export function TemplatePage() {
   const [large, setLarge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The fields the server named when it refused: marked in red until they are changed.
+  const [refused, setRefused] = useState<Record<string, string>>({});
   const editable = can('document_template.edit');
   const t = q.data ? { ...q.data, ...draft } : null;
   const dirty = Object.keys(draft).length > 0;
@@ -65,7 +67,7 @@ export function TemplatePage() {
   });
 
   const save = async (patch: Partial<Template>, done: string) => {
-    setBusy(true); setProblem(null);
+    setBusy(true); setProblem(null); setRefused({});
     try {
       const { mapping, ...rest } = patch;
       if (Object.keys(rest).length) await api(`/api/o/document_template/${id}`, { method: 'PATCH', json: rest });
@@ -73,13 +75,14 @@ export function TemplatePage() {
       await client.invalidateQueries({ queryKey: ['document-template', id] });
       void client.invalidateQueries({ queryKey: ['document-templates'] });
       setDraft({}); void message.success(done);
-    } catch (error) { setProblem(errorText(error)); }
+    } catch (error) { setProblem(errorText(error)); if (error instanceof ApiError) setRefused(Object.fromEntries(error.fields.map((f) => [f.path, f.message]))); }
     finally { setBusy(false); }
   };
 
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (q.error || !t) return <Page><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
-  const set = (patch: Partial<Template>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<Template>) => { setDraft((d) => ({ ...d, ...patch })); setRefused((r) => Object.fromEntries(Object.entries(r).filter(([path]) => !(path in patch)))); };
+  const red = (path: keyof Template) => (refused[path] ? { validateStatus: 'error' as const, help: refused[path] } : {});
   const status = STATUS[t.status] ?? { tone: 'none' as const, label: t.status };
   const signable = t.kind === 'signable'; const sends = t.status === 'active' && !dirty && ['signable', 'letter'].includes(t.kind);
   // An open link is for people we do not know yet, so its text can name no member.
@@ -119,18 +122,18 @@ export function TemplatePage() {
           </Side>
         )}>
           <Form layout="vertical" disabled={!editable}>
-            <Form.Item label="Name"><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
+            <Form.Item label="Name" required {...red('name')}><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-            <Form.Item label="Text"><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} /></Form.Item>
-            <Form.Item label="Font size"><InputNumber min={9} max={18} precision={0} value={t.font_size ?? 11} onChange={(v) => set({ font_size: v ?? 11 })} /></Form.Item>
+            <Form.Item label="Text" required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} /></Form.Item>
+            <Form.Item label="Font size" required={signable} {...red('font_size')}><InputNumber min={9} max={18} precision={0} value={t.font_size ?? 11} onChange={(v) => set({ font_size: v ?? 11 })} /></Form.Item>
             {signable && (
               <>
-                <Form.Item label="Summary for the signer"><Input.TextArea value={t.summary ?? ''} onChange={(e) => set({ summary: e.target.value })} autoSize /></Form.Item>
-                <Form.Item label="Signing meaning"><Input.TextArea value={t.what_it_means ?? ''} onChange={(e) => set({ what_it_means: e.target.value })} autoSize /></Form.Item>
-                <Form.Item label="Comprehension question"><Input value={t.check_question ?? ''} onChange={(e) => set({ check_question: e.target.value })} /></Form.Item>
-                {t.check_question && <Form.Item label="Answers"><Select mode="tags" value={t.check_options ?? []} onChange={(v) => set({ check_options: v })} open={false} suffixIcon={null} /></Form.Item>}
-                {t.check_question && <Form.Item label="Correct answer"><Select value={t.check_answer ?? undefined} onChange={(v) => set({ check_answer: v })} options={(t.check_options ?? []).map((o) => ({ value: o, label: o }))} /></Form.Item>}
-                <Form.Item label="Verbal consent allowed"><Switch checked={t.verbal_allowed === true} onChange={(v) => set({ verbal_allowed: v })} /></Form.Item>
+                <Form.Item label="Summary for the signer" required={signable} {...red('summary')}><Input.TextArea value={t.summary ?? ''} onChange={(e) => set({ summary: e.target.value })} autoSize /></Form.Item>
+                <Form.Item label="Signing meaning" required={signable} {...red('what_it_means')}><Input.TextArea value={t.what_it_means ?? ''} onChange={(e) => set({ what_it_means: e.target.value })} autoSize /></Form.Item>
+                <Form.Item label="Comprehension question" required={signable} {...red('check_question')}><Input value={t.check_question ?? ''} onChange={(e) => set({ check_question: e.target.value })} /></Form.Item>
+                <Form.Item label="Answers" required={signable} {...red('check_options')}><Select mode="tags" value={t.check_options ?? []} onChange={(v) => set({ check_options: v })} open={false} suffixIcon={null} /></Form.Item>
+                <Form.Item label="Correct answer" required={signable} {...red('check_answer')}><Select value={t.check_answer ?? undefined} onChange={(v) => set({ check_answer: v })} options={(t.check_options ?? []).map((o) => ({ value: o, label: o }))} /></Form.Item>
+                <Form.Item><Checkbox checked={t.verbal_allowed === true} onChange={(e) => set({ verbal_allowed: e.target.checked })}>Verbal consent allowed</Checkbox></Form.Item>
                 {t.verbal_allowed && <Form.Item label="Verbal consent script"><Input.TextArea value={t.verbal_script ?? ''} onChange={(e) => set({ verbal_script: e.target.value })} autoSize={{ minRows: 2 }} /></Form.Item>}
                 <Form.Item label="Message to signers"><Input.TextArea value={t.signing_message ?? ''} onChange={(e) => set({ signing_message: e.target.value })} autoSize /></Form.Item>
                 <Form.Item label="Lawyer approval reference"><Input value={t.lawyer_approval ?? ''} maxLength={300} onChange={(e) => set({ lawyer_approval: e.target.value })} /></Form.Item>

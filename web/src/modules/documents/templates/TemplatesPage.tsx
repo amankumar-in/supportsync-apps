@@ -48,9 +48,9 @@ export function TemplatesPage() {
           ]} />
         )}
       <Modal open={adding} title="New template" okText="Create template" confirmLoading={busy} onCancel={() => setAdding(false)} onOk={() => void make()} destroyOnHidden>
-        <Form form={form} layout="vertical" requiredMark={false} initialValues={{ kind: 'letter' }}>
+        <Form form={form} layout="vertical" initialValues={{ kind: 'letter' }}>
           <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={160} autoFocus /></Form.Item>
-          <Form.Item name="kind" label="Type"><Select options={KINDS} /></Form.Item>
+          <Form.Item name="kind" required label="Type"><Select options={KINDS} /></Form.Item>
         </Form>
       </Modal>
     </Page>

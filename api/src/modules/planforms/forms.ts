@@ -29,7 +29,7 @@ import { internal } from './internal.js';
 import { ruleFor } from '../programs/rules.js';
 import { isMinor } from '../intake/elements.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
-import { closeReview, createTask, openReview } from '../clinical/common.js';
+import { closeReview, closeTask, createTask, openReview } from '../clinical/common.js';
 import { recordConsent } from '../clinical/consents.js';
 import { builtInSets, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { ruleFindings } from './form-rules.js';
@@ -263,7 +263,17 @@ export async function start(ctx: Ctx, input: { formId: string; memberId?: string
     member_id: subject.member?.id ?? null, referral_id: subject.referral?.id ?? null, episode_id: subject.episode?.id ?? null, payer_id: subject.payer!.id, authorization_id: form.needsAuth ? subject.authorization?.id ?? null : null,
     version: 1, status: 'draft', entries: emptyEntries(), blank_sha256: form.sha256, form_map_id: form.mapId ?? null, form_map_version: form.mapVersion ?? 1,
   }));
+  await askForHelper(ctx, subject, form);
   return { id: String(record.id), created: true };
+}
+
+/** A form that asks for a parent, guardian or caregiver nobody may be named as yet: one task on the member says who must supply it, and closes by itself (MEMB-065). */
+async function askForHelper(ctx: Ctx, subject: Subject, form: FormDef): Promise<void> {
+  if (!subject.member || !form.controls.some((c) => c.source?.startsWith('representative.'))) return; const key = `plan_form_helper:${String(subject.member.id)}`;
+  // Nothing to supply where a parent may not be named at all.
+  if (!subject.helper || subject.member.is_minor_consent === true || subject.member.safety_hold === true) { await closeTask(ctx, key); return; }
+  await createTask(ctx, { subject: subject.helper.name ? `Set up approved access for ${subject.helper.name}` : 'Add the member’s parent or guardian with approved access', description: `${form.title} asks for a parent, guardian or caregiver. ${subject.helper.why} The boxes stay blank until then.`, type: 'follow_up', due_date: agencyToday(ctx),
+    assignee_id: String(subject.episode?.care_manager_id ?? subject.member.care_manager_id ?? ctx.user.id), member_id: String(subject.member.id), episode_id: subject.episode ? String(subject.episode.id) : null, source: 'Plan form', source_key: key });
 }
 
 /** Adds a blank a person downloaded from the publisher. Anyone who works on these forms may add it: the fingerprint
@@ -398,6 +408,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   // An approval covers what the reviewer read. Changing the form afterwards means it is reviewed again.
   const review = changed && record.review_status === 'approved' ? { review_status: null, reviewed_by: null, reviewed_at: null, review_comment: null } : {};
   await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...review, ...ties(subject, record) }), changed && record.review_status === 'approved' ? { reason: 'Changed after approval: review needed again' } : {});
+  if (!subject.helper) await askForHelper(ctx, subject, form);
   await syncHolds(ctx, record, form, subject, holdReasons(subject, form, state.todo.filter((t) => t.kind === 'conflict'), ruleFindings(form, compute(form, subject, next).values, subject.today)));
   return view(ctx, id);
 }

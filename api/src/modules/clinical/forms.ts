@@ -15,6 +15,7 @@ import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered,
 } from './forms-eval.js';
+import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
 import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
 import { picklistOptions } from '../../platform/engine.js';
@@ -32,6 +33,14 @@ import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments];
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+/** The one check of a form's license, before it is published, copied or printed blank. An instrument needs a license on record; one whose owner sets terms needs a person's confirmation of them. */
+export function assertLicensed(form: RecordRow, use: 'publish' | 'copy' | 'print'): void {
+  const status = String(form.license_status ?? ''); const confirmed = Boolean(form.license_confirmed_at);
+  if (use === 'copy' && status === 'permission_needed') throw badRequest('This form’s owner requires permission for each use. It cannot be copied.');
+  if (form.category === 'instrument' && !confirmed && !['public_domain', 'free_with_attribution', 'government_form', 'agency_owned', 'permission_needed'].includes(status)) throw badRequest('No license is recorded for this instrument. Record the license or permission first.');
+  if (use !== 'copy' && !confirmed && (form.license_confirm_needed === true || status === 'permission_needed')) throw badRequest(use === 'publish' ? 'Confirm the license of this form before publishing.' : 'Confirm the license of this form before printing it.');
+}
+
 const licenseText = (def: FormDefinition) => [def.license?.attribution, def.license?.terms].filter(Boolean).join(' ');
 
 // ----- Standard library -----
@@ -101,6 +110,10 @@ export async function getForm(ctx: Ctx, id: string) {
   const draft = form.draft as FormDefinition | null;
   return {
     form, versions,
+    // Whether there is anything to publish. Saving a form's settings moves its date without changing what people fill in.
+    changed: Boolean(draft) && (versions[0] as { checksum?: string } | undefined)?.checksum !== hashOf(draft!),
+    // The draft as it stands is already waiting for someone's approval.
+    requested: Boolean(draft) && (form.publish_request as { checksum?: string } | null)?.checksum === hashOf(draft!),
     problems: draft ? checkDefinition(draft) : ['This form has no content yet.'],
     wordingPending: draft ? pendingWording(draft) : [],
     missingTranslations: draft ? Object.fromEntries(draft.languages.filter((l) => l !== 'en').map((l) => [l, missingTranslations(draft, l)])) : {},
@@ -122,7 +135,7 @@ export async function createForm(ctx: Ctx, input: { key: string; name: string; c
   if (input.copyFromId) {
     const source = await getRecord(ctx, 'form_definition', input.copyFromId);
     const sourceDef = source.draft as FormDefinition;
-    if (source.license_status === 'permission_needed') throw badRequest('This form’s owner requires permission for each use. It cannot be copied.');
+    assertLicensed(source, 'copy');
     // A copy is the agency's own form: the wording is no longer locked, and it says so.
     def = { ...structuredClone(sourceDef), key: input.key, title: input.name, settings: { ...sourceDef.settings, lockedContent: false }, license: { status: 'agency_owned', attribution: sourceDef.license?.attribution ? `Adapted from: ${sourceDef.license.attribution}` : undefined } };
     input.category ??= String(source.category);
@@ -156,7 +169,7 @@ export async function publishForm(ctx: Ctx, id: string, changeNote?: string | nu
   if (!allFields(def).length) throw badRequest('Add at least one question before publishing.');
   const pending = pendingWording(def);
   if (pending.length) throw badRequest('The wording of this form is not loaded. Record the license and load the wording before publishing.');
-  if (form.license_confirm_needed && !form.license_confirmed_at) throw badRequest('Confirm the license of this form before publishing.');
+  assertLicensed(form, 'publish');
   const reviews = (form.translation_reviews ?? {}) as Record<string, TranslationReview>;
   if (def.languages.includes('es') && !form.standard) {
     if (missingTranslations(def, 'es').length) throw badRequest('Some text has no Spanish yet. Add it, or remove Spanish from the form’s languages.');
@@ -369,7 +382,8 @@ export async function getResponse(ctx: Ctx, id: string) {
   const { response, def, facts } = await loadResponse(ctx, id);
   // Whether staff may still correct it: its form's setting, asked here so that the screen offers only what will be accepted.
   const correctable = response.status === 'completed' && !response.signature_request_id && Boolean(rulesOf(await getRecord(ctx, 'form_definition', String(response.form_id), { system: true })).editAfterSubmit);
-  return { ...presentResponse(ctx, response, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
+  const shown = { ...response, answers: await hideLookups(ctx, def, (response.answers ?? {}) as Answers) };
+  return { ...presentResponse(ctx, shown, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
 }
 
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };
@@ -379,7 +393,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
   const current = (response.answers ?? {}) as Answers;
-  const next = keepGiven(def, current, keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers));
+  const next = await checkLookups(ctx, def, current, keepGiven(def, current, keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers)));
   if (assistantScope()) await refuseSummaries(ctx.agency.id, response.member_id, allFields(def).filter((f) => ownWords(f.key, tr(f.label, 'en')) && JSON.stringify(next[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => ({ label: tr(f.label, 'en'), text: next[f.key] })));
   const history = ((response.history ?? []) as Snapshot[]).slice(-49);
   const last = history.at(-1);
@@ -388,7 +402,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
     history.push({ at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current });
   }
   const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
-  return presentResponse(ctx, saved, def, evaluateResponse(ctx, def, next, facts, response.language));
+  return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluateResponse(ctx, def, next, facts, response.language));
 }
 /** A form that asks for the day of the assessment was given on that day, not on the day it was typed or signed. */
 const givenOn = (ctx: Ctx, def: FormDefinition, answers: Answers): { administered_on?: string } => { const f = allFields(def).find((x) => x.key === 'assessment_date' && x.type === 'date'); const d = f ? toDay(answers[f.key]) : null; return d && d <= todayOf(ctx) ? { administered_on: d } : {}; };
@@ -409,7 +423,8 @@ function resultFields(def: FormDefinition, evaluation: FormEvaluation) {
   };
 }
 
-async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string) {
+/** The follow-up tasks and supervisor notice a form's rules ask for. Raised once, when the answers arrive. */
+export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string) {
   const practice = response.practice_mode === true;
   const episodeId = response.episode_id as string | null;
   const items = [
@@ -506,7 +521,8 @@ export async function verifyResponse(ctx: Ctx, id: string, acceptFields: string[
   const at = now().toISOString();
   const writeback = (await applyWriteback(ctx, response, def, evaluation, true, acceptFields)).map((c) => ({ ...c, decided: true }));
   const saved = await sysUpdate(ctx, 'form_response', id, { verified: true, verified_by: ctx.user.id, verified_at: at, writeback });
-  const tasks = response.verified ? [] : await raiseFollowUps(ctx, saved, evaluation, ctx.user.id);
+  // A member's form raised its follow-ups when they sent it: checking their answers raises nothing again.
+  const tasks: RecordRow[] = [];
   if (!response.verified) await closeTask(ctx, `form_response:${id}:verify`);
   return { ...presentResponse(ctx, saved, def, evaluation), tasks };
 }
@@ -650,7 +666,7 @@ export async function overrideScreening(ctx: Ctx, id: string, input: { practitio
 export async function printResponse(ctx: Ctx, id: string) {
   const { response, def, facts } = await loadResponse(ctx, id);
   const lang = (response.language === 'es' ? 'es' : 'en') as Lang;
-  const evaluation = evaluateForm(def, (response.answers ?? {}) as Answers, { ctx: facts, today: String(response.administered_on ?? todayOf(ctx)).slice(0, 10), lang });
+  const evaluation = evaluateForm(def, await hideLookups(ctx, def, (response.answers ?? {}) as Answers), { ctx: facts, today: String(response.administered_on ?? todayOf(ctx)).slice(0, 10), lang });
   const member = facts.member as Record<string, unknown>;
   // Completed forms print the scores stored at completion, never a fresh calculation.
   if (response.status !== 'draft' && response.scores) evaluation.scores = response.scores as FormEvaluation['scores'];
@@ -681,7 +697,7 @@ export async function createMemberLink(ctx: Ctx, id: string, days = 7) {
   return { token, path: `/form/${token}`, expiresAt: expires.toISOString(), check, code };
 }
 
-interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }
+interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; carried?: { from: string; values: Answers } | null; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }
 export interface FillRow extends LinkRow { form_id: string }
 export async function byToken(given: string): Promise<{ row: FillRow; def: FormDefinition }> {
   const { token, item } = splitToken(given);
@@ -712,29 +728,49 @@ export async function openVersion(row: FillRow): Promise<FormDefinition> {
 // What the member typed through the link is kept apart from what staff prefilled, so the link never shows record data.
 const memberAnswers = (row: LinkRow): Answers => [...(row.history ?? [])].reverse().find((h) => h.source === 'member')?.answers ?? {};
 
-/** The form as the member sees it through a link or on their own sign-in. Nothing from their record is shown beyond what they sent. */
-export function formFor(row: FillRow, def: FormDefinition) {
+/** Answers carried from the member's last copy that this person may be shown: never a sensitive one, a file or a signature. */
+function carriedFor(row: FillRow, def: FormDefinition, shown: boolean): Answers {
+  if (!shown || !row.carried) return {};
+  const fields = new Map(allFields(def).map((f) => [f.key, f]));
+  return Object.fromEntries(Object.entries(row.carried.values).filter(([k]) => { const f = fields.get(k); return f && !f.sensitive && !f.hidden && f.type !== 'file' && f.type !== 'lookup' && !isSignature(f); }));
+}
+/**
+ * The form as the member sees it through a link or on their own sign-in. Nothing from their record is shown beyond what they sent, except
+ * what was carried from their last copy, and that only to someone who has shown who they are (`known`): signed in, or past the link's check.
+ */
+export function formFor(row: FillRow, def: FormDefinition, known = false) {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
-  const answers = memberAnswers(row);
-  const { alerts: _alerts, stops: _stops, scoring: _scoring, writeback: _writeback, prefill: _prefill, ...shown } = def;
+  const carried = carriedFor(row, def, known);
+  const own = memberAnswers(row);
+  const words = Object.fromEntries(Object.keys(carried).flatMap((k) => (row.answers[otherKey(k)] !== undefined ? [[otherKey(k), row.answers[otherKey(k)]]] : [])));
+  const answers = wordsOnly(def, { ...carried, ...words, ...own });
+  // Marked until they change it or say it is still right.
+  const marked = Object.fromEntries(Object.entries(carried).filter(([k, v]) => JSON.stringify(answers[k] ?? null) === JSON.stringify(v)));
+  const { alerts: _alerts, stops: _stops, scoring: _scoring, writeback: _writeback, prefill: _prefill, ...rest } = def;
+  // Which records a question searches is the agency's own business: a member only types words there.
+  const shown = { ...rest, pages: rest.pages.map((page) => ({ ...page, sections: page.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.type === 'lookup' ? { ...f, lookup: undefined } : f)) })) })) };
   const evaluation = evaluateForm({ ...def, alerts: [], scoring: [] }, answers, { lang });
-  return { title: tr(def.title, lang), language: lang, definition: shown, answers, visible: evaluation.visible, required: evaluation.required, expiresAt: row.link_expires_at };
+  return { title: tr(def.title, lang), language: lang, definition: shown, answers, carried: marked, visible: evaluation.visible, required: evaluation.required, expiresAt: row.link_expires_at };
 }
 export async function publicForm(token: string) { const { row, def } = await byToken(token); return formFor(row, def); }
 export async function publicSave(token: string, answers: Answers, submit: boolean) { const { row, def } = await byToken(token); return saveFor(row, def, answers, submit, 'link'); }
 
-export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website') {
+export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[] } = {}) {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
   const at = now();
   const known = new Set(allFields(def).map((f) => f.key));
   const before = memberAnswers(row);
-  const clean: Answers = keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!))));
+  const clean: Answers = wordsOnly(def, keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!)))));
   // A file answer may only name files sent with this form: never another record's.
   const mine = new Set((await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id])).map((l) => l.document_id));
   for (const f of allFields(def)) if (f.type === 'file' && Array.isArray(clean[f.key])) clean[f.key] = (clean[f.key] as Array<{ id?: string }>).filter((x) => x.id && mine.has(x.id));
   const history = [...(row.history ?? []).filter((h) => h.source !== 'member'), { at: at.toISOString(), by: 'member', by_name: 'Member', answers: clean, source: 'member' }];
+  // What they were shown from last time and changed or confirmed loses its mark.
+  const shown = carriedFor(row, def, options.known ?? false);
+  const carried = row.carried ? Object.fromEntries(Object.entries(row.carried.values).filter(([k, v]) => !(k in shown) || (!options.confirmed?.includes(k) && JSON.stringify(clean[k] ?? null) === JSON.stringify(v)))) : null;
+  const carriedNow = carried && Object.keys(carried).length ? JSON.stringify({ from: row.carried!.from, values: carried }) : null;
   if (!submit) {
-    await query(`update o_form_response set history = $3, updated_at = $4 where id = $1 and agency_id = $2`, [row.id, row.agency_id, JSON.stringify(history), at]);
+    await query(`update o_form_response set history = $3, updated_at = $4, carried = $5 where id = $1 and agency_id = $2`, [row.id, row.agency_id, JSON.stringify(history), at, carriedNow]);
     return { saved: true, submitted: false };
   }
   // Age and record facts are needed for some rules; they are read here and never sent back.
@@ -744,7 +780,9 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   const dob = members[0]?.date_of_birth ? String(members[0].date_of_birth).slice(0, 10) : null;
   let age: number | null = null;
   if (dob) { age = Number(today.slice(0, 4)) - Number(dob.slice(0, 4)); if (today.slice(5) < dob.slice(5)) age--; }
-  const merged = { ...row.answers, ...clean };
+  // An answer carried from last time counts only as the member sent it back: one they were never shown is not theirs.
+  const base = Object.fromEntries(Object.entries(row.answers ?? {}).filter(([k]) => !(row.carried && k.split('__')[0]! in row.carried.values)));
+  const merged = { ...base, ...clean };
   const evaluation = evaluateForm(def, merged, { ctx: { member: { age, sex_at_birth: members[0]?.sex_at_birth ?? null } }, today, lang });
   if (!evaluation.complete) {
     const error = new HttpError(400, 'invalid_input', 'Some answers need attention.');
@@ -755,10 +793,10 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   const final = finalAnswers(def, merged, evaluation);
   const result = resultFields(def, evaluation);
   await query(
-    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', answer_source = null, verified = false,
-            scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $12, updated_at = $5
+    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', answer_source = null, verified = false, carried = $12,
+            scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $13, updated_at = $5
       where id = $1 and agency_id = $2 and status = 'draft' and link_used_at is null`,
-    [row.id, row.agency_id, JSON.stringify(final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, result.stop_reason],
+    [row.id, row.agency_id, JSON.stringify(final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, carriedNow, result.stop_reason],
   );
   await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : 'The member sent in the form on the member website', changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.

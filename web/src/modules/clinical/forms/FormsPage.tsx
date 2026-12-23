@@ -10,7 +10,8 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Page, Status, type Tone } from '../../../ui/Page';
-import { useClinical, type FormRow } from '../api';
+import { useSize } from '../../../ui/size';
+import { languagesOf, useClinical, type FormRow } from '../api';
 import { Loadable, MemberLink, NoDueDate } from '../shared';
 import { AssignDrawer } from './Assign';
 import { StartFormModal } from './StartForm';
@@ -24,7 +25,7 @@ type Scheduled = FormRow & { rules?: { schedule?: { points?: Array<{ label: stri
 
 export function FormsPage() {
   const navigate = useNavigate();
-  const { can, option } = useMeta();
+  const { can, option } = useMeta(); const phone = useSize() === 'phone'; const categoryOf = (f: FormRow) => option('form_category', f.category)?.label ?? f.category;
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'due';
   const [mine, setMine] = useState(true);
@@ -86,12 +87,11 @@ export function FormsPage() {
           <div className="clb-filters"><Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} /></div>
           <Loadable query={forms}>
             {() => (
-              <DataTable<Scheduled> opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms/responses?form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Category']}
+              <DataTable<Scheduled> opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms/responses?form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Status']}
                 columns={[
-                  { title: 'Form', key: 'name', render: (_, f) => <b>{f.name}</b> },
-                  { title: 'Category', key: 'cat', render: (_, f) => option('form_category', f.category)?.label ?? f.category },
-                  { title: 'Languages', key: 'lang', render: (_, f) => (f.languages ?? ['en']).map((l) => (l === 'es' ? 'Spanish' : 'English')).join(', ') },
-                  { title: '', key: 'ready', render: (_, f) => (f.wording_pending || (f.license_confirm_needed && !f.license_confirmed_at) ? <Status tone="warn">License not confirmed</Status> : null) },
+                  { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}</> },
+                  ...(phone ? [] : [{ title: 'Category', key: 'cat', render: (_: unknown, f: Scheduled) => categoryOf(f) }, { title: 'Languages', key: 'lang', render: (_: unknown, f: Scheduled) => languagesOf(f) }]),
+                  { title: 'Status', key: 'ready', render: (_, f) => (f.wording_pending || (f.license_confirm_needed && !f.license_confirmed_at) ? <Status tone="warn">License not confirmed</Status> : null) },
                   { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[{ key: 'r', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }]} /> },
                 ]} />
             )}
@@ -113,7 +113,7 @@ function Grid({ form }: { form: FormRow }) {
       <h2>{form.name}</h2>
       <Loadable query={q}>
         {(d) => (
-          <DataTable<GridRow> opens={{ to: (r) => `/o/member/${r.memberId}?tab=chart-assessments` }} rowKey="episodeId" dataSource={d.rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No open cases' }} scroll={{ x: 'max-content' }}
+          <DataTable<GridRow> opens={{ to: (r) => `/o/member/${r.memberId}?tab=chart-assessments` }} rowKey="episodeId" dataSource={d.rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No open cases' }} scroll={{ x: 'max-content' }} cards={d.points.map((p) => p.label)}
             columns={[
               { title: 'Member', key: 'm', render: (_, r) => <b>{r.member}</b> },
               ...d.points.map((p, i) => ({ title: p.label, key: p.label, render: (_: unknown, r: GridRow) => { const x = r.points[i]!; const tag = <Status tone={POINT[x.state]?.[0] ?? 'none'}>{POINT[x.state]?.[1]} · {formatDate(x.due)}</Status>; return x.responseId ? <a href={`/forms/responses/${x.responseId}`}>{tag}</a> : tag; } })),

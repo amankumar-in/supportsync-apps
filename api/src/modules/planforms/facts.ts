@@ -1,5 +1,6 @@
 // What a plan form may be prefilled with. A control is prefilled only from a record a person has verified; a fact that
 // is missing, unverified or in conflict stays blank and is listed with where to fix it. Nothing is inferred.
+import { contactProblem, grantProblem, type GrantFacts } from '../portal/access.js';
 import { CONFIDENTIAL_ADDRESS_WHY, memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
@@ -23,9 +24,11 @@ export interface Subject {
   set: FormSet | null; sets: FormSet[]; /** The type of the case's program. */ program: string | null; today: string; referralDate: string; age: number | null;
   identity: { ok: boolean; why: string; fix?: Fix };
   facts: Record<string, Fact>;
+  /** Why no parent, guardian or caregiver can be named, and who it would be. */ helper?: { name: string | null; why: string } | null;
 }
 
 type Row = Record<string, unknown>;
+const GRANT_WHY: Record<string, string> = { grant_not_started: 'This person’s access has not started yet.', grant_expired: 'This person’s access has expired.', turned_18: 'The member turned 18, so a parent’s access has ended.', not_approved: 'This person’s access is waiting for approval.' };
 const str = (v: unknown): string | null => (v === null || v === undefined || v === '' ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
 const day = (v: unknown): string | null => { const s = str(v); return s ? s.slice(0, 10) : null; };
 const first = async <T = Row>(sql: string, params: unknown[]) => (await query<T>(sql, params))[0] ?? null;
@@ -154,24 +157,29 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   out['member.best_contact_method'] = { value: prefers === 'email' ? 'email' : prefers && ['phone_call', 'text_message'].includes(prefers) ? 'phone' : null, ok: Boolean(prefers) && s.identity.ok, why: prefers ? s.identity.why : 'Not recorded.' };
   m('member.best_contact_time', person.best_time);
 
-  // The representative: a helper whose authority to act a person has checked, and which is still in force.
+  // The parent, guardian or caregiver: named only through an access grant in force (MEMB-065), by the one check of the member website (portal/access.ts), and with an
+  // authority a person has checked. Without one the boxes stay blank, and a task names who must supply it (askForHelper).
   const helpers = member ? await query<Row>(
-    `select * from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and (is_guardian = true or may_sign = true) order by (authority_verified_on is null), is_guardian desc nulls last, created_at`, [A, member.id]) : [];
+    `select c.*, (select coalesce(jsonb_agg(to_jsonb(g) order by g.created_at), '[]'::jsonb) from portal_grant g where g.agency_id = c.agency_id and g.contact_id = c.id and g.revoked_at is null) as grants
+       from o_member_contact c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and (c.is_guardian = true or c.may_sign = true) order by (c.authority_verified_on is null), c.is_guardian desc nulls last, c.created_at`, [A, member.id]) : [];
   const helperFix: Fix | undefined = member ? { label: 'Open family and helpers', path: `/o/member/${member.id}?tab=rel-member_contact-member_id` } : undefined;
-  const helper = helpers[0];
-  let helperWhy: string | null = null;
-  if (helper) {
-    const relation = String(helper.relationship ?? '');
-    if (!helper.authority_verified_on) helperWhy = 'This person’s authority to act for the member has not been checked.';
-    else if (helper.revoked_on && day(helper.revoked_on)! <= s.today) helperWhy = 'This person’s authority was revoked.';
-    else if (helper.valid_until && day(helper.valid_until)! < s.today) helperWhy = 'This person’s authority has expired.';
-    else if (helper.valid_from && day(helper.valid_from)! > s.today) helperWhy = 'This person’s authority has not started yet.';
-    else if (s.age !== null && s.age >= 18 && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(relation) && helper.is_guardian !== true) helperWhy = 'The member is an adult: a parent or caregiver needs documented legal authority.';
-  }
-  const h = (path: string, value: unknown) => {
-    const v = str(value);
-    out[path] = !helper ? { value: null, ok: false } : helperWhy ? { value: v, ok: false, why: helperWhy, fix: helperFix } : v ? { value: v, ok: true } : { value: null, ok: false };
+  const whose = member ? { id: String(member.id), date_of_birth: day(member.date_of_birth), safety_hold: member.safety_hold === true, is_minor_consent: member.is_minor_consent === true } : null;
+  const whyNot = (c: Row): string | null => {
+    if (whose!.is_minor_consent) return 'The member agreed to this care alone, so no parent or guardian is named.';
+    if (whose!.safety_hold) return SAFETY_HOLD_WHY;
+    if (!c.authority_verified_on) return 'This person’s authority to act for the member has not been checked.';
+    const ended = contactProblem({ id: String(c.id), member_id: String(c.member_id), is_guardian: c.is_guardian === true, may_discuss: c.may_discuss === true, may_schedule: c.may_schedule === true, may_receive_messages: c.may_receive_messages === true, may_sign: c.may_sign === true, valid_from: day(c.valid_from), valid_until: day(c.valid_until), revoked_on: day(c.revoked_on), deleted: false }, s.today);
+    if (ended) return ended === 'grant_not_started' ? 'This person’s authority has not started yet.' : 'This person’s authority has ended.';
+    if (s.age !== null && s.age >= 18 && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(String(c.relationship ?? '')) && c.is_guardian !== true) return 'The member is an adult: a parent or caregiver needs documented legal authority.';
+    const grants = c.grants as GrantFacts[]; if (!grants.length) return 'This person has no approved access for the member.';
+    const problems = grants.map((g) => grantProblem(g, whose!, s.today)); return problems.includes(null) ? null : GRANT_WHY[problems.at(-1)!] ?? 'This person’s access is not in force.';
   };
+  const helper = helpers.find((c) => !whyNot(c)) ?? helpers[0]; const helperWhy = helper ? whyNot(helper) : s.age !== null && s.age < 18 ? 'No parent or guardian with approved access is on the member’s record.' : null;
+  const h = (path: string, value: unknown) => {
+    const v = helperWhy ? null : str(value);
+    out[path] = v ? { value: v, ok: true } : { value: null, ok: false, ...(helperWhy ? { why: helperWhy, fix: helperFix } : {}) };
+  };
+  s.helper = helperWhy ? { name: helper ? `${String(helper.first_name ?? '')} ${String(helper.last_name ?? '')}`.trim() : null, why: helperWhy } : null;
   h('representative.name', helper ? `${String(helper.first_name ?? '')} ${String(helper.last_name ?? '')}`.trim() : null);
   h('representative.relationship', label('relationship', helper?.relationship));
   h('representative.phone', helper?.phone);
