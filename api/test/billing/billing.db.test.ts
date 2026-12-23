@@ -595,6 +595,9 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(form['What to correct']).toEqual(expect.arrayContaining([{ Where: 'Line 1', What: 'Units', Was: '3', Now: '2' }]));
     expect(form['Corrected lines']).toEqual([expect.objectContaining({ Line: 1, Units: 2, Charge: '$50.00' })]);
     await expect(claims.correctionForm(ctx, s.claimId)).rejects.toThrow('Only a replacement or a void');
+    // Units typed by hand that the contract's rule does not give wait until billing confirms them.
+    await expect(claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST' })).rejects.toThrow('is on hold');
+    const [typed] = await sql(`select id from o_service_line where claim_id = $1 and deleted_at is null`, [replacement.id]); await claims.acceptCheck(ctx, typed!.id, 'units_changed', 'ZZTEST: checked against the note');
     await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     expect(String(batch.file_content)).toContain(`CLM*${replacement.number}*50***12:B:7*Y*A*Y*Y~`);
@@ -1893,7 +1896,8 @@ describe.skipIf(!url)('billing with a database', () => {
     await make('coverage', { member_id: m.id, payer_id: plan.id, member_number_text: 'ZZF1', effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'active' });
     const charge = await lines.createCharge(ctx, { member_id: m.id, service_date: '2026-11-03', revenue_code: '1001', units: 2, payer_id: plan.id, diagnoses: ['F32.9'], place_of_service: '11', rendering_user_id: clinicianId } as any);
     expect(charge).toMatchObject({ service_code: null, revenue_code: '1001' });
-    expect(findings(charge as RecordRow)).toEqual([]);
+    // Two units on one day under a per-day rule wait for billing.
+    expect(findings(charge as RecordRow)).toEqual(['units_changed']); expect(findings(await claims.acceptCheck(ctx, charge.id, 'units_changed', 'ZZTEST two stays') as RecordRow)).toEqual([]);
     expect(n2(charge.charge)).toBe(600);
 
     const claim = (await claims.buildClaims(ctx, { lineIds: [charge.id] })).claims[0]!;

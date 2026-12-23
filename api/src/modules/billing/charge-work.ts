@@ -15,8 +15,9 @@ import { createTask } from '../clinical/common.js';
 import { calendarDaysBetween } from '../workflow/calendar.js';
 import { notify } from '../workflow/store.js';
 import { classesWithoutCharge } from './claim-county.js';
-import { correctLine } from './claims.js';
-import { overrideCheck, previewCharge, recheckLine, resolveCoverage, restoreBillable, setNonBillable, supervisorOfRecord } from './lines.js';
+import { acceptCheck, correctLine } from './claims.js';
+import { primeCodeSets, codeMeaning } from './code-sets.js';
+import { loadCodes, overrideCheck, previewCharge, recheckLine, resolveCoverage, restoreBillable, setNonBillable, supervisorOfRecord } from './lines.js';
 import { billingSettings, find, get, logBilling, rows, today, update, type Row } from './store.js';
 
 registerDdl(
@@ -115,7 +116,7 @@ defineAction({
 });
 defineAction({
   name: 'accept_charge_checks', title: 'Accept a check on many charges', effect: 'final', permission: ['billing.submit'], description: 'Accepts one failed check, such as a possible duplicate, on the chosen charges with one reason. Only checks a person may accept.', input: z.object({ charge_ids: chargeIds, code: z.string().min(1).max(60).describe('The check.'), reason: why.describe('Why it is accepted.') }),
-  run: async (ctx, i) => each(ctx, i.charge_ids, async (l) => { const f = ((l.check_results as Row | null)?.findings ?? []) as Row[]; if (!f.some((x) => x.code === i.code && x.level === 'hold')) throw badRequest('This check does not hold this charge.'); return overrideCheck(ctx, String(l.id), i.code, i.reason); }),
+  run: async (ctx, i) => each(ctx, i.charge_ids, async (l) => { const f = ((l.check_results as Row | null)?.findings ?? []) as Row[]; if (!f.some((x) => x.code === i.code && x.level === 'hold')) throw badRequest('This check does not hold this charge.'); return acceptCheck(ctx, String(l.id), i.code, i.reason); }),
 });
 defineAction({
   name: 'mark_charges_not_billable', title: 'Mark charges not billable', effect: 'final', permission: ['service_line.edit'], description: 'Takes the chosen charges out of billing with a reason. The service stays in the member’s record.', input: z.object({ charge_ids: chargeIds, reason: why.describe('Why no claim is made.') }),
@@ -289,3 +290,23 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
 }
 /** Everything about charges that happens by the clock. Called on a timer; one server at a time. */
 export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); }
+
+// ---------- What a code means ----------
+
+defineAction({
+  name: 'get_service_names', title: 'Get what service codes mean', effect: 'read', permission: [], description: 'The name of each service code with its modifiers: from the agency’s code library, else from the code tables it loaded. No member data.',
+  input: z.object({}),
+  run: async (ctx) => {
+    if (!['service_line.view', 'claim.view', 'remittance.view', 'authorization.view'].some((p) => ctx.can(p))) throw forbidden('Your role does not include billing.');
+    const library = (await loadCodes(ctx)).filter((c) => c.name).map((c) => ({ code: c.code, modifiers: c.modifiers, name: String(c.name) }));
+    // Codes in use that the library does not have: revenue codes, and services that came with a payer's file.
+    const used = await query<{ code: string }>(`select distinct code from (select service_code as code from o_service_line where agency_id = $1 and deleted_at is null union select revenue_code from o_service_line where agency_id = $1 and deleted_at is null
+      union select service_code from o_remittance_line where agency_id = $1 and deleted_at is null) x where code is not null limit 3000`, [ctx.agency.id]);
+    await primeCodeSets(ctx.agency.id);
+    for (const { code } of used) {
+      if (library.some((c) => c.code === code && !c.modifiers.length)) continue;
+      const found = ['hcpcs', 'cpt', 'revenue_code'].map((set) => codeMeaning(ctx.agency.id, set, code)).find(Boolean); if (found) library.push({ code, modifiers: [], name: found.description });
+    }
+    return { names: library };
+  },
+});

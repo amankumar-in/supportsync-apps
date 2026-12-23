@@ -12,6 +12,7 @@ import { DataTable } from '../../platform/DataTable';
 import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
 import { ProofLink } from '../planforms/ProofFields';
+import { Service } from './Service';
 import { CorrectChargeDrawer } from './ChargeForm';
 import { diagnosesOf } from './chargeShared';
 import { AttachDialog, ATTACHMENT_KIND, ATTACHMENT_WAY, AttachmentSentDialog, ChooseWayDialog, delayWords, EditClaimDialog, PayerAnswerDialog, RecordSubmissionDialog, StatusCheckDialog } from './claimDialogs';
@@ -21,7 +22,7 @@ import { ApproveModal, claimFindings, ClaimStages, ClaimTags, kindOf, placeName,
 import { billingPost, useBillingRefresh, useClaim, useClaimFiling, useSettings } from './data';
 import { FacilityDrawer, FacilitySection } from './FacilityTab';
 import { MoveBalance, NegativePayment } from './PayerCredits';
-import { AdjustmentLine, codeText, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import { AdjustmentLine, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import { StatusChecks, Submissions } from './claimSending';
 import type { Charge, Claim, ClaimDetail, ClaimSource, LedgerEntry, RemitLine } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
@@ -220,7 +221,7 @@ function Services({ detail, canCorrect, canSplit, canRemove, onCorrect, onDone, 
       <DataTable<Line> size="small" rowKey="id" pagination={false} dataSource={lines} opens={{ to: (l) => `${paths.charges}?tab=all&charge=${l.id}` }} cards={['Date', 'Units', 'Charge', ...(decided ? ['Paid', 'Balance'] : [])]}
         rowSelection={canSplit ? { selectedRowKeys: chosen, onChange: (keys) => setChosen(keys as string[]), getCheckboxProps: (l) => ({ 'aria-label': `Select line ${l.at}` }) as unknown as Record<string, unknown> } : undefined}
         columns={[
-          { title: 'Service', key: 'code', render: (_, l) => <><b>{l.at}. <span className="bl-code">{codeText(l) || 'No code'}</span></b>{reasons(l).map((a, i) => <AdjustmentLine key={i} adjustment={a} />)}</> },
+          { title: 'Service', key: 'code', render: (_, l) => <><b>{l.at}. </b><Service row={l} short />{reasons(l).map((a, i) => <AdjustmentLine key={i} adjustment={a} />)}</> },
           { title: 'Date', key: 'date', render: (_, l) => <span className="bl-nowrap">{formatDate(l.service_date)}</span> }, ...(revenue ? [{ title: 'Revenue code', key: 'rev', render: (_: unknown, l: Line) => <span className="bl-code">{revenue.get(l.id) ?? 'None'}</span> }] : [{ title: 'Diagnoses', key: 'dx', render: (_: unknown, l: Line) => pointer(l) || 'None' }]),
           { title: 'Units', key: 'u', align: 'right', dataIndex: 'units' }, { title: 'Provider', key: 'staff', render: (_, l) => label(l, 'rendering_user_id', '') }, { title: 'Charge', key: 'amt', align: 'right', render: (_, l) => <Money value={l.charge} /> },
           ...(decided ? [{ title: 'Paid', key: 'paid', align: 'right' as const, render: (_: unknown, l: Line) => <Money value={l.paid} /> }, { title: 'Balance', key: 'bal', align: 'right' as const, render: (_: unknown, l: Line) => <Money value={l.balance} strong /> }, { title: 'Result', key: 'res', render: (_: unknown, l: Line) => l.result ?? pick('line_status', l.status) }] : []),
@@ -241,7 +242,7 @@ function Payments({ detail: { claim, remittanceLines, ledger, workItems } }: { d
   return (
     <>
       {remittanceLines.length > 0 && <Section title="Remittances" count={remittanceLines.length}><DataTable<RemitLine> opens={{ to: (r) => paths.remittance(r.remittance_id) }} size="small" rowKey="id" pagination={false} dataSource={remittanceLines} cards={['Service', 'Paid', 'Adjustments']} columns={[
-        { title: 'Remittance', key: 'r', render: (_, r) => <b>{label(r, 'remittance_id', 'Remittance')}</b> }, { title: 'Service', key: 's', render: (_, r) => <>{formatDate(r.service_date)} <span className="bl-code">{[r.service_code, r.modifiers].filter(Boolean).join(' ')}</span></> },
+        { title: 'Remittance', key: 'r', render: (_, r) => <b>{label(r, 'remittance_id', 'Remittance')}</b> }, { title: 'Service', key: 's', render: (_, r) => <>{formatDate(r.service_date)} <Service row={r} short /></> },
         { title: 'Billed', key: 'b', align: 'right', render: (_, r) => <Money value={r.billed} /> }, ...(remittanceLines.some((r) => r.allowed !== null) ? [{ title: 'Allowed', key: 'a', align: 'right' as const, render: (_: unknown, r: RemitLine) => <Money value={r.allowed} /> }] : []), { title: 'Paid', key: 'p', align: 'right', render: (_, r) => <Money value={r.paid} strong /> },
         { title: 'Adjustments', key: 'adj', render: (_, r) => <>{(r.adjustments ?? []).map((a, i) => <AdjustmentLine key={i} adjustment={a} />)}{(r.remarks ?? []).map((m) => <p key={m.code} className="ss-quiet">{m.meaning ?? m.code}</p>)}</> }, { title: 'Posted', key: 'posted', render: (_, r) => (r.reversed ? 'Reversed' : r.posted ? formatDate(r.posted_at) : 'Not posted') },
       ]} /></Section>}

@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, agencyDay } from '../../lib/format';
 import { LookupInput } from '../../platform/FieldInput';
+import { Service } from './Service';
 import { billingPost, useAll, useBillingRefresh, useClaim } from './data';
 import { MoveTakeback } from './PayerCredits';
 import { DecisionTag, LineStateTag, MatchTag, isMatched, lineState, sum } from './remitShared';
@@ -69,7 +70,7 @@ function MatchModal({ line, payerId, onClose }: { line: RemitLine | null; payerI
           <dl className="bl-kv ss-gap-bottom">
             <dt>Name on remittance</dt><dd>{line.patient_name ?? '—'}</dd>
             <dt>Claim number on remittance</dt><dd className="bl-code">{line.claim_number_on_file ?? '—'}{line.payer_claim_number ? ` (payer claim number ${line.payer_claim_number})` : ''}</dd>
-            <dt>Service</dt><dd>{formatDate(line.service_date)} · {serviceText(line)}</dd>
+            <dt>Service</dt><dd>{formatDate(line.service_date)}, <Service row={line} inline /></dd>
             <dt>Billed / paid</dt><dd>{money(line.billed)} · {money(line.paid)}</dd>
           </dl>
           {line.match_note && <Alert type="info" showIcon className="ss-gap-bottom" title={line.match_note} />}
@@ -209,7 +210,7 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
                 {claimLines.map((l) => (
                   <div className="bl-rem-phone-line" key={l.id}>
                     <div className="bl-card-item-head"><Typography.Text strong>{chargeNumber(l)} · {formatDate(l.service_date)}</Typography.Text><Money value={l.paid} strong /></div>
-                    <span className="bl-hint"><span className="bl-code">{serviceText(l)}</span> · Billed {money(l.billed)}</span>
+                    <span className="bl-hint"><Service row={l} short inline /> · Billed {money(l.billed)}</span>
                     <PayerDid line={l} />
                     <span className="bl-row"><DecisionTag line={l} /><LineStateTag line={l} /></span>
                     <MatchTag line={l} />

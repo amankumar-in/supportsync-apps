@@ -1,5 +1,6 @@
 // What billing adds to other record pages: a Billing tab on a member, the charge status on a note,
 // units and charges on an authorization, and contracts and rates on a payer.
+import { Service } from './Service';
 import { RecordsCard } from './RecordsCard';
 import { Alert, App, Button, Card, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -11,7 +12,7 @@ import type { RecordRow } from '../../lib/types';
 import { billingPost, useAll, useBilling, useBillingRefresh, useReport } from './data';
 import { AuthFlags, UnitsBar, type AuthUseReport, type AuthUseRow } from './ReportMoney';
 import { Stats } from './reportShared';
-import { codeText, count, DeadlineTag, errorText, label, LoadError, Money, NotConfirmedTag, NothingHere, paths, PickTag, usePickLabel } from './shared';
+import { count, DeadlineTag, errorText, label, LoadError, Money, NotConfirmedTag, NothingHere, paths, PickTag, usePickLabel, type Coded } from './shared';
 import type { Charge, Claim } from './types';
 import { Notice, type Situation } from '../../ui/Page';
 import { blocking, findingSituation, warningsOf } from './chargeShared';
@@ -103,7 +104,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
               columns={[
                 { title: 'Charge', render: (_, r) => <Link to={`${paths.charges}?charge=${r.id}`} className="ss-row-link">{r.number}</Link> },
                 { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
-                { title: 'Code', render: (_, r) => <span className="bl-code">{codeText(r)}</span> },
+                { title: 'Code', render: (_, r) => <Service row={r} short /> },
                 { title: 'Units', align: 'right', dataIndex: 'units' },
                 { title: 'Status', render: (_, r) => <><PickTag list="line_status" value={r.status} />{r.status === 'held' && r.hold_reason && <div className="bl-hint">{pick('hold_reason', r.hold_reason)}</div>}</> },
                 { title: 'Claim', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> : <span className="ss-empty">—</span>) },
@@ -248,7 +249,7 @@ export function AuthorizationUseTab({ authorization }: { authorization: RecordRo
             columns={[
               { title: 'Charge', render: (_, r) => <Link to={`${paths.charges}?charge=${r.id}`} className="ss-row-link">{r.number}</Link> },
               { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
-              { title: 'Code', render: (_, r) => <span className="bl-code">{codeText(r)}</span> },
+              { title: 'Code', render: (_, r) => <Service row={r} short /> },
               { title: 'Units', align: 'right', dataIndex: 'units' },
               { title: 'Counted', render: (_, r) => (r.auth_counted ? 'Yes' : 'No') },
               { title: 'Status', render: (_, r) => <PickTag list="line_status" value={r.status} /> },
@@ -318,7 +319,7 @@ export function PayerContractsTab({ payer }: { payer: RecordRow }) {
                 size="small" rowKey="id" loading={rates.isLoading} dataSource={current} pagination={false} scroll={{ x: 'max-content' }}
                 locale={{ emptyText: <NothingHere text={mine.length ? 'No current rates' : 'No rates'} /> }}
                 columns={[
-                  { title: 'Code', render: (_, r) => <span className="bl-code">{codeText({ service_code: r.service_code, modifier_1: r.modifier_1, modifier_2: r.modifier_2, modifier_3: r.modifier_3, modifier_4: r.modifier_4 })}</span> },
+                  { title: 'Code', render: (_, r) => <Service row={r as Coded} short /> },
                   { title: 'Service', render: (_, r) => text(r.description) },
                   { title: 'Staff classification', render: (_, r) => pick('staff_classification', r.staff_classification) || 'Any' },
                   { title: 'Payment basis', render: (_, r) => pick('payment_basis', r.payment_basis) },

@@ -28,7 +28,7 @@ import { attachmentsOf } from './claim-attachments.js';
 import { approvedRoute } from './route-register.js';
 import { cms1500, invoicePayload, portalWorksheet, type FormBox } from './forms.js';
 import { ub04 } from './ub04.js';
-import { recheckLine, recomputeAuthorization, repriceLine } from './lines.js';
+import { checkTypedUnits, overrideCheck, recheckLine, recomputeAuthorization, repriceLine } from './lines.js';
 import { billingSettings, clockTime, create, find, get, isoDate, logBilling, modifiersOf, n, nextControl, round2, rows, sha256, staffFacts, today, update, type Row } from './store.js';
 import { noteDiagnoses } from './note-codes.js';
 import { transportFor, transportStatus } from './transports.js';
@@ -473,6 +473,11 @@ export async function removeLine(ctx: Ctx, claimId: string, lineId: string): Pro
 }
 
 /** Changes a charge on a draft claim (a correction before sending, or the edit inside a replacement). */
+/** Accepts a check on a charge. When the charge is on a draft claim, the claim is checked again with it. */
+export async function acceptCheck(ctx: Ctx, lineId: string, code: string, reason: string): Promise<RecordRow> {
+  const line = await overrideCheck(ctx, lineId, code, reason); if (line.claim_id) await scrub(ctx, String(line.claim_id)); return line;
+}
+
 export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: string): Promise<RecordRow> {
   const line = await get(ctx, 'service_line', lineId);
   const claim = line.claim_id ? await get(ctx, 'claim', String(line.claim_id)) : null;
@@ -491,7 +496,7 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
     if (code === 'manual_price' && clean.charge === undefined && ['service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes'].some((k) => clean[k] !== undefined)) return false;
     if (code === 'manual_units' && clean.minutes !== undefined && clean.units === undefined) return false;
     // What a person accepted was about the service as it stood. A different date, code, time or amount of it is looked at again.
-    if (service && ['possible_duplicate', 'possible_overlap', 'edition_review', 'daily_maximum', 'monthly_maximum'].includes(code)) return false;
+    if (service && ['possible_duplicate', 'possible_overlap', 'edition_review', 'daily_maximum', 'monthly_maximum', 'units_changed', 'unit_rule_missing'].includes(code)) return false;
     if (code === 'sensitive_disclosure' && touched('diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4')) return false;
     if (code === 'manual_authorization' && clean.authorization_id !== undefined) return false;
     return true;
@@ -504,9 +509,10 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
   clean.overrides = overrides;
   const charge = clean.charge !== undefined ? n(clean.charge) : n(line.charge);
   clean.balance = round2(charge - n(line.paid) - n(line.adjusted) - n(line.written_off));
-  const saved = await update(ctx, 'service_line', lineId, clean, reason);
+  await update(ctx, 'service_line', lineId, clean, reason);
   if (!claim) return recheckLine(ctx, lineId);
-  const priced = clean.charge === undefined ? await repriceLine(ctx, lineId) : saved;
+  if (clean.charge === undefined) await repriceLine(ctx, lineId);
+  const priced = await checkTypedUnits(ctx, lineId);
   await recomputeClaim(ctx, claim.id);
   await scrub(ctx, claim.id);
   return priced;
