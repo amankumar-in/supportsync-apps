@@ -4,7 +4,9 @@
 import { Drawer, Dropdown } from 'antd';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigationType } from 'react-router';
+import { nameOf } from '../lib/title';
+import { cameFrom, forget, visit } from '../lib/trail';
 import { Notices } from './Notices';
 import { Icon, type IconName } from './Icon';
 import '../styles/frame.css';
@@ -21,10 +23,11 @@ export interface Menu {
 
 /* What a page puts in the top bar: the way back and, on a member's records, who it is about once the head has scrolled away. */
 const BarSlot = createContext<HTMLElement | null>(null);
-/** The way back from a record, shown in the top bar so that the title keeps its place. */
+/** The way back from a record, shown in the top bar so that the title keeps its place. It leads to the page the person came from; `to` is for a page that was opened directly. */
 export function Back({ to, label, onBack }: { to?: string; label: string; onBack?: () => void }) {
-  const slot = useContext(BarSlot);
+  const slot = useContext(BarSlot); const { pathname } = useLocation();
   if (!slot) return null;
+  const from = to && !onBack ? cameFrom(pathname) : null; if (from) { to = from.to; label = from.label; }
   const inside = <><Icon name="back" /><span>{label}</span></>;
   return createPortal(to ? <Link to={to} className="fr-back" onClick={onBack}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>, slot);
 }
@@ -100,7 +103,9 @@ export interface FrameProps {
 }
 
 export function Frame({ menu, brand, search, tools, create, phone: bottom = [], phoneMore, mainId, beside, children, className }: FrameProps) {
-  const { pathname } = useLocation();
+  const { pathname, search: asked } = useLocation(); const how = useNavigationType();
+  const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
+  useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [more, setMore] = useState(false); const [looking, setLooking] = useState(false);

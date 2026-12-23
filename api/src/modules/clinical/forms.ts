@@ -9,7 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
@@ -637,19 +637,20 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
   const horizon = addDays(today, options.withinDays ?? 30);
   const params: unknown[] = [ctx.agency.id, horizon];
   const mine = options.mine ? `and e.care_manager_id = $${params.push(ctx.user.id)}` : '';
+  const openCases = openSql(ctx, 'episode', 'e.id', (v) => `$${params.push(v)}`); const openAnswers = openSql(ctx, 'form_response', 'r.id', (v) => `$${params.push(v)}`);
   const episodes = await query<Record<string, unknown>>(
     `select e.id as episode_id, e.number as episode_number, e.member_id, m.first_name, m.last_name, e.care_manager_id, e.assessment_due as due_date, 'initial' as kind, null::uuid as response_id
        from o_episode e join o_member m on m.id = e.member_id
-      where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date ${mine}
+      where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date ${mine} and ${openCases}
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.next_due, 'reassessment', r.id
        from o_form_response r join o_member m on m.id = r.member_id join o_episode e on e.id = r.episode_id
-      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status <> 'draft' and r.next_due <= $2::date and e.stage not in ('closed') ${mine}
+      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status <> 'draft' and r.next_due <= $2::date and e.stage not in ('closed') ${mine} and ${openAnswers}
         and not exists (select 1 from o_form_response x where x.agency_id = r.agency_id and x.member_id = r.member_id and x.form_id = r.form_id and x.deleted_at is null and x.created_at > r.created_at)
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.due_date, 'in_progress', r.id
        from o_form_response r join o_member m on m.id = r.member_id left join o_episode e on e.id = r.episode_id
-      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status = 'draft' and r.due_date is not null and r.due_date <= $2::date ${mine}
+      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status = 'draft' and r.due_date is not null and r.due_date <= $2::date ${mine} and ${openAnswers}
      order by due_date asc limit 500`,
     params,
   );
@@ -706,7 +707,7 @@ export async function overrideScreening(ctx: Ctx, id: string, input: { reason: '
   await openReview(ctx, { type: 'screening_override', object: 'form_response', record_id: id, summary: `Score override on ${response.form_name} ${response.number}`, member_id: String(response.member_id), episode_id: response.episode_id as string | null }).catch(ifMissing(null));
   const attached = await query<{ id: string }>(`select id from o_referral_out where agency_id = $1 and screening_response_id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (attached.length) for (const r of attached) await sysUpdate(ctx, 'referral_out', r.id, { screening_summary: screeningSummary(saved) }, 'Screening score override');
-  else await createTask(ctx, { subject: 'Attach the screening override to the referral', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
+  else if (response.practice_mode !== true) await createTask(ctx, { subject: 'Attach the screening override to the referral', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
   return { response: saved, effectiveOutcome: reason.result };
 }
 

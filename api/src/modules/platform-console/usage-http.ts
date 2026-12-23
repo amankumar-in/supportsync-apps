@@ -4,9 +4,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
-import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, HttpError, notFound } from '../../lib/errors.js';
-import { usDay } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { csvCell } from '../export/agency-export.js';
@@ -42,16 +40,7 @@ defineAction({ name: 'check_staff_access', title: 'Check a staff member’s acce
     return { name: m.name, access: m.status === 'active', seat: m.seat, training_overdue: training.map((t) => t.name), not_in_package: [...new Set([...held.withheld.keys()].map((p) => catalogEntry(moduleOfPermission(p))?.name).filter(Boolean))] };
   } });
 
-/** A plain quote for a budget or a funder. It says what is held and what was signed; it promises nothing about funding (2 CFR 200.319). */
-async function quote(ctx: Ctx): Promise<{ name: string; body: Buffer }> {
-  const s = await subscriptionOf(ctx.agency.id); const { textToPdf } = await import('../documents/pdf.js'); const info = platformInfo(ctx.agency); const amount = (n: number | null) => (n === null ? 'set by your agreement' : `$${n.toLocaleString('en-US', { minimumFractionDigits: 2 })}`); const part = (title: string, lines: string[]) => (lines.length ? [`## ${title}`, ...lines.map((l) => `- ${l}`), ''] : []);
-  const text = [`Date: ${usDay(dayIn(ctx.agency.timezone))}`, '', ...part('Modules', s.modules), ...part('Health plans and programs', s.cells.map((c) => `${c.plan}, ${c.program}`)), ...part('Seats', s.seats.map((x) => `${x.name}: ${x.max ?? x.used}`)), ...part('Signed order', s.order.map((l) => `${l.item}, ${UNITS[l.unit].toLowerCase()}, ${l.quantity}: ${amount(l.amount)} (order ${l.order_ref}, from ${usDay(l.from_on)}${l.to_on ? ` to ${usDay(l.to_on)}` : ''})`)), ...(s.order.length ? [] : ['Prices: set by your agreement', '']), ...part('Documents on request', ['Security summary', 'Accessibility statement', info.baaReference ? `Business associate agreement ${info.baaReference}` : 'Business associate agreement'])].join('\n');
-  return { name: `subscription-${dayIn(ctx.agency.timezone)}.pdf`, body: Buffer.from(await textToPdf({ title: 'Subscription summary', body: text, agencyName: ctx.agency.name })) };
-}
-
 export async function usageRoutes(app: FastifyInstance) {
-  app.get('/api/package/quote', async (request, reply) => { const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); const f = await quote(ctx); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', summary: 'Downloaded the subscription summary' }); return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${f.name}"`).send(f.body); });
-
   // ---- the console ----
   const mine = async (request: FastifyRequest<P>, key?: string): Promise<Operator> => { const o = await requireOperator(request, key); assertAgencyScope(o, z.uuid().parse(request.params.id)); return o; }; const all = async (request: FastifyRequest, key?: string): Promise<Operator> => { const o = await requireOperator(request, key); if (o.scopeAgencyId) throw badRequest('Your Operator account is limited to one agency.'); return o; };
   app.get<P>('/api/console/agencies/:id/usage', async (request) => {

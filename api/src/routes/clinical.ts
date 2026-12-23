@@ -7,6 +7,7 @@ import '../modules/clinical/plan-work.js';
 import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/addresses.js';
+import '../modules/members/relationships.js';
 import '../modules/clinical/text-phrases.js';
 import '../modules/clinical/note-actions.js';
 import { SECTIONS } from '../modules/clinical/health-record.js';
@@ -41,6 +42,7 @@ import * as referrals from '../modules/clinical/referrals.js';
 import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettings, disclosureCategories, loopClosureReasons, type DisclosureCategory } from '../modules/clinical/rules.js';
 import * as supervision from '../modules/clinical/supervision.js';
 import { badRequest } from '../lib/errors.js';
+import { part2Page } from '../modules/compliance/disclosures.js';
 
 const id = z.object({ id: z.uuid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
@@ -263,9 +265,15 @@ export async function clinicalRoutes(app: FastifyInstance) {
     const body = z.object({
       memberId: z.uuid(), episodeId: z.uuid().nullish(), recipientName: z.string().min(2).max(250), recipientOrganizationId: z.uuid().nullish(), careTeamMemberId: z.uuid().nullish(), outOfState: z.boolean().optional(),
       purpose: z.string().max(60), purposeDetail: z.string().max(500).nullish(), categories: z.array(category).min(1), description: z.string().min(3).max(10000), route: z.string().max(60).nullish(), documentRef: z.string().max(250).nullish(),
-      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(),
+      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(), recipientState: z.string().length(2).nullish(), part2Notice: z.boolean().optional(),
     }).parse(request.body);
     return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, categories: body.categories as DisclosureCategory[] }));
+  });
+  // The notice page that goes with substance use treatment records, made from the consent that allows it.
+  app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/clinical/members/:id/part2-notice', async (request, reply) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'disclosure.create'); const memberId = id.parse(request.params).id; const q = z.object({ recipientName: z.string().max(250).optional(), recipientOrganizationId: z.uuid().optional(), purpose: z.string().max(60).optional() }).parse(request.query);
+    const check = await consents.canDiscloseMany(ctx, { memberId, categories: ['sud_part2'], ...q }); const d = check.decisions[0]!; if (!d.allowed || !d.consent_id) throw badRequest(d.allowed ? 'No consent is needed for this, so there is no notice page.' : d.reason);
+    return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', 'inline; filename="Notice to the recipient.pdf"').send(await part2Page(ctx, memberId, d.consent_id));
   });
   app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string } }>('/api/clinical/members/:id/disclosures', async (request) => consents.disclosureAccounting(await requireMember(request), id.parse(request.params).id, request.query.from ? day.parse(request.query.from) : undefined, request.query.to ? day.parse(request.query.to) : undefined));
 
@@ -273,7 +281,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/referrals-out', async (request, reply) => {
     const body = z.record(z.string(), z.unknown()).parse(request.body);
     const shared = z.array(category).optional().parse(body.shared_categories);
-    return reply.code(201).send(await referrals.createReferralOut(await requireMember(request), { ...body, shared_categories: shared as DisclosureCategory[] | undefined }));
+    return reply.code(201).send(await referrals.createReferralOut(await requireMember(request), { ...body, shared_categories: shared as DisclosureCategory[] | undefined, part2_notice: body.part2_notice === true }));
   });
   app.get<{ Querystring: { mine?: string; memberId?: string } }>('/api/clinical/referrals-out/worklist', async (request) => {
     const ctx = await requireMember(request);

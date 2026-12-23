@@ -3,7 +3,7 @@
 // Show/hide, required, validation, calculated values and scores come from forms-eval.ts, the same code the server runs.
 import { WriteWithAi, type Place } from '../ai/WriteWithAi';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Grid, Input, InputNumber, Rate, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
+import { App, Button, Checkbox, Grid, Input, InputNumber, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
@@ -11,6 +11,7 @@ import { Fold } from '../../ui/Page';
 import { api } from '../../lib/api';
 import { formatDate, formatTime } from '../../lib/format';
 import { uploadFile } from '../documents/api';
+import { Stars } from '../../platform/Stars';
 import { DateInput, TimeInput } from '../../platform/FieldInput';
 import { DatePicker, TimePicker } from '../../platform/pickers';
 import { DATE_FORMATS, TIME_FORMATS } from '../../lib/dates-input';
@@ -374,7 +375,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'rating': {
       const max = field.scale?.max ?? 5;
       if (field.icon === 'smileys') { const faces = ['😞', '🙁', '😐', '🙂', '😀']; return <Radio.Group id={id} aria-labelledby={labelledBy} size="large" optionType="button" disabled={disabled} value={value === undefined ? undefined : Number(value)} onChange={(e) => onChange(e.target.value)} options={faces.map((f, i) => ({ value: i + 1, label: <span role="img" aria-label={`${i + 1}`}>{f}</span> }))} />; }
-      return <div id={id}><Rate count={max} disabled={disabled} value={Number(value ?? 0)} onChange={(v) => onChange(v || null)} /></div>;
+      return <div id={id}><Stars count={max} disabled={disabled} value={Number(value ?? 0)} onChange={(v) => onChange(v || null)} /></div>;
     }
     case 'slider': {
       const scale = field.scale ?? { min: 0, max: 10 };

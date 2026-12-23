@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Select, Skeleton, Tabs, type MenuProps } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { belongsTo } from '../../lib/belongs';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
@@ -17,7 +18,7 @@ import { diagnosesOf } from './chargeShared';
 import { AttachDialog, ATTACHMENT_KIND, ATTACHMENT_WAY, AttachmentSentDialog, ChooseWayDialog, delayWords, EditClaimDialog, PayerAnswerDialog, RecordSubmissionDialog, StatusCheckDialog } from './claimDialogs';
 import { ClaimExtra, extraFacts } from './ClaimExtra';
 import { ClaimForms, downloadInvoice } from './ClaimForms';
-import { ApproveModal, claimFinding, ClaimStages, ClaimTags, kindOf, placeName, placeOf, SENT, WAY_LABEL } from './claimShared';
+import { ApproveModal, claimFindings, ClaimStages, ClaimTags, kindOf, placeName, placeOf, SENT, WAY_LABEL } from './claimShared';
 import { billingPost, useBillingRefresh, useClaim, useClaimFiling, useSettings } from './data';
 import { FacilityDrawer, FacilitySection } from './FacilityTab';
 import { MoveBalance, NegativePayment } from './PayerCredits';
@@ -107,19 +108,20 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   // ----- What is in the way, once -----
   const goes = { claimId: claim.id, onCharge: canCorrect ? (id: string, field: string | null) => { const charge = lines.find((l) => l.id === id); if (charge) setCorrecting({ charge, field }); } : undefined, onClaim: canEdit ? (field: string | null) => (field === 'facility' ? setAsk('facility') : field === 'delay_reason' ? setAsk('edit') : canCorrect && lines[0] ? setCorrecting({ charge: lines[0], field: field === 'diagnosis_codes' ? 'diagnosis_1' : field === 'authorization_number' ? 'authorization_id' : field }) : setAsk('edit')) : undefined };
   const returned = submissions.find((s) => s.status === 'rejected'); const open = workItems.filter((w) => !['resolved', 'closed'].includes(String(w.status))); const late = filing.data?.status && filing.data.status.state !== 'on_time' ? filing.data.status : null; const changed = approved ? sources.filter((s) => s.changed) : [];
-  const small = 'ant-btn ant-btn-default ant-btn-sm'; const newer = related.find((r) => r.relation === 'replacement');
+  const small = 'ant-btn ant-btn-default ant-btn-sm'; const again = waiting && open.length === 1 && open[0]!.type === 'rejection' ? open[0]! : null; const newer = related.find((r) => r.relation === 'replacement');
   const situations: Array<Situation | false | null | undefined | ""> = [
     rejected && { tone: 'bad', title: returned?.errors ?? 'The payer rejected this claim', why: open[0] ? undefined : 'Return it to draft, correct it and send it again.', action: open[0] && <Link className={small} to={paths.followUpItem(open[0].id)}>Follow-up {open[0].number}</Link>, details: [returned?.ack_999_result && `999: ${returned.ack_999_result}`, returned?.ack_277_result && `277CA: ${returned.ack_277_result}`].filter(Boolean).join('. ') || undefined },
     claim.status === 'superseded' && { tone: 'info', title: `Replaced by ${newer?.number ?? 'a corrected claim'}`, action: newer && <Link className={small} to={paths.claim(newer.id)}>Go to replacement</Link> },
     claim.status === 'voided' && { tone: 'info', title: claim.void_reason ?? 'Voided', why: claim.voided_at ? formatDateTime(claim.voided_at) : undefined },
-    ...(draft ? (findings?.errors ?? []).map((f) => claimFinding(f, 'bad', goes)) : []),
+    ...(draft ? claimFindings(findings?.errors ?? [], 'bad', goes) : []),
     late && { tone: late.state === 'late' || late.state === 'past' ? 'bad' as const : 'warn' as const, title: late.message, why: filing.data?.terms.confirmed === false ? 'The filing limit is not confirmed against the signed contract.' : undefined, action: canEdit && late.state === 'past' && !claim.delay_reason && <Button size="small" onClick={() => setAsk('edit')}>Add reason</Button> },
     ownWork && !blocked && !unchecked && canSubmit && { tone: 'info', title: 'Ready for approval by someone else', why: 'You prepared this claim, so another person approves it.' },
     changed.length > 0 && { tone: 'warn', title: `Changed after the approval: ${[...new Set(changed.map((s) => `${placeName(s.object).toLowerCase()} ${s.name}`))].join(', ')}`, why: 'The claim goes out as it was approved. Return it to draft to take the new values.', action: canSubmit && <Button size="small" onClick={toDraft}>Return to draft</Button> },
     route_missing && { tone: 'warn', title: `${route_missing} has no approved way for ${way.way === 'edi_837p' ? 'claim files' : way.way === 'paper' ? 'paper claims' : way.way === 'invoice' ? 'invoices' : 'claims on its website'}`, why: 'This claim can go once it is approved in Billing setup.', action: can('payer_contract.view') && <Link className={small} to={`${paths.setup}?tab=routes`}>Billing setup</Link> },
     approved && way.because && { tone: 'info', title: `This claim goes ${way.way === 'edi_837p' ? 'in an electronic file' : way.way === 'paper' ? 'on paper' : 'through the payer’s website'}`, why: way.because },
-    ...(draft ? (findings?.warnings ?? []).map((f) => claimFinding(f, 'warn', goes)) : []),
-    open.length > 0 && !rejected && { tone: 'warn', title: open.length === 1 ? `${pick('work_item_type', open[0]!.type)}${open[0]!.payer_reason_text ? `: ${open[0]!.payer_reason_text}` : ''}` : `${count(open.length, 'follow-up item')} open`, why: open.length === 1 && open[0]!.deadline ? `Due ${formatDate(open[0]!.deadline)}` : undefined, action: <Link className={small} to={open.length === 1 ? paths.followUpItem(open[0]!.id) : `${paths.followUp}?claim=${claim.id}`}>Follow-up</Link> },
+    ...(draft ? claimFindings(findings?.warnings ?? [], 'warn', goes) : []),
+    again && { tone: 'info', title: 'Sent again after a rejection', why: `The payer had said: ${again.payer_reason_text ?? 'no reason given'}. The follow-up closes when the payer accepts the claim.`, action: <Link className={small} to={paths.followUpItem(again.id)}>Follow-up {again.number}</Link> },
+    open.length > 0 && !rejected && !again && { tone: 'warn', title: open.length === 1 ? `${pick('work_item_type', open[0]!.type)}${open[0]!.payer_reason_text ? `: ${open[0]!.payer_reason_text}` : ''}` : `${count(open.length, 'follow-up item')} open`, why: open.length === 1 && open[0]!.deadline ? `Due ${formatDate(open[0]!.deadline)}` : undefined, action: <Link className={small} to={open.length === 1 ? paths.followUpItem(open[0]!.id) : `${paths.followUp}?claim=${claim.id}`}>Follow-up</Link> },
   ];
 
   const dates = `${formatDate(claim.service_from)}${claim.service_to && claim.service_to !== claim.service_from ? ` to ${formatDate(claim.service_to)}` : ''}`;
@@ -128,7 +130,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const attach = attachments.find((a) => a.id === sending);
   return (
     <Page>
-      <Head tab="Claim" back={{ to: paths.claims, label: 'Claims' }} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
+      <Head tab="Claim" back={belongsTo(claim, can) ?? { to: paths.claims, label: 'Claims' }} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
         about={<span><Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link>, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={situations} />

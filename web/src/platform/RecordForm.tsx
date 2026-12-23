@@ -136,6 +136,19 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const stage = def.stageField ? fields.get(def.stageField) : undefined;
   const valueOf = (key: string) => (key === 'result' && stage?.picklist ? resultOf(option(stage.picklist, values?.[stage.key])) : values?.[key] ?? null);
   const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field));
+  const needed = (field: FieldDef) => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
+  // A list whose choices go with another answer: it waits for that answer, and a choice that no longer fits is taken out.
+  const goesWith = (field: FieldDef): { among?: string[] | null; first?: string } => {
+    const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) return {};
+    const at = values?.[parent.key]; return at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
+  };
+  const tidy = (changed: Record<string, unknown>) => {
+    for (const field of fields.values()) {
+      if (!field.dependsOn || !(field.dependsOn.field in changed)) continue;
+      const at = changed[field.dependsOn.field]; const fits = at === undefined || at === null ? [] : field.dependsOn.map[String(at)]; const had = form.getFieldValue(field.key) as string | string[] | undefined; if (!fits || !had) continue;
+      const left = Array.isArray(had) ? had.filter((v) => fits.includes(v)) : fits.includes(had) ? had : undefined; if (JSON.stringify(left) !== JSON.stringify(had)) form.setFieldValue(field.key, left);
+    }
+  };
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))
@@ -150,10 +163,10 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             label={field.label}
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
-            rules={field.required ? [{ required: true, message: `${field.label} is required.` }] : undefined}
+            rules={needed(field) ? [{ required: true, message: `${field.label} is required.` }] : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : undefined}
           >
-            <FieldInput field={field} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
+            <FieldInput field={field} {...goesWith(field)} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
           </Form.Item>
         </Col>
       ))}
@@ -178,7 +191,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
           description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}</Space>}
         />
       ) : null}
-      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError onFinish={() => void submit()}
+      <Form form={form} layout="vertical" onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); }} scrollToFirstError onFinish={() => void submit()}
         // Enter in a date, time or dropdown field picks the value; it never saves the whole form half-filled.
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).closest('.ant-picker, .ant-select')) e.preventDefault(); }}>
         {sections.length > 1 ? (

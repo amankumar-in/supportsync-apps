@@ -61,7 +61,7 @@ export const clearFormHold = (holdId: string, how: string) => api<PlanFormView>(
 export interface CaseHold { id: string; formId: string; formTitle: string; code: string; reason: string; clearsWhen: string; owner: string | null; openedAt: string; days: number; cleared: { at: string; by: string | null; how: string | null } | null }
 export const getCaseHolds = (episodeId: string) => api<{ holds: CaseHold[] }>(`/api/episodes/${episodeId}/form-holds`);
 export const correctForm = (id: string, reason: string) => api<{ id: string; created: boolean }>(`/api/plan-forms/${id}/correct`, { json: { reason } });
-export const sendForm = (id: string, body: { via: string; reference?: string | null; sentAt?: string | null; proofDocumentId?: string | null; portalUser?: string | null; categories?: string[]; editionReason?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/send`, { json: body });
+export const sendForm = (id: string, body: { via: string; reference?: string | null; sentAt?: string | null; proofDocumentId?: string | null; portalUser?: string | null; categories?: string[]; part2Notice?: boolean; editionReason?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/send`, { json: body });
 export const acknowledgeForm = (id: string, body: { reference: string; at?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/acknowledge`, { json: body });
 export const cancelForm = (id: string, reason: string) => api<{ ok: boolean }>(`/api/plan-forms/${id}/cancel`, { json: { reason } });
 

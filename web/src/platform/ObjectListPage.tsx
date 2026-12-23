@@ -5,7 +5,7 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { listActionFor, listColumnFor, listFootFor, listViewsFor } from '../modules/registry';
+import { listActionFor, listColumnFor, listFootFor, bulkActionFor, listViewsFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { listRecords, useInvalidateRecords, useRecords } from '../lib/records';
@@ -25,6 +25,8 @@ const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.field
 const NAMES: Array<[string, string]> = [['last_name', 'first_name'], ['person_last_name', 'person_first_name']];
 const noValues = () => null;
 
+/** What a group can be of (modules/members/GroupsPage, loaded only when used). */
+const GROUPED = ['member', 'contact', 'lead', 'organization'];
 const AddToGroup = lazy(() => import('../modules/members/GroupsPage').then((m) => ({ default: m.AddToGroup })));
 
 /** Built-in views every list has, before any saved ones. */
@@ -196,10 +198,13 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
   const cardTitled = Boolean(!NAMES.some((p) => p.every((k) => columns.includes(k))) && columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
   // Records that belong to a member (notes, episodes, authorizations…) are titled with the member's name; others with their own name.
-  const cardTitle = (record: RecordRow) => record._labels?.member_id || record._name;
+  // A record named by its number alone has no second title.
+  const cardTitle = (record: RecordRow) => { const title = record._labels?.member_id || record._name; return title === String(record[columns[0]!] ?? '') ? null : title; };
   // A person is one column, the name in bold with the record's number under it, not three.
   const pair = NAMES.find((p) => p.every((k) => columns.includes(k)));
   // Inside a record, the column that would name that record on every row says nothing.
+  // A list that is one tab of a page is a whole list; only one inside a record is short.
+  const inRecord = Boolean(embedded && fixedFilters?.length);
   const same = embedded ? (fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => f.field) : [];
   const shown = (pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : !wide && onPhone && columns.join() === (activeView.config.columns ?? def.listColumns).join() ? onPhone : columns).filter((k) => !same.includes(k));
   const nameOf = (record: RecordRow) => pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
@@ -225,7 +230,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       width: index === 0 && wide ? 220 : undefined,
       fixed: index === 0 && wide ? 'left' : undefined,
       // The column name rides on each cell so phones can show every row as a labelled card.
-      onCell: () => ({ 'data-label': field.label, className: index === 0 ? (cardTitled ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
+      onCell: (record: RecordRow) => ({ 'data-label': field.label, className: index === 0 ? (cardTitled && cardTitle(record) ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : cardTitled && key === 'member_id' && cardTitle(record) === record._labels?.member_id ? 'ss-card-repeat' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
       render: (_: unknown, record: RecordRow) =>
         index === 0 && field.type !== 'lookup'
           ? <>
@@ -237,7 +242,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     };
   }).filter(Boolean) as ColumnsType<RecordRow>;
 
-  if (own && values && !embedded) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
+  if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
   const canEdit = can(`${object}.edit`) && !def.addOnly;
   const canDelete = can(`${object}.delete`) && !def.addOnly;
@@ -323,14 +328,15 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
     ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }] : []),
-            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
+            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
             ...(!isStandard && urlState ? [{ type: 'divider' as const }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
-  const more = <MoreActions items={items}>{!noCreate && !embedded && listActionFor(object)}</MoreActions>;
+  // A list that is a tab of its own page keeps its actions; a list inside one record does not.
+  const more = <MoreActions items={items}>{!noCreate && !(embedded && fixedFilters) && listActionFor(object)}</MoreActions>;
   // Inside a record the solid button belongs to the record.
-  const create = !noCreate && can(`${object}.create`) && <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
-  const plain = Boolean(embedded && !q && !searchText && !filterCount && !filterOpen); const total = data?.total ?? 0;
+  const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
+  const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); const total = data?.total ?? 0;
   const few = plain && total <= pageSize; const none = plain && Boolean(data) && total === 0 && !error;
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
@@ -364,7 +370,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const bulkBar = selected.length > 0 && (
     <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
       <b>{selected.length} selected</b>
-      {object === 'member' && <Button size="small" icon={<Icon name="members" />} onClick={() => setGrouping(true)}>Add to group</Button>}
+      {GROUPED.includes(object) && <Button size="small" icon={<Icon name="members" />} onClick={() => setGrouping(true)}>Add to group</Button>}
+      {bulkActionFor(object)?.({ ids: selected, done: () => setSelected([]) })}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="swap" />} onClick={() => setOwnerOpen(true)}>Change owner</Button>}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="edit" />} onClick={() => setBulkOpen(true)}>Edit field</Button>}
       {can('data.bulk_edit') && canDelete && <Button size="small" danger icon={<Icon name="trash" />} onClick={() => confirmDelete(selected)}>Delete</Button>}
@@ -389,7 +396,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${def.plural.toLowerCase()}`} action={create || undefined} />
+        <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} />
       ) : (
@@ -402,7 +409,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}
-          rowSelection={embedded || (!can('data.bulk_edit') && object !== 'member') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
+          rowSelection={embedded || (!can('data.bulk_edit') && !GROUPED.includes(object)) ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
           pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
           opens={{ to: (record) => recordPath(object, record.id) }}
           locale={{
@@ -418,7 +425,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!embedded && listFootFor(object)}
 
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
-      {grouping && <Suspense fallback={null}><AddToGroup ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}
+      {grouping && <Suspense fallback={null}><AddToGroup of={object} ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}
       <BulkEdit def={def} open={bulkOpen} ids={selected} onClose={(changed) => { setBulkOpen(false); if (changed) { setSelected([]); invalidate(object); } }} />
       {importOpen && <StartImport object={object} types={[{ key: object, plural: def.plural }]} onClose={() => setImportOpen(false)} />}
       <Modal title={`Change owner of ${selected.length} ${selected.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()}`} open={ownerOpen} onCancel={() => setOwnerOpen(false)} okText="Change owner" okButtonProps={{ disabled: !newOwner }} onOk={async () => { await runBulk('update', { owner_id: newOwner }); setOwnerOpen(false); setNewOwner(null); }} destroyOnHidden>

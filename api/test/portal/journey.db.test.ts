@@ -598,6 +598,17 @@ describe.skipIf(!url)('member app journey', () => {
     const before = await filed();
     expect((await sendFile()).statusCode).toBe(409);
     expect(await filed()).toBe(before);
+
+    // A paper about a sensitive Episode is stored as private as the Episode, and one about another Episode is not.
+    const record = async (object: string, values: Record<string, unknown>) => { const r = await call('POST', `/api/o/${object}`, staff, values); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
+    const program = await record('program', { name: 'ZZTEST Private care', type: 'ecm' });
+    for (const sensitive of [true, false]) {
+      const episode = await record('episode', { member_id: memberId, program_id: program, stage: 'outreach', sensitive });
+      const todo = await make({ kind: 'upload', title: `A paper, sensitive ${sensitive}`, episode_id: episode });
+      expect((await app.inject({ method: 'POST', url: `/api/portal/todos/${todo}/upload`, headers: { ...member, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: file('id') })).statusCode).toBe(200);
+      const [doc] = await db.query<{ sensitive: boolean }>(`select d.sensitive from o_document d where d.member_id = $1 and d.description like $2`, [memberId, `%Request: A paper, sensitive ${sensitive}`]);
+      expect(doc, String(sensitive)).toMatchObject({ sensitive });
+    }
   });
 
   it('tells the member about a new to-do in neutral words, and keeps why when it cannot', async () => {

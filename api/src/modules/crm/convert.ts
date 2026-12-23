@@ -12,6 +12,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { openCoverage } from '../billing/lines.js';
 import { createTask } from '../clinical/common.js';
 import { carryLeadChecks, runCheck } from '../eligibility/service.js';
+import { carryCampaigns } from './campaigns.js';
 import { carryAttempts } from './contact-log.js';
 import { mappedValues, type Target } from './field-map.js';
 import { knownPerson, onlyMissing } from './inquiries.js';
@@ -120,6 +121,7 @@ export async function convertLead(ctx: Ctx, leadId: string, body: Input): Promis
   const found = existing ? null : await duplicatesFor(ctx, kind, kind === 'member' ? { ...lead, last_name: body.lastName ?? lead.last_name, date_of_birth: body.dateOfBirth ?? lead.date_of_birth } : { name: body.organizationName ?? lead.company, phone: lead.phone, email: lead.email });
   const result = body.mode === 'member' ? await toMember(ctx, lead, body) : await toPartner(ctx, lead, body);
   if (found && (found.hidden || body.unsureIds?.length)) await askSupervisor(ctx, kind, String(result.memberId ?? result.organizationId));
+  if (result.contactId) await carryCampaigns(ctx, lead.id, result.contactId);
   const attempts = result.memberId ? await carryAttempts(ctx, lead.id, result.memberId, result.referralId!) : [];
   // The lead's timeline and files travel with it, so nothing said before conversion is lost.
   const target = result.memberId ? { object: 'member', id: result.memberId } : { object: 'organization', id: result.organizationId! };

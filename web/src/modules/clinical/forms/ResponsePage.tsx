@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { belongsTo } from '../../../lib/belongs';
 import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { api, ApiError, download } from '../../../lib/api';
@@ -244,7 +245,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     ...[...written].map((k) => [k, ASSISTANT_MARK] as const),
   ]);
   const words = new Map(((r.unanswered as Unanswered[] | null) ?? []).map((u) => [u.field, unansweredWords(u)]));
-  const narrow = useSize() !== 'web'; const [overriding, setOverriding] = useState(false); const back = useWayBack(['assessment', 'instrument'].includes(r.category) ? { to: '/forms', label: 'Assessments' } : { to: '/forms/responses', label: 'Form responses' });
+  const narrow = useSize() !== 'web'; const [overriding, setOverriding] = useState(false); const back = useWayBack(belongsTo(r, can) ?? (['assessment', 'instrument'].includes(r.category) ? { to: '/forms', label: 'Assessments' } : { to: '/forms/responses', label: 'Form responses' }));
   const memberName = (r._labels as Record<string, string> | undefined)?.member_id;
 
   // ----- The sections: the form's pages, or the titled sections of its only page -----

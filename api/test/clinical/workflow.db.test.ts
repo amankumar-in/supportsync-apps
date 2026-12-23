@@ -200,17 +200,20 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(over.effectiveOutcome).toBe('refer_mhp');
       expect(over.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' }); // the recorded score never changes
       expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW', practitioner_type: 'Licensed Clinical Social Worker', standing: 'Registered' });
-      expect(await openTasks(`form_response:${started.response.id}:override_referral`)).toHaveLength(1);
+      expect(await openTasks(`form_response:${started.response.id}:override_referral`)).toHaveLength(0); // practice mode: nothing to attach
       const referral = await engine.createRecord(admin, 'referral_out', { member_id: member.id, service: 'mental_health_services', organization_name: 'ZZTEST County MHP' }, { system: true });
-      const attached = await forms.attachToReferral(supervisor, started.response.id, referral.id);
-      expect(String(attached.screening_summary)).toMatch(/score 2.*Overridden to refer to the county mental health plan/);
-      expect(await openTasks(`form_response:${started.response.id}:override_referral`)).toHaveLength(0);
+      expect((await error(() => forms.attachToReferral(supervisor, started.response.id, referral.id))).message).toMatch(/practice mode. It is not for referral/);
 
       const designated = { ...manager, agency: { ...manager.agency, settings: { ...manager.agency.settings, clinical: { screeningDesignated: true } } } };
       const real = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(real.response.practice_mode).toBe(false);
       const protocol = { ...designated, agency: { ...designated.agency, settings: { clinical: { screeningDesignated: true, crisisProtocol: 'ZZTEST call the on-call clinician' } } } };
       await forms.saveResponse(manager, real.response.id, {}, { merge: true, answerSource: 'video' });
+      // A real result: the override asks to be attached, attaching it closes the task and the referral says both results.
+      const used = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
+      await forms.saveResponse(designated, used.response.id, {}, { merge: true, answerSource: 'phone' }); await forms.completeResponse(designated, used.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' });
+      await forms.overrideScreening(supervisor, used.response.id, input); const overTask = `form_response:${used.response.id}:override_referral`; expect(await openTasks(overTask)).toHaveLength(1);
+      expect(String((await forms.attachToReferral(supervisor, used.response.id, referral.id)).screening_summary)).toMatch(/score 2.*Overridden to refer to the county mental health plan/); expect(await openTasks(overTask)).toHaveLength(0);
       const stopped = await forms.completeResponse(protocol, real.response.id, { q1: 'yes' });
       expect(stopped.crisisProtocol).toBe('ZZTEST call the on-call clinician');
       expect(stopped.response).toMatchObject({ outcome: 'crisis', total_score: null });
@@ -473,12 +476,11 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const blocked = await error(() => consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Housing Partners', purpose: 'care_coordination', categories: ['housing'], description: 'Housing history' }));
       expect(blocked.statusCode).toBe(403); expect(blocked.message).toMatch(/This cannot be shared/);
       expect((await openTasks(`consent_offer:${member.id}`)).length).toBe(1);
-      const { disclosure } = await consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Recovery Center', purpose: 'care_coordination', categories: ['sud_part2', 'general_medical'], description: 'Treatment summary and medication list', route: 'fax' });
+      const { disclosure } = await consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Recovery Center', purpose: 'care_coordination', categories: ['sud_part2', 'general_medical'], part2Notice: true, description: 'Treatment summary and medication list', route: 'fax' });
       expect(disclosure).toMatchObject({ legal_basis: 'ascmi_permission', consent_id: consent.id, disclosed_by: manager.user.id });
       expect(String(disclosure.number)).toMatch(/^DIS-/);
       expect((await error(() => engine.updateRecord(admin, 'disclosure', disclosure.id, { description: 'Edited' }))).message).toMatch(/cannot be changed/);
-      await engine.updateRecord(admin, 'disclosure', disclosure.id, { correction: 'The fax went to the intake line.' });
-      expect((await error(() => engine.createRecord(manager, 'disclosure', { member_id: member.id, recipient_name: 'X', purpose: 'other', categories: ['housing'], description: 'x', legal_basis: 'none' }))).message).toMatch(/without a legal basis/);
+      expect((await error(() => engine.createRecord(manager, 'disclosure', { member_id: member.id, recipient_name: 'X', purpose: 'other', categories: ['housing'], description: 'x', legal_basis: 'none' }))).message).toMatch(/so that the sharing check runs first/);
       expect((await consents.disclosureAccounting(manager, member.id)).disclosures).toHaveLength(1);
     });
 

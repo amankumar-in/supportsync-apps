@@ -47,8 +47,34 @@ export interface FieldDef {
   format?: 'ssn' | 'npi' | 'cin' | 'zip' | 'state' | 'icd10' | 'hcpcs' | 'mbi' | 'ein';
   /** Show this field only when another field has one of these values. */
   visibleWhen?: { field: string; in: unknown[] };
+  /** When the server refuses it empty: any one of these. `set`: the other field has a value. The form marks it as needed; the object's own rule still checks. */
+  requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>;
   /** Agency-added field (stored in the record's custom column). */
   custom?: boolean;
+  /** How many decimals a number may have. */
+  decimals?: number;
+  /** The form a text must have: 9 is a digit, A a letter, * either, any other sign itself. */
+  pattern?: string;
+  /** A date that cannot lie ahead, or not behind, today. */
+  dates?: 'not_future' | 'not_past';
+  /** A date that must not be before this other date of the record. */
+  after?: string;
+  /** Only some of the choices go with an answer to another field. An answer that is not listed allows every choice. */
+  dependsOn?: { field: string; map: Record<string, string[]> };
+  /** Roles (by key) that do not see this field, or only read it. Asked in one place: `fieldsFor` in platform/fields.ts. */
+  access?: Record<string, 'hidden' | 'read'>;
+  /** A number shown as stars, or as hours and minutes. */
+  display?: 'rating' | 'duration';
+  /** Numbers given one after the other when a record is added. */
+  numbering?: { prefix?: string; digits?: number };
+  /** Worked out from other fields when it is read (platform/formula.ts), so it is never out of date. */
+  formula?: string;
+  /** Worked out over the records that link here: how many, or the sum, average, smallest or largest of one of their fields. */
+  rollup?: { object: string; field: string; op: 'count' | 'sum' | 'avg' | 'min' | 'max'; of?: string; filters?: Filter[]; match?: 'and' | 'or' };
+  /** Set by `linkComputed`: the SQL of a worked-out field, the record types and custom fields it reads, and why it cannot work. */
+  sql?: (alias: string) => string;
+  needs?: () => { types: Set<string>; fields: FieldDef[] };
+  problem?: string;
 }
 
 export interface SectionDef {
@@ -147,6 +173,8 @@ export interface ObjectDef {
   noClone?: boolean;
   /** Evidence: records are added, never edited or deleted. The screens leave those actions out, and the record's own hooks refuse them. */
   addOnly?: boolean;
+  /** Only the product's own steps add records: with `addOnly`, the general screens then offer nothing but reading. The save hook refuses the rest. */
+  kept?: boolean;
   /** Dedicated screen that replaces the generic list page, e.g. "/calendar". */
   route?: string;
   hooks?: ObjectHooks;

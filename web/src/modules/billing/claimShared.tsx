@@ -43,7 +43,14 @@ export function claimFinding(f: ClaimFinding, tone: 'bad' | 'warn', o: { onCharg
   else if (fix?.object === 'service_line' && o.onCharge) action = <Button size="small" onClick={() => o.onCharge!(fix.id, fix.field)}>Correct charge</Button>;
   else if (fix?.object === 'claim' && fix.id === o.claimId) action = o.onClaim ? <Button size="small" onClick={() => o.onClaim!(fix.field)}>Correct claim</Button> : undefined;
   else if (fix) action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={placeOf(fix.object, fix.id, fix.field)}>{placeName(fix.object)}</Link>;
-  return { tone, title: f.message, why: f.line ? `Service line ${f.line}` : undefined, action };
+  return { tone, title: f.message, why: f.line && !f.message.startsWith(`Line ${f.line}`) ? `Service line ${f.line}` : undefined, action };
+}
+/** The findings as notices. What is missing from the institutional details is filled in at one place, so it is said once. */
+export function claimFindings(all: ClaimFinding[], tone: 'bad' | 'warn', o: Parameters<typeof claimFinding>[2]): Situation[] {
+  const what = (f: ClaimFinding) => (f.fix?.object === 'claim' && f.fix.field === 'facility' ? /^(?:The )?(.+?) is required/.exec(f.message)?.[1] : undefined);
+  const missing = all.filter(what); if (missing.length < 2) return all.map((f) => claimFinding(f, tone, o));
+  const words = missing.map((f) => { const w = what(f)!; return w.charAt(0).toLowerCase() + w.slice(1); });
+  return [{ ...claimFinding(missing[0]!, tone, o), title: `Institutional details are missing: ${words.slice(0, -1).join(', ')} and ${words.at(-1)}` }, ...all.filter((f) => !missing.includes(f)).map((f) => claimFinding(f, tone, o))];
 }
 
 // ----- Approval -----

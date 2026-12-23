@@ -44,3 +44,4 @@ button.crm-q-open:not(:disabled):hover b { color: var(--ant-color-link); }
 .crm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); margin-block: var(--ss-16); }
 .crm-step { display: inline-flex; align-items: center; gap: var(--ss-8); }
 .crm-step b { min-width: 7rem; text-align: center; }
+.crm-find { flex: 0 1 18em; }

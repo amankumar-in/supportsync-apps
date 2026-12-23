@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, InputNumber, Skeleton, type MenuProps } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import type { RecordRow } from '../../lib/types';
+import { belongsTo } from '../../lib/belongs';
 import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
@@ -27,7 +29,7 @@ export function ReferralPage() {
   const { id = '' } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const { can, option, personName } = useMeta(); const { modal } = App.useApp(); const [dialog, setDialog] = useState<Dialog>(null);
   const q = useQuery({ queryKey: ['county', 'referral', id], queryFn: () => act<Detail>('show_county_referral', { id }) }); const d = q.data; const r = d?.record; const live = r?.status === 'active';
   const safety = useSafety(id, Boolean(d?.dv && r?.member_id && r.status !== 'superseded')).data; const services = useQuery({ queryKey: ['county', 'services'], queryFn: () => act<Queue>('list_county_referrals', { tab: 'verify' }), enabled: r?.status === 'received' }).data?.services ?? [];
-  const back = { to: '/county-referrals', label: 'County referrals' };
+  const back = belongsTo(r as RecordRow | undefined, can) ?? { to: '/county-referrals', label: 'County referrals' };
   if (q.isLoading) return <Page><Head title="County referral" back={back} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!d || !r) return <Page><Head title="County referral" back={back} /><Nothing title="This county referral could not be opened." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const names = (r._labels ?? {}) as Record<string, string>; const member = names.member_id ?? null; const [tone, word] = STATUS[String(r.status)] ?? ['none', String(r.status)]; const newer = d.versions.find((v) => v.status === 'active' && v.version > Number(r.version));
