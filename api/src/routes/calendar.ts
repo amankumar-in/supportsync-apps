@@ -709,8 +709,9 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/calendar/booking-pages/:id/link', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'booking_page.edit');
-    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional() }).parse(request.body ?? {});
+    // A link for one person changes nothing on the page: whoever books meetings may hand one out.
+    assertCan(ctx, 'booking_page.view'); assertCan(ctx, 'calendar_event.create');
+    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), contact_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional() }).parse(request.body ?? {});
     reply.code(201);
     return createBookingLink(ctx, request.params.id, body);
   });

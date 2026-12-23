@@ -49,7 +49,7 @@ defineObject({
   ],
   listColumns: ['name', 'type', 'relationships', 'phone', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'],
   related: [
-    { object: 'contact', field: 'organization_id', label: 'Contacts' },
+    { object: 'contact', field: 'organization_id', label: 'Contacts' }, { object: 'calendar_event', field: 'organization_id', label: 'Meetings' },
     { object: 'opportunity', field: 'organization_id' },
     { object: 'referral', field: 'source_organization_id', label: 'Inbound referrals' },
     { object: 'organization', field: 'parent_id', label: 'Branches' },
@@ -85,7 +85,7 @@ defineObject({
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
   listColumns: ['first_name', 'last_name', 'job_title', 'organization_id', 'phone', 'email', 'next_follow_up', 'owner_id'],
-  related: [{ object: 'referral', field: 'source_contact_id', label: 'Inbound referrals' }, { object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
+  related: [{ object: 'referral', field: 'source_contact_id', label: 'Inbound referrals' }, { object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'calendar_event', field: 'contact_id', label: 'Meetings' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
   defaultSort: { field: 'last_name', dir: 'asc' },
   hooks: { beforeSave: async (ctx, next, existing) => { await stampConsent(ctx, next, existing); if (next.organization_id && existing && next.organization_id !== existing.organization_id && next.organization_since === undefined) next.organization_since = await dayOf(ctx); } },
 });
@@ -195,7 +195,7 @@ defineObject({
     { key: 'next', label: 'Next step', columns: 2, fields: ['next_step', 'next_step_date', 'lost_reason', 'competitors'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'tags'] },
   ],
-  related: [{ object: 'task', field: 'opportunity_id' }, { object: 'crm_request', field: 'opportunity_id', label: 'Requests' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Appointments' }],
+  related: [{ object: 'task', field: 'opportunity_id' }, { object: 'crm_request', field: 'opportunity_id', label: 'Requests' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Meetings' }],
   hooks: { beforeSave: (ctx, next, existing) => checkOpportunity(ctx, next, existing) },
   listColumns: ['name', 'organization_id', 'type', 'stage', 'amount', 'probability', 'close_date', 'owner_id'],
 });

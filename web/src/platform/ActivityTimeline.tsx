@@ -2,18 +2,23 @@
 // the record: a member's contacts are outreach attempts, a partner's or a lead's go through LogContact.
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Dropdown, Form, Input, Segmented, Select, Skeleton, Tooltip } from 'antd';
-import { useState } from 'react';
+import { App, Badge, Button, Dropdown, Form, Input, Segmented, Select, Skeleton, Tooltip } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../lib/api';
 import { formatDate, formatDateTime, fromNow } from '../lib/format';
 import { useMeta } from '../lib/meta';
+import { htmlToText, RichTextView, textToHtml } from '../lib/richtext';
 import { LogContact } from '../modules/crm/LogContact';
+import { Meet } from '../modules/crm/Meet';
 import { ContactDialog } from '../modules/members/ContactDialog';
 import { DateInput } from './FieldInput';
+import { NoteEditor } from './NoteEditor';
+import { Drop } from '../ui/Drop';
 import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Notice, Status } from '../ui/Page';
 
 interface Entry { id: string; type: string; subject: string | null; body: string | null; pinned: boolean; occurred_at: string; user_id: string | null; user_name: string | null; meta: Record<string, unknown> }
+interface Data { entries: Entry[]; upcoming?: Planned[]; more?: boolean; draft?: string | null }
 interface Planned { kind: 'task' | 'meeting'; id: string; subject: string; at: string | null; all_day: boolean; overdue: boolean; person: string | null; link: string }
 
 const TYPES: Array<{ value: string; label: string; many: string; icon: IconName; verb: string; log?: string }> = [
@@ -41,19 +46,52 @@ const plain = (text: unknown) => String(text ?? '').replace(/\b\d{4}-\d{2}-\d{2}
 /** What the filter counts an entry as. */
 const kindOf = (e: Entry) => (e.type !== 'related' ? e.type : e.meta.kind === 'message' ? (String(e.meta.verb).includes('text') ? 'sms' : 'email') : e.meta.kind === 'calendar_event' ? 'meeting' : String(e.meta.kind));
 
+/** The words of an entry, with the colleagues it names standing out. */
+function Words({ entry }: { entry: Entry }) {
+  const { meta } = useMeta(); const ids = (entry.meta?.mentions as string[] | undefined) ?? [];
+  let html = typeof entry.meta?.rich === 'string' ? entry.meta.rich : textToHtml(entry.body ?? '');
+  for (const p of meta.people.filter((x) => ids.includes(x.id))) { const name = `@${textToHtml(p.name)}`; html = html.split(name).join(`<strong>${name}</strong>`); }
+  return <RichTextView html={html} className="at-words" />;
+}
+/** One conversation by email stands once: what was written first, and the answers under it. */
+function Thread({ of }: { of: Entry[] }) {
+  const [open, setOpen] = useState(false); const [first, ...rest] = of; const newest = rest.at(-1);
+  return (
+    <>
+      {rest.length > 0 && <button type="button" className="at-group at-replies" aria-expanded={open} onClick={() => setOpen(!open)}>{rest.length} {rest.length === 1 ? 'reply' : 'replies'}<Icon name={open ? 'up' : 'down'} size={12} /></button>}
+      {open
+        ? <ol className="at-thread">{rest.map((e) => <li key={e.id}><div className="ss-longtext">{plain(e.meta.body ?? e.meta.text)}</div><div className="at-by">{e.user_name ?? (e.meta.incoming ? 'They' : 'System')} {String(e.meta.verb)}, {formatDateTime(e.occurred_at)}</div></li>)}</ol>
+        : newest && <div className="at-by">Last: {newest.user_name ?? (newest.meta.incoming ? 'they' : 'System')} {String(newest.meta.verb)}, {fromNow(newest.occurred_at)}</div>}
+      {!rest.length && Boolean(first!.meta.body) && <div className="ss-longtext at-clip">{plain(first!.meta.body)}</div>}
+    </>
+  );
+}
+
+interface Narrow { kind?: string | null; who?: string | null; from?: string | null; to?: string | null }
+
 export function ActivityTimeline({ object, id, canAdd }: { object: string; id: string; canAdd: boolean }) {
   const { meta, option, object: getObject } = useMeta();
   const { message, modal } = App.useApp();
   // On a member, a call, text, email or meeting is a contact attempt: one log, read by the outreach count, clocks and billing.
   const contactLog = object === 'member'; const crm = CRM.includes(object);
-  const [contact, setContact] = useState<string | null>(null); const [logging, setLogging] = useState(false);
+  const [contact, setContact] = useState<string | null>(null); const [logging, setLogging] = useState<'typed' | 'dialed' | null>(null);
+  // Dialing this record's number opens the call's outcome beside the call, so it is written down while people talk.
+  const canLog = canAdd && (contactLog || crm);
+  useEffect(() => {
+    if (!canLog) return undefined;
+    const dialed = (e: MouseEvent) => { const link = e.target instanceof Element ? e.target.closest<HTMLElement>('a[data-dial]') : null; if (link?.dataset.dial !== id) return; if (contactLog) setContact((was) => was ?? 'phone'); else setLogging((was) => was ?? 'dialed'); };
+    document.addEventListener('click', dialed, true); return () => document.removeEventListener('click', dialed, true);
+  }, [canLog, contactLog, id]);
   const METHOD: Record<string, string> = { call: 'phone', sms: 'text', email: 'email', meeting: 'in_person' };
   const client = useQueryClient();
   const [type, setType] = useState('note'); const [writing, setWriting] = useState(false); const [all, setAll] = useState(false); const [copies, setCopies] = useState(false);
-  const [only, setOnly] = useState<string | null>(null); const [find, setFind] = useState(''); const [editing, setEditing] = useState<Entry | null>(null); const [problem, setProblem] = useState<{ text: string; hold: boolean } | null>(null);
+  const [narrow, setNarrow] = useState<Narrow>({}); const [find, setFind] = useState(''); const [editing, setEditing] = useState<Entry | null>(null); const [problem, setProblem] = useState<{ text: string; hold: boolean } | null>(null);
   const [form] = Form.useForm();
   const key = ['activity', object, id];
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: key, queryFn: () => api<{ entries: Entry[]; upcoming?: Planned[] }>(`/api/o/${object}/${id}/activity`) });
+  const set = Object.values(narrow).filter(Boolean).length; const words = find.trim().toLowerCase();
+  // Somebody who searches looks through everything, not only through the newest part of a busy record.
+  const { data: part, isLoading, error, refetch } = useQuery({ queryKey: key, queryFn: () => api<Data>(`/api/o/${object}/${id}/activity`) });
+  const whole = useQuery({ queryKey: [...key, 'all'], queryFn: () => api<Data>(`/api/o/${object}/${id}/activity?all=1`), enabled: Boolean(part?.more && (set || words || all)) }); const data = whole.data ?? part;
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const failed = (e: unknown) => setProblem({ text: e instanceof Error ? e.message : 'Could not save.', hold: e instanceof ApiError && e.fields.some((f) => f.path === 'body') && /privacy officer/.test(e.message) });
   const add = useMutation({
@@ -61,43 +99,53 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
     onSuccess: () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); },
     onError: failed,
   });
-  const change = async (entry: Entry, json: object, said?: string) => { try { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json }); setEditing(null); if (said) message.success(said); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
+  const change = async (entry: Entry, json: object) => { try { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json }); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   const decide = async (entry: Entry, decision: 'keep' | 'remove') => { try { await api('/api/actions/review_partner_note', { json: { entry_id: entry.id, decision } }); message.success(decision === 'keep' ? 'Note kept' : 'Note removed'); void refresh(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   const remove = (entry: Entry) => modal.confirm({ title: 'Delete this entry?', okText: 'Delete entry', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
   const icon = (t: string, kind?: unknown): IconName => (t === 'related' ? RELATED_ICON[String(kind)] ?? 'file' : t === 'stage_change' ? 'swap' : TYPES.find((x) => x.value === t)?.icon ?? 'note');
   // The copies the software files of finished records are one line, at the day of the newest, so that they never push out what people did.
-  const got = data?.entries ?? []; const kinds = [...new Set(got.map(kindOf))]; const words = find.trim().toLowerCase();
+  const got = useMemo(() => data?.entries ?? [], [data]); const kinds = [...new Set(got.map(kindOf))]; const writers = [...new Set(got.map((e) => e.user_name).filter((n): n is string => Boolean(n)))].sort((a, b) => a.localeCompare(b));
+  const threads = useMemo(() => { const m = new Map<string, Entry[]>(); for (const e of got) if (e.meta?.thread && e.meta.channel === 'email') m.set(String(e.meta.thread), [e, ...(m.get(String(e.meta.thread)) ?? [])]); return m; }, [got]);
+  const day = (at: string) => new Intl.DateTimeFormat('en-CA', { timeZone: meta.agency.timezone }).format(new Date(at));
   const kindLabel = (k: string) => (k === 'stage_change' ? 'Stage changes' : TYPES.find((t) => t.value === k)?.many ?? getObject(k)?.plural ?? (k === 'form' ? 'Forms' : k));
-  const every = got.filter((e) => (!only || kindOf(e) === only) && (!words || [e.subject, e.body, e.user_name, e.meta?.text, e.meta?.from].some((x) => String(x ?? '').toLowerCase().includes(words))));
+  const hit = got.filter((e) => (!narrow.kind || kindOf(e) === narrow.kind) && (!narrow.who || e.user_name === narrow.who) && (!narrow.from || day(e.occurred_at) >= narrow.from) && (!narrow.to || day(e.occurred_at) <= narrow.to)
+    && (!words || [e.subject, e.body, e.user_name, e.meta?.text, e.meta?.from, e.meta?.body, ...((e.meta?.files as Array<{ name: string }> | undefined) ?? []).map((f) => f.name)].some((x) => String(x ?? '').toLowerCase().includes(words))));
+  // An email conversation stands at the place of its newest message that fits.
+  const placed = new Set<string>(); const every = hit.filter((e) => { const t = String(e.meta?.thread ?? ''); if (!threads.has(t) || e.meta.channel !== 'email') return true; if (placed.has(t)) return false; placed.add(t); return true; });
   const filed = every.filter((e) => e.meta?.auto && !e.pinned); const entries = filed.length > 1 ? every.filter((e) => !filed.includes(e) || e === filed[0]) : every; const shown = all ? entries : entries.slice(0, FIRST);
+  const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { await api(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } }); } catch (e) { failed(e); throw null; } setWriting(false); void refresh(); };
+  const amend = async (entry: Entry, note: object) => { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json: note }); setEditing(null); message.success('Entry saved'); void refresh(); };
+  const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
+  const begun = htmlToText(data?.draft); const start = begun ? <>Draft: <span className="at-draft">{begun}</span></> : crm ? 'Write a note' : 'Log a note, call or text';
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
   return (
     <div className="ss-activity">
       {contact && <ContactDialog memberId={id} method={contact} onClose={() => { setContact(null); void refresh(); }} />}
-      {logging && <LogContact object={object} id={id} onClose={(saved) => { setLogging(false); if (saved) void refresh(); }} />}
+      {logging && <LogContact object={object} id={id} dialed={logging === 'dialed'} onClose={(saved) => { setLogging(null); if (saved) void refresh(); }} />}
       {canAdd && !writing && (crm
-        ? <div className="at-start"><button type="button" className="at-open" onClick={() => setWriting(true)}>Write a note<Icon name="edit" /></button><Button icon={<Icon name="phone" />} onClick={() => setLogging(true)}>Log contact</Button></div>
-        : <button type="button" className="at-open" onClick={() => setWriting(true)}>Log a note, call or text<Icon name="edit" /></button>)}
-      {canAdd && writing && (
+        ? <div className="at-start"><button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button><Button icon={<Icon name="phone" />} onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} onDone={() => void refresh()} /></div>
+        : <button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button>)}
+      {canAdd && writing && !crm && <Segmented size="small" block value={type} onChange={(value) => { setType(String(value)); setProblem(null); }} options={types.map((t) => ({ value: t.value, label: t.label }))} />}
+      {canAdd && writing && type === 'note' && <NoteEditor object={object} id={id} draft start={data?.draft} okText="Save note" hint={crm && object !== 'lead' ? 'Leave out member details' : undefined} problem={problem} onSave={saveNote} onCancel={cancel} />}
+      {canAdd && writing && type !== 'note' && (
         <Form form={form} layout="vertical" className="ss-activity-composer" onFinish={() => save()}>
           <Notice of={[problem && { tone: 'bad', title: problem.text, action: problem.hold && <Button size="small" onClick={() => save(true)}>Ask privacy officer</Button> }]} />
-          {!crm && <Segmented size="small" block value={type} onChange={(value) => setType(String(value))} options={types.map((t) => ({ value: t.value, label: t.label }))} />}
-          {type !== 'note' && contactLog && (
+          {contactLog && (
             <div className="ss-activity-contact">
               <Button type="primary" icon={<Icon name={TYPES.find((t) => t.value === type)!.icon} />} onClick={() => setContact(METHOD[type] ?? 'phone')}>{TYPES.find((t) => t.value === type)?.log}</Button>
             </div>
           )}
-          {type !== 'note' && !contactLog && <Form.Item name="subject" className="ss-tight"><Input placeholder="Subject" maxLength={300} /></Form.Item>}
-          {(type === 'note' || !contactLog) && (
+          {!contactLog && <Form.Item name="subject" className="ss-tight"><Input placeholder="Subject" maxLength={300} /></Form.Item>}
+          {!contactLog && (
             <>
-              <Form.Item name="body" className="ss-tight" extra={crm && object !== 'lead' ? 'Leave out member details' : undefined} rules={type === 'note' ? [{ required: true, message: 'Note is required.' }] : undefined}>
-                <Input.TextArea autoFocus autoSize={{ minRows: 2, maxRows: 10 }} aria-label={type === 'note' ? 'Note' : 'Details'} placeholder={type === 'note' ? 'Note' : 'Details'} maxLength={50000} />
+              <Form.Item name="body" className="ss-tight">
+                <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} aria-label="Details" placeholder="Details" maxLength={50000} />
               </Form.Item>
               <div className="ss-activity-composer-foot">
-                {type !== 'note' ? <Form.Item name="occurredAt" className="ss-tight ss-activity-when"><DateInput showTime /></Form.Item> : <span />}
-                <span className="at-do"><Button onClick={() => { form.resetFields(); setWriting(false); setProblem(null); }}>Cancel</Button><Button type="primary" htmlType="submit" loading={add.isPending}>{type === 'note' ? 'Save note' : 'Save'}</Button></span>
+                <Form.Item name="occurredAt" className="ss-tight ss-activity-when"><DateInput showTime /></Form.Item>
+                <span className="at-do"><Button onClick={cancel}>Cancel</Button><Button type="primary" htmlType="submit" loading={add.isPending}>Save</Button></span>
               </div>
             </>
           )}
@@ -114,10 +162,18 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
           ))}</ul>
         </section>
       )}
-      {got.length > FIRST && (
+      {(got.length > FIRST || set > 0) && (
         <div className="at-find">
           <Input allowClear prefix={<Icon name="search" />} aria-label="Search activity" placeholder="Search" value={find} onChange={(e) => setFind(e.target.value)} />
-          {kinds.length > 1 && <Select aria-label="Show" value={only ?? ''} onChange={(v) => setOnly(v || null)} showSearch={false} popupMatchSelectWidth={false} options={[{ value: '', label: 'All' }, ...kinds.map((k) => ({ value: k, label: kindLabel(k) }))]} />}
+          <Drop end title="Filter activity" content={(
+            <Form layout="vertical" requiredMark={false} className="at-filter">
+              <Form.Item label="Type"><Select allowClear placeholder="All" value={narrow.kind ?? undefined} onChange={(v) => setNarrow({ ...narrow, kind: v ?? null })} showSearch={false} options={kinds.map((k) => ({ value: k, label: kindLabel(k) }))} /></Form.Item>
+              <Form.Item label="Staff member"><Select allowClear placeholder="All" value={narrow.who ?? undefined} onChange={(v) => setNarrow({ ...narrow, who: v ?? null })} showSearch={writers.length > 7} options={writers.map((w) => ({ value: w, label: w }))} /></Form.Item>
+              <Form.Item label="From"><DateInput value={narrow.from ?? undefined} onChange={(v) => setNarrow({ ...narrow, from: (v as string | null) ?? null })} /></Form.Item>
+              <Form.Item label="To"><DateInput value={narrow.to ?? undefined} onChange={(v) => setNarrow({ ...narrow, to: (v as string | null) ?? null })} /></Form.Item>
+              <Button disabled={!set} onClick={() => setNarrow({})}>Clear filters</Button>
+            </Form>
+          )}><Button icon={<Icon name="filter" />} aria-label={set ? `Filter activity, ${set} set` : 'Filter activity'}><Badge count={set} size="small" color="var(--ant-color-primary)" /></Button></Drop>
         </div>
       )}
       {isLoading ? <Skeleton active /> : error ? <Nothing title="Activity could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : !entries.length ? <p className="ss-quiet">{got.length ? 'Nothing found' : 'No activity yet'}</p> : (
@@ -141,9 +197,11 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
                   {related && <div className="at-what">{m.link ? <Link to={String(m.link)}>{plain(m.text)}</Link> : plain(m.text)}{Boolean(m.when) && `, ${formatDateTime(m.when)}`}</div>}
                   {Boolean(m.outcome) && !related && <div className="at-what"><Status tone={outcome?.color === 'green' ? 'good' : 'none'}>{outcome?.label ?? String(m.outcome)}</Status> <span className="ss-quiet">{[m.method ? option('outreach_method', m.method)?.label ?? String(m.method) : '', m.minutes ? `${String(m.minutes)} min` : '', m.contact_used ? String(m.contact_used) : '', m.next_attempt_on || m.next_on ? `next ${attempt ? 'attempt ' : 'step '}${formatDate(m.next_attempt_on ?? m.next_on)}` : ''].filter(Boolean).join(', ')}</span></div>}
                   {entry.subject && <div className="at-what">{plain(entry.subject)}</div>}
+                  {Boolean(m.thread) && threads.has(String(m.thread)) && <Thread of={threads.get(String(m.thread))!} />}
                   {editing?.id === entry.id
-                    ? <Form layout="vertical" initialValues={{ body: entry.body }} onFinish={(v: { body: string }) => void change(entry, { body: v.body }, 'Entry saved')}><Form.Item name="body" className="ss-tight" rules={[{ required: true, message: 'Write something first.' }]}><Input.TextArea autoFocus aria-label="Edit entry" autoSize={{ minRows: 2, maxRows: 10 }} maxLength={50000} /></Form.Item><span className="at-do at-edit"><Button size="small" onClick={() => setEditing(null)}>Cancel</Button><Button size="small" type="primary" htmlType="submit">Save entry</Button></span></Form>
-                    : entry.body && <div className="ss-longtext">{entry.body}</div>}
+                    ? <NoteEditor object={object} id={id} start={typeof m.rich === 'string' ? m.rich : textToHtml(entry.body ?? '')} okText="Save entry" onSave={(note) => amend(entry, note)} onCancel={() => setEditing(null)} />
+                    : entry.body && <Words entry={entry} />}
+                  {Array.isArray(m.files) && m.files.length > 0 && <ul className="at-files">{(m.files as Array<{ id: string; name: string }>).map((f) => <li key={f.id}><Icon name="file" size={16} /><Link to={`/o/document/${f.id}`}>{f.name}</Link></li>)}</ul>}
                   {held && <div className="at-held"><Status tone="warn">With the privacy officer</Status>{Boolean(m.may_clear) && <><Button size="small" onClick={() => void decide(entry, 'keep')}>Keep note</Button><Button size="small" danger onClick={() => void decide(entry, 'remove')}>Remove note</Button></>}</div>}
                   <div className="at-by"><span>{!related || entry.user_name ? `${entry.user_name ?? 'System'} ` : ''}{verb}, <Tooltip title={formatDateTime(entry.occurred_at)}><time dateTime={entry.occurred_at}>{fromNow(entry.occurred_at)}</time></Tooltip></span>{Boolean(m.elsewhere && m.from) && <> on <Link to={String(m.from_link)}>{String(m.from)}</Link></>}</div>
                 </div>

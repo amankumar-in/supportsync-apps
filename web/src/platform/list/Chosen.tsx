@@ -17,8 +17,8 @@ import { DateInput, FieldInput, UserInput } from '../FieldInput';
 /** What a group can be of (modules/members/GroupsPage, loaded only when used). */
 export const GROUPED = ['member', 'contact', 'lead', 'organization'];
 const AddToGroup = lazy(() => import('../../modules/members/GroupsPage').then((m) => ({ default: m.AddToGroup })));
-/** Whom a broadcast can go to. */
-const REACHED = ['member', 'contact', 'lead'];
+/** Whom a broadcast can go to from a list. A list of members or leads can be narrowed by diagnosis or plan, and nobody is chosen for a broadcast by that. */
+const REACHED = ['contact', 'organization'];
 /** Records sent to the server at once. */
 const PART = 200;
 interface Result { id: string; ok: boolean; message?: string; name?: string }

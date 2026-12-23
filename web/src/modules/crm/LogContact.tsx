@@ -31,9 +31,9 @@ function useAround(object: string, record: RecordRow | undefined) {
   });
 }
 
-export function LogContact({ object, id, onClose }: { object: string; id: string; onClose: (saved: boolean) => void }) {
+export function LogContact({ object, id, dialed, onClose }: { object: string; id: string; /** The number was dialed a moment ago: the call starts now. */ dialed?: boolean; onClose: (saved: boolean) => void }) {
   const { picklist, option } = useMeta(); const { message, modal } = App.useApp(); const invalidate = useInvalidateRecords(); const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<{ text: string; hold: boolean } | null>(null); const [dirty, setDirty] = useState(false);
-  const { data: record } = useRecord(object, id); const around = useAround(object, record); const type = Form.useWatch('type', form) ?? 'call';
+  const [begun] = useState(() => new Date().toISOString()); const { data: record } = useRecord(object, id); const around = useAround(object, record); const type = Form.useWatch('type', form) ?? 'call';
   const outcomes = (picklist('outreach_outcome')?.options ?? []).filter((o) => o.active !== false && (RESULTS[type]?.includes(o.value) ?? true));
   useEffect(() => { if (form.getFieldValue('outcome') && !RESULTS[type]?.includes(form.getFieldValue('outcome'))) form.setFieldValue('outcome', undefined); }, [type, form]);
   const close = () => (dirty ? modal.confirm({ title: 'Discard this entry?', content: 'It has not been saved.', okText: 'Discard entry', onOk: () => onClose(false) }) : onClose(false));
@@ -55,9 +55,9 @@ export function LogContact({ object, id, onClose }: { object: string; id: string
     <Drawer open title="Log contact" size={640} onClose={close} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Log contact</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem.text, action: problem.hold && <Button size="small" onClick={() => void save(true)}>Ask privacy officer</Button> }, Boolean(record?.do_not_contact) && { tone: 'bad', title: 'Do not contact' }]} />
       {facts.some(Boolean) && <Facts items={facts} />}
-      <Form form={form} layout="vertical" className="crm-log" initialValues={{ type: 'call', direction: 'out' }} onValuesChange={() => setDirty(true)}>
-        <Form.Item name="type" label="Type"><Select showSearch={false} options={TYPES} /></Form.Item>
-        {WAYS.includes(type) && <Form.Item name="direction" label="Direction"><Choose label="Direction" options={[{ value: 'out', label: 'Outgoing' }, { value: 'in', label: 'Incoming' }]} /></Form.Item>}
+      <Form form={form} layout="vertical" className="crm-log" initialValues={{ type: 'call', direction: 'out', ...(dialed ? { occurredAt: begun } : {}) }} onValuesChange={() => setDirty(true)}>
+        <Form.Item name="type" label="Type" required><Select showSearch={false} options={TYPES} /></Form.Item>
+        {WAYS.includes(type) && <Form.Item name="direction" label="Direction" required><Choose label="Direction" options={[{ value: 'out', label: 'Outgoing' }, { value: 'in', label: 'Incoming' }]} /></Form.Item>}
         <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Outcome is required.' }]}><Select placeholder="Select" showSearch={searchBox(outcomes.length)} options={outcomes.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <div className="crm-two">
           <Form.Item name="occurredAt" label="Date and time"><DateInput showTime placeholder="Now" /></Form.Item>

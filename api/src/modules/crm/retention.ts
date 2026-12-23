@@ -18,6 +18,7 @@ export async function removeOldLeadDetails(): Promise<number> {
       await transaction(async (q) => {
         await q(`update o_lead set first_name = 'Removed', ${PERSONAL.map((c) => `"${c}" = ${c === 'custom' ? "'{}'::jsonb" : 'null'}`).join(', ')}, details_removed_on = $2 where id = $1`, [lead.id, today]);
         await q(`delete from activity where agency_id = $1 and object = 'lead' and record_id = $2 and type <> 'stage_change'`, [agency.id, lead.id]);
+        await q(`delete from activity_draft where agency_id = $1 and object = 'lead' and record_id = $2`, [agency.id, lead.id]);
       });
       await audit({ agencyId: agency.id, userId: null, userName: ctx.user.name, action: 'update', object: 'lead', recordId: lead.id, recordLabel: lead.number, summary: `Personal details removed ${months} months after the lead was closed` });
       done++;
