@@ -264,6 +264,30 @@ export async function codeOptions(ctx: Ctx, input: { programId?: string | null; 
 
 const sameModifiers = (a: string[], b: string[]) => a.length === b.length && a.every((m) => b.includes(m));
 
+export interface AuthLimit { per: 'day' | 'week' | 'month' | 'amount'; max: number; used: number; needs: number }
+/** What other charges already used of one authorization, prior system included, and which of the plan's limits this charge would pass. A week runs from Sunday to Saturday. */
+async function authorizationUse(ctx: Ctx, a: Row, c: { id: string; date: string; units: number; amount: number | null }): Promise<{ used: number; over: AuthLimit[] }> {
+  const weekStart = new Date(Date.parse(`${c.date}T00:00:00Z`) - new Date(`${c.date}T00:00:00Z`).getUTCDay() * 86_400_000).toISOString().slice(0, 10); const weekEnd = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+  const [r] = await query<{ used: number; d: number; w: number; m: number; money: number }>(
+    `select coalesce(sum(units), 0)::float as used, coalesce(sum(units) filter (where service_date = $4::date), 0)::float as d, coalesce(sum(units) filter (where service_date between $5::date and $6::date), 0)::float as w,
+        coalesce(sum(units) filter (where to_char(service_date, 'YYYY-MM') = $7), 0)::float as m, coalesce(sum(coalesce(expected, charge)), 0)::float as money
+      from o_service_line where agency_id = $1 and deleted_at is null and authorization_id = $2 and coalesce(auth_counted, false) and status <> 'non_billable' and id <> $3`,
+    [ctx.agency.id, a.id, c.id, c.date, weekStart, weekEnd, c.date.slice(0, 7)]);
+  const over: AuthLimit[] = []; const test = (per: AuthLimit['per'], max: unknown, used: number, needs: number) => { if (max !== null && max !== undefined && round2(used + needs) > Number(max)) over.push({ per, max: Number(max), used, needs }); };
+  test('day', a.max_per_day, r!.d, c.units); test('week', a.max_per_week, r!.w, c.units); test('month', a.max_per_month, r!.m, c.units); if (c.amount !== null) test('amount', a.amount_authorized, r!.money, c.amount);
+  return { used: r!.used + n(a.units_used_prior), over };
+}
+/** The plan approved the service for one provider, by NPI or by name, and the charge names another. A name can be written in several ways, so only a different NPI is certain. */
+async function providerMismatch(ctx: Ctx, a: Row, line: Row): Promise<{ approved: string; certain: boolean } | null> {
+  const approved = String(a.approved_provider ?? '').trim(); if (!approved) return null;
+  const contract = await find(ctx, 'payer_contract', line.contract_id); const [first] = await rows(ctx, 'billing_provider', 'true', [], 'order by coalesce(t.is_default, false) desc, t.created_at limit 1'); const b = (await find(ctx, 'billing_provider', contract?.billing_provider_id)) ?? first;
+  const [u] = line.rendering_user_id ? await query<{ name: string }>('select name from "user" where id = $1', [line.rendering_user_id]) : [];
+  const npi = approved.match(/\b\d{10}\b/)?.[0]; const npis = [line.rendering_npi, b?.npi].filter(Boolean).map(String); if (npi) return npis.includes(npi) || !npis.length ? null : { approved, certain: true };
+  const words = (v: unknown) => new Set(String(v ?? '').toLowerCase().split(/[^a-z]+/).filter((x) => x.length > 2)); const wanted = words(approved); if (!wanted.size) return null;
+  const same = [u?.name, b?.legal_name, b?.name, ctx.agency.name].some((v) => { const have = words(v); return have.size > 0 && ([...wanted].every((x) => have.has(x)) || [...have].every((x) => wanted.has(x))); });
+  return same ? null : { approved, certain: false };
+}
+
 const AUTH_HOLDS: Record<string, 'none' | 'dates' | 'units' | 'pending'> = { no_authorization: 'none', outside_authorization_dates: 'dates', authorization_units_used_up: 'units', pending_authorization: 'pending' };
 export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
   let line = await get(ctx, 'service_line', lineId);
@@ -338,11 +362,10 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   // Inside a streamlined period the service is covered by the plan's coming decision: the charge waits for the plan's own number.
   const [streamlined] = payer ? await rows(ctx, 'authorization', `t.member_id = $2 and t.payer_id = $3 and t.status = 'approved' and t.type = 'presumptive' and t.plan_reference is null and t.start_date <= $4 and t.end_date >= $4`, [line.member_id, payer.id, date], 'limit 1') : [];
   const covering = auths.filter((a) => !(a.type === 'presumptive' && !a.plan_reference)).filter((a) => (!a.start_date || a.start_date <= date) && (!a.end_date || a.end_date >= date));
-  let chosen: Row | null = null; let usedByOthers = 0;
+  let chosen: Row | null = null; let usedByOthers = 0; let limits: AuthLimit[] = []; const worth = patch.expected ?? line.expected ?? patch.charge ?? line.charge;
   for (const a of covering) {
-    const used = await query<{ used: number }>(`select coalesce(sum(units), 0)::float as used from o_service_line where agency_id = $1 and deleted_at is null and authorization_id = $2 and coalesce(auth_counted, false) and status <> 'non_billable' and id <> $3`, [ctx.agency.id, a.id, line.id]);
-    const room = a.units_authorized === null || a.units_authorized === undefined || used[0]!.used + units <= Number(a.units_authorized);
-    if (!chosen || room) { chosen = a; usedByOthers = used[0]!.used; }
+    const use = await authorizationUse(ctx, a, { id: String(line.id), date, units, amount: worth === null || worth === undefined ? null : n(worth) }); const room = (a.units_authorized === null || a.units_authorized === undefined || use.used + units <= Number(a.units_authorized)) && !use.over.length;
+    if (!chosen || room) { chosen = a; usedByOthers = use.used; limits = use.over; }
     if (room) break;
   }
   const anyAuth = chosen ?? auths[0] ?? null;
@@ -432,7 +455,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && rate.amount !== null && rate.amount > 0), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
     units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, ruleKnown: Boolean(rule) || overrides.includes('manual_units') },
     coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail, doubt: coverageDoubt },
-    authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null,
+    authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, limits, provider: chosen ? await providerMismatch(ctx, chosen, line) : null, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null,
       toLink: Boolean(waitingFlag),
       pending: chosen ? false : Boolean(streamlined) || (await query(`select 1 from o_authorization where agency_id = $1 and deleted_at is null and member_id = $2 and status in ('submitted', 'pended') and coalesce(type, 'initial') <> 'outreach' and ($3::uuid is null or payer_id = $3) limit 1`, [ctx.agency.id, line.member_id, line.payer_id ?? null])).length > 0 },
     duplicates, overlaps, otherUnitsSameDay, otherUnitsSameMonth: monthRows[0]!.used, filing, shareOfCost,
@@ -535,7 +558,7 @@ export async function recaptureForPlan(ctx: Ctx, memberId: string, oldPayer: str
 }
 
 export async function recheckWhere(ctx: Ctx, where: string, params: unknown[]): Promise<{ checked: number; ready: number; held: number }> {
-  const list = await rows<{ id: string }>(ctx, 'service_line', `${where} and t.claim_id is null and t.status in ('ready', 'held', 'encounter_only')`, params, 'order by t.service_date asc limit 1000');
+  const list = await rows<{ id: string }>(ctx, 'service_line', `${where} and t.claim_id is null and t.status in ('ready', 'held', 'encounter_only')`, params, 'order by t.service_date asc, t.created_at asc limit 1000');
   let ready = 0; let held = 0;
   for (const row of list) {
     const saved = await recheckLine(ctx, row.id);
@@ -867,6 +890,9 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
   const { ctx, object, record, changes, type } = event;
   if (type === 'deleted') return;
   switch (object) {
+    case 'work_item':
+      if (changes.status && ['resolved', 'written_off'].includes(String(record.status))) await (await import('./denials.js')).closeAmendments(ctx, String(record.id));
+      break;
     case 'note': {
       const signed = ['signed', 'amended'].includes(String(record.status));
       if (signed && record.billable && !record.service_line_id && (type === 'created' || changes.status || changes.billable)) await captureFromNote(ctx, record.id);
@@ -897,6 +923,8 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
       break;
     case 'authorization': {
       const keys = Object.keys(changes).filter((k) => k !== 'units_used');
+      // What the plan approved is used up in the order of the services: a later charge never keeps the room of an earlier one.
+      if (type !== 'created' && keys.some((k) => ['units_authorized', 'units_used_prior', 'amount_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'status', 'start_date', 'end_date'].includes(k))) await query(`update o_service_line set auth_counted = false where agency_id = $1 and authorization_id = $2 and deleted_at is null and claim_id is null and status = any($3::text[])`, [ctx.agency.id, record.id, OPEN]);
       if (record.member_id && (type === 'created' || keys.length)) await recheckWhere(ctx, `t.member_id = $2 and (t.status = 'held' or t.authorization_id = $3)`, [record.member_id, record.id]);
       break;
     }

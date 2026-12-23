@@ -75,7 +75,7 @@ export async function blank(set: FormSet, form: FormDef): Promise<Buffer> {
 
 /** Blanks already kept, by "set/form". */
 export async function storedBlanks(): Promise<Set<string>> {
-  return new Set((await query<{ form_set: string; form_id: string }>(`select form_set, form_id from plan_form_blank`)).map((r) => `${r.form_set}/${r.form_id}`));
+  return new Set((await query<{ form_set: string; form_id: string }>(`select form_set, form_id from plan_form_blank where agency_id is null`)).map((r) => `${r.form_set}/${r.form_id}`));
 }
 
 /** Keeps a blank a person downloaded from the publisher, only if it is the edition the map was made for. */

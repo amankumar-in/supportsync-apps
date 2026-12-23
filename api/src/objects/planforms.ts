@@ -10,13 +10,14 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 // Locked: the software acts on these values.
 definePicklist('plan_form_status', 'Plan form status', [
   c('draft', 'Draft', 'default'), c('finalized', 'Final', 'blue'), c('sent', 'Submitted', 'gold'),
-  c('acknowledged', 'Acknowledged', 'green', true), c('superseded', 'Superseded', 'default', true), c('cancelled', 'Canceled', 'default', true),
+  c('acknowledged', 'Acknowledged', 'green', true), c('rejected', 'Rejected by the plan', 'red', true), c('superseded', 'Superseded', 'default', true), c('cancelled', 'Canceled', 'default', true),
 ], true);
 definePicklist('plan_form_review', 'Review', [c('pending', 'Pending review', 'gold'), c('approved', 'Approved', 'green'), c('returned', 'Returned for changes', 'orange')], true);
 definePicklist('assessment_source', 'Comprehensive assessment', [c('plan_form', 'On the plan’s own assessment form'), c('agency_form', 'On the agency’s own assessment form')], true);
 definePicklist('plan_form_route', 'Submission method', [
   c('portal', 'Plan’s provider portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('phone', 'Phone'), c('mail', 'Mail'), c('in_person', 'Handed over in person'),
 ], true);
+definePicklist('plan_form_answer', 'Plan answer', [c('accepted', 'Accepted', 'green'), c('rejected', 'Rejected', 'red'), c('no_answer', 'No answer', 'default')], true);
 definePicklist('plan_form_set', 'Plan form set', [c('cencal_ecm', 'CenCal Health: Enhanced Care Management forms'), c('none', 'None')], true);
 
 defineObject({
@@ -35,11 +36,14 @@ defineObject({
     ref('correction_of_id', 'Corrects', 'plan_form', { readOnly: true }), area('correction_reason', 'Correction reason', { readOnly: true }),
     datetime('sent_at', 'Date submitted', { readOnly: true }), user('sent_by', 'Submitted by', { readOnly: true }), pick('sent_via', 'Submission method', 'plan_form_route', { readOnly: true }), text('sent_reference', 'Confirmation number', { readOnly: true }),
     date('acknowledge_by', 'Acknowledgment due', { readOnly: true }), datetime('acknowledged_at', 'Acknowledgment date', { readOnly: true }), text('ack_reference', 'Acknowledgment reference', { readOnly: true }), user('acknowledged_by', 'Acknowledgment recorded by', { readOnly: true }),
+    // A form worked by hand (form_set by_hand): staff fill and sign the plan's own blank outside the product and upload it. The steps, each with its date, person and file, are in by_hand_steps.
+    json('by_hand_steps', 'Steps by hand', { readOnly: true }), ref('filled_document_id', 'Filled copy', 'document', { readOnly: true }), text('signer_name', 'Signed by', { readOnly: true }), ref('proof_document_id', 'Proof of submission', 'document', { readOnly: true }),
+    date('answer_by', 'Plan answer due', { readOnly: true }), pick('answer', 'Plan answer', 'plan_form_answer', { readOnly: true }), date('answered_on', 'Plan answer date', { readOnly: true }), text('answer_reference', 'Plan answer reference', { readOnly: true }), area('answer_note', 'Plan answer details', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Form', columns: 3, fields: ['number', 'form_title', 'form_number', 'version', 'status', 'member_id', 'referral_id', 'episode_id', 'payer_id', 'authorization_id'] },
-    { key: 'final', label: 'Final document', columns: 3, fields: ['review_status', 'review_requested_by', 'reviewed_by', 'reviewed_at', 'review_comment', 'unanswered_reason', 'finalized_at', 'finalized_by', 'signed_how', 'attestation', 'final_document_id', 'final_sha256', 'correction_of_id', 'correction_reason'] },
-    { key: 'sent', label: 'Submission', columns: 3, fields: ['sent_at', 'sent_by', 'sent_via', 'sent_reference', 'acknowledge_by', 'acknowledged_at', 'ack_reference', 'acknowledged_by'] },
+    { key: 'final', label: 'Final document', columns: 3, fields: ['review_status', 'review_requested_by', 'reviewed_by', 'reviewed_at', 'review_comment', 'unanswered_reason', 'finalized_at', 'finalized_by', 'signer_name', 'signed_how', 'attestation', 'filled_document_id', 'final_document_id', 'final_sha256', 'correction_of_id', 'correction_reason'] },
+    { key: 'sent', label: 'Submission', columns: 3, fields: ['sent_at', 'sent_by', 'sent_via', 'sent_reference', 'acknowledge_by', 'acknowledged_at', 'ack_reference', 'acknowledged_by', 'proof_document_id', 'answer_by', 'answer', 'answered_on', 'answer_reference', 'answer_note'] },
   ],
   listColumns: ['number', 'form_title', 'member_id', 'version', 'status', 'finalized_at', 'sent_at', 'acknowledge_by', 'acknowledged_at'],
   defaultSort: { field: 'created_at', dir: 'desc' },
