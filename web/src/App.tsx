@@ -1,13 +1,14 @@
 import { RouteBoundary } from './shell/ErrorBoundary';
 import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
-import { CheckOutlined } from '@ant-design/icons';
+import { Icon } from './ui/Icon';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { DarkContext } from './lib/appearance';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
 import { buildTheme } from './theme';
+import { useSize } from './ui/size';
 import './console/staff';
 import './portal/staff';
 import './modules/assistant';
@@ -46,7 +47,7 @@ export type Appearance = 'light' | 'dark' | 'system';
 /** Wording and behavior shared by every component: US English, "25 per page", close buttons on the right of drawers. */
 const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.Pagination, items_per_page: ' per page' } };
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
-const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <CheckOutlined /> };
+const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';
 
@@ -91,17 +92,18 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
 }
 
 export function App() {
-  const [appearance, setAppearanceState] = useState<Appearance>(() => (localStorage.getItem(APPEARANCE_KEY) as Appearance) ?? 'light');
+  // The member website has no appearance setting: it follows the member's device.
+  const [appearance, setAppearanceState] = useState<Appearance>(() => (localStorage.getItem(APPEARANCE_KEY) as Appearance) ?? (location.pathname.startsWith('/my') ? 'system' : 'light'));
   const [compact, setCompactState] = useState(() => localStorage.getItem(DENSITY_KEY) === '1');
   const [brand, setBrand] = useState<string | undefined>();
-  const systemDark = useSystemDark();
+  const systemDark = useSystemDark(); const size = useSize();
   const dark = appearance === 'dark' || (appearance === 'system' && systemDark);
   const setAppearance = (value: Appearance) => { localStorage.setItem(APPEARANCE_KEY, value); setAppearanceState(value); };
   const setCompact = (value: boolean) => { localStorage.setItem(DENSITY_KEY, value ? '1' : '0'); setCompactState(value); };
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
 
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact)} locale={LOCALE} drawer={DRAWER} select={SELECT}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT}>
       <DarkContext value={dark}>
       <AntApp className="ss-app">
         <RouteBoundary whole>

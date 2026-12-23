@@ -2,10 +2,7 @@
 // start-of-visit checks beside the picture, then choose the outcome. Reached from the appointment, the member's
 // chart or the waiting list; each opens the same visit.
 import { SendConsentButton } from '../consents/SendConsentButton';
-import {
-  ArrowLeftOutlined, AudioOutlined, CheckCircleFilled, CopyOutlined, ExclamationCircleFilled, FileTextOutlined, HistoryOutlined, LockOutlined, MailOutlined, MessageOutlined, MinusCircleOutlined, PhoneOutlined, SafetyOutlined,
-  UnlockOutlined, UserAddOutlined, UserOutlined, VideoCameraOutlined,
-} from '@ant-design/icons';
+import { AudioOutlined, CheckCircleFilled, CopyOutlined, ExclamationCircleFilled, FileTextOutlined, HistoryOutlined, LockOutlined, MailOutlined, MessageOutlined, MinusCircleOutlined, PhoneOutlined, SafetyOutlined, UnlockOutlined, UserAddOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Descriptions, Form, Input, Modal, Radio, Result, Select, Skeleton, Space, Tag, Timeline, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
@@ -22,6 +19,7 @@ import { Precall } from './parts';
 import { RoomView, type SideTab } from './RoomView';
 import { visitStrings } from './strings';
 import { useRoom, type RoomPeer } from './useRoom';
+import { Back } from '../../ui/Page';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 const t = visitStrings('en');
@@ -91,7 +89,7 @@ export function StaffVisitPage() {
       {!seat && (
         <header className="ss-page-head">
           <div>
-            <Link to="/visits" className="vv-back"><ArrowLeftOutlined /> Video visits</Link>
+            <Back to="/visits" label="Video visits" />
             <Typography.Title level={3} className="ss-page-title">{v.appointment.title}</Typography.Title>
             <Space wrap size={6}>
               <Tag color={ended ? 'default' : v.status === 'open' ? 'green' : 'blue'} variant="filled">{ended ? 'Ended' : v.status === 'open' ? 'In progress' : 'Not started'}</Tag>

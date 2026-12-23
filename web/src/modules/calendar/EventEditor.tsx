@@ -339,7 +339,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               <Space wrap className="ss-gap-top">
                 <Switch checked={v.is_group} onChange={(on) => set('is_group', on)} /> <span>Group session</span>
                 {v.is_group && <InputNumber min={1} max={500} value={v.capacity ?? undefined} onChange={(n) => set('capacity', n ?? null)} addonBefore="Capacity" aria-label="Capacity" />}
-                {v.is_group && <Checkbox checked={v.more.open_registration === true} onChange={(e) => set('more', { ...v.more, open_registration: e.target.checked })}>Members can sign up in the member app</Checkbox>}
+                {v.is_group && <Checkbox checked={v.more.open_registration === true} onChange={(e) => set('more', { ...v.more, open_registration: e.target.checked })}>Members can sign up in the member website</Checkbox>}
               </Space>
             )}
           </Field>

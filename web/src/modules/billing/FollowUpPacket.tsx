@@ -4,7 +4,7 @@
 import { PrinterOutlined } from '@ant-design/icons';
 import { Alert, Button, Checkbox, Input, Select, Skeleton, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useRecord } from '../../lib/records';
 import { useDocumentList } from '../documents/files/data';
@@ -14,6 +14,7 @@ import { useLetterFacts } from './FollowUpLetter';
 import { useFollowUpWork } from './FollowUpWork';
 import { BillingPage, codeText, LoadError, money, paths } from './shared';
 import type { ClaimDetail, WorkItem } from './types';
+import { Back } from '../../ui/Page';
 
 const SORT = { key: 'created_at', dir: 'asc' as const };
 const NO_FILTERS = {};
@@ -134,7 +135,7 @@ export function FollowUpPacketPage() {
   const item = query.data as WorkItem | undefined;
   const claim = useClaim(item?.claim_id ?? undefined);
   return (
-    <BillingPage title={item ? `Packet for ${item.number}` : 'Packet'} about={<Link to={`${paths.followUp}${item ? `?item=${item.id}` : ''}`}>Back to follow-up item</Link>}>
+    <BillingPage title={item ? `Packet for ${item.number}` : 'Packet'} about={<Back to={`${paths.followUp}${item ? `?item=${item.id}` : ''}`} label="Follow-up item" />}>
       {(query.isLoading || claim.isLoading) && <Skeleton active paragraph={{ rows: 8 }} />}
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this follow-up item" /> : null}
       {item && !claim.isLoading && <Packet key={item.id} item={item} detail={claim.data} />}

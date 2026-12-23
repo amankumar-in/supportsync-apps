@@ -1,8 +1,7 @@
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
-import { BankOutlined, ArrowLeftOutlined, BellOutlined, BulbOutlined, CheckOutlined, ControlOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, SafetyOutlined, SearchOutlined, SettingOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, AutoComplete, Avatar, Badge, Button, Drawer, Dropdown, Empty, Grid, Input, Layout, List, Menu, Popover, Result, Spin, Tabs, Tooltip, Typography } from 'antd';
+import { App, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { setPageTitle } from '../lib/title';
@@ -20,6 +19,9 @@ import { HelpButton } from '../modules/help/Help';
 import { confirmSignOut } from '../modules/time/sign-out';
 import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
+import { Frame, type Menu, type MenuArea } from '../ui/Frame';
+import { Icon } from '../ui/Icon';
+import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
 import { useCalendarAlerts } from './CalendarAlerts';
@@ -32,7 +34,7 @@ const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ de
 
 interface Notice { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
 
-function GlobalSearch({ short }: { short: boolean }) {
+function GlobalSearch() {
   const navigate = useNavigate();
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
@@ -58,9 +60,9 @@ function GlobalSearch({ short }: { short: boolean }) {
       onSearch={setText}
       onSelect={(value: string) => { const [object, id] = value.split(':'); setText(''); navigate(`/o/${object}/${id}`); }}
       notFoundContent={term.length >= 2 ? (isFetching ? <Spin size="small" /> : 'No matches') : null}
-      popupMatchSelectWidth={420}
+      popupMatchSelectWidth={360}
     >
-      <Input ref={ref as never} prefix={<SearchOutlined />} placeholder={short ? 'Search' : 'Search'} allowClear aria-label="Search" suffix={short ? undefined : <kbd className="ss-kbd">/</kbd>} />
+      <Input ref={ref as never} prefix={<Icon name="search" />} placeholder="Search" allowClear aria-label="Search" suffix={<kbd className="ss-kbd ss-hide-phone">/</kbd>} />
     </AutoComplete>
   );
 }
@@ -93,8 +95,8 @@ function Notifications() {
   );
   return (
     <Popover trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen} content={content}
-      title={<div className="ss-notifications-head"><span>Notifications</span>{data?.unread ? <Button type="link" size="small" icon={<CheckOutlined />} onClick={() => void markAll()}>Mark all read</Button> : null}</div>}>
-      <Badge count={data?.unread ?? 0} size="small" offset={[-4, 4]}><Button type="text" icon={<BellOutlined />} aria-label={`Notifications${data?.unread ? `, ${data.unread} unread` : ''}`} /></Badge>
+      title={<div className="ss-notifications-head"><span>Notifications</span>{data?.unread ? <Button type="link" size="small" icon={<Icon name="check" />} onClick={() => void markAll()}>Mark all read</Button> : null}</div>}>
+      <Badge dot={Boolean(data?.unread)} offset={[-9, 9]} className="ss-new-dot"><Button type="text" icon={<Icon name="bell" size={20} />} aria-label={`Notifications${data?.unread ? `, ${data.unread} unread` : ''}`} /></Badge>
     </Popover>
   );
 }
@@ -105,10 +107,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const screens = Grid.useBreakpoint();
-  const mobile = !screens.lg;
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
-  const [drawer, setDrawer] = useState(false);
+  const phone = useSize() === 'phone';
   const assistantOn = useAssistant().data?.problem === null; const chat = useChat();
   const [assistant, setAssistant] = useState(() => sessionStorage.getItem('supportsync.assistant.open') === '1');
   const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
@@ -124,54 +123,20 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const place = where.kind === 'settings' ? 'Settings' : where.page?.label ?? where.area?.label ?? where.group?.label ?? (location.pathname === '/admin' ? 'Admin' : 'Home');
   useLayoutEffect(() => { setPageTitle(place); }, [place, location.pathname]);
   const [quickFind, setQuickFind] = useState('');
-  useEffect(() => { setDrawer(false); }, [location.pathname]);
 
-  // The sidebar shows the daily areas, or Admin's own menu, or the personal Settings sections, depending on where the person is.
-  const appMenu = (
-    <Menu
-      mode="inline" theme="dark" className="ss-nav-menu"
-      selectedKeys={[where.kind === 'app' ? (where.area?.key ?? (location.pathname === '/' ? 'home' : '')) : '']}
-      items={areas.map((area) => ({ key: area.key, icon: area.icon, label: <Link to={area.path}>{area.label}</Link> }))}
-    />
-  );
+  // The menu shows the daily areas, or Admin's own menu, or the personal Settings sections, depending on where the person is.
+  const home = { label: `Back to ${meta.agency.branding.appName || 'SupportSync'}`, to: '/' };
   const find = quickFind.trim().toLowerCase();
-  const adminMenu = (
-    <>
-      <div className="ss-nav-find"><Input size="small" allowClear prefix={<SearchOutlined />} placeholder="Search admin" value={quickFind} onChange={(e) => setQuickFind(e.target.value)} aria-label="Search admin" /></div>
-      <Menu
-        mode="inline" theme="dark" className="ss-nav-menu"
-        selectedKeys={[where.page?.key ?? (location.pathname === '/admin' ? 'admin-home' : '')]}
-        items={[
-          { key: 'back', icon: <ArrowLeftOutlined />, label: <Link to="/">Back to {meta.agency.branding.appName || 'SupportSync'}</Link> },
-          { key: 'admin-home', icon: <ControlOutlined />, label: <Link to="/admin">Admin home</Link> },
-          ...adminGroups.map((g) => ({ g, pages: g.pages.filter((p) => !find || `${p.label} ${g.label} ${p.keywords ?? ''}`.toLowerCase().includes(find)) }))
-            .filter(({ pages }) => pages.length > 0)
-            .map(({ g, pages }) => ({ type: 'group' as const, key: g.key, label: g.label, children: pages.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) })),
-        ]}
-      />
-      {find && !adminGroups.some((g) => g.pages.some((p) => `${p.label} ${g.label} ${p.keywords ?? ''}`.toLowerCase().includes(find))) && <p className="ss-nav-empty" role="status">No admin pages match “{quickFind.trim()}”.</p>}
-    </>
-  );
-  const settingsMenu = (
-    <Menu
-      mode="inline" theme="dark" className="ss-nav-menu"
-      selectedKeys={[location.pathname.split('/')[2] ?? 'profile']}
-      items={[
-        { key: 'back', icon: <ArrowLeftOutlined />, label: <Link to="/">Back to {meta.agency.branding.appName || 'SupportSync'}</Link> },
-        { type: 'group' as const, key: 'settings', label: 'Settings', children: SETTINGS_SECTIONS.map((s) => ({ key: s.key, icon: s.icon, label: <Link to={`/settings/${s.key}`}>{s.label}</Link> })) },
-      ]}
-    />
-  );
-  const menu = where.kind === 'admin' ? adminMenu : where.kind === 'settings' ? settingsMenu : appMenu;
-
-  // An area's other screens, as tabs across the top of the page.
-  const areaTabs = where.kind === 'app' && where.area && where.area.pages.length > 1 ? (
-    <nav className="ss-area-tabs" aria-label={where.area.label}>
-      <Tabs activeKey={where.page?.key ?? ''} onChange={(key) => navigate(key)} items={where.area.pages.map((p) => ({ key: p.key, label: <Link to={p.path} className="ss-area-tab-link" onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) e.preventDefault(); else e.stopPropagation(); }}>{p.label}</Link> }))} />
-    </nav>
-  ) : where.kind === 'admin' && where.group ? (
-    <nav className="ss-admin-crumb" aria-label="Breadcrumb"><Link to="/admin">Admin</Link><span aria-hidden>/</span><span>{where.group.label}</span>{where.page && <><span aria-hidden>/</span><span aria-current="page">{where.page.label}</span></>}</nav>
-  ) : null;
+  const found = adminGroups.map((g) => ({ ...g, pages: g.pages.filter((p) => !find || `${p.label} ${g.label} ${p.keywords ?? ''}`.toLowerCase().includes(find)) })).filter((g) => g.pages.length > 0);
+  const menu: Menu = where.kind === 'admin' ? {
+    label: 'Admin', back: home, groups: true, area: where.group?.key ?? (location.pathname === '/admin' ? 'admin-home' : undefined), page: where.page?.key,
+    find: <div className="fr-find"><Input allowClear prefix={<Icon name="search" />} placeholder="Search admin" value={quickFind} onChange={(e) => setQuickFind(e.target.value)} aria-label="Search admin" /></div>,
+    empty: find && !found.length ? <p className="fr-none" role="status">No admin pages match “{quickFind.trim()}”.</p> : undefined,
+    areas: [...(find ? [] : [{ key: 'admin-home', label: 'Admin home', icon: 'admin', path: '/admin', pages: [] } satisfies MenuArea]), ...found.map((g) => ({ key: g.key, label: g.label, icon: g.icon, path: g.pages[0]!.path, pages: g.pages }))],
+  } : where.kind === 'settings' ? {
+    label: 'Settings', back: home, area: location.pathname.split('/')[2] ?? 'profile',
+    areas: SETTINGS_SECTIONS.map((x) => ({ key: x.key, label: x.label, icon: x.icon, path: `/settings/${x.key}`, pages: [] })),
+  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas };
 
   const quickCreate = ['lead', 'referral', 'member', 'task', 'organization', 'contact', 'opportunity'].map((key) => meta.objects.find((o) => o.key === key)).filter((o) => o && can(`${o.key}.create`)).map((o) => ({ key: o!.key, label: o!.label, onClick: () => setCreateObject(o!.key) }));
 
@@ -183,75 +148,63 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     navigate('/sign-in', { replace: true });
   };
   const switchAgency = (id: string) => { activeAgency.set(id); client.clear(); navigate('/'); window.location.reload(); };
-  const toggleCollapsed = () => { const next = !collapsed; setCollapsed(next); localStorage.setItem('supportsync.nav', next ? 'collapsed' : 'open'); };
   const brandName = meta.agency.branding.appName || 'SupportSync';
 
-  const brand = (
-    <Link to="/" className="ss-brand" aria-label={`${brandName} home`}>
-      {meta.agency.branding.logoUrl
-        ? <img src={meta.agency.branding.logoUrl} alt="" className="ss-brand-logo ss-brand-logo-custom" />
-        : (collapsed && !mobile) && <BrandMark className="ss-brand-logo" />}
-      {(!collapsed || mobile) && (
-        <span className="ss-brand-text">
-          {meta.agency.branding.appName || meta.agency.branding.logoUrl ? <span className="ss-brand-name">{brandName}</span> : <BrandLogo tone="reversed" className="ss-brand-wordmark" />}
-          <span className="ss-brand-agency">{meta.agency.name}</span>
-        </span>
-      )}
-    </Link>
+  const agencies = meta.agencies.length > 1 ? meta.agencies.map((a) => ({ key: `ag-${a.id}`, label: a.name, icon: a.id === meta.agency.id ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => switchAgency(a.id) })) : null;
+  const createMenu = quickCreate.length > 0 && (
+    <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
   );
+  const accountMenu = {
+    items: [
+      { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
+      { type: 'divider' as const },
+      { key: 'appearance', icon: <Icon name="dark" />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System', icon: appearance === value ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
+      { key: 'density', icon: <Icon name="density" />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
+      ...(agencies ? [{ key: 'agency', icon: <Icon name="swap" />, label: 'Switch agency', children: agencies }] : []),
+      { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">Profile</Link> },
+      { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
+      ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
+      ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
+      { type: 'divider' as const },
+      ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
+      { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
+    ],
+  };
+  const own = meta.agency.branding;
+  const brand = {
+    to: '/', label: `${brandName} home`,
+    full: <>{own.logoUrl && <img src={own.logoUrl} alt="" />}{own.appName || own.logoUrl ? <span>{brandName}</span> : <BrandLogo tone="auto" />}</>,
+    mark: own.logoUrl ? <img src={own.logoUrl} alt="" /> : <BrandMark />,
+    place: agencies ? <Dropdown trigger={['click']} menu={{ items: agencies }}><button type="button" aria-label={`${meta.agency.name}, switch agency`}><span>{meta.agency.name}</span><Icon name="down" size={12} /></button></Dropdown> : <div><span>{meta.agency.name}</span></div>,
+  };
 
   return (
-    <Layout className={`ss-shell${assistantOn && assistant ? ' has-assistant' : ''}`}>
-      <a href="#ss-main" className="ss-skip-link">Skip to main content</a>
-      {!mobile && (
-        <Layout.Sider width={248} collapsedWidth={64} collapsed={collapsed} className="ss-sider" theme="dark">
-          {brand}
-          <nav aria-label={where.kind === 'admin' ? 'Admin' : where.kind === 'settings' ? 'Settings' : 'Main'} className="ss-nav-scroll">{menu}</nav>
-        </Layout.Sider>
+    <Frame
+      mainId="ss-main" menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      phoneMore={(
+        <>
+          {createMenu}
+          {can('feature.time_clock') && <ClockButton mobile={false} />}
+          <HelpButton named />
+          {admin && where.kind !== 'admin' && <Link to="/admin"><Button icon={<Icon name="admin" />}>Admin</Button></Link>}
+          <Link to="/settings/profile"><Button icon={<Icon name="settings" />}>Settings</Button></Link>
+        </>
       )}
-      <Drawer placement="left" open={mobile && drawer} onClose={() => setDrawer(false)} size={290} className="ss-nav-drawer" title={brand} closable>
-        <nav aria-label={where.kind === 'admin' ? 'Admin' : where.kind === 'settings' ? 'Settings' : 'Main'}>{menu}</nav>
-      </Drawer>
-      <Layout>
-        <Layout.Header className="ss-header">
-          <Button type="text" icon={<MenuOutlined />} aria-label={mobile ? 'Open menu' : collapsed ? 'Expand menu' : 'Collapse menu'} onClick={() => (mobile ? setDrawer(true) : toggleCollapsed())} />
-          <GlobalSearch short={mobile} />
-          <span className="ss-toolbar-spacer" />
-          {quickCreate.length > 0 && (
-            <Dropdown trigger={['click']} menu={{ items: quickCreate }}>
-              <Button type="primary" icon={<PlusOutlined />} aria-label="New">{!mobile && 'New'}</Button>
-            </Dropdown>
-          )}
-          {can('feature.time_clock') && <ClockButton mobile={mobile} />}
-          <Notifications />
-          {admin && <Tooltip title="Admin"><Link to="/admin"><Button type="text" icon={<ControlOutlined />} aria-label="Admin" className={where.kind === 'admin' ? 'is-active' : undefined} /></Link></Tooltip>}
+      tools={(
+        <>
+          {!phone && can('feature.time_clock') && <ClockButton mobile={false} />}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
-          <HelpButton />
-          <Tooltip title="Settings"><Link to="/settings/profile" className="ss-header-settings"><Button type="text" icon={<SettingOutlined />} aria-label="Settings" className={where.kind === 'settings' ? 'is-active' : undefined} /></Link></Tooltip>
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: [
-                { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
-                { type: 'divider' },
-                { key: 'appearance', icon: <BulbOutlined />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System', icon: appearance === value ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
-                { key: 'density', icon: <MenuOutlined />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
-                ...(meta.agencies.length > 1 ? [{ key: 'agency', icon: <SwapOutlined />, label: 'Switch agency', children: meta.agencies.map((a) => ({ key: `ag-${a.id}`, label: a.name, icon: a.id === meta.agency.id ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => switchAgency(a.id) })) }] : []),
-                { key: 'profile', icon: <UserOutlined />, label: <Link to="/settings/profile">Profile</Link> },
-                { key: 'settings', icon: <SettingOutlined />, label: <Link to="/settings/profile">Settings</Link> },
-                ...(admin ? [{ key: 'admin', icon: <ControlOutlined />, label: <Link to="/admin">Admin</Link> }] : []),
-                ...(meta.platformOperator ? [{ key: 'console', icon: <BankOutlined />, label: <Link to="/console">SupportSync console</Link> }] : []),
-                { type: 'divider' },
-                ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <SafetyOutlined />, label: 'Report a concern', onClick: () => setConcern(true) }]),
-                { key: 'out', icon: <LogoutOutlined />, label: 'Sign out', onClick: () => void signOut() },
-              ],
-            }}
-          >
+          {!phone && <HelpButton />}
+          {!phone && admin && <Tooltip title="Admin"><Link to="/admin"><Button type="text" icon={<Icon name="admin" size={20} />} aria-label="Admin" className={where.kind === 'admin' ? 'is-active' : undefined} /></Link></Tooltip>}
+          {!phone && <Tooltip title="Settings"><Link to="/settings/profile"><Button type="text" icon={<Icon name="settings" size={20} />} aria-label="Settings" className={where.kind === 'settings' ? 'is-active' : undefined} /></Link></Tooltip>}
+          <Notifications />
+          <Dropdown trigger={['click']} menu={accountMenu}>
             <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Button></Tooltip>
           </Dropdown>
-        </Layout.Header>
-        <Layout.Content id="ss-main" className="ss-content" tabIndex={-1}>
-          {areaTabs}
+        </>
+      )}
+      beside={assistantOn && assistant ? <AssistantPanel chat={chat} onClose={() => showAssistant(false)} /> : undefined}
+    >
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
@@ -265,12 +218,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </Suspense>
           </RouteBoundary>
           </AppearanceContext.Provider>
-        </Layout.Content>
-      </Layout>
       <SigningCheck />
-      {assistantOn && assistant && <AssistantPanel chat={chat} onClose={() => showAssistant(false)} />}
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && <RecordForm object={createObject} open onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
-    </Layout>
+    </Frame>
   );
 }

@@ -1,5 +1,4 @@
 // One required report being prepared: the figures from signed records, the text around them, and what is left to do. The owner approved the picture.
-import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Form, Input, Modal, Select, Typography } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +13,7 @@ import { FiguredText, plainText, type Counts } from './Figured';
 import { StateTag, type Rule, type State } from './Required';
 import '../../styles/ai.css';
 import '../../styles/required.css';
+import { Back } from '../../ui/Page';
 
 interface Text { text: string; by_ai?: boolean; by?: string; at?: string }
 interface One {
@@ -32,7 +32,7 @@ export function RequiredReportPage() {
   const name = `${d.report.name}${d.period ? `, ${d.period}` : ''}`; const write = (key: string) => { const el = document.getElementById(`rq-${key}`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.querySelector<HTMLElement>('[contenteditable=true]')?.focus({ preventScroll: true }); };
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><span className="rq-kind"><Link to="/reports/required" aria-label="Back to required reports"><ArrowLeftOutlined /></Link> Required report · {d.report.goes_to}</span><Typography.Title level={3} className="ss-page-title">{name} <StateTag s={d.state} /></Typography.Title><Typography.Text type="secondary">Due {formatDate(d.due)}{d.report.owner_id ? ` · Owner: ${(d.report as Rule & { owner?: string }).owner ?? ''}` : ''}{d.asked_by ? ` · Prepared by ${d.asked_by}` : ''}{d.decided_by && d.status !== 'open' ? ` · Approved by ${d.decided_by}` : ''}</Typography.Text></div>
+      <header className="ss-page-head"><div><span className="rq-kind"><Back to="/reports/required" label="Required reports" />Required report · {d.report.goes_to}</span><Typography.Title level={3} className="ss-page-title">{name} <StateTag s={d.state} /></Typography.Title><Typography.Text type="secondary">Due {formatDate(d.due)}{d.report.owner_id ? ` · Owner: ${(d.report as Rule & { owner?: string }).owner ?? ''}` : ''}{d.asked_by ? ` · Prepared by ${d.asked_by}` : ''}{d.decided_by && d.status !== 'open' ? ` · Approved by ${d.decided_by}` : ''}</Typography.Text></div>
         <div className="ai-review-act"><Button onClick={() => { void Promise.all([...saving.current]).then(() => q.refetch()).then(() => setStep('preview')); }}>Preview</Button>{d.can_edit && <Button type="primary" loading={busy} onClick={() => void run('send_required_report_for_approval', {}, 'Sent for approval')}>Send for approval</Button>}{d.can_approve && <><Button onClick={() => setStep('return')}>Return</Button><Button type="primary" onClick={() => setStep('approve')}>Approve</Button></>}{d.can_send && <Button type="primary" onClick={() => setStep('sent')}>Record as sent</Button>}</div></header>
       {d.return_note && d.status === 'open' && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Returned by ${d.decided_by ?? ''}`} description={d.return_note} />}
       {d.sent && <Alert className="ss-gap-bottom" type="info" showIcon title={`Sent ${formatDate(d.sent.on)} by ${d.sent.by}`} description={`${HOW.find((h) => h.value === d.sent!.how)?.label ?? ''} · ${d.sent.proof}`} />}

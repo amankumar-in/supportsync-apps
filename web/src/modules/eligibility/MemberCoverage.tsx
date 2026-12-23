@@ -106,7 +106,7 @@ export function CoverageBanner({ member }: { member: RecordRow }) {
       <Alert
         key="none" type="warning" showIcon className="ss-gap-bottom"
         title={all.length ? 'No coverage in force today' : 'No coverage on file'}
-        description="Add coverage on the Coverage tab."
+        action={<Link to={`/o/member/${member.id}?tab=eligibility`}><Button size="small">Add coverage</Button></Link>}
       />,
     );
   }
@@ -174,7 +174,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
         {can('coverage.create') && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add coverage</Button>}
       </div>
       {(waiting.data?.scans ?? []).filter((s) => s.kind === 'insurance').map((s) => (
-        <Alert key={s.id} type="info" showIcon title={s.source === 'member_app' ? `Insurance card sent in the member app, ${formatDate(s.taken_at)}` : `Insurance card photo not reviewed, ${formatDate(s.taken_at)}`} action={<Button size="small" type="primary" onClick={() => review(s.id)}>Review card</Button>} />
+        <Alert key={s.id} type="info" showIcon title={s.source === 'member_app' ? `Insurance card sent in the member website, ${formatDate(s.taken_at)}` : `Insurance card photo not reviewed, ${formatDate(s.taken_at)}`} action={<Button size="small" type="primary" onClick={() => review(s.id)}>Review card</Button>} />
       ))}
       {scanned && canRun && history.data.coverage.some((c) => c.id === scanned) && (
         <Alert type="info" showIcon closable={{ onClose: () => setScanned(null) }} title="Insurance card saved. Coverage is not verified until eligibility is checked." action={<Button size="small" type="primary" loading={runner.busyId === scanned} onClick={() => { void runner.check(history.data!.coverage.find((c) => c.id === scanned)!).then(() => setScanned(null)); }}>Check eligibility</Button>} />

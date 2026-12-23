@@ -1,4 +1,4 @@
-import { ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Card, Checkbox, Form, Input, Modal, Result, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
@@ -8,6 +8,7 @@ import { useMeta } from '../../lib/meta';
 import type { FieldDef, ObjectDef, SectionDef } from '../../lib/types';
 import { GROUPS } from '../../shell/nav';
 import { DataTable } from '../../platform/DataTable';
+import { Back } from '../../ui/Page';
 
 const TYPE_LABEL: Record<string, string> = {
   text: 'Text', textarea: 'Text area', richtext: 'Rich text', number: 'Number', currency: 'Currency', percent: 'Percent', date: 'Date', datetime: 'Date/time', time: 'Time', boolean: 'Checkbox',
@@ -94,8 +95,8 @@ export function ObjectSetup() {
     <div className="ss-page">
       <header className="ss-page-head">
         <div className="ss-record-title">
-          <Link to="/setup/objects"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back to object manager" /></Link>
-          <div><Typography.Text type="secondary" className="ss-record-kind">Record type</Typography.Text><Typography.Title level={3} className="ss-page-title">{override.plural ?? base.plural}</Typography.Title></div>
+          <Back to="/setup/objects" label="Object manager" />
+          <div><Typography.Title level={3} className="ss-page-title">{override.plural ?? base.plural}</Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Record type</Typography.Text></div>
         </div>
         <Space><Button onClick={resetAll}>Reset to standard</Button><Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button></Space>
       </header>

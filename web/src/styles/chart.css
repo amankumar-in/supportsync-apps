@@ -1,0 +1,35 @@
+/* The one chart (ui/Chart.tsx). */
+.ch { margin: 0; min-width: 0; }
+.ch-plot { position: relative; min-width: 0; }
+.ch-plot svg { display: block; overflow: visible; font-family: var(--ss-font); font-variant-numeric: tabular-nums; }
+.is-c1 { --c: var(--ss-chart-1); } .is-c2 { --c: var(--ss-chart-2); } .is-c3 { --c: var(--ss-chart-3); } .is-c4 { --c: var(--ss-chart-4); } .is-c5 { --c: var(--ss-chart-5); } .is-c6 { --c: var(--ss-chart-6); } .is-c7 { --c: var(--ss-chart-7); } .is-crest { --c: var(--ss-chart-rest); }
+.is-s1 { --c: var(--ss-chart-step-1); } .is-s2 { --c: var(--ss-chart-step-2); } .is-s3 { --c: var(--ss-chart-step-3); } .is-s4 { --c: var(--ss-chart-step-4); } .is-s5 { --c: var(--ss-chart-step-5); }
+.ch-legend { display: flex; flex-wrap: nowrap; gap: var(--ss-16); height: 20px; margin-bottom: var(--ss-8); overflow-x: auto; scrollbar-width: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; }
+.ch-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ch-legend i, .ch-tip i { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.ch-legend i.is-line { height: 3px; border-radius: 2px; }
+.ch-grid { stroke: var(--ss-chart-grid); }
+.ch-base { stroke: var(--ss-chart-base); }
+.ch-tick { fill: var(--ant-color-text-secondary); }
+/* A category's name stands over the grid lines: the surface shows around the letters, so that no line runs through them. */
+.ch-cat { paint-order: stroke; stroke: var(--ss-surface); stroke-width: 5px; stroke-linejoin: round; fill: var(--ant-color-text); font-size: var(--ss-text-small); font-weight: 500; }
+.ch-value { fill: var(--ss-ink); font-weight: 600; }
+.ch-total { fill: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; }
+.ch-mark { fill: var(--c); }
+.ch-slice { stroke: var(--ss-surface); stroke-width: 2; }
+.ch-whole { fill: none; stroke: var(--c); }
+.ch-track { fill: var(--ss-surface-sunken); }
+.ch-line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ch-area { fill: var(--c); opacity: 0.12; }
+.ch-area.is-solid { opacity: 0.85; stroke: var(--ss-surface); stroke-width: 1; }
+.ch-ring { fill: var(--c); stroke: var(--ss-surface); stroke-width: 2; }
+.ch-ring.is-small { opacity: 0; }
+.can-open { cursor: pointer; outline: none; }
+.can-open:hover .ch-ring, .can-open:focus-visible .ch-ring { opacity: 1; }
+.can-open:hover .ch-mark { filter: brightness(0.92); }
+.can-open:focus-visible :is(.ch-mark, .ch-ring, .ch-whole) { stroke: var(--ss-focus); stroke-width: 2; }
+.ch-tip-at { overflow: visible; pointer-events: none; }
+.ch-tip { display: grid; gap: 2px; padding: var(--ss-8) var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); color: var(--ant-color-text); font-size: var(--ss-text-small); line-height: 18px; }
+.ch-tip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ss-ink); }
+.ch-tip span { display: flex; align-items: center; gap: 6px; }
+.ch-tip em { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; color: var(--ant-color-text-secondary); }

@@ -10,7 +10,7 @@ export interface PhraseList { can_share: boolean; fields: string[]; phrases: Tex
 export const phrasesKey = (memberId?: string | null) => ['text-phrases', memberId ?? null];
 const Context = createContext<TextPhrase[]>([]);
 
-/** Around a staff form. Outside it (the member app, a public form) a long answer is a plain text box. */
+/** Around a staff form. Outside it (the member website, a public form) a long answer is a plain text box. */
 export function Phrases({ memberId, children }: { memberId: string | null | undefined; children: ReactNode }) {
   const list = useQuery({ queryKey: phrasesKey(memberId), queryFn: () => act<PhraseList>('list_text_phrases', { member_id: memberId }), enabled: Boolean(memberId), staleTime: 60_000 });
   return <Context.Provider value={list.data?.phrases ?? []}>{children}</Context.Provider>;

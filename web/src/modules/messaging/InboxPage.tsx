@@ -1,10 +1,10 @@
 // The shared inbox: views on the left, conversations in the middle, the open conversation on the
 // right. On a phone one pane shows at a time, with a back button.
 import {
-  CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PaperClipOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, TagOutlined, UserSwitchOutlined,
+  CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PaperClipOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Alert, App, Avatar, Badge, Button, Checkbox, Dropdown, Empty, Grid, Input, type InputRef, Pagination, Popover, Result, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Result, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -14,8 +14,11 @@ import { channelIcon, SlaTag } from './Bits';
 import { Conversation, type ConversationHandle } from './Conversation';
 import { ComposeWindow } from './ComposeWindow';
 import { ShortcutsDialog, SnoozeDialog } from './Dialogs';
-import { errorText, shortWhen, type Thread, useBootstrap, useRefreshMessaging, type View, VIEW_LABELS } from './data';
+import { CHANNEL_LABELS, errorText, shortWhen, type Thread, useBootstrap, useRefreshMessaging, type View, VIEW_LABELS } from './data';
 import { setPageTitle } from '../../lib/title';
+import { Icon } from '../../ui/Icon';
+import { Count, Head } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import '../../styles/messaging.css';
 
 const VIEW_ORDER: View[] = ['mine', 'unassigned', 'team', 'all', 'waiting', 'snoozed', 'mentions', 'closed'];
@@ -35,9 +38,10 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
           <span className="msg-row-who">{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{who}</span>
           <time className="msg-row-time" dateTime={t.last_message_at ?? t.created_at}>{shortWhen(t.last_message_at ?? t.created_at)}</time>
         </span>
-        <span className="msg-row-subject">{channelIcon(t.channel)} {t.subject}</span>
+        <span className="msg-row-subject">{t.subject}</span>
         <span className="msg-row-preview">{t.sensitive ? <><LockOutlined /> Sensitive</> : t.last_preview ?? 'No messages yet'}</span>
         <span className="msg-row-tags">
+          {t.channel && <span className="msg-row-channel">{channelIcon(t.channel)} {CHANNEL_LABELS[t.channel] ?? ''}</span>}
           <SlaTag sla={t.sla} />
           {t.status === 'pending' ? <Tag color="gold" variant="filled">Waiting on member</Tag> : t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
           {t.snoozed ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed</Tag> : null}
@@ -54,9 +58,8 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
 export function InboxPage() {
   const { message } = App.useApp();
   const { meta, can } = useMeta();
-  const screens = Grid.useBreakpoint();
-  const wide = Boolean(screens.xl);
-  const phone = !screens.md;
+  // The list and the open conversation stand side by side from a flat tablet up; an upright tablet and a phone show one at a time.
+  const size = useSize(); const wide = size === 'web'; const phone = size === 'phone' || size === 'upright';
   const [params, setParams] = useSearchParams();
   const view = (VIEW_ORDER.includes(params.get('view') as View) ? params.get('view') : 'mine') as View;
   const openId = params.get('c');
@@ -154,11 +157,10 @@ export function InboxPage() {
 
   const views = (
     <nav className="msg-views" aria-label="Inbox views">
-      {can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} block onClick={() => setDialog('new')} className="msg-new">New message</Button>}
       <ul className="msg-view-list">
         {VIEW_ORDER.map((v) => (
           <li key={v}><button type="button" className={`msg-view ${v === view ? 'msg-view-active' : ''}`} onClick={() => setView(v)} aria-current={v === view ? 'page' : undefined}>
-            <span>{VIEW_LABELS[v]}</span>{counts && counts[v] > 0 && v !== 'closed' && v !== 'all' ? <Badge count={counts[v]} color={v === 'mine' || v === 'unassigned' || v === 'mentions' ? undefined : 'var(--ant-color-text-quaternary)'} size="small" /> : null}
+            <span>{VIEW_LABELS[v]}</span>{counts && counts[v] > 0 && v !== 'closed' && v !== 'all' ? <Count n={counts[v]} tone={v === 'mine' || v === 'unassigned' || v === 'mentions' ? 'fresh' : undefined} /> : null}
           </button></li>
         ))}
       </ul>
@@ -190,6 +192,7 @@ export function InboxPage() {
 
   return (
     <div className={`msg-inbox ${wide ? 'msg-inbox-wide' : ''} ${phone ? 'msg-inbox-phone' : ''}`}>
+      {wide && <Head title="Messages" about={counts?.unread ? `${counts.unread} unread` : undefined} actions={can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button>} />}
       {wide && views}
       {showList && (
         <section className="msg-list-pane" aria-label="Conversations">
@@ -203,7 +206,7 @@ export function InboxPage() {
             )}
             <div className="msg-list-search">
               <Input ref={searchRef} allowClear prefix={<SearchOutlined />} placeholder="Search conversations" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search conversations" />
-              <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Badge count={activeFilters} size="small"><Button icon={<TagOutlined />} aria-label="Filter and sort" /></Badge></Popover>
+              <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
               <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
             </div>
             {selected.length > 0 && canEdit && (

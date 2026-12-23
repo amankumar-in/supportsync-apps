@@ -3,7 +3,7 @@
 .ri-views { display: grid; gap: 2px; position: sticky; top: 72px; }
 .ri-view { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-radius: var(--ant-border-radius); background: transparent; color: var(--ant-color-text); font: inherit; cursor: pointer; text-align: left; }
 .ri-view:hover { background: var(--ant-color-fill-tertiary); }
-.ri-view.is-on { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
+.ri-view.is-on { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
 .ri-view.is-late .ri-count { color: var(--ant-color-error-text); font-weight: 600; }
 .ri-count { font-variant-numeric: tabular-nums; color: var(--ant-color-text-secondary); }
 .ri-main { min-width: 0; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px; }
@@ -32,7 +32,7 @@
 .ri-missing .ant-input, .ri-missing .ant-select-selector, .ri-missing .ant-picker { border-color: var(--ant-color-warning-border); }
 .ri-chip { margin-left: 6px; font-size: 11px; line-height: 16px; }
 .ri-gap .ant-badge-count { background: var(--ant-color-warning); }
-.ri-save { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; padding: 10px 0; background: var(--ant-color-bg-layout); }
+.ri-save { position: sticky; bottom: var(--ss-bottom); display: flex; gap: 12px; align-items: center; padding: 10px 0; background: var(--ant-color-bg-layout); }
 .ri-side { display: grid; gap: 12px; position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow: auto; }
 .ri-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px 14px; }
 .ri-card h5.ant-typography { margin: 0 0 8px; }

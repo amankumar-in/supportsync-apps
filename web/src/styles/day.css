@@ -1,0 +1,24 @@
+/* The day's appointments and tasks, on Home, My day and above the task list. */
+.dy-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.dy-line { display: grid; grid-template-columns: 64px 20px minmax(0, 1fr) auto; gap: var(--ss-4) var(--ss-12); align-items: center; min-height: 56px; box-sizing: border-box; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.dy-time { display: grid; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 18px; color: var(--ss-ink); white-space: nowrap; }
+.dy-time small, .dy-what small { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); font-weight: 400; line-height: 18px; }
+.dy-line > .ss-icon { color: var(--ant-color-text-secondary); }
+.dy-what { display: grid; min-width: 0; line-height: 20px; }
+.dy-what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dy-what > :first-child { color: var(--ss-ink); font-weight: 600; }
+.dy-what small a { color: inherit; }
+.dy-what a:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
+.dy-line.is-done :is(.dy-time, .dy-what > :first-child) { color: var(--ant-color-text-secondary); font-weight: 500; }
+.dy-end { display: flex; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
+.dy-date { color: var(--ant-color-text-secondary); white-space: nowrap; }
+.dy-task { grid-template-columns: minmax(0, 1fr) auto; }
+.dy-more { display: inline-block; padding: var(--ss-12) 0; }
+.dy-none { margin: 0; padding: var(--ss-16) 0; color: var(--ant-color-text-secondary); }
+@media (max-width: 600px) {
+  .dy-line { grid-template-columns: 52px minmax(0, 1fr) auto; }
+  .dy-line.dy-task { grid-template-columns: minmax(0, 1fr) auto; }
+  .dy-line > .ss-icon { display: none; }
+  .dy-what > * { white-space: normal; }
+}
+.dy-late { color: var(--ss-bad); font-weight: 600; }

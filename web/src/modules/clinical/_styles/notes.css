@@ -45,8 +45,8 @@
 .cln-goal-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
 .cln-goal-pct { display: grid; grid-template-columns: 1fr 84px; gap: 12px; align-items: center; }
 .cln-plain-list { margin: 4px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; }
-.cln-bar { position: fixed; inset-inline: 0; bottom: 0; z-index: 90; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 24px; padding-bottom: max(10px, env(safe-area-inset-bottom)); background: var(--ant-color-bg-elevated); border-top: 1px solid var(--ant-color-border-secondary); box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06); }
-.ss-shell .ss-sider ~ .ant-layout .cln-bar { inset-inline-start: var(--cln-sider, 0); }
+.cln-bar { position: fixed; inset-inline: var(--ss-menu) 0; bottom: var(--ss-bottom); z-index: 90; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px var(--ss-pad); padding-bottom: max(10px, env(safe-area-inset-bottom)); background: var(--ant-color-bg-elevated); border-top: 1px solid var(--ant-color-border-secondary); box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06); }
+.is-rail .cln-bar { inset-inline-start: 64px; }
 .cln-save { display: inline-flex; align-items: center; gap: 6px; color: var(--ant-color-text-secondary); }
 .cln-save-saved .anticon, .cln-save-idle .anticon { color: var(--ant-color-success); }
 .cln-save-error, .cln-save-conflict { color: var(--ant-color-error-text); }
@@ -85,10 +85,6 @@
 .cln-attendance { width: 170px; }
 .cln-attendee-body { display: grid; gap: 12px; padding-top: 8px; border-top: 1px dashed var(--ant-color-border-secondary); }
 
-@media (min-width: 992px) {
-  .cln-bar { inset-inline-start: 248px; }
-  .ant-layout-sider-collapsed ~ .ant-layout .cln-bar { inset-inline-start: 64px; }
-}
 @media (max-width: 991px) {
   .cln-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -106,3 +102,6 @@
   .cln-sign-preview { padding: 10px; }
 }
 @media print { .cln-bar { display: none !important; } }
+
+/* The line that says who is writing, over the note. */
+.ss-page.cln-pen { padding-bottom: 0; }

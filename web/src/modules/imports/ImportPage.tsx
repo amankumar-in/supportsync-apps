@@ -4,8 +4,7 @@ import { DownloadOutlined, PauseOutlined, UndoOutlined } from '@ant-design/icons
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Grid, Progress, Space, Steps, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
-import { ArrowLeftOutlined } from '@ant-design/icons';
+import { useParams } from 'react-router';
 import { download } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { act } from '../cards/data';
@@ -14,17 +13,18 @@ import { ColumnsStep } from './ColumnsStep';
 import { errorText, STATUS, sum, useStep, type RowState, type View } from './data';
 import { RowsTable } from './RowsTable';
 import '../../styles/imports.css';
+import { Back } from '../../ui/Page';
 
 const STEPS = ['Match columns', 'Review', 'Import'];
 const WORKING = ['checking', 'running', 'undoing'];
 export function ImportPage() {
-  const { id = '' } = useParams(); const wide = Boolean(Grid.useBreakpoint().md); const navigate = useNavigate();
+  const { id = '' } = useParams(); const wide = Boolean(Grid.useBreakpoint().md);
   const { data: v, error, refetch } = useQuery({ queryKey: ['import', id], queryFn: () => act<View>('get_import', { import_id: id }), refetchInterval: (q) => (WORKING.includes(q.state.data?.batch.status ?? '') ? 1500 : false) });
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!v) return <div className="ss-page" aria-busy="true" />;
   const b = v.batch; const at = b.status === 'matching' ? 0 : b.status === 'checking' || b.status === 'ready' ? 1 : 2;
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Space align="center"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Imports" onClick={() => navigate('/imports')} /><div><Typography.Title level={3} className="ss-page-title">Import {v.type.plural.toLowerCase()} <Tag color={STATUS[b.status][1]}>{STATUS[b.status][0]}</Tag></Typography.Title><Typography.Text type="secondary">{b.file_name} · {b.row_count.toLocaleString('en-US')} rows · {b.created_by_name}, {formatDateTime(b.created_at)}</Typography.Text></div></Space></header>
+      <header className="ss-page-head"><Space align="center"><Back to="/imports" label="Imports" /><div><Typography.Title level={3} className="ss-page-title">Import {v.type.plural.toLowerCase()} <Tag color={STATUS[b.status][1]}>{STATUS[b.status][0]}</Tag></Typography.Title><Typography.Text type="secondary">{b.file_name} · {b.row_count.toLocaleString('en-US')} rows · {b.created_by_name}, {formatDateTime(b.created_at)}</Typography.Text></div></Space></header>
       {!['cancelled', 'failed'].includes(b.status) && (wide ? <Steps size="small" className="im-steps" current={at} items={STEPS.map((title) => ({ title }))} /> : <Typography.Paragraph type="secondary">Step {at + 1} of 3 · {STEPS[at]}</Typography.Paragraph>)}
       {b.problem && <Alert type="error" showIcon className="ss-gap-bottom" title={b.problem} />}
       {b.status === 'matching' ? <ColumnsStep view={v} /> : at === 1 ? <Review view={v} /> : <Outcome view={v} />}

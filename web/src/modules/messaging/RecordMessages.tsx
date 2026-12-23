@@ -34,7 +34,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
   const name = String(record._name ?? def.label);
 
   const conversations = list.isLoading ? <Skeleton active /> : threads.length === 0
-    ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversations yet">{isPerson && can('conversation.create') && <Button type="primary" onClick={() => setStarting(true)}>New conversation</Button>}</Empty>
+    ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversations yet" />
     : (
       <List dataSource={threads} className="msg-record-list" renderItem={(t) => (
         <List.Item {...rowOpens(t, { run: (x) => setOpenId(x.id) })} className="msg-record-row ss-opens" actions={[<span key="when" className="msg-quiet">{shortWhen(t.last_message_at ?? t.created_at)}</span>]}>

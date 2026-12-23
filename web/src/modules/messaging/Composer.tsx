@@ -10,6 +10,8 @@ import { useMeta } from '../../lib/meta';
 import { channelIcon } from './Bits';
 import { type Attachment, type Bootstrap, type Channel, type Check, encodeMentions, errorText, fileSize, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail, uploadFile } from './data';
 import { zoned } from '../../lib/format';
+import { Icon } from '../../ui/Icon';
+import { useSize } from '../../ui/size';
 
 export interface ComposerHandle { focus: (channel?: Channel) => void }
 interface Rendered { templateId: string; name: string; language: string | null; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[] }
@@ -48,7 +50,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<SendResult | null>(null);
   const [showWhy, setShowWhy] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null); const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
 
   useEffect(() => { setChannel(firstAvailable()); setBody(''); setSubject(''); setTemplate(null); setUrgent(false); setUrgentReason(''); setFiles([]); setPromptBy('auto'); setPurpose(detail.thread.sensitive ? 'sensitive' : 'operational'); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -61,7 +63,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const count = smsCount(body);
 
   const pick = (next: Channel) => { setChannel(next); setTemplate(null); setPreview(null); if (next !== 'sms') setUrgent(false); if (lockedToTemplate || template) setBody(''); };
-  useImperativeHandle(ref, () => ({ focus: (next) => { if (next) pick(next); setTimeout(() => box.current?.querySelector('textarea')?.focus(), 30); } }));
+  useImperativeHandle(ref, () => ({ focus: (next) => { if (next) pick(next); setOpen(true); setTimeout(() => box.current?.querySelector('textarea')?.focus(), 30); } }));
   const applyTemplate = async (id: string | undefined) => {
     if (!id) { setTemplate(null); if (lockedToTemplate) setBody(''); return; }
     try {
@@ -85,7 +87,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         else message.success(channel === 'note' ? 'Note added' : r.simulated ? 'Simulated · Nothing sent' : 'Sent');
         if (r.prompt?.outcome === 'blocked') notification.warning({ title: 'Secure message saved. Notice not sent', description: <ul className="msg-reasons">{r.prompt.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
         if (r.noNotice?.length) notification.warning({ title: 'Secure message sent. Notice not sent', description: <ul className="msg-reasons">{r.noNotice.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
-        setBody(''); setSubject(''); setTemplate(null); setFiles([]); setUrgent(false); setUrgentReason(''); setPreview(null);
+        setBody(''); setSubject(''); setTemplate(null); setFiles([]); setUrgent(false); setUrgentReason(''); setPreview(null); setOpen(false);
       }
       onTyping(false);
       onSent();
@@ -104,6 +106,9 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   if (!canSend) return <Alert type="info" showIcon className="msg-composer-off" title="You can read conversations but not reply." />;
   if (detail.thread.merged_into_id) return <Alert type="info" showIcon className="msg-composer-off" title="Merged into another conversation. Reply there." />;
 
+  // On a phone the messages have the screen; the reply box opens when it is asked for.
+  if (phone && !open && !body) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); setTimeout(() => box.current?.querySelector('textarea')?.focus(), 60); }}>{channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}<Icon name="edit" /></button></div>;
+
   const previewBlocked = Boolean(preview && (preview.checks.some((c) => !c.passed && c.effect === 'block') || preview.reasons.length > preview.checks.filter((c) => !c.passed).length));
   const onKey = (e: React.KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } };
   const textProps = { value: body, onKeyDown: onKey, onFocus: () => onTyping(true), onBlur: () => onTyping(false), 'aria-label': channel === 'note' ? 'Internal note' : 'Message' };
@@ -113,6 +118,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       <div className="msg-composer-top">
         <Segmented<Channel> size="small" value={channel} onChange={pick} className="msg-channel-picker" aria-label="Channel"
           options={detail.channels.map((o) => ({ value: o.channel, disabled: !o.available, label: <Tooltip title={o.available ? o.address ?? undefined : o.reasons[0]}><span className="msg-channel-option">{channelIcon(o.channel)} <span className="msg-channel-word">{o.label}</span></span></Tooltip> }))} />
+        {phone && <Button size="small" type="text" className="msg-shut" icon={<Icon name="down" />} aria-label="Close reply" onClick={() => { setBody(''); setOpen(false); }} />}
         {unavailable.length > 0 && <Button type="link" size="small" icon={<InfoCircleOutlined />} onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>}
       </div>
       {showWhy && unavailable.length > 0 && (
@@ -163,8 +169,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       {files.length > 0 && <div className="msg-file-chips">{files.map((f) => <Tag key={f.id} closable onClose={() => setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<PaperClipOutlined />}>{f.name} {fileSize(f.size)}</Tag>)}</div>}
       <div className="msg-composer-foot">
         <Space size={4} wrap>
-          {(channel === 'secure' || channel === 'note' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Button size="small" type="text" icon={<PaperClipOutlined />} aria-label="Attach file">Attach</Button></Upload>}
-          {outside && <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => void runPreview()} loading={busy && !preview}>Preview</Button>}
+          {(channel === 'secure' || channel === 'note' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Button size="small" type="text" icon={<PaperClipOutlined />} aria-label="Attach file"><span className="pg-word">Attach</span></Button></Upload>}
+          {outside && <Button size="small" type="text" icon={<EyeOutlined />} aria-label="Preview" onClick={() => void runPreview()} loading={busy && !preview}><span className="pg-word">Preview</span></Button>}
           {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
         </Space>
         <Space.Compact>

@@ -36,9 +36,6 @@
 .cl-h-6 { height: 60%; } .cl-h-7 { height: 70%; } .cl-h-8 { height: 80%; } .cl-h-9 { height: 90%; } .cl-h-10 { height: 100%; }
 
 /* Chart banner */
-.cl-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
-.cl-banner-facts.ant-typography { font-weight: 500; }
-.cl-banner-tags .ant-tag { margin: 0; }
 
 /* Summary */
 .cl-summary .ant-card { height: 100%; }

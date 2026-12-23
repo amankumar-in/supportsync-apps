@@ -1,6 +1,5 @@
 // Start a care plan (/care-plans/start?episode=…): choose the signed assessment, a template or an AI draft, then keep, change or remove each
 // proposed goal. Precedent: Salesforce Health Cloud's care plan templates, where a person picks the problems and goals before the plan is made.
-import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, Drawer, Form, InputNumber, Radio, Select, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -18,6 +17,7 @@ import { LoadError, usePickLabel } from '../shared';
 import { cleanGoal, GoalFields, type GoalDraft } from './GoalFields';
 import { queryRows } from './data';
 import '../../../styles/ai.css';
+import { Back } from '../../../ui/Page';
 
 type From = 'assessment' | 'template' | 'ai' | 'blank';
 interface Source { kind: string; label: string; quote?: string | null; path?: string | null }
@@ -54,7 +54,7 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
   return (
     <div className="ss-page">
       <header className="ss-page-head">
-        <div className="cl-row"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" onClick={() => (proposal ? setProposal(null) : navigate(-1))} /><div><Typography.Title level={3} className="ss-page-title">{planId ? 'Add goals from a template' : proposal ? 'Choose the goals' : 'Create care plan'}</Typography.Title><Link to={`/o/member/${memberId}`}>{name}</Link>{proposal && <Typography.Text type="secondary"> · From {proposal.made_from}</Typography.Text>}{proposal?.from === 'template' && !sets.data?.find((t) => t.id === form.getFieldValue('template_id'))?.reviewed_on && <> <Tag color="warning">Not reviewed by a clinician</Tag></>}</div></div>
+        <div className="cl-row"><Back label="Back" onBack={() => (proposal ? setProposal(null) : navigate(-1))} /><div><Typography.Title level={3} className="ss-page-title">{planId ? 'Add goals from a template' : proposal ? 'Choose the goals' : 'Create care plan'}</Typography.Title><Link to={`/o/member/${memberId}`}>{name}</Link>{proposal && <Typography.Text type="secondary"> · From {proposal.made_from}</Typography.Text>}</div></div>
         {proposal && (keep.length > 0 || !planId) && <Button type="primary" loading={busy} onClick={() => void finish()}>{keep.length ? `${planId ? 'Add' : 'Create draft with'} ${keep.length} ${keep.length === 1 ? 'goal' : 'goals'}` : 'Create blank plan'}</Button>}
       </header>
       {error && <Alert className="ss-gap-bottom" type="error" showIcon title={error} />}

@@ -47,7 +47,7 @@ export function ClockButton({ mobile }: { mobile: boolean }) {
   return (
     <>
       <Popover trigger="click" placement="bottomRight" open={open && !c.stale} onOpenChange={setOpen} content={panel}>
-        <Button type="text" className={c.state === 'out' ? undefined : 'tm-running'} icon={c.state === 'meal' ? <CoffeeOutlined /> : <ClockCircleOutlined />} aria-label={c.state === 'out' ? 'Clock in' : `Time clock: ${label}`}>{!mobile && label}</Button>
+        <Button type="text" className={c.state === 'out' ? undefined : 'tm-running'} icon={c.state === 'meal' ? <CoffeeOutlined /> : <ClockCircleOutlined />} aria-label={c.state === 'out' ? 'Clock in' : `Time clock: ${label}`}>{!mobile && <span className={c.state === 'out' ? 'fr-tool-word' : undefined}>{label}</span>}</Button>
       </Popover>
       {c.stale ? <MissingClockOut clock={c} /> : c.prompt && c.state === 'out' && c.worked_ms === 0 && ask && (
         <Modal open title="Clock in?" okText="Clock in" cancelText="Not now" confirmLoading={busy} onCancel={seen} onOk={() => void punch('in', 'Clocked in')}>

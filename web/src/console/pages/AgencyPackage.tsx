@@ -1,9 +1,10 @@
 // What one agency holds: its package, a change that is planned, and single modules added or ended for it alone.
 // Precedents: Salesforce company licenses; Stripe subscription schedules (what changes, from when, shown before it is confirmed).
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Col, Form, Input, Modal, Radio, Row, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Col, Form, Input, Modal, Radio, Row, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDate, formatNumber } from '../../lib/format';
+import { Section } from '../../ui/Page';
 import { DataTable } from '../../platform/DataTable';
 import { capi, useOptions, type Module } from '../api';
 import { Problem } from '../bits';
@@ -23,7 +24,7 @@ export function PackageTab({ id, held, manage }: { id: string; held: Entitlement
     <>
       {!open && !one && <Problem error={problem} />}
       {next && <Alert type="info" showIcon className="ss-gap-bottom" title={`${nextPack?.name ?? next.packageKey} from ${formatDate(next.from)}`} action={manage && <Button size="small" loading={busy} onClick={() => void save(`/api/console/agencies/${id}/package/scheduled`, 'DELETE', undefined, 'Change canceled')}>Cancel change</Button>} />}
-      <Card size="small" className="ss-gap-bottom" title={pack ? `${pack.name}, version ${held?.packageVersion ?? ''}` : 'No package assigned'} extra={manage && <Button size="small" onClick={() => { clear(); setOpen(true); }}>Change package</Button>}><Typography.Text type="secondary">{pack && String(pack.version) !== held?.packageVersion ? `Version ${pack.version} is available` : held ? 'Current version' : 'All modules are available'}</Typography.Text></Card>
+      <Section title={pack ? `${pack.name}, version ${held?.packageVersion ?? ''}` : 'No package assigned'} extra={manage && <Button size="small" onClick={() => { clear(); setOpen(true); }}>Change package</Button>}><p><Typography.Text type="secondary">{pack && String(pack.version) !== held?.packageVersion ? `Version ${pack.version} is available` : held ? 'Current version' : 'All modules are available'}</Typography.Text></p></Section>
       <DataTable<Row_> rowKey="key" size="small" pagination={false} opens={manage && held ? { run: (r) => { clear(); setOne(r); }, when: (r) => !r.neverGated } : null} dataSource={rows} scroll={{ x: 'max-content' }} columns={[
         { title: 'Module', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Status', render: (_, r) => { const [t, c] = stateOf(r, held); return <Tag color={c}>{t}</Tag>; } }, { title: 'Starts', render: (_, r) => formatDate(r.grant?.on ? r.grant.from : null) }, { title: 'Ends', render: (_, r) => formatDate(r.grant?.to) }, { title: 'Source', render: (_, r) => (r.grant?.source === 'manual' ? 'Added for this agency' : r.grant?.on ? 'Package' : '') }, { title: 'Order or reason', render: (_, r) => r.grant?.orderRef ?? r.grant?.reason ?? '' },
       ]} />

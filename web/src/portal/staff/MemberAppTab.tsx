@@ -1,4 +1,4 @@
-// Staff side of the member app, on the member's record: whether the member has an account and how it was set up,
+// Staff side of the member website, on the member's record: whether the member has an account and how it was set up,
 // inviting them (a link by email, or set-up together on the spot after checking who they are), what each helper may
 // see, the things the member was asked to do and what they answered, the messages between them and the team, and a
 // look at what the member sees. Taking access back is here too.
@@ -63,7 +63,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const open = (next: Dialog) => { setProblem(null); for (const f of forms) f.resetFields(); setDialog(next); };
 
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (q.error || !q.data) return <Alert type="error" showIcon title="Could not load member app" description={(q.error as Error | null)?.message} />;
+  if (q.error || !q.data) return <Alert type="error" showIcon title="Could not load member website" description={(q.error as Error | null)?.message} />;
   const d = q.data;
   const active = d.account?.status === 'active';
   const waiting = d.invites.find((i) => i.state === 'waiting' && !i.contact_id);
@@ -78,9 +78,9 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         <header className="ps-head">
           <Typography.Title level={5}>Member account</Typography.Title>
           <span className="ps-actions">
-            <Button icon={<EyeOutlined />} onClick={() => open({ kind: 'preview', name: d.member.name })}>Preview member app</Button>
-            {editable && !active && <Button type="primary" icon={<UserAddOutlined />} disabled={Boolean(cannotInvite)} onClick={() => { setLink(null); open({ kind: 'invite', name: d.member.name }); }}>{waiting ? 'Resend invitation' : 'Invite to member app'}</Button>}
-            {editable && active && <Button danger icon={<StopOutlined />} onClick={() => open({ kind: 'reason', title: `Revoke ${d.member.name}’s member app access`, ok: 'Revoke access', run: (reason) => api(`/api/members/${id}/portal/revoke`, { json: { reason } }) })}>Revoke access</Button>}
+            <Button icon={<EyeOutlined />} onClick={() => open({ kind: 'preview', name: d.member.name })}>Preview member website</Button>
+            {editable && !active && <Button type="primary" icon={<UserAddOutlined />} disabled={Boolean(cannotInvite)} onClick={() => { setLink(null); open({ kind: 'invite', name: d.member.name }); }}>{waiting ? 'Resend invitation' : 'Invite to member website'}</Button>}
+            {editable && active && <Button danger icon={<StopOutlined />} onClick={() => open({ kind: 'reason', title: `Revoke ${d.member.name}’s member website access`, ok: 'Revoke access', run: (reason) => api(`/api/members/${id}/portal/revoke`, { json: { reason } }) })}>Revoke access</Button>}
           </span>
         </header>
         {cannotInvite && !active && <Alert type="info" showIcon title={cannotInvite} />}
@@ -93,7 +93,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
             { key: 'lang', label: 'Language', children: d.account.lang === 'es' ? 'Spanish' : 'English' },
             ...(d.account.closed_at ? [{ key: 'closed', label: 'Closed', children: `${formatDate(d.account.closed_at)}${d.account.closed_reason ? ` · ${d.account.closed_reason}` : ''}` }] : []),
           ]} />
-        ) : <Typography.Paragraph type="secondary">{waiting ? `Invitation pending · Expires ${formatDateTime(waiting.expires_at)}` : 'No member app account'}</Typography.Paragraph>}
+        ) : <Typography.Paragraph type="secondary">{waiting ? `Invitation pending · Expires ${formatDateTime(waiting.expires_at)}` : 'No member website account'}</Typography.Paragraph>}
         {link && (
           <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Open this link on the member’s device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<><Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.</>} closable onClose={() => setLink(null)} />
         )}
@@ -242,7 +242,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         )}
       </Modal>
 
-      <Modal open={dialog?.kind === 'preview'} title={dialog?.kind === 'preview' ? `Member app preview: ${dialog.name}` : ''} footer={null} onCancel={() => setDialog(null)} destroyOnHidden width={640}>
+      <Modal open={dialog?.kind === 'preview'} title={dialog?.kind === 'preview' ? `Member website preview: ${dialog.name}` : ''} footer={null} onCancel={() => setDialog(null)} destroyOnHidden width={640}>
         <Alert className="ps-alert" type="info" showIcon title="Preview only" description="Opening this preview is logged. Nothing here can be answered, sent, or signed." />
         {preview.isLoading ? <Skeleton active /> : preview.error || !preview.data ? <Alert type="error" showIcon title={(preview.error as Error | null)?.message ?? 'Could not load preview.'} /> : (() => {
           const p = preview.data as { scopes: string[]; todos: Array<{ id: string; title: string }>; toSign: Array<{ id: string; title: string }>; forms: Array<{ id: string; title: string }>; nextAppointment: { start: string; kind_name: string | null } | null; unread: number; documents: { available: boolean; documents: Array<{ id: string; name: string }> }; carePlan: { shared?: boolean } | null };

@@ -1,6 +1,6 @@
 // The plan's own forms for a referral, a member or a case: which apply, which exist and where each stands. Shown on
 // the referral page, the member's case overview and the page workflow steps open.
-import { FileProtectOutlined, UploadOutlined } from '@ant-design/icons';
+import { UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Modal, Skeleton, Tag, Tooltip, Typography, Upload } from 'antd';
 import { useState } from 'react';
@@ -58,7 +58,7 @@ export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subjec
   };
   return (
     <section className="pf-card" aria-label={title}>
-      <Typography.Title level={5}><FileProtectOutlined /> {title}{d.plan && all.some((f) => !f.statewide) ? `: ${d.plan}` : ''}</Typography.Title>
+      <Typography.Title level={5}>{title}{d.plan && all.some((f) => !f.statewide) ? `: ${d.plan}` : ''}</Typography.Title>
       {all.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={d.payer ? `No ${d.payer.name} forms` : 'No payer on this case'} /> : (
         <>
           {!d.identity.ok && <Alert className="pf-alert" type="warning" showIcon title="Identity not verified" description={d.identity.why} action={d.identity.fix && <Link to={d.identity.fix.path}>{d.identity.fix.label}</Link>} />}

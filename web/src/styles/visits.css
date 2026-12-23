@@ -123,8 +123,7 @@
 .vv-chat-form { display: flex; gap: 8px; }
 
 /* Staff screen */
-.vv-staff.vv-staff-live { padding: 12px; height: calc(100dvh - 56px); display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
-.ss-content:has(> .ss-area-tabs) .vv-staff.vv-staff-live { height: calc(100dvh - 56px - 49px); }
+.vv-staff.vv-staff-live { padding: 12px; height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
 .vv-staff.vv-staff-live > .vv-room { flex: 1 1 0; height: auto; min-height: 0; }
 .vv-ready { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
 .vv-ready .vv-card { max-width: none; }

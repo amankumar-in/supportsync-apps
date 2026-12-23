@@ -1,11 +1,11 @@
 // The editor for one workflow: flow canvas, phases board, steps, deadlines, people, starting points, problems,
 // compare, publish, apply to running cases, calendar. Edits go to the draft; running cases never change until
 // a published version is applied to them.
-import { ArrowLeftOutlined, CheckCircleOutlined, CloudUploadOutlined, DownOutlined, EditOutlined, ExportOutlined, ImportOutlined, PlusOutlined, SettingOutlined, SyncOutlined, WarningOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, CloudUploadOutlined, DownOutlined, EditOutlined, ExportOutlined, ImportOutlined, PlusOutlined, SettingOutlined, SyncOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Badge, Breadcrumb, Button, Checkbox, Col, Dropdown, Form, Grid, Input, Modal, Result, Row, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, Col, Dropdown, Form, Grid, Input, Modal, Result, Row, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -19,6 +19,7 @@ import { PhasesBoard } from './PhasesBoard';
 import { ApplyModal, CompareView, InstancesList, PublishModal } from './Publish';
 import { StepPanel } from './StepPanel';
 import { readWorkflowFile } from './WorkflowsSetup';
+import { Back } from '../../../ui/Page';
 
 const FlowCanvas = lazy(() => import('./FlowCanvas').then((m) => ({ default: m.FlowCanvas })));
 
@@ -53,7 +54,7 @@ function SettingsModal({ detail, open, onClose }: { detail: Detail; open: boolea
 
 export function DefinitionEditor() {
   const { id = '' } = useParams();
-  const navigate = useNavigate();
+ 
   const client = useQueryClient();
   const refreshAll = useRefreshWorkflows();
   const { meta } = useMeta();
@@ -220,13 +221,12 @@ export function DefinitionEditor() {
 
   return (
     <div className="ss-page wfb-editor">
-      <Breadcrumb className="ss-breadcrumb" items={[{ title: <Link to="/setup/workflows">Workflows</Link> }, { title: d.name }]} />
       <header className="ss-record-head">
         <div className="ss-record-title">
-          <Tooltip title="Back to workflows"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back to workflows" onClick={() => navigate('/setup/workflows')} /></Tooltip>
+          <Back to="/setup/workflows" label="Workflows" />
           <div>
-            <Typography.Text type="secondary" className="ss-record-kind">{objectLabel} workflow{d.program_name ? ` · ${d.program_name}` : ''}{d.payer_name ? ` · ${d.payer_name}` : ''}</Typography.Text>
             <Typography.Title level={3} className="ss-page-title">{d.name}</Typography.Title>
+            <Typography.Text type="secondary" className="ss-record-kind">{objectLabel} workflow{d.program_name ? ` · ${d.program_name}` : ''}{d.payer_name ? ` · ${d.payer_name}` : ''}</Typography.Text>
             <div className="wfb-chips wfb-head-chips">
               {detail.published ? <Tooltip title={`Published ${formatDateTime(detail.published.publishedAt)}`}><Tag color="green" variant="filled" icon={<CheckCircleOutlined />}>Published v{detail.published.version}</Tag></Tooltip> : <Tag>Unpublished</Tag>}
               {detail.draft && <Tooltip title={`Last modified ${formatDateTime(detail.draft.updatedAt)}`}><Tag color="gold" variant="filled" icon={<EditOutlined />}>Draft v{detail.draft.version}</Tag></Tooltip>}

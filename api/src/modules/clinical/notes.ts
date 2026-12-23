@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { refuseOthersPen } from './pen.js';
 import { assertTraineeSupervised } from './note-corrections.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -223,6 +224,7 @@ async function outreachAttempt(ctx: Ctx, note: Record<string, unknown>): Promise
 export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: string | null; lateEntryReason?: string | null } = {}) {
   const note = await loadNote(ctx, id);
   if (note.author_id !== ctx.user.id) throw forbidden('Only the person who wrote a note can sign it.');
+  await refuseOthersPen(ctx, 'note', id);
   const settings = settingsOf(ctx);
   const personFlag = ctx.membership.preferences?.requires_cosign === true;
   const decision = cosignRequirement({ roleKey: ctx.role.key, noteType: note.type as string | null, personFlag, requested: note.cosign_requested === true || Boolean(input.cosignerId) }, settings);

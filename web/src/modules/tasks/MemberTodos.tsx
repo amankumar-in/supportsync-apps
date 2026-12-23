@@ -1,12 +1,14 @@
-// The member's To Dos, opened from the member's header: the benchmark EHR opens patient-specific To Dos from an icon on
+// The member's open tasks, opened from the member's header: the benchmark EHR opens patient-specific To Dos from an icon on
 // the Patient Ribbon (manual topic "To Dos"; docs/requirements/tasks-rebuild-precedents.md, "Member To Dos").
-import { CheckSquareOutlined, PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Button, Drawer, Empty, Input, Skeleton } from 'antd';
+import { App, Button, Drawer, Empty, Input, Skeleton } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
+import { Icon } from '../../ui/Icon';
+import { Count } from '../../ui/Page';
 import { parseQuickAdd } from './quickAdd';
 import { TaskDrawer } from './TaskDrawer';
 import { TaskRowView, useTaskActions } from './TaskRowView';
@@ -38,10 +40,8 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
   };
   return (
     <>
-      <Badge count={list.data?.total ?? 0} size="small" offset={[-4, 4]}>
-        <Button size="small" icon={<CheckSquareOutlined />} onClick={() => setOpen(true)} aria-label={`To Dos for ${memberName}: ${list.data?.total ?? 0} open`}>To Dos</Button>
-      </Badge>
-      <Drawer open={open} onClose={() => setOpen(false)} title={`To Dos · ${memberName}`} size={560} destroyOnHidden>
+      <Button icon={<Icon name="tasks" />} onClick={() => setOpen(true)} aria-label={`Tasks for ${memberName}: ${list.data?.total ?? 0} open`}><span className="pg-word">Tasks</span>{Boolean(list.data?.total) && <Count n={list.data!.total} tone={rows.some((t) => t.due_date && t.due_date < today) ? 'late' : undefined} />}</Button>
+      <Drawer open={open} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden>
         {can('task.create') && (
           <div className="tk-inline-add tk-inline-add-boxed">
             <PlusOutlined aria-hidden />

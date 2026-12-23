@@ -29,7 +29,7 @@ export function DraftsCard() {
   return (
     <Card size="small" className="ss-home-card ss-gap-bottom ai-drafts" title={<span className="ai-title"><span className="ai-spark"><Spark /></span>Drafts to review</span>} extra={<span className="ai-note">Written with AI. Nothing is saved to the record until you accept it.</span>}>
       <DataTable<Draft> opens={{ run: open }} size="middle" rowKey="id" dataSource={rows} pagination={{ pageSize: 8, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} columns={[
-        { title: 'Draft', dataIndex: 'title', render: (v: string) => <strong>{v}</strong> }, { title: 'Member', key: 'm', render: (_, d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member}</Link> : '—') }, { title: 'Prepared from', dataIndex: 'made_from' },
+        { title: 'Draft', dataIndex: 'title', render: (v: string) => <strong>{v}</strong> }, { title: 'Member', key: 'm', render: (_, d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member}</Link> : '—') }, { title: 'Prepared from', dataIndex: 'made_from', responsive: ['md'] },
         { title: '', key: 'a', align: 'right', render: (_, d) => <Button size="small" onClick={() => open(d)}>{d.kind === 'visit' ? 'Open' : 'Review'}</Button> },
       ]} />
       {visit && <VisitSummary draft={visit} onClose={() => { setVisit(null); void q.refetch(); }} />}

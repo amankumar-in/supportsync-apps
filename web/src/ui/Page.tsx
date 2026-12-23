@@ -1,0 +1,114 @@
+/* The parts every screen is built from (docs/engineering.md, "Design standard"). A screen is a head and one of five layouts: a list,
+   a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
+import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { setPageTitle } from '../lib/title';
+import { Back } from './Frame';
+import { Icon, type IconName } from './Icon';
+import { useSize } from './size';
+
+export { Back };
+
+/** The page itself. `fill` is the canvas layout: it runs to the edge of the window. */
+export function Page({ children, className, fill }: { children: ReactNode; className?: string; fill?: boolean }) {
+  return <div className={[fill ? 'pg-fill' : 'ss-page', className].filter(Boolean).join(' ')}>{children}</div>;
+}
+
+/** The head: title and status, one line about it, and the actions at the right edge. More actions stands first, the one solid button last.
+ *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person). */
+export function Head({ title, status, about, actions, back, photo, tab }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string }) {
+  if (tab) setPageTitle(tab);
+  return (
+    <header className="ss-page-head pg-head">
+      {back && <Back {...back} />}
+      <div className="pg-head-main">
+        {photo}
+        <div className="pg-head-words">
+          <h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>
+          {about && <div className="pg-about">{about}</div>}
+        </div>
+      </div>
+      {actions && <div className="pg-actions">{actions}</div>}
+    </header>
+  );
+}
+
+/** What a page can do besides its main button. The menu holds `items`; `children` are buttons that stand beside it, except on a phone,
+ *  where they go into the menu too, so that a phone shows one main action. `folded` keeps them in the menu at every size. */
+export function MoreActions({ items, children, label = 'More actions', folded }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string; folded?: ReactNode }) {
+  const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
+  const button = <Button icon={<Icon name="more" />} aria-label={label} />;
+  if (!folded && (!phone || !children)) return <>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}>{button}</Dropdown>}{children}</>;
+  return <><Popover trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="pg-more" content={<div onClick={() => setOpen(false)}>{phone && children}{folded}{items.length > 0 && <Menu items={items} selectable={false} />}</div>}>{button}</Popover>{!phone && children}</>;
+}
+
+/** Work on the left, what is about it on the right. The right column goes under the main one on an upright tablet and a phone. */
+export function Columns({ children, side, document }: { children: ReactNode; side: ReactNode; document?: boolean }) {
+  return <div className={`pg-columns${document ? ' is-document' : ''}`}><div className="pg-main">{children}</div><aside className="pg-side">{side}</aside></div>;
+}
+
+/** One block in the right column. */
+export function Side({ title, extra, children }: { title: ReactNode; extra?: ReactNode; children: ReactNode }) {
+  return <section className="pg-block"><header><h2>{title}</h2>{extra}</header>{children}</section>;
+}
+
+/** A section of the page: a heading over a line. */
+export function Section({ title, count, extra, children, className }: { title: ReactNode; count?: number; extra?: ReactNode; children: ReactNode; className?: string }) {
+  return <section className={['pg-section', className].filter(Boolean).join(' ')}><header><h2>{title}{count !== undefined && <Count n={count} />}</h2>{extra}</header>{children}</section>;
+}
+
+/** A total, in gray. `fresh` is for new things only, `late` for errors and late work only. */
+export const Count = ({ n, tone }: { n: number; tone?: 'fresh' | 'late' }) => <span className={`pg-count${tone ? ` is-${tone}` : ''}`}>{n}</span>;
+
+export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'none';
+/** Status in words on a tint, one per item. good: finished or fine. info: moving, nothing to do. warn: needs attention soon, or not finished. bad: an error or late. none: not started or waiting. */
+export const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`pg-tag is-${tone}`}>{children}</span>;
+
+/** Level one of a page: the state in plain words, why, and the one thing to do. Late work gets the `late` icon, never a ticked box. */
+export function Lead({ icon, tone, title, children, actions }: { icon: IconName; tone?: 'bad' | 'warn' | 'good' | 'here'; title: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+  return <section className={`pg-lead${tone ? ` is-${tone}` : ''}`}><Icon name={icon} size={24} /><div className="pg-lead-words"><h2>{title}</h2>{children && <div>{children}</div>}</div>{actions && <div className="pg-lead-do">{actions}</div>}</section>;
+}
+
+/** Level three: one quiet line whose summary can always be read; it opens in place. Never for allergies, risk alerts, errors or deadlines. */
+export function Fold({ title, summary, children, open: first = false }: { title: ReactNode; summary?: ReactNode; children: ReactNode; open?: boolean }) {
+  const [open, setOpen] = useState(first);
+  return <section className="pg-fold"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}><b>{title}</b><span>{!open && summary}</span><Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div>{children}</div>}</section>;
+}
+export const Folds = ({ children }: { children: ReactNode }) => <div className="pg-folds">{children}</div>;
+
+/** Facts as name and value. */
+export const Facts = ({ items }: { items: Array<[ReactNode, ReactNode] | null | false | undefined | ''> }) => <dl className="pg-facts">{items.filter((x): x is [ReactNode, ReactNode] => Boolean(x)).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+
+export interface Stage { key: string; label: ReactNode; note?: ReactNode; onPick?: () => void }
+/** Where something stands. A step still to do never looks ticked. On a phone the line shows the step you are on by name. */
+export function Stages({ items, at, label }: { items: Stage[]; at: number; label: string }) {
+  return (
+    <ol className="pg-stages" aria-label={label}>
+      {items.map((s, i) => {
+        // All steps behind it: the last one names where it ended.
+        const state = i < at ? `is-done${i === items.length - 1 ? ' is-end' : ''}` : i === at ? 'is-here' : undefined;
+        const inside = <><i aria-hidden>{i < at && <Icon name="check" size={12} />}</i><span>{s.label}</span>{s.note && <small>{s.note}</small>}</>;
+        return <li key={s.key} className={state} aria-current={i === at ? 'step' : undefined}>{s.onPick ? <button type="button" onClick={s.onPick}>{inside}</button> : <div>{inside}</div>}</li>;
+      })}
+    </ol>
+  );
+}
+
+/** Who a screen is about, on every screen about a member: name, date of birth, allergies, risk alerts. Never folded, never hidden on a phone. */
+export function Who({ to, name, born, allergies, alerts = [], children }: { to?: string; name?: string; born?: string | null; allergies?: { words: string; known: boolean } | null; alerts?: string[]; children?: ReactNode }) {
+  return (
+    <div className="pg-who">
+      {name && (to ? <Link to={to}>{name}</Link> : <b>{name}</b>)}
+      {born && <span>Born {born}</span>}
+      {allergies && <span className={allergies.known ? 'is-alert' : undefined}>{allergies.words}</span>}
+      {alerts.map((a) => <span key={a} className="is-alert"><Icon name="warning" />{a}</span>)}
+      {children}
+    </div>
+  );
+}
+
+/** What a page or a part says when there is nothing to show: no results, nothing yet, could not load. In words, without a picture. */
+export function Nothing({ title, children, action }: { title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return <div className="pg-nothing"><h2>{title}</h2>{children && <p>{children}</p>}{action}</div>;
+}

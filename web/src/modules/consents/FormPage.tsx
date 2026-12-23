@@ -1,6 +1,6 @@
 // One consent form: its English text, and its Spanish translation line by line beside the English. Precedent: Phrase and
 // Crowdin (source on the left, translation on the right, approval per language). The software never translates.
-import { ArrowLeftOutlined, EditOutlined, MoreOutlined } from '@ant-design/icons';
+import { EditOutlined, MoreOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Dropdown, Form, Input, Modal, Radio, Skeleton, Tabs, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -14,6 +14,7 @@ import { errorText, useToday } from '../clinical/api';
 import { LoadError } from '../clinical/shared';
 import { LANGUAGE_NAME, STATUS_TAG, useForm1, type FormLanguage, type FormView } from './data';
 import { FormEditor } from './FormEditor';
+import { Back } from '../../ui/Page';
 
 function ApproveDialog({ view, language, onClose }: { view: FormView; language: FormLanguage | null; onClose: () => void }) {
   const { message } = App.useApp();
@@ -134,7 +135,7 @@ export function FormPage() {
     <div className="ss-page">
       <header className="ss-page-head">
         <div className="cn-title">
-          <Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back to consent forms" onClick={() => void navigate('/admin/consent-forms')} />
+          <Back to="/admin/consent-forms" label="Consent forms" />
           <div>
             <Typography.Title level={3} className="ss-page-title">{form.name} {!form.active && <Tag>Not in use</Tag>}</Typography.Title>
             <Typography.Text type="secondary">{[form.number && `${form.number} · ${form.edition}`, option('consent_type', form.consent_type)?.label, form.version ? `Version ${form.version}` : null].filter(Boolean).join(' · ')}</Typography.Text>
