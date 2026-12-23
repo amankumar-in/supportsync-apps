@@ -35,7 +35,7 @@ describe.skipIf(!url)('billing with a database', () => {
     if (route?.status === 'approved') return route;
     if (route?.status === 'suspended') await register.setRouteStatus(ctx, route.id, 'draft', '');
     if (!route) route = await register.addRoute(ctx, { payer_id: payerId, transaction: 'claims_out', route_type: type });
-    await register.saveRoute(ctx, route.id, { owner_user_id: ctx.user.id, backup_user_id: approver.user.id, ...(type === 'portal' ? { portal_users: ['ZZTEST Blake Biller'] } : {}),
+    await register.saveRoute(ctx, route.id, { owner_user_id: ctx.user.id, backup_user_id: approver.user.id, ...(type === 'portal' ? { portal_users: ['ZZTEST Blake Biller'] } : {}), ...(type === 'invoice' ? { acceptance_evidence: 'ZZTEST letter of the plan, 2026-01-04' } : {}),
       ...(type === 'direct_edi' ? { enrollment_evidence: 'ZZTEST enrollment letter, 2026-01-05', agreement_reference: 'ZZTEST TPA-1', test_evidence: 'ZZTEST test file accepted 2026-01-20', payer_identifiers: 'Submitter ZZTESTSENDER' } : {}) });
     if (type === 'direct_edi') for (const step of register.ONBOARDING) await register.setOnboardingStep(ctx, route.id, { key: step.key, done: true, on: '2026-01-20', reference: 'ZZTEST onboarding file' });
     return register.approveRoute(approver, route.id);

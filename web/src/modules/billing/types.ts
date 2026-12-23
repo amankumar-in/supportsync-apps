@@ -26,7 +26,7 @@ export interface Claim extends RecordRow {
   original_claim_id: string | null; primary_claim_id: string | null; payer_claim_number: string | null; status: string; service_from: string | null; service_to: string | null; diagnosis_codes: string | null;
   authorization_number: string | null; place_of_service?: string | null; total_charge: number | null; total_expected: number | null; total_paid: number | null; total_adjusted: number | null; patient_responsibility: number | null; balance: number | null; written_off: number | null;
   line_count: number | null; scrub_results: ScrubResult | null; scrub_passed: boolean | null; prepared_by: string | null; approved_by: string | null; approved_at: string | null; submitted_at: string | null; submitted_by: string | null;
-  filing_deadline: string | null; adjudicated_at: string | null; paid_on: string | null; batch_id: string | null; notes: string | null; payer_rank: number | null; delay_reason: string | null; voided_at: string | null; void_reason: string | null;
+  filing_deadline: string | null; adjudicated_at: string | null; paid_on: string | null; batch_id: string | null; notes: string | null; payer_rank: number | null; delay_reason: string | null; send_by?: string | null; approved_checker?: string | null; hold_reasons?: string[] | null; voided_at: string | null; void_reason: string | null;
   warnings_acknowledged: { at: string; by: string; by_name?: string; warnings: ScrubIssue[] } | null;
   tags?: string[] | null; worked?: boolean | null; worked_at?: string | null; last_status?: string | null; last_status_at?: string | null;
 }
@@ -40,7 +40,7 @@ export interface ClaimDoc {
 }
 export interface Submission extends RecordRow {
   number: string; claim_id: string; route: string | null; transport: string | null; status: string | null; batch_id: string | null; batch_record_id: string | null; interchange_control: string | null; group_control: string | null; set_control: string | null;
-  file_name: string | null; file_sha256: string | null; sent_at: string | null; sent_by: string | null; proof_document_id?: string | null; ack_999_at: string | null; ack_999_result: string | null; clearinghouse_ack_at?: string | null; clearinghouse_ack_result?: string | null; ack_277_at: string | null; ack_277_result: string | null; errors: string | null; portal_confirmation: string | null;
+  file_name: string | null; file_sha256: string | null; sent_at: string | null; sent_by: string | null; proof_document_id?: string | null; ack_999_at: string | null; ack_999_result: string | null; clearinghouse_ack_at?: string | null; clearinghouse_ack_result?: string | null; ack_277_at: string | null; ack_277_result: string | null; errors: string | null; portal_confirmation: string | null; answered_on?: string | null; answered_by?: string | null; answer_document_id?: string | null;
 }
 export interface LedgerEntry extends RecordRow {
   number: string; type: string; status: string; amount: number; posted_on: string; claim_id: string | null; service_line_id: string | null; remittance_id: string | null; remittance_line_id: string | null;
@@ -68,7 +68,11 @@ export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; li
 export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
 /** The institutional details of a claim: the values in use and which level each came from (claim, contract, site, agency, charges, episode, member). */
 export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>> }
-export interface ClaimDetail { claim: Claim; document: ClaimDoc; facility: FacilityForm | null; lines: Charge[]; difference: { against: { id: string; number: string }; changes: ClaimDifference[] } | null; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
+export type ClaimFinding = ScrubIssue & { fix: { object: string; id: string; field: string | null; line?: number } | null };
+export interface ClaimFindings { passed: boolean; version: string | null; checked_at: string | null; errors: ClaimFinding[]; warnings: ClaimFinding[] }
+export interface ClaimSource { object: string; id: string; name: string; version: string | null; lines?: number[]; changed: boolean }
+export interface ClaimAttachment { id: string; document_id: string; name: string | null; control: string; kind: string; way: string; sent_on: string | null; sent_by_name: string | null; reference: string | null; proof_document_id: string | null; by_name: string | null }
+export interface ClaimDetail { /** The payer's name when no approved entry of the route register lets this claim go. */ route_missing?: string | null; /** How the claim goes to the payer, and why it goes another way than the payer's others. */ way: { way: 'edi_837p' | 'portal' | 'paper' | 'invoice'; because: string | null }; findings: ClaimFindings | null; sources: ClaimSource[]; attachments: ClaimAttachment[]; claim: Claim; document: ClaimDoc; facility: FacilityForm | null; lines: Charge[]; difference: { against: { id: string; number: string }; changes: ClaimDifference[] } | null; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
 export interface Batch extends RecordRow {
   number: string; payer_id: string | null; route: string | null; transport: string | null; status: string; claim_count: number | null; total_charge: number | null; usage_indicator: string | null; file_name: string | null; file_sha256: string | null;
   interchange_control: string | null; group_control: string | null; sent_at: string | null; sent_by: string | null; transport_reference: string | null; ack_ta1_result?: string | null; ack_999_result: string | null; error: string | null;
