@@ -85,7 +85,8 @@ export function focusFormField(prefix: string, key: string) {
   const el = document.getElementById(fieldDomId(prefix, key));
   if (!el) return;
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  const target = el.querySelector<HTMLElement>('input, textarea, select, [tabindex], button');
+  // A number or a date box carries the field's id itself.
+  const target = el.matches('input, textarea, select') ? el : el.querySelector<HTMLElement>('input, textarea, select, [tabindex], button');
   window.setTimeout(() => target?.focus({ preventScroll: true }), 250);
 }
 
@@ -390,7 +391,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'email': return <Input id={id} size={size} type="email" inputMode="email" autoComplete="off" disabled={disabled} placeholder={placeholder ?? 'name@example.com'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
     case 'phone': return <Input id={id} size={size} type="tel" inputMode="tel" autoComplete="off" disabled={disabled} placeholder={placeholder ?? '(555) 555-0100'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
     case 'long_text': return <PhraseArea id={id} size={size} disabled={disabled} placeholder={placeholder} autoSize={{ minRows: 3, maxRows: 16 }} spellCheck value={(value as string) ?? ''} onChange={onChange} />;
-    case 'number': return <InputNumber id={id} size={size} className="cl-number" disabled={disabled} inputMode="decimal" placeholder={placeholder} min={field.validation?.min} max={field.validation?.max} precision={field.validation?.integer ? 0 : field.validation?.decimals} value={value === '' || value === null || value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} />;
+    case 'number': return <InputNumber id={id} size={size} className="cl-number" disabled={disabled} inputMode="decimal" placeholder={placeholder} precision={field.validation?.integer ? 0 : field.validation?.decimals} value={value === '' || value === null || value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} />;
     case 'date': return <><Day c={c} id={id} disabled={disabled} value={(value as string) ?? undefined} onChange={onChange} />{field.showAge && <Age value={value} lang={c.lang} />}</>;
     case 'time': return <Clock c={c} id={id} disabled={disabled} value={(value as string) ?? undefined} onChange={onChange} />;
     case 'yes_no': {
@@ -611,7 +612,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     const fields = section.fields.filter((f) => visible(f.key));
     if (!fields.length) return null;
     // A section marked collapsible opens in place; one with a problem stays open.
-    if (section.collapsible && section.title) return <div key={section.key} data-section={section.key}><Fold title={words(section.title)} open={!readOnly && fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold></div>;
+    if (section.collapsible && section.title && !readOnly) return <div key={`${section.key}-${Boolean(showErrors && fields.some((f) => errors[f.key]))}`} data-section={section.key}><Fold title={words(section.title)} open={fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold></div>;
     return (
       <section key={section.key} data-section={section.key} className="cl-form-section">
         {section.title && <Typography.Title level={5} className="cl-form-section-title">{words(section.title)}</Typography.Title>}

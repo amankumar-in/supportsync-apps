@@ -183,7 +183,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
   const unpublished = !form.published_version || state !== 'saved' || detail.changed;
   const asked = (form as unknown as { publish_request?: { by: string; byName: string; checksum: string } | null }).publish_request;
   const approving = Boolean(asked && asked.by !== meta.user.id);
-  const canPublish = mayPublish && !pending.length && fieldCount > 0 && !problems.length && form.status !== 'retired' && !(asked && asked.by === meta.user.id && detail.requested && state === 'saved');
+  const canPublish = mayPublish && !pending.length && !(form.license_confirm_needed && !form.license_confirmed_at) && fieldCount > 0 && !problems.length && form.status !== 'retired' && !(asked && asked.by === meta.user.id && detail.requested && state === 'saved');
   const unlicensed = Boolean(form.license_confirm_needed && !form.license_confirmed_at);
   // A phone has one menu for everything, so undo and redo are named entries in it, not bare icons.
   const steps = phone && !readOnly ? [{ key: 'undo', label: 'Undo', disabled: !past.length, onClick: undo }, { key: 'redo', label: 'Redo', disabled: !future.length, onClick: redo }, { type: 'divider' as const }] : [];

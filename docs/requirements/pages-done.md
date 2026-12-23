@@ -29,3 +29,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
 | `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
 | `/sign/:token`, handed-over device | 2026-12-23 | Hand-over, consent, explain, text, choice, tap, done, unlock (phone, Spanish and English) | Code, birth date and password checks, approver, witness, attachments, questions and the open link not looked at |
+| Form dialogs: new, clone, import, questions import, assign, packet, form settings, start; side-by-side canvas and builder menu | 2026-12-23 | Opened on web and phone (scratchpad/shots/forms_final.png) | |

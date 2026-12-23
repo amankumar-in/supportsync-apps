@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, InputNumber, Modal, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
-import { formatDateTime } from '../../../lib/format';
+import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { cGet, errorText, type FormCompare, type FormDetail, type FormRow, type FormVersionRow } from '../api';
 import { FormRenderer } from '../FormRenderer';
@@ -193,6 +193,7 @@ export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { d
           columns={[
             { title: 'Version', dataIndex: 'version', render: (v: number) => <b>Version {v}{v === detail.form.published_version && detail.form.status === 'published' ? <> <Status tone="good">In use</Status></> : null}</b> },
             { title: 'Published', dataIndex: 'published_at', render: (v: string, row) => `${formatDateTime(v)}${row.published_by ? ` · ${personName(row.published_by)}` : ''}` },
+            { title: 'Effective', dataIndex: 'effective_on', render: (v: string | null) => formatDate(v) },
             { title: 'Change note', dataIndex: 'change_note', render: (v: string | null) => v || '' },
             { title: '', key: 'actions', align: 'right', render: (_: unknown, row) => <MoreActions items={[{ key: 'view', label: 'View', onClick: () => setViewing(row) }, { key: 'compare', label: 'Compare with draft', onClick: () => { setFrom(row.version); setTo('draft'); } }, ...(!disabled ? [{ key: 'restore', label: 'Restore as draft', onClick: () => restore(row) }] : [])]} /> },
           ]}

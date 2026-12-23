@@ -702,10 +702,10 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
       const day = (value as string).slice(0, 10);
       if (v.notFuture && scope.today && day > scope.today) return `${label}: the date cannot be in the future.`;
       if (v.notPast && scope.today && day < scope.today) return `${label}: the date cannot be in the past.`;
-      if (v.minDate && day < v.minDate) return `${label}: enter a date on or after ${v.minDate}.`;
-      if (v.maxDate && day > v.maxDate) return `${label}: enter a date on or before ${v.maxDate}.`;
-      if (scope.today && v.minDaysFromToday !== undefined && day < shiftDay(scope.today, v.minDaysFromToday)) return `${label}: enter a date on or after ${shiftDay(scope.today, v.minDaysFromToday)}.`;
-      if (scope.today && v.maxDaysFromToday !== undefined && day > shiftDay(scope.today, v.maxDaysFromToday)) return `${label}: enter a date on or before ${shiftDay(scope.today, v.maxDaysFromToday)}.`;
+      if (v.minDate && day < v.minDate) return `${label}: enter a date on or after ${dayWords(v.minDate)}.`;
+      if (v.maxDate && day > v.maxDate) return `${label}: enter a date on or before ${dayWords(v.maxDate)}.`;
+      if (scope.today && v.minDaysFromToday !== undefined && day < shiftDay(scope.today, v.minDaysFromToday)) return `${label}: enter a date on or after ${dayWords(shiftDay(scope.today, v.minDaysFromToday))}.`;
+      if (scope.today && v.maxDaysFromToday !== undefined && day > shiftDay(scope.today, v.maxDaysFromToday)) return `${label}: enter a date on or before ${dayWords(shiftDay(scope.today, v.maxDaysFromToday))}.`;
       if (v.notBeforeField) {
         const other = lookupValue(v.notBeforeField, scope);
         if (typeof other === 'string' && parseDay(other) !== null && day < other.slice(0, 10)) return `${label}: the date is earlier than allowed.`;
