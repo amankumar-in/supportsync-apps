@@ -21,7 +21,7 @@ export function OperatorsPage() {
       <QueryState query={query}>
         {({ operators, keys }) => (
           <>
-            <DataTable<Op> rowKey="user_id" pagination={false} dataSource={operators} opens={{ run: setOpen }} scroll={{ x: 'max-content' }} columns={[
+            <DataTable<Op> cards={['Access', 'Two-step verification', 'Agencies', 'End date']} rowKey="user_id" pagination={false} dataSource={operators} opens={{ run: setOpen }} scroll={{ x: 'max-content' }} columns={[
               { title: 'Name', render: (_, o) => <><strong>{o.name}</strong><br /><Typography.Text type="secondary">{o.email}</Typography.Text></> }, { title: 'Title', dataIndex: 'title' },
               { title: 'Access', render: (_, o) => (o.role === 'admin' ? <Tag tone="info">Administrator</Tag> : `${o.keys.length} of ${Object.keys(keys).length} permissions`) },
               { title: 'Agencies', render: (_, o) => o.scope_agency ?? 'All' }, { title: 'Two-step verification', render: (_, o) => <Tag tone={o.two_factor ? 'good' : 'warn'}>{o.two_factor ? 'On' : 'Off'}</Tag> }, { title: 'End date', render: (_, o) => formatDate(o.ends_on) },

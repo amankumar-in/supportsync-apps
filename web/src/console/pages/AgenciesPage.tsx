@@ -34,7 +34,7 @@ export function AgenciesPage() {
                 <Select allowClear placeholder="Type" aria-label="Type" className="pc-filter" value={kind} onChange={(v) => setKind(v ?? null)} options={options?.kinds} />
                 <Select allowClear placeholder="Status" aria-label="Status" className="pc-filter" value={status} onChange={(v) => setStatus(v ?? null)} options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} />
               </Space>
-              <DataTable<Tenant> rowKey="id" dataSource={rows} opens={{ to: (a) => `/console/agencies/${a.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No agencies' }} columns={[
+              <DataTable<Tenant> cards={['Status', 'Type', 'Members', 'Staff', 'Last activity']} rowKey="id" dataSource={rows} opens={{ to: (a) => `/console/agencies/${a.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No agencies' }} columns={[
                 { title: 'Agency', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, a) => <><strong>{a.name}</strong><br /><Typography.Text type="secondary">{a.slug}</Typography.Text></> },
                 { title: 'Type', render: (_, a) => <Space size={4}><Tag tone={a.kind === 'production' ? 'info' : 'none'}>{kindName(a.kind)}</Tag>{a.kind === 'production' && !a.baa && <Tag tone="warn">No BAA</Tag>}</Space> },
                 { title: 'Status', render: (_, a) => <Tag tone={toneOf(STATUS[a.status]?.[1])}>{STATUS[a.status]?.[0] ?? a.status}</Tag> },

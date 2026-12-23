@@ -18,7 +18,7 @@ export function OnboardingPage() {
       <PageHead title="Onboarding" actions={<Segmented value={show} onChange={setShow} options={[{ value: 'open', label: 'Open' }, { value: 'complete', label: 'Complete' }]} />} />
       <QueryState query={query}>
         {({ projects }) => (
-          <DataTable<Project> rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} opens={{ to: (p) => `/console/agencies/${p.agency_id}?tab=onboarding` }} dataSource={projects.filter((p) => (p.status === 'complete') === (show === 'complete')).sort((a, b) => RANK[a.health] - RANK[b.health])} locale={{ emptyText: 'No onboarding projects' }} columns={[
+          <DataTable<Project> cards={['Status', 'Next step', 'Go-live date', 'Past due', 'Steps done']} rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} opens={{ to: (p) => `/console/agencies/${p.agency_id}?tab=onboarding` }} dataSource={projects.filter((p) => (p.status === 'complete') === (show === 'complete')).sort((a, b) => RANK[a.health] - RANK[b.health])} locale={{ emptyText: 'No onboarding projects' }} columns={[
             { title: 'Agency', render: (_, p) => <strong>{p.agency_name}</strong>, sorter: (a, b) => a.agency_name.localeCompare(b.agency_name) },
             { title: 'Status', render: (_, p) => (p.status === 'on_hold' ? <Tag tone="none">On hold</Tag> : <Tag tone={toneOf(HEALTH[p.health].color)}>{HEALTH[p.health].label}</Tag>) },
             { title: 'Stage', render: (_, p) => p.stage ?? '' },

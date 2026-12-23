@@ -16,7 +16,7 @@ export function CellTable({ cells, agency = true }: { cells: Cell[]; agency?: bo
   const keys = useOperator().data?.keys ?? [];
   return (
     <>
-      <DataTable<Cell> rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} dataSource={cells} opens={{ run: (c) => setOpen(c.id) }} locale={{ emptyText: 'No health plans' }} columns={[
+      <DataTable<Cell> cards={['Readiness', 'Checklist', 'Approvals', 'Go-live', 'Program']} rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} dataSource={cells} opens={{ run: (c) => setOpen(c.id) }} locale={{ emptyText: 'No health plans' }} columns={[
         ...(agency ? [{ title: 'Agency', dataIndex: 'agencyName', sorter: (a: Cell, b: Cell) => a.agencyName.localeCompare(b.agencyName) }] : []),
         { title: 'Health plan', dataIndex: 'planName', sorter: (a, b) => a.planName.localeCompare(b.planName) }, { title: 'Program', dataIndex: 'programName' },
         { title: 'Readiness', sorter: (a, b) => a.level - b.level, render: (_, c) => <LevelTag cell={c} /> },

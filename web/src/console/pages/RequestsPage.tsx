@@ -21,7 +21,7 @@ export function RequestsPage() {
       <PageHead title="Requests" actions={<Segmented value={show} onChange={setShow} options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} />} />
       <QueryState query={query}>
         {({ requests }) => (
-          <DataTable<TenantRequest> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => (r.status === 'open' ? `/console/agencies/new?request=${r.id}` : r.tenant_id ? `/console/agencies/${r.tenant_id}` : null) }} dataSource={requests.filter((r) => (r.status === 'open') === (show === 'open'))} locale={{ emptyText: 'No requests' }} columns={[
+          <DataTable<TenantRequest> cards={['Organization', 'Requested', 'Contact']} rowKey="id" pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => (r.status === 'open' ? `/console/agencies/new?request=${r.id}` : r.tenant_id ? `/console/agencies/${r.tenant_id}` : null) }} dataSource={requests.filter((r) => (r.status === 'open') === (show === 'open'))} locale={{ emptyText: 'No requests' }} columns={[
             { title: 'Request', render: (_, r) => <Tag tone={r.kind === 'agency' ? 'info' : 'none'}>{r.kind === 'agency' ? 'New agency' : `Demo, ${r.details.days ?? 14} days`}</Tag> },
             { title: 'Organization', render: (_, r) => <><strong>{r.organization ?? r.opportunity_name}</strong><br /><Typography.Text type="secondary">{r.opportunity_number}</Typography.Text></> },
             { title: 'Contact', render: (_, r) => <>{r.contact_name}<br /><Typography.Text type="secondary">{r.contact_email}</Typography.Text></> },

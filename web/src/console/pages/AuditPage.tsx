@@ -30,7 +30,7 @@ export function AuditTable({ agencyId }: { agencyId?: string }) {
             <Select allowClear className="pc-filter" placeholder="Area" aria-label="Area" value={area} onChange={(v) => { setArea(v ?? null); setPage(1); }} options={areas.map((a) => ({ value: a, label: words(a) }))} />
             {!agencyId && <Select allowClear className="pc-filter" placeholder="Agency" aria-label="Agency" value={agency} onChange={(v) => { setAgency(v ?? null); setPage(1); }} options={agencies.map((a) => ({ value: a.id, label: a.name }))} showSearch={{ optionFilterProp: 'label' }} />}
           </Space>
-          <DataTable<Entry> rowKey="id" size="middle" scroll={{ x: 'max-content' }} dataSource={entries} opens={{ run: setOpen }} pagination={{ current: page, pageSize: 50, total, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }} columns={[
+          <DataTable<Entry> cards={['Change', 'Person', 'Agency']} rowKey="id" size="middle" scroll={{ x: 'max-content' }} dataSource={entries} opens={{ run: setOpen }} pagination={{ current: page, pageSize: 50, total, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }} columns={[
             { title: 'Date and time', render: (_, e) => formatDateTime(e.at) }, { title: 'Person', dataIndex: 'user_name' },
             ...(agencyId ? [] : [{ title: 'Agency', dataIndex: 'agency' }]), { title: 'Change', className: 'pc-wrap', render: (_: unknown, e: Entry) => <>{e.summary}{e.reason && <><br /><Typography.Text type="secondary">{e.reason}</Typography.Text></>}</> },
           ]} />

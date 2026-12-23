@@ -10,7 +10,7 @@ import { Problem, QueryState } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 import { InstallDialog, InstallTable, type Install } from './PacksPage';
-import { Section, Status as Tag } from '../../ui/Page';
+import { Facts, Fold, Section, Status as Tag } from '../../ui/Page';
 
 interface Copies { copies: Array<{ id: string; name: string; status: string; refreshed_at: string; refreshed_by_name: string }>; copy_of: { id: string; name: string } | null; kind: string; nightly: boolean; staff: Array<{ value: string; label: string }> }
 interface Setup { sections: Array<{ key: string; label: string; count: number }>; installs: Install[]; not_copied: Array<[string, string]> }
@@ -26,7 +26,7 @@ export function SetupTab({ id, name, agencies }: { id: string; name: string; age
     <QueryState query={copies}>{(c) => <>
       {!open && <Problem error={problem} />}
       <Section title="Setup" extra={<Space wrap>{c.copy_of && <Button size="small" onClick={() => start('refresh')}>Refresh from {c.copy_of.name}</Button>}<Button size="small" type="primary" disabled={!setup.data?.sections.some((s) => s.count)} onClick={() => start('to')}>Copy to another agency</Button></Space>}>
-        {c.copy_of && <Typography.Paragraph>Test copy of <a href={`/console/agencies/${c.copy_of.id}`}>{c.copy_of.name}</a></Typography.Paragraph>}<QueryState query={setup}>{(s) => <Space wrap size="large">{s.sections.map((x) => <span key={x.key}>{x.label} <strong>{formatNumber(x.count)}</strong></span>)}</Space>}</QueryState>{setup.data && <Collapse size="small" className="ss-gap-top" items={[{ key: 'n', label: 'Not copied', children: setup.data.not_copied.map(([what, why]) => <div key={what}><strong>{what}</strong>: {why}</div>) }]} />}
+        {c.copy_of && <Typography.Paragraph>Test copy of <a href={`/console/agencies/${c.copy_of.id}`}>{c.copy_of.name}</a></Typography.Paragraph>}<QueryState query={setup}>{(s) => <Has sections={s.sections} />}</QueryState>{setup.data && <Collapse size="small" className="ss-gap-top" items={[{ key: 'n', label: 'Not copied', children: setup.data.not_copied.map(([what, why]) => <div key={what}><strong>{what}</strong>: {why}</div>) }]} />}
         {['demo', 'trial', 'practice'].includes(c.kind) && <div className="ss-gap-top"><Space><Switch size="small" loading={busy} checked={c.nightly} onChange={(on) => void save(`${base}/nightly-reset`, 'PUT', { on }, on ? 'Nightly reset on' : 'Nightly reset off')} aria-label="Reset fictional records every night" />Reset fictional records every night</Space></div>}
       </Section>
       {!c.copy_of && <Section title="Test copies" extra={<Button size="small" onClick={() => start('copy')}>New test copy</Button>}><DataTable<Copies['copies'][number]> rowKey="id" size="small" pagination={false} opens={{ to: (x) => `/console/agencies/${x.id}?tab=setup` }} dataSource={c.copies} locale={{ emptyText: 'No test copies' }} columns={[{ title: 'Agency', render: (_, x) => <strong>{x.name}</strong> }, { title: 'Last refresh', render: (_, x) => `${formatDateTime(x.refreshed_at)}, ${x.refreshed_by_name}` }]} /></Section>}
@@ -43,6 +43,12 @@ export function SetupTab({ id, name, agencies }: { id: string; name: string; age
 interface Closing { id: string; reason: string; reference: string | null; last_day: string; state: 'open' | 'closed' | 'stopped'; started_at: string; started_by_name: string; read_only_at: string | null; export_at: string | null; export_to: string | null; export_by_name: string | null; keep_text: string | null; keep_until: string | null; keep_reference: string | null; keep_at: string | null; keep_by_name: string | null; cut: Array<{ what: string; n: number }> | null; cut_at: string | null; cut_by_name: string | null; ended_at: string | null; ended_by_name: string | null; stop_reason: string | null }
 interface Data { current: Closing | null; history: Closing[]; open: Array<{ module: string; open: Array<{ label: string; n: number; duty: boolean }> }>; exports: Array<{ id: string; requested_name: string | null; finished_at: string }>; blocks: string[] }
 type Ask = 'start' | 'date' | 'stop' | 'export' | 'keep' | 'cut' | 'finish';
+/** What the agency has. What it does not have is one quiet line. */
+function Has({ sections }: { sections: Setup['sections'] }) {
+  const some = sections.filter((x) => x.count); const none = sections.filter((x) => !x.count);
+  return <>{some.length > 0 ? <Facts items={some.map((x) => [x.label, formatNumber(x.count)] as [string, string])} /> : <Typography.Paragraph>Standard setup only</Typography.Paragraph>}{some.length > 0 && none.length > 0 && <Fold title={`None of ${none.length} other kinds`} summary={none.map((x) => x.label).join(', ')}>{none.map((x) => <div key={x.key}>{x.label}</div>)}</Fold>}</>;
+}
+
 export function ClosingTab({ id, name, status }: { id: string; name: string; status: string }) {
   const base = `/api/console/agencies/${id}/closing`; const query = useConsole<Data>(['agency', id, 'closing'], base); const { save, busy, problem, clear } = useSave(); const [ask, setAsk] = useState<Ask | null>(null); const [form] = Form.useForm(); const open = (x: Ask) => { clear(); form.resetFields(); setAsk(x); };
   const CALL: Record<Ask, [string, string, string]> = { start: ['', 'POST', 'Closing started'], date: ['/date', 'PUT', 'Last day changed'], stop: ['/stop', 'POST', 'Closing stopped'], export: ['/export', 'POST', 'Export confirmed'], keep: ['/keeping', 'POST', 'Instruction recorded'], cut: ['/cut', 'POST', 'Connections cut'], finish: ['/finish', 'POST', 'Agency closed'] }; const TITLE: Record<Ask, [string, string]> = { start: ['Close agency', 'Start closing'], date: ['Change last day', 'Save'], stop: ['Stop closing', 'Stop closing'], export: ['Final export', 'Confirm'], keep: ['Keeping records', 'Save'], cut: ['Cut connections', 'Cut connections'], finish: [`Close ${name}`, 'Close agency'] };
