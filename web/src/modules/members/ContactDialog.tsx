@@ -17,7 +17,7 @@ import { DATE_FORMATS } from '../../lib/dates-input';
 import '../../styles/members.css';
 
 export interface ContactContext {
-  member: { id: string; name: string; text_gap: string | null; email_gap: string | null; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; location_times?: string | null; location_ask_for?: string | null; safety_hold: boolean };
+  member: { id: string; name: string; text_gap: string | null; email_gap: string | null; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; location_times?: string | null; location_ask_for?: string | null; mail_returned_on?: string | null; safety_hold: boolean };
   notes: string[]; cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null; may_be_told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null }>;
   episode: null | { id: string; number: string; stage: string; agreed: boolean; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
   referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
@@ -133,6 +133,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {d.member.best_time && <><dt>Best time</dt><dd>{d.member.best_time}</dd></>}
               {d.member.quiet_start && d.member.quiet_end && <><dt>Quiet hours</dt><dd>{formatTime(d.member.quiet_start)} to {formatTime(d.member.quiet_end)}</dd></>}
               {(d.member.no_fixed_address || d.member.location_notes) && <><dt>Location notes</dt><dd>{d.member.location_notes || 'No fixed address'}</dd></>}
+              {d.member.mail_returned_on && <><dt>Mail returned</dt><dd>{formatDate(d.member.mail_returned_on)}</dd></>}
               {d.member.location_times && <><dt>Usually there</dt><dd>{d.member.location_times}</dd></>}
               {d.member.location_ask_for && <><dt>Ask for</dt><dd>{d.member.location_ask_for}</dd></>}
             </dl>
