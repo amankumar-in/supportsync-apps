@@ -1,0 +1,81 @@
+// One member's account: what they owe and why, their payments, statements and refunds, with every step that can be taken from here.
+// Precedent: the patient account in Tebra and athenahealth.
+import { Button, Checkbox, Form, Input, Skeleton } from 'antd';
+import { useState } from 'react';
+import { useParams } from 'react-router';
+import { formatDate } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { DataTable } from '../../platform/DataTable';
+import { DateInput, LookupInput } from '../../platform/FieldInput';
+import { Columns, Facts, Fold, Head, MoreActions, Nothing, Notice, Page, Section, Side } from '../../ui/Page';
+import { act } from '../cards/data';
+import { MemberLink } from '../clinical/shared';
+import { MemberFacts } from '../members/Head';
+import { billingPost, useBilling } from './data';
+import { AddCard, CardsBlock, ChargeCard, liveCards, livePlan, PayLink, StartPlan, usePaySetup } from './MemberCards';
+import { BUCKETS, BUCKET_LABEL, CLASS_LABEL, type Account, type OwedLine, type Receipt, type Receipts, type SlidingFee, type Statements } from './memberData';
+import { PaymentModal, ReceiptPanel, ReceiptTable } from './MemberPayment';
+import { RefundDialog, RefundPanel, refundStep, RefundTable, RequestRefund, useRefunds, type RefundAsk } from './MemberRefunds';
+import { Amount, future, openPaper, useDone } from './memberShared';
+import { StatementPanel, StatementTable } from './MemberStatements';
+import { count, FormDialog, LoadError, Money, money, NoAccess, paths, ReasonField, required } from './shared';
+import { EndSlidingFee, SetSlidingFee, SlidingFeeBlock, useFees } from './SlidingFee';
+
+const BACK = { to: paths.memberAccounts, label: 'Member accounts' };
+export function MemberAccountPage() {
+  const { id } = useParams(); const { can } = useMeta(); const allowed = can('billing.post') || can('service_line.view'); const q = useBilling<Account>(['member-account', id ?? ''], `/member-accounts/${id}`, { enabled: allowed && Boolean(id) });
+  if (!allowed) return <Page><NoAccess what="see member accounts" /></Page>;
+  if (q.error) return <Page><Head title="Member account" back={BACK} /><LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this account" /></Page>;
+  if (!q.data) return <Page><Head title="Member account" back={BACK} /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
+  return <AccountView key={id} a={q.data} />;
+}
+
+type Ask = 'pay' | 'link' | 'charge' | 'card' | 'plan' | 'fee' | 'refund' | 'transfer' | 'superbill' | 'hold' | 'preview' | { credit: OwedLine } | { detach: OwedLine } | { endFee: SlidingFee } | { refundStep: RefundAsk };
+function AccountView({ a }: { a: Account }) {
+  const id = a.member.id; const on = a.settings.on; const done = useDone(); const [ask, setAsk] = useState<Ask | null>(null); const close = () => setAsk(null); const [receipt, setReceipt] = useState<Receipt | null>(null); const [statement, setStatement] = useState<string | null>(null); const [refund, setRefund] = useState<string | null>(null);
+  const receipts = useBilling<Receipts>(['receipts', 'member', id], `/receipts?member_id=${id}`, { enabled: on }); const statements = useBilling<Statements>(['statements', 'member', id], `/statements?member_id=${id}`, { enabled: on }); const refunds = useRefunds({ all: true, member_id: id }, on); const setup = usePaySetup(id, on).data; const fees = useFees(id, on).data;
+  const owes = Math.max(0, a.balance); const credit = a.unapplied_credit; const cards = liveCards(setup); const plan = livePlan(setup); const online = Boolean(setup?.processor.connected && setup.can_take); const canPlan = online && cards.length > 0 && !plan && owes > 0.004; const has = (v: number) => v > 0.004;
+  const waiting = (refunds.data?.refunds ?? []).filter((r) => r.status === 'requested' || r.status === 'approved'); const release = () => done(billingPost(`/member-accounts/${id}/statement-choices`, { hold: false }), 'Statements are no longer held');
+  const items = [
+    ...(online && has(owes) ? [{ key: 'l', label: 'Payment link', onClick: () => setAsk('link') }, ...(cards.length ? [{ key: 'c', label: 'Charge card', onClick: () => setAsk('charge') }] : [])] : []),
+    ...(a.can_take && has(credit) ? [{ key: 't', label: 'Transfer credit', onClick: () => setAsk('transfer') }, { key: 'r', label: 'Refund credit', onClick: () => setAsk('refund') }] : []),
+    { key: 'p', label: 'Preview statement', onClick: () => setAsk('preview') }, { key: 's', label: 'Superbill', onClick: () => setAsk('superbill') }, ...(a.can_take && !a.member.statement_hold ? [{ key: 'h', label: 'Hold statements', onClick: () => setAsk('hold') }] : []),
+  ];
+  return (
+    <Page>
+      <Head tab="Member account" back={BACK} title={a.member.name} about={<span className="pg-who"><MemberLink id={id} name={a.member.number} /><MemberFacts id={id} /></span>} actions={on && <><MoreActions items={items} />{a.can_take && <Button type="primary" onClick={() => setAsk('pay')}>Take payment</Button>}</>} />
+      <Notice of={[!on && { tone: 'info', title: 'Member billing is off', why: 'Nothing can be billed or sent to this member.' },
+        ...waiting.map((r) => { const step = refunds.data ? refundStep(r, refunds.data) : null; return { tone: 'info' as const, title: r.status === 'approved' ? `A refund of ${money(r.amount)} is to be paid` : `A refund of ${money(r.amount)} waits for ${step ? 'a decision' : 'a second person'}`, why: r.reason, action: step ? <Button size="small" onClick={() => setAsk({ refundStep: { kind: step, refund: r } })}>{step === 'pay' ? 'Record refund' : 'Decide'}</Button> : undefined }; }),
+        plan?.status === 'paused' && { tone: 'warn', title: 'The payment plan is paused', why: 'The card failed more than once. Add a card that works, or resume the plan.' },
+        a.member.statement_hold && { tone: 'info', title: 'Statements are held', why: a.member.statement_hold_reason ?? undefined, action: a.can_take && <Button size="small" onClick={() => void release()}>Release</Button> }]} />
+      <Columns side={<>
+        <Side title="Balance"><Facts items={[['Owes', <Money key="o" value={a.owes} strong />], ...BUCKETS.filter((b) => b !== 'current' && has(a.aging[b])).map((b): [string, string] => [BUCKET_LABEL[b], money(a.aging[b])]), has(credit) && ['Credit', money(credit)], has(a.refund_pending) && ['Credit to be refunded', money(a.refund_pending)], (has(credit) || has(a.prior_total)) && ['Balance', <Money key="b" value={a.balance} strong />]]} /></Side>
+        <SlidingFeeBlock memberId={id} onSet={() => setAsk('fee')} onEnd={(fee) => setAsk({ endFee: fee })} />
+        {setup?.processor.connected && <CardsBlock setup={setup} onAdd={() => setAsk('card')} onPlan={() => setAsk('plan')} canPlan={canPlan} />}
+      </>}>
+        <Section title="Open charges" count={a.lines.length}>
+          <DataTable<OwedLine> opens={{ to: (l) => `${paths.charges}?tab=all&charge=${l.id}` }} rowKey="id" pagination={{ pageSize: 20, hideOnSinglePage: true, showTotal: (n) => count(n, 'charge') }} dataSource={a.lines} scroll={{ x: 'max-content' }} cards={['Service', 'Owes', 'Paid']} locale={{ emptyText: <Nothing title="No open charges" /> }} columns={[
+            { title: 'Charge', key: 'n', render: (_, l) => <><b className="ss-keep">{l.number}</b><span className="bl-under">{l.self_pay ? CLASS_LABEL[l.financial_class ?? 'self_pay']?.split(' (')[0] : 'Share after the plan'}</span></> }, { title: 'Service', key: 's', render: (_, l) => <><span className="ss-keep">{formatDate(l.service_date)}</span>{l.code && <span className="bl-under">{l.code}</span>}</> },
+            { title: 'Member’s part', key: 'p', align: 'right', render: (_, l) => money(l.share) }, { title: 'Paid', key: 'd', align: 'right', render: (_, l) => money(l.paid_by_member) }, { title: 'Owes', key: 'o', align: 'right', render: (_, l) => <Money value={l.owes} strong /> },
+            ...(a.can_take && a.lines.some((l) => (has(credit) && has(l.owes)) || has(l.paid_by_member)) ? [{ title: '', key: 'do', render: (_: unknown, l: OwedLine) => { const does = [...(has(credit) && has(l.owes) ? [{ key: 'c', label: 'Apply credit', onClick: () => setAsk({ credit: l }) }] : []), ...(has(l.paid_by_member) ? [{ key: 'd', label: 'Take payment off', onClick: () => setAsk({ detach: l }) }] : [])]; return does.length ? <MoreActions items={does} /> : null; } }] : []),
+          ]} />
+          {a.not_billable.length > 0 && <Fold title="Not billed to the member" summary={count(a.not_billable.length, 'charge')}><Facts items={a.not_billable.map((x) => [`${x.number}, ${formatDate(x.service_date)}`, `${money(x.amount)}. ${x.why}`])} /></Fold>}
+        </Section>
+        {a.prior_balances.length > 0 && <Section title="From the prior system"><DataTable<Account['prior_balances'][number]> rowKey="id" pagination={false} opens={{ to: (p) => `/o/legacy_open_item/${p.id}` }} dataSource={a.prior_balances} scroll={{ x: 'max-content' }} cards={['Date', 'Amount']} columns={[{ title: 'Reference', key: 'r', render: (_, p) => <b>{p.reference ?? p.number}</b> }, { title: 'System', key: 's', render: (_, p) => p.source_system ?? 'Prior system' }, { title: 'Date', key: 'd', render: (_, p) => formatDate(p.service_date) }, { title: 'Amount', key: 'a', align: 'right', render: (_, p) => <Money value={p.amount} strong /> }]} /></Section>}
+        {on && <Section title="Receipts" count={receipts.data?.receipts.length}>{receipts.error ? <LoadError error={receipts.error} onRetry={() => void receipts.refetch()} title="Could not load receipts" /> : <ReceiptTable own rows={receipts.data?.receipts ?? []} loading={receipts.isLoading} onOpen={setReceipt} empty="No receipts yet" />}</Section>}
+        {on && <Section title="Statements" count={statements.data?.statements.length}>{statements.error ? <LoadError error={statements.error} onRetry={() => void statements.refetch()} title="Could not load statements" /> : <StatementTable own rows={statements.data?.statements ?? []} loading={statements.isLoading} onOpen={setStatement} empty="No statements yet" />}</Section>}
+        {(refunds.data?.refunds.length ?? 0) > 0 && <Section title="Refunds" count={refunds.data!.refunds.length}><RefundTable own rows={refunds.data!.refunds} onOpen={setRefund} empty="No refunds" /></Section>}
+      </Columns>
+      {receipt && <ReceiptPanel receipt={receipt} canTake={a.can_take} onClose={() => setReceipt(null)} />}{statement && <StatementPanel id={statement} onClose={() => setStatement(null)} />}{refunds.data && <RefundPanel refund={refunds.data.refunds.find((r) => r.id === refund) ?? null} rights={refunds.data} onClose={() => setRefund(null)} />}
+      {ask === 'pay' && <PaymentModal open memberId={id} memberName={a.member.name} onClose={close} />}{ask === 'link' && <PayLink memberId={id} owes={owes} test={Boolean(setup?.processor.test)} onClose={close} />}{ask === 'charge' && <ChargeCard memberId={id} cards={cards} owes={owes} onClose={close} />}
+      {ask === 'card' && setup && <AddCard memberId={id} setup={setup} onClose={close} />}{ask === 'plan' && setup && <StartPlan memberId={id} setup={setup} owes={owes} onClose={close} />}{ask === 'fee' && fees && <SetSlidingFee memberId={id} onClose={close} />}{ask === 'refund' && <RequestRefund memberId={id} credit={credit} onClose={close} />}
+      {ask === 'transfer' && <FormDialog<{ to_member_id: string; amount: number; reason: string }> title="Transfer credit" ok="Transfer credit" initial={{ amount: credit }} onClose={close} onSave={(v) => done(act('transfer_member_credit', { from_member_id: id, ...v }), 'Credit transferred')}><Form.Item name="to_member_id" label="To member" rules={[required('To member')]}><LookupInput object="member" /></Form.Item><Amount max={credit} /><Form.Item name="reason" label="Reason" extra="Shown on both accounts. Do not name the other member." rules={[required('Reason')]}><Input maxLength={150} /></Form.Item></FormDialog>}
+      {ask === 'superbill' && <FormDialog<{ from: string; to: string }> title="Superbill" ok="Open superbill" about="Services the member paid for themselves, with codes, for their own insurer. Medi-Cal services and services billed to a plan are left out." onClose={close} onSave={async (v) => { if (v.from > v.to) throw new Error('The first day is after the last day.'); openPaper(`/member-accounts/${id}/superbill/pdf?from=${v.from}&to=${v.to}`); }}><div className="bl-form-row"><Form.Item name="from" label="Services from" rules={[required('Services from')]}><DateInput disabledDate={future} /></Form.Item><Form.Item name="to" label="Services to" rules={[required('Services to')]}><DateInput disabledDate={future} /></Form.Item></div></FormDialog>}
+      {ask === 'preview' && <FormDialog<{ message?: string; reasons?: boolean }> title="Preview statement" ok="Open preview" about="Nothing is made or sent." onClose={close} onSave={async (v) => openPaper(`/member-accounts/${id}/statement-preview/pdf?${new URLSearchParams({ ...(v.message?.trim() ? { message: v.message.trim() } : {}), ...(v.reasons ? { reasons: '1' } : {}) })}`)}><Form.Item name="message" label="Message" extra="Left empty, the message for the age of the balance is used."><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={600} /></Form.Item><Form.Item name="reasons" valuePropName="checked"><Checkbox>Print the payer’s reason under each service</Checkbox></Form.Item></FormDialog>}
+      {ask === 'hold' && <FormDialog<{ reason: string }> title="Hold statements" ok="Hold statements" about="No statement is made or sent for this member until the hold is released." onClose={close} onSave={(v) => done(billingPost(`/member-accounts/${id}/statement-choices`, { hold: true, reason: v.reason.trim() }), 'Statements are held')}><ReasonField /></FormDialog>}
+      {typeof ask === 'object' && ask && 'credit' in ask && <FormDialog<{ amount: number }> title={`Apply credit to ${ask.credit.number}`} ok="Apply credit" initial={{ amount: Math.min(credit, ask.credit.owes) }} onClose={close} onSave={(v) => done(billingPost(`/member-accounts/${id}/apply-credit`, { line_id: ask.credit.id, amount: v.amount }), 'Credit applied')}><Amount max={Math.min(credit, ask.credit.owes)} /></FormDialog>}
+      {typeof ask === 'object' && ask && 'detach' in ask && <FormDialog<{ amount: number; reason: string }> title={`Take payment off ${ask.detach.number}`} ok="Take payment off" about="The money stays on the account as credit." initial={{ amount: ask.detach.paid_by_member }} onClose={close} onSave={(v) => done(billingPost(`/charges/${ask.detach.id}/detach-payment`, { amount: v.amount, reason: v.reason.trim() }), 'Payment is credit again')}><Amount max={ask.detach.paid_by_member} /><ReasonField /></FormDialog>}
+      {typeof ask === 'object' && ask && 'endFee' in ask && <EndSlidingFee memberId={id} fee={ask.endFee} onClose={close} />}{typeof ask === 'object' && ask && 'refundStep' in ask && <RefundDialog ask={ask.refundStep} onClose={close} />}
+    </Page>
+  );
+}

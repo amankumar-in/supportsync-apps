@@ -12,6 +12,7 @@ import { markRouteUsed, requireRoute } from './route-register.js';
 import { routeForHand, WAY_WORDS, wayOf, routeMissing } from './claim-hand.js';
 import { CHECKER_VERSION, claimSources, noteCheck, placedFindings, placedRejection, sourcedBoxes, sourcesOf, type SourcedBox, named } from './claim-record.js';
 import { atOnce, query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError } from '../../lib/errors.js';
@@ -19,6 +20,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { scrubClaim, validNpi, type ScrubResult } from './claim-scrub.js';
 import { diffClaimDocs } from './claim-diff.js';
 import { filingStatus, filingTerms } from './deadlines.js';
+import { logged } from './denials.js';
 import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimExtra, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
 import { build837I, validate837I, VERSION_837I } from './edi837i.js';
 import { billTypeDigits, DEFAULT_KEYS, NEEDED_FOR, needsAdmissionDate, resolveFacility, type FacilityDoc, type FacilityInput, type ProviderInput } from './facility.js';
@@ -37,7 +39,7 @@ import { countAnswers, holdForSending, notWaiting, waitingIn } from './batch-wor
 const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
 const filingIndicatorFor = (payerType: unknown) => ({ medi_cal_mcp: 'MC', medi_cal_ffs: 'MC', medicare_b: 'MB', medicare_advantage: '16', commercial: 'CI', county: 'ZZ', grant: 'ZZ', self_pay: 'ZZ' } as Record<string, string>)[String(payerType)] ?? 'ZZ';
 const normDx = (code: string) => code.toUpperCase().replace(/\./g, '');
-const raw = async (ctx: Ctx, object: string, id: unknown): Promise<Row | null> => (id ? (await query<Row>(`select * from o_${object} where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id]))[0] ?? null : null);
+const raw = async (ctx: Ctx, object: string, id: unknown): Promise<Row | null> => (id ? (await openTags('billing', () => query<Row>(`select * from o_${object} where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id])))[0] ?? null : null);
 
 export async function loadClaimLines(ctx: Ctx, claim: Row): Promise<Row[]> {
   if (claim.primary_claim_id) {
@@ -450,7 +452,8 @@ export async function returnToDraft(ctx: Ctx, claimId: string, reason: string): 
   if (!['approved', 'rejected'].includes(String(claim.status))) throw badRequest('Only an approved claim that has not been sent, or a rejected claim, can go back to draft.');
   if (claim.frequency === '8') throw badRequest('A void cannot be edited. Discard it instead.');
   await notWaiting(ctx, claimId);
-  const saved = await update(ctx, 'claim', claimId, { status: 'draft', approved_by: null, approved_at: null, approved_way: null, approved_checker: null, snapshot: null, snapshot_sources: null, batch_id: null, scrub_passed: false }, reason);
+  const before = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.sent_at is not null and t.status not in ('test', 'withdrawn')`, [claimId], 'limit 1');
+  const saved = await update(ctx, 'claim', claimId, { status: 'draft', ...(before.length ? { rebilled: true } : {}), approved_by: null, approved_at: null, approved_way: null, approved_checker: null, snapshot: null, snapshot_sources: null, batch_id: null, scrub_passed: false }, reason);
   await scrub(ctx, claimId);
   return saved;
 }
@@ -641,8 +644,8 @@ async function noteCorrection(ctx: Ctx, replacement: Row, step: 'started' | 'sen
   if (replacement.frequency !== '7' || !replacement.original_claim_id) return;
   const open = await rows(ctx, 'work_item', `t.claim_id = $2 and t.status in ('open', 'working')`, [replacement.original_claim_id]);
   for (const item of open) {
-    const action = step === 'started' ? `Corrected claim ${replacement.number} started` : `Corrected claim ${replacement.number} sent`;
-    await update(ctx, 'work_item', item.id, { status: step === 'started' ? 'working' : 'resubmitted', action_taken: [action, item.action_taken].filter(Boolean).join('\n').slice(0, 4000) }, action);
+    const action = step === 'started' ? `${replacement.number} ${String(replacement.notes ?? '').replace(/^Replaces/, 'replaces')}`.trim() : `${replacement.number} sent to the payer`;
+    await update(ctx, 'work_item', item.id, { status: step === 'started' ? 'working' : 'resubmitted', action_taken: logged(ctx, item, 'Corrected the claim', action) }, action);
   }
 }
 
@@ -799,7 +802,7 @@ export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): P
   const lines = await loadClaimLines(ctx, original);
   const replacement = await create(ctx, 'claim', {
     member_id: original.member_id, payer_id: original.payer_id, coverage_id: original.coverage_id ?? null, billing_provider_id: original.billing_provider_id ?? null, contract_id: original.contract_id ?? null, form: original.form ?? '837p', facility: original.facility ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, original[k] ?? null])),
-    frequency: '7', original_claim_id: original.id, status: 'draft', payer_rank: original.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: original.claim_period ?? null, diagnosis_codes: original.diagnosis_codes ?? null,
+    frequency: '7', rebilled: true, original_claim_id: original.id, status: 'draft', payer_rank: original.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: original.claim_period ?? null, diagnosis_codes: original.diagnosis_codes ?? null,
     authorization_number: original.authorization_number ?? null, place_of_service: original.place_of_service ?? null, notes: `Replaces ${original.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
   });
   for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: replacement.id, status: 'on_claim' }, `Moved to replacement claim ${replacement.number}`);
@@ -909,7 +912,10 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, opt
   if (primary.crossover_forwarded_on && !options.afterCrossover) throw badRequest(`The first payer forwarded this claim to the next payer on ${primary.crossover_forwarded_on}. Wait for that payer’s remittance. Bill it again only if none arrives.`);
   const date = String(primary.service_from ?? '');
   const primaryCoverage = await raw(ctx, 'coverage', primary.coverage_id);
-  const next = (await rows(ctx, 'coverage', `t.member_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_date <= $3 and (t.end_date is null or t.end_date >= $3) and t.payer_id <> $4 and coalesce(t.rank, 1) > $5`, [primary.member_id, date, primary.payer_id, n(primaryCoverage?.rank) || 1], 'order by coalesce(t.rank, 1) asc limit 1'))[0];
+  // The payers before are not billed again. Medi-Cal comes after every other coverage, wherever it stands in the list (BILL-198).
+  const before = [String(primary.payer_id)]; for (let at = primary.primary_claim_id; at && before.length < 5;) { const c = await get(ctx, 'claim', String(at)); before.push(String(c.payer_id)); at = c.primary_claim_id; }
+  const mediCal = `exists (select 1 from o_payer p where p.id = t.payer_id and p.type in ('medi_cal_mcp', 'medi_cal_ffs'))`; const [paidBy] = await rows(ctx, 'payer', 't.id = $2', [primary.payer_id]); const fromMediCal = ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(paidBy?.type));
+  const next = (await rows(ctx, 'coverage', `t.member_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_date <= $3 and (t.end_date is null or t.end_date >= $3) and t.payer_id <> all($4::uuid[]) and (coalesce(t.rank, 1) > $5 or (not $6::boolean and ${mediCal}))`, [primary.member_id, date, before, n(primaryCoverage?.rank) || 1, fromMediCal], `order by ${mediCal} asc, coalesce(t.rank, 1) asc limit 1`))[0];
   if (!next) return null;
   const lines = await loadClaimLines(ctx, primary);
   const remitLines = await rows(ctx, 'remittance_line', 't.claim_id = $2 and t.posted and not coalesce(t.reversed, false) and not coalesce(t.is_reversal, false)', [primaryClaimId]);
@@ -927,7 +933,7 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, opt
   const contract = await rows(ctx, 'payer_contract', `t.payer_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_from <= $3 and (t.effective_to is null or t.effective_to >= $3)`, [next.payer_id, date], 'limit 1');
   const claim = await create(ctx, 'claim', {
     member_id: primary.member_id, payer_id: next.payer_id, coverage_id: next.id, billing_provider_id: primary.billing_provider_id ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, primary[k] ?? null])), contract_id: contract[0]?.id ?? null, form: contract[0]?.claim_form && contract[0].claim_form !== 'invoice' ? contract[0].claim_form : primary.form ?? '837p', facility: primary.facility ?? null, frequency: '1', status: 'draft',
-    payer_rank: n(next.rank) || 2, primary_claim_id: primary.id, prepared_by: ctx.user.id, claim_period: primary.claim_period ?? null, diagnosis_codes: primary.diagnosis_codes ?? null, place_of_service: primary.place_of_service ?? null,
+    payer_rank: Math.max(n(primary.payer_rank) + 1, n(next.rank), 2), primary_claim_id: primary.id, prepared_by: ctx.user.id, claim_period: primary.claim_period ?? null, diagnosis_codes: primary.diagnosis_codes ?? null, place_of_service: primary.place_of_service ?? null,
     prior_payments: { payerName: primaryPayer?.name ?? '', payerId: primaryPayer?.payer_id ?? '', filingIndicator: primaryContract?.claim_filing_indicator || filingIndicatorFor(primaryPayer?.type), memberId: primaryCoverage?.member_number_text ?? '', groupNumber: primaryCoverage?.group_number ?? null,
       paidAmount: round2(priorLines.reduce((s, l) => s + n(l.paid), 0)), paidDate, adjustments: [], lines: priorLines,
       // A claim to a third payer carries both decisions before it.
@@ -1083,7 +1089,7 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
   const original = claim.frequency === '7' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
   const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
-    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), rejection: placedRejection(submissions, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
+    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), rejection: placedRejection(submissions, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by', 'created_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
   };
 }

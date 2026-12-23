@@ -1,96 +1,57 @@
-// Sending an authorization request to the plan (X12 278) from an authorization record, and the history of requests.
-import { App, Button, Form, Input, InputNumber, Modal, Typography } from 'antd';
+// Asking the plan for units electronically (X12 278) from an authorization, and the requests sent so far.
+import { Button, Drawer, Form, Input, InputNumber, Modal } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
+import { agencyDay, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
-import { DateInput } from '../../platform/FieldInput';
-import { billingPost, useBillingRefresh } from './data';
-import { errorText, LoadError } from './shared';
 import { DataTable } from '../../platform/DataTable';
-import { Notice, Section, Status, type Tone } from '../../ui/Page';
+import { DateInput } from '../../platform/FieldInput';
+import { Facts, Fold, Folds, Nothing, Notice, Section, Status, type Tone } from '../../ui/Page';
+import { billingPost } from './data';
+import { useDone } from './memberShared';
+import { FormDialog, LoadError, required } from './shared';
 
 interface Values { units: number; startDate: string; endDate: string; serviceCode?: string; diagnosis?: string; note?: string }
 const DECISION: Record<string, { label: string; tone: Tone }> = { approved: { label: 'Approved', tone: 'good' }, partial: { label: 'Partly approved', tone: 'warn' }, pended: { label: 'Pended', tone: 'info' }, denied: { label: 'Denied', tone: 'bad' } };
+const Decision = ({ r }: { r: RecordRow }) => { const d = DECISION[String(r.decision)]; return <Status tone={d?.tone ?? 'none'}>{d?.label ?? 'No decision'}</Status>; };
+const units = (v: unknown) => (v === null || v === undefined ? 'None' : String(v));
 
-export function AuthRequestButton({ authorization }: { authorization: RecordRow }) {
-  const { can } = useMeta();
-  const [open, setOpen] = useState(false);
-  if (!can('authorization.edit')) return null;
-  const decided = ['approved', 'partial'].includes(String(authorization.status));
+export function AuthRequestButton({ authorization: a }: { authorization: RecordRow }) {
+  const { can } = useMeta(); const done = useDone(); const [open, setOpen] = useState(false); const [answer, setAnswer] = useState<string | null>(null); if (!can('authorization.edit')) return null;
+  const more = ['approved', 'partial'].includes(String(a.status)); const end = a.end_date ? dayjs(String(a.end_date)) : null; const start = end?.isAfter(agencyDay()) ? end.add(1, 'day') : agencyDay();
   return (
     <>
-      <Button onClick={() => setOpen(true)}>{decided ? 'Request more units (278)' : 'Request authorization (278)'}</Button>
-      <AuthRequestModal open={open} authorization={authorization} onClose={() => setOpen(false)} />
+      <Button onClick={() => setOpen(true)}>{more ? 'Request more units' : 'Request authorization'}</Button>
+      {open && <FormDialog<Values> wide title={more ? 'Request more units' : 'Request authorization'} ok="Send request" about="Goes to the plan electronically (278)." onClose={() => setOpen(false)}
+        initial={{ units: (a.units_requested ?? a.units_authorized ?? undefined) as number, startDate: start.format('YYYY-MM-DD'), endDate: start.add(6, 'month').subtract(1, 'day').format('YYYY-MM-DD'), serviceCode: (a.service_code as string) ?? undefined, diagnosis: (a.diagnosis_code as string) ?? undefined }}
+        onSave={async (v) => { const r = await done(billingPost<{ summary: string }>(`/authorizations/${a.id}/request`, { units: v.units, startDate: v.startDate, endDate: v.endDate, serviceCode: v.serviceCode?.trim().toUpperCase() || null, diagnosis: v.diagnosis?.trim().toUpperCase() || null, note: v.note?.trim() || null }), 'The plan answered'); setAnswer(r.summary); }}>
+        <div className="bl-form-row"><Form.Item name="startDate" label="Start date" rules={[required('Start date')]}><DateInput /></Form.Item><Form.Item name="endDate" label="End date" rules={[required('End date')]}><DateInput /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="units" label="Units requested" rules={[required('Units requested')]}><InputNumber min={1} max={10000} className="ss-full" /></Form.Item><Form.Item name="serviceCode" label="Procedure code" rules={[{ pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character code.' }]}><Input maxLength={5} placeholder="G9008" /></Form.Item></div>
+        <Form.Item name="diagnosis" label="Diagnosis"><Input maxLength={8} className="bl-filter" placeholder="Z59.00" /></Form.Item>
+        <Form.Item name="note" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+      </FormDialog>}
+      <Modal open={answer !== null} title="Plan response" onCancel={() => setAnswer(null)} footer={<Button type="primary" onClick={() => setAnswer(null)}>Done</Button>}><p>{answer}</p></Modal>
     </>
-  );
-}
-
-function AuthRequestModal({ open, authorization, onClose }: { open: boolean; authorization: RecordRow; onClose: () => void }) {
-  const [form] = Form.useForm<Values>();
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [answer, setAnswer] = useState<string | null>(null);
-  const start = (authorization.end_date as string | null) && dayjs(String(authorization.end_date)).isAfter(agencyDay()) ? dayjs(String(authorization.end_date)).add(1, 'day') : agencyDay();
-  const close = () => { form.resetFields(); setError(null); setAnswer(null); onClose(); };
-  const submit = async () => {
-    const v = await form.validateFields();
-    setBusy(true); setError(null);
-    try {
-      const r = await billingPost<{ summary: string }>(`/authorizations/${authorization.id}/request`, { units: v.units, startDate: v.startDate, endDate: v.endDate, serviceCode: v.serviceCode?.trim().toUpperCase() || null, diagnosis: v.diagnosis?.trim().toUpperCase() || null, note: v.note?.trim() || null });
-      setAnswer(r.summary); refresh(); message.success('Plan response received');
-    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open={open} title="Authorization request (278)" okText={answer ? 'Done' : 'Send request'} okButtonProps={{ loading: busy }} onOk={() => (answer ? close() : void submit())} onCancel={close} width={640} destroyOnHidden>
-      <div className="bl-stack">
-        <Notice of={[error && { tone: 'bad', title: error }]} />
-        {answer ? <div><Typography.Text strong>Plan response</Typography.Text><p>{answer}</p></div> : (
-          <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ units: authorization.units_requested ?? authorization.units_authorized ?? undefined, startDate: start.format('YYYY-MM-DD'), endDate: start.add(6, 'month').subtract(1, 'day').format('YYYY-MM-DD'), serviceCode: authorization.service_code ?? undefined, diagnosis: authorization.diagnosis_code ?? undefined }}>
-            <div className="elig-two">
-              <Form.Item name="units" label="Units requested" rules={[{ required: true, message: 'Units requested is required.' }]}><InputNumber min={1} max={10000} className="ss-full" /></Form.Item>
-              <Form.Item name="startDate" label="Start date" rules={[{ required: true }]}><DateInput /></Form.Item>
-              <Form.Item name="endDate" label="End date" rules={[{ required: true }]}><DateInput /></Form.Item>
-              <Form.Item name="serviceCode" label="Procedure code" rules={[{ pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character code.' }]}><Input maxLength={5} className="bl-mono" placeholder="G9008" /></Form.Item>
-              <Form.Item name="diagnosis" label="Diagnosis"><Input maxLength={8} className="bl-mono" placeholder="Z59.00" /></Form.Item>
-            </div>
-            <Form.Item name="note" label="Notes"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
-          </Form>
-        )}
-      </div>
-    </Modal>
   );
 }
 
 /** Requests sent for this authorization, newest first. */
 export function AuthRequestHistory({ authorization }: { authorization: RecordRow }) {
-  const list = useRecords('authorization_request', { filters: [{ field: 'authorization_id', op: 'eq', value: authorization.id }], sort: [{ field: 'sent_at', dir: 'desc' }], pageSize: 20 });
-  const [open, setOpen] = useState<RecordRow | null>(null);
-  if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} />;
-  const rows = (list.data?.records ?? []) as RecordRow[];
-  if (!list.isLoading && !rows.length) return null;
+  const list = useRecords('authorization_request', { filters: [{ field: 'authorization_id', op: 'eq', value: authorization.id }], sort: [{ field: 'sent_at', dir: 'desc' }], pageSize: 100 }); const [r, setOpen] = useState<RecordRow | null>(null);
+  if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load requests" />;
   return (
-    <Section title="Authorization requests (278)">
-      <DataTable opens={{ run: (r) => setOpen(r) }}
-        className="bl-table" size="small" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
-        columns={[
-          { title: 'Date sent', key: 'at', render: (_, r) => formatDateTime(r.sent_at) },
-          { title: 'Source', key: 'src', render: (_, r) => (r.source === 'simulator' ? <Status tone="warn">Plan simulator</Status> : String(r.source ?? '')) },
-          { title: 'Decision', key: 'd', render: (_, r) => { const d = DECISION[String(r.decision)]; return <Status tone={d?.tone ?? 'none'}>{d?.label ?? String(r.decision ?? '')}</Status>; } },
-          { title: 'Requested / approved', key: 'u', align: 'right', render: (_, r) => `${r.units_requested ?? 'None'} / ${r.units_approved ?? 'None'}` },
-          { title: 'Dates', key: 'dt', render: (_, r) => `${formatDate(r.start_date)} to ${formatDate(r.end_date)}` },
-          { title: 'Plan reference', key: 'n', render: (_, r) => (r.plan_reference ? <span className="bl-code">{String(r.plan_reference)}</span> : 'None') },
-          { title: 'Plan response', key: 's', render: (_, r) => <span className="bl-wrap">{String(r.summary ?? '')}</span> },
-          { title: '', key: 'f', render: (_, r) => <Button size="small" onClick={() => setOpen(r)}>Files</Button> },
-        ]}
-      />
-      <Modal open={Boolean(open)} title={open ? `Request ${String(open.number ?? '')}` : ''} footer={null} onCancel={() => setOpen(null)} width={820} destroyOnHidden>
-        {open && <div className="bl-stack"><Typography.Text strong>278 request</Typography.Text><pre className="bl-pre">{String(open.request_x12 ?? '')}</pre><Typography.Text strong>278 response</Typography.Text><pre className="bl-pre">{String(open.response_x12 ?? '')}</pre></div>}
-      </Modal>
+    <Section title="Requests to the plan" count={list.data?.total}>
+      <DataTable<RecordRow> opens={{ run: setOpen }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Sent', 'Decision', 'Approved']} locale={{ emptyText: <Nothing title="No electronic requests yet" /> }} columns={[
+        { title: 'Request', key: 'n', render: (_, x) => <b className="ss-keep">{String(x.number ?? '')}</b> }, { title: 'Sent', key: 'at', render: (_, x) => <span className="ss-keep">{formatDateTime(x.sent_at)}</span> }, { title: 'Dates asked for', key: 'dt', render: (_, x) => `${formatDate(x.start_date)} to ${formatDate(x.end_date)}` },
+        { title: 'Decision', key: 'd', render: (_, x) => <Decision r={x} /> }, { title: 'Requested', key: 'u', align: 'right', render: (_, x) => units(x.units_requested) }, { title: 'Approved', key: 'p', align: 'right', render: (_, x) => units(x.units_approved) },
+      ]} />
+      {r && <Drawer open size={640} onClose={() => setOpen(null)} title={<span className="bl-row">Request {String(r.number ?? '')}<Decision r={r} /></span>}>
+        <Notice of={[r.source === 'simulator' && { tone: 'warn', title: 'Answered by the plan simulator', why: 'It did not go to the plan.' }]} />
+        <Facts items={[['Sent', formatDateTime(r.sent_at)], ['Dates asked for', `${formatDate(r.start_date)} to ${formatDate(r.end_date)}`], ['Units requested', units(r.units_requested)], ['Units approved', units(r.units_approved)], Boolean(r.plan_reference) && ['Plan reference', String(r.plan_reference)], Boolean(r.summary) && ['Plan response', String(r.summary)]]} />
+        <Folds><Fold title="File sent" summary="278"><pre className="bl-pre">{String(r.request_x12 ?? '')}</pre></Fold><Fold title="File received" summary="278"><pre className="bl-pre">{String(r.response_x12 ?? '')}</pre></Fold></Folds>
+      </Drawer>}
     </Section>
   );
 }

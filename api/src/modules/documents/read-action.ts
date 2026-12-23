@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { defineAction } from '../../platform/actions.js';
 import { readImage } from '../cards/ocr.js';
 import { getDocument, indexDocument, logAccess } from './files.js';
-import { blobPath, readBlob } from './storage.js';
+import { readBlob } from './storage.js';
 import { extractText } from './text.js';
 
 const PART = 20_000;
@@ -17,7 +17,7 @@ defineAction({
     let text = stored?.content?.trim() ?? ''; let how = 'text'; const mime = doc.mime;
     if (!text && /^image\/(jpeg|png|webp)$/.test(mime)) { const read = await readImage(await readBlob(ctx.agency.id, doc.sha256)); text = read.lines.map((l) => l.words.map((w) => w.text).join(' ')).join('\n').trim(); how = `read from a picture, ${Math.round(read.confidence)}% sure`; }
     // A PDF stored before its text was read: read it now and keep the text for search too.
-    if (!text && mime === 'application/pdf') { const read = await extractText(blobPath(ctx.agency.id, doc.sha256), mime); text = read?.text.trim() ?? ''; if (text) await indexDocument(ctx.agency.id, doc.id, read); }
+    if (!text && mime === 'application/pdf') { const read = await extractText(await readBlob(ctx.agency.id, doc.sha256), mime); text = read?.text.trim() ?? ''; if (text) await indexDocument(ctx.agency.id, doc.id, read); }
     await logAccess(ctx, doc, 'view'); const parts = Math.max(1, Math.ceil(text.length / PART));
     return { document: { id: doc.id, name: doc.name, member_id: doc.member_id ?? null }, how: text ? how : null, part: Math.min(i.part, parts), parts, text: text.slice((Math.min(i.part, parts) - 1) * PART, Math.min(i.part, parts) * PART), ...(text ? {} : { problem: 'This file has no text that can be read. Open it to see it.' }) };
   },

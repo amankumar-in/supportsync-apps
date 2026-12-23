@@ -46,7 +46,7 @@ export async function passkeyBefore(ctx: unknown): Promise<void> {
   if (!session || !(await mayUsePasskey(session.user.id))) throw new APIError('FORBIDDEN', { code: 'PASSKEY_NOT_OFFERED', message: 'Passkeys are offered on the member website.' });
 }
 
-export async function passkeyAfter(ctx: unknown, from: { ip: string | null; userAgent: string | null }): Promise<void> {
+export async function passkeyAfter(ctx: unknown, from: { ip: string | null; userAgent: string | null; country?: string | null }): Promise<void> {
   const c = ctx as Ctx;
   if (!c.path.startsWith('/passkey/')) return;
   const failed = c.context.returned instanceof Error;

@@ -19,7 +19,7 @@ import '../../styles/members.css';
 export interface ContactContext {
   member: { id: string; name: string; text_gap: string | null; email_gap: string | null; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; safety_hold: boolean };
   notes: string[]; cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null; may_be_told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null }>;
-  episode: null | { id: string; number: string; stage: string; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
+  episode: null | { id: string; number: string; stage: string; agreed: boolean; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
   referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
   unableToReach: { applies: boolean; eligible: boolean; needs: string[]; review: null | { id: string; status: string; comment: string | null } };
   attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null; consent_exception: string | null; corrects_id: string | null }>;
@@ -27,7 +27,7 @@ export interface ContactContext {
 interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; consentException?: string; agreed?: 'yes' | 'not_yet'; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
 
 const METHODS = ['phone', 'text', 'email', 'in_person', 'street', 'video', 'mail', 'collateral'];
-const OUTCOMES = ['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'do_not_call', 'booked', 'deceased'];
+const OUTCOMES = ['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'do_not_call', 'booked', 'deceased', 'refused_contact', 'other'];
 const NOT_REACHED = ['left_message', 'no_answer', 'not_home'];
 /** Two working days on, skipping the weekend: a reasonable next try that the person can change. */
 const nextTry = (from: Dayjs) => { let d = from; let left = 2; while (left > 0) { d = d.add(1, 'day'); if (d.day() !== 0 && d.day() !== 6) left -= 1; } return d; };
@@ -55,7 +55,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const inPerson = ['in_person', 'street'].includes(String(chosenMethod ?? ''));
   const label = (list: string, value: string) => option(list, value)?.label ?? value;
   // Asked only when the member was reached on a case that is not enrolled and has not agreed yet.
-  const askAgreed = Boolean(d?.episode && ['referral', 'outreach'].includes(d.episode.stage) && d.episode.engagement_status !== 'accepted' && outcome && ['reached', 'booked'].includes(outcome));
+  const askAgreed = Boolean(d?.episode && ['referral', 'outreach'].includes(d.episode.stage) && !d.episode.agreed && outcome && ['reached', 'booked'].includes(outcome));
   const askAgreedNow = askAgreed;
 
   useEffect(() => { if (outcome && NOT_REACHED.includes(outcome) && !form.getFieldValue('nextAttemptOn')) form.setFieldValue('nextAttemptOn', nextTry(agencyDay())); if (outcome && !NOT_REACHED.includes(outcome)) form.setFieldValue('nextAttemptOn', null); }, [outcome, form]);

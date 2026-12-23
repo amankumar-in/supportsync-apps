@@ -63,6 +63,8 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'plan_form' && step === 'rejected') return `/plan-forms/${id}`;
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
+  if (kind === 'restricted_opening') return '/compliance?tab=restricted-access';
+  if (kind === 'sensitive_tag') return '/compliance?tab=restricted-access&view=tags';
   if ((kind === 'todo' || kind === 'todo_overdue') && memberId) return `/o/member/${memberId}?tab=member-app`;
   if (kind === 'group_evidence' || kind === 'visit_help') return `/calendar?event=${id}`;
   if (kind === 'med_order' && step === 'unrecorded' && day) return `/medications?day=${day}`;

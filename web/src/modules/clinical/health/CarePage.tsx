@@ -1,5 +1,6 @@
 // One transition of care, or one pregnancy, worked from the first notice to a reviewed closing. Precedent: PointClickCare Care
 // Transitions and Epic Compass Rose: the deadlines first, then the contact log, then what the member needs, with the steps on the right.
+import { LeftOut } from '../../../platform/LeftOut';
 import { TextDraft } from '../../ai/Drafts';
 import { CheckCircleOutlined, MedicineBoxOutlined, SwapOutlined, UserSwitchOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
@@ -86,6 +87,7 @@ function CarePage({ kind }: { kind: Kind }) {
             { title: 'Completed', render: (_, c) => (c.key === 'support' ? null : c.done ? formatDate(c.done) : '') }, { title: 'Status', render: (_, c) => <ClockTag clock={c} /> },
           ]} />{d.notice && <p className="ss-gap-top">Care manager notified within 24 hours of the plan: {d.notice.done ? <>{formatDateTime(d.notice.done)} <Tag color={d.notice.late ? 'orange' : 'green'}>{d.notice.late ? 'Late' : 'On time'}</Tag></> : <>due {formatDateTime(d.notice.due)} {d.notice.late && <Tag color="red">Overdue</Tag>}</>}</p>}</Part>
           <Part title="Contacts and visits" extra={<Space wrap>{step('contact')}{step('visit')}</Space>}>
+            {!closed && <LeftOut what="Restricted notes are not offered here as proof of a contact." />}
             {d.notes.length > 0 && !(stay ? r.follow_up_done_on : r.contact_on) && <Alert className="ss-gap-bottom" type="info" showIcon title="A signed note shows a conversation with the member" description={<ul className="cls-plain">{d.notes.map((n) => <li key={n.id}><Link to={`/notes/${n.id}`}>{n.number}</Link>, {formatDate(n.on)}{n.author ? `, ${n.author}` : ''} <Button size="small" onClick={() => void run(() => act('use_note_as_transition_contact', { record_type: kind, record_id: r.id, note_id: n.id }), 'Contact recorded from the note')}>Use as the contact</Button></li>)}</ul>} />}
             <DataTable<Contact> rowKey="id" size="small" pagination={false} dataSource={d.contacts} opens={null} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No contacts' }} columns={[
               { title: 'Date', render: (_, c) => <span className={c.entered_in_error ? 'cls-struck' : undefined}>{formatDate(c.on)}</span> }, { title: 'Outcome', render: (_, c) => <Space size={4} wrap><PickTag list="transition_contact_outcome" value={c.outcome} />{c.booked_for && `for ${formatDate(c.booked_for)}`}{c.entered_in_error && <Tooltip title={c.error_reason}><Tag>Entered in error</Tag></Tooltip>}</Space> },

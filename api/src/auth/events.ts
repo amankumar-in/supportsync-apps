@@ -2,16 +2,33 @@
 // Failed attempts are recorded by email even when no such person exists, so probing is visible too.
 import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
+import { logFailure } from '../lib/errors.js';
 import { registerDdl } from '../platform/ddl.js';
 
 registerDdl(
   `create table if not exists auth_event (id uuid primary key default gen_random_uuid(), at timestamptz not null, email text, user_id text, outcome text not null, method text not null, ip text, user_agent text)`,
+  `alter table auth_event add column if not exists country text`,
   `create index if not exists auth_event_user_idx on auth_event (user_id, at desc)`,
   `create index if not exists auth_event_email_idx on auth_event (lower(email), at desc)`,
 );
 
-export async function recordSignIn(e: { email: string | null; userId: string | null; ip: string | null; userAgent: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked'; method: string }): Promise<void> {
+/** The country of a visitor, as the network in front of the server names it (two letters; T1 is the Tor network). Null when it is not known. */
+export const countryOf = (header: string | null | undefined): string | null => (header && /^[A-Z][A-Z0-9]$/.test(header) && header !== 'XX' ? header : null);
+
+/** Told when a person signs in from a country they never signed in from before, while earlier ones are known. */
+let newCountry: ((userId: string, country: string, before: string[]) => Promise<void>) | null = null;
+export const onNewCountry = (listener: NonNullable<typeof newCountry>) => { newCountry = listener; };
+
+/** Whether the country came with a sign-in of the agency's staff in the last 30 days. Null: nobody signed in. */
+export async function countryKnown(agencyId: string): Promise<boolean | null> {
+  const [r] = await queryAs<{ known: boolean | null }>('sign-in', `select bool_or(e.country is not null) as known from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 where e.outcome = 'success' and e.at >= $2`, [agencyId, new Date(now().getTime() - 30 * 86_400_000)]);
+  return r?.known ?? null;
+}
+
+export async function recordSignIn(e: { email: string | null; userId: string | null; ip: string | null; userAgent: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked'; method: string; country?: string | null }): Promise<void> {
   let userId = e.userId;
   if (!userId && e.email) userId = (await query<{ id: string }>(`select id from "user" where lower(email) = lower($1)`, [e.email]))[0]?.id ?? null;
-  await queryAs('sign-in', `insert into auth_event (at, email, user_id, outcome, method, ip, user_agent) values ($1,$2,$3,$4,$5,$6,$7)`, [now(), e.email?.toLowerCase() ?? null, userId, e.outcome, e.method, e.ip, e.userAgent?.slice(0, 400) ?? null]);
+  const before = newCountry && e.outcome === 'success' && userId && e.country ? (await queryAs<{ country: string }>('sign-in', `select distinct country from auth_event where user_id = $1 and outcome = 'success' and country is not null`, [userId])).map((r) => r.country) : [];
+  await queryAs('sign-in', `insert into auth_event (at, email, user_id, outcome, method, ip, user_agent, country) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [now(), e.email?.toLowerCase() ?? null, userId, e.outcome, e.method, e.ip, e.userAgent?.slice(0, 400) ?? null, e.country ?? null]);
+  if (before.length && !before.includes(e.country!)) await newCountry!(userId!, e.country!, before).catch(logFailure('A signal for a new country could not be made'));
 }

@@ -1,7 +1,8 @@
 // Remittances: recording what a payer paid and decided, matching it to claims and charges, posting
 // it to the ledger, and opening follow-up for denials, underpayments and money taken back.
-import { usMonth } from '../../lib/words.js';
+import { usDay, usMonth } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { fieldError } from './access.js';
 import { lineCode } from './checks.js';
 import { codeMeaning, primeCodeSets } from './code-sets.js';
 import { query } from '../../db/client.js';
@@ -16,6 +17,7 @@ import { causeFromCategory, playbookFor, ways } from './denials.js';
 import type { Remit835, RemitClaim } from './edi835.js';
 import type { Adjustment } from './edi837.js';
 import { allocate, planLine, type PostingPlan } from './posting-rules.js';
+import { postingActions } from './posting-setup.js';
 import { CLP_STATUS, PLB_REASON, carcText } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, sha256, today, twoPeopleRequired, update, type Row } from './store.js';
 import { remittanceDay } from './remittance-dates.js';
@@ -75,7 +77,9 @@ export async function postEntry(ctx: Ctx, data: Row): Promise<RecordRow> {
 
 async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId: string | null; remittanceLineId: string | null; submissionId?: string | null; codes: string; text: string; rootCause: string | null; suggestion: string; amount: number; receivedOn: string; /** The remittance date that last days count from, when it is not the day received. */ noticeOn?: string | null; deadlineDays: number | null }): Promise<RecordRow> {
   const existing = await rows(ctx, 'work_item', `t.claim_id = $2 and t.type = $3 and coalesce(t.service_line_id::text, '') = $4 and t.status not in ('resolved', 'written_off')`, [input.claim.id, input.type, input.lineId ?? ''], 'limit 1');
+  const about = input.lineId ? await rows(ctx, 'service_line', 't.id = $2', [input.lineId]) : await loadClaimLines(ctx, input.claim); const each = (key: string) => [...new Set(about.map((l) => l[key]).filter(Boolean).map(String))];
   const data: Row = {
+    staff_ids: each('rendering_user_id'), program_ids: each('program_id'),
     payer_reason_codes: input.codes.slice(0, 250) || null, payer_reason_text: input.text.slice(0, 250) || null, root_cause: await safePick(ctx, 'denial_root_cause', input.rootCause, 'other'), suggestion: input.suggestion,
     amount: input.amount, received_on: input.receivedOn, notice_on: input.noticeOn ?? null, deadline: input.deadlineDays ? addDays(input.noticeOn ?? input.receivedOn, input.deadlineDays) : null, remittance_line_id: input.remittanceLineId, submission_id: input.submissionId ?? null,
   };
@@ -102,12 +106,24 @@ function summary(adjustments: Adjustment[]): string {
   return adjustments.map((a) => `${a.group}-${a.reason} ${round2(a.amount).toFixed(2)}`).join('; ').slice(0, 250);
 }
 
+// ---------- Differences ----------
+
+export type DifferenceKind = 'pending' | 'underpayment' | 'posting_error';
+/** What the payer's figures leave open: billed, less the payment, less every adjustment. Nothing for a line taken back or one the payer gave no figures for. */
+export function differenceOf(v: { billed: number; paid: number; adjustments: Adjustment[]; reversal?: boolean; denied?: boolean }): number {
+  if (v.reversal || (v.paid === 0 && !v.adjustments.length) || (v.denied && !v.adjustments.length)) return 0;
+  return round2(v.billed - v.paid - v.adjustments.reduce((s, a) => s + Number(a.amount), 0));
+}
+/** A line whose figures don't add up waits until a person says what the difference is, and one with a posting error until it is corrected (BILL-167). */
+export const heldBy = (l: Row): 'unclassified' | 'posting_error' | null => (Math.abs(n(l.difference)) < 0.005 ? null : !l.difference_kind ? 'unclassified' : l.difference_kind === 'posting_error' ? 'posting_error' : null);
+
 // ---------- Posting ----------
 
-/** Posts one remittance line to the ledger. Does nothing if it is already posted. */
-async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): Promise<PostingPlan | null> {
-  if (lineRow.posted) return null;
-  if (!lineRow.claim_id || !lineRow.service_line_id) throw badRequest('This remittance line is not matched to a claim and charge yet.');
+/** Whether a payer's remittances post by themselves: the payer's own setting, else the agency's. */
+export function postsByItself(ctx: Ctx, payerId: unknown): boolean { const s = billingSettings(ctx); return s.autoPostPayers[String(payerId ?? '')] ?? s.autoPost; }
+
+/** What posting a line would write to the ledger. Posting and the proposal on the page read the same answer. */
+async function planFor(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): Promise<{ plan: PostingPlan; line: RecordRow; claim: RecordRow }> {
   const settings = billingSettings(ctx);
   const line = await get(ctx, 'service_line', lineRow.service_line_id);
   const claim = await get(ctx, 'claim', lineRow.claim_id);
@@ -119,10 +135,33 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
   const plan = planLine(
     { claimStatus: lineRow.is_reversal ? '22' : String(lineRow.claim_status_code ?? '1'), billed: n(lineRow.billed), paid: n(lineRow.paid), adjustments, remarks: String(lineRow.remark_codes ?? '').split(/[\s,]+/).filter(Boolean) },
     { charge: n(line.charge), expected: claim.primary_claim_id ? null : line.expected === null ? null : n(line.expected), encounterOnly: Boolean(line.encounter_only) },
-    { ...settings, meaning },
+    { ...settings, meaning, action: await postingActions(ctx, remit.payer_id) },
   );
+  // The payer paid part and the biller calls the rest an underpayment: it goes to follow-up like one the contract rate shows.
+  if (lineRow.difference_kind === 'underpayment' && n(lineRow.difference) > 0 && !plan.workItem) {
+    plan.result = 'underpaid';
+    plan.workItem = { type: 'underpayment', amount: n(lineRow.difference), codes: adjustments.map((a) => `${a.group}-${a.reason}`).join(', '), text: `The payer left $${n(lineRow.difference).toFixed(2)} unexplained.`, rootCause: 'payer_error', suggestion: 'The payment and its adjustments don’t add up to the charge. Ask the payer for the missing amount or its reason.' };
+  }
+  return { plan, line, claim };
+}
+
+/** What each line that waits would do when it is posted. Nothing is written. */
+export async function proposals(ctx: Ctx, remit: Row, lines: Row[]): Promise<Record<string, { result: string; entries: Array<{ type: string; amount: number; code: string | null }>; opens: string | null; amount: number | null; held: string | null }>> {
+  const out: Awaited<ReturnType<typeof proposals>> = {}; const on = today(ctx);
+  for (const l of lines.filter((x) => !x.posted && x.claim_id && x.service_line_id).slice(0, 500)) {
+    const { plan } = await planFor(ctx, remit, l, on);
+    out[String(l.id)] = { result: plan.result, entries: plan.entries.map((e) => ({ type: e.type, amount: e.amount, code: e.group && e.reason ? `${e.group}-${e.reason}` : null })), opens: plan.workItem?.type ?? null, amount: plan.workItem?.amount ?? null, held: heldBy(l) };
+  }
+  return out;
+}
+
+/** Posts one remittance line to the ledger. Does nothing if it is already posted. */
+async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): Promise<PostingPlan | null> {
+  if (lineRow.posted) return null;
+  if (!lineRow.claim_id || !lineRow.service_line_id) throw badRequest('This remittance line is not matched to a claim and charge yet.');
+  const { plan, line, claim } = await planFor(ctx, remit, lineRow, postedOn);
   for (const e of plan.entries) {
-    await postEntry(ctx, { type: e.type, amount: e.amount, posted_on: postedOn, claim_id: claim.id, service_line_id: line.id, member_id: claim.member_id, payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: lineRow.id, group_code: e.group, reason_code: e.reason, reason_text: e.text?.slice(0, 250) ?? null, reference: remit.payment_reference ?? null });
+    await postEntry(ctx, { type: e.type, amount: e.amount, posted_on: postedOn, claim_id: claim.id, service_line_id: line.id, member_id: claim.member_id, payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: lineRow.id, group_code: e.group, reason_code: e.reason, reason_text: e.text?.slice(0, 250) ?? null, reference: remit.payment_reference ?? null, notes: lineRow.comment ?? null });
   }
   if (n(lineRow.interest)) await postEntry(ctx, { type: 'interest', amount: n(lineRow.interest), posted_on: postedOn, claim_id: claim.id, member_id: claim.member_id, payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: lineRow.id, reference: remit.payment_reference ?? null });
   await update(ctx, 'remittance_line', lineRow.id, { posted: true, posted_at: now().toISOString(), posted_by: ctx.user.id, result: plan.result, is_denial: plan.isDenial, expected: line.expected ?? null, patient_responsibility: plan.patientResponsibility });
@@ -147,6 +186,14 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
   return plan;
 }
 
+/** A claim on a remittance is done when every line of it is posted (BILL-175). */
+const CLAIMS_OF_REMITTANCE = `select (count(*) filter (where x.open = 0))::int as done, (count(*) filter (where x.open > 0))::int as waiting from (select l.remittance_id, count(*) filter (where not coalesce(l.posted, false)) as open from o_remittance_line l`;
+registerDdl(`update o_remittance r set claims_done = c.done, claims_waiting = c.waiting from (select x.remittance_id, (count(*) filter (where x.open = 0))::int as done, (count(*) filter (where x.open > 0))::int as waiting from (select l.remittance_id, count(*) filter (where not coalesce(l.posted, false)) as open from o_remittance_line l where l.deleted_at is null group by l.remittance_id, coalesce(l.claim_id::text, l.claim_number_on_file, l.payer_claim_number, l.id::text)) x group by x.remittance_id) c where c.remittance_id = r.id and r.claims_waiting is null`);
+
+registerDdl(`update o_remittance set to_post = (coalesce(claims_waiting, 0) > 0 or abs(coalesce(unposted, 0)) > 0.004) where to_post is null`,
+  // A deposit that equals the payment is no variance only because lines are still open.
+  `update o_remittance set status = case when coalesce(posted, 0) = 0 then 'new' else 'posting' end where status = 'variance' and deposit_amount is not null and abs(deposit_amount - total_paid) < 0.005`);
+
 export async function refreshRemittance(ctx: Ctx, remittanceId: string): Promise<RecordRow> {
   const remit = await get(ctx, 'remittance', remittanceId);
   const sums = await query<{ posted: number; total: number; open: number }>(
@@ -159,8 +206,9 @@ export async function refreshRemittance(ctx: Ctx, remittanceId: string): Promise
   const unposted = round2(n(remit.total_paid) + n(remit.provider_adjustment_total) - posted);
   // Nothing left to post and no deposit yet: posted, waiting for the bank deposit.
   let status: string = posted === 0 && sums[0]!.open > 0 ? 'new' : Math.abs(unposted) < 0.005 && sums[0]!.open === 0 ? 'posted' : 'posting';
-  if (remit.deposit_amount !== null && remit.deposit_amount !== undefined) status = Math.abs(n(remit.deposit_amount) - n(remit.total_paid)) < 0.005 && Math.abs(unposted) < 0.005 ? 'reconciled' : 'variance';
-  return update(ctx, 'remittance', remittanceId, { posted, unposted, status });
+  if (remit.deposit_amount !== null && remit.deposit_amount !== undefined) { if (Math.abs(n(remit.deposit_amount) - n(remit.total_paid)) >= 0.005) status = 'variance'; else if (status === 'posted') status = 'reconciled'; }
+  const [claims] = await query<{ done: number; waiting: number }>(`${CLAIMS_OF_REMITTANCE} where l.agency_id = $1 and l.remittance_id = $2 and l.deleted_at is null group by l.remittance_id, coalesce(l.claim_id::text, l.claim_number_on_file, l.payer_claim_number, l.id::text)) x`, [ctx.agency.id, remittanceId]);
+  return update(ctx, 'remittance', remittanceId, { posted, unposted, status, claims_done: claims?.done ?? 0, claims_waiting: claims?.waiting ?? 0, to_post: (claims?.waiting ?? 0) > 0 || Math.abs(unposted) > 0.004 });
 }
 
 async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClaimNumber: string | null): Promise<void> {
@@ -182,16 +230,17 @@ async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClai
 }
 
 /** Posts every matched, unposted line of a remittance. */
-export async function postRemittance(ctx: Ctx, remittanceId: string, options: { postingDate?: string; lineIds?: string[] } = {}): Promise<{ remittance: RecordRow; posted: number; unmatched: number; denials: number; underpayments: number }> {
+export async function postRemittance(ctx: Ctx, remittanceId: string, options: { postingDate?: string; lineIds?: string[] } = {}): Promise<{ remittance: RecordRow; posted: number; unmatched: number; /** Lines whose figures don't add up: nobody said what the difference is, or it is a posting error. */ held: number; denials: number; underpayments: number }> {
   const remit = await get(ctx, 'remittance', remittanceId);
   const postedOn = options.postingDate ?? today(ctx);
   await assertPeriodOpen(ctx, postedOn);
   const lines = await rows(ctx, 'remittance_line', 't.remittance_id = $2 and not coalesce(t.posted, false)', [remittanceId], 'order by coalesce(t.is_reversal, false) desc, t.created_at asc');
-  let posted = 0; let unmatched = 0; let denials = 0; let underpayments = 0;
+  let posted = 0; let unmatched = 0; let held = 0; let denials = 0; let underpayments = 0;
   const claims = new Map<string, string | null>();
   for (const l of lines) {
     if (options.lineIds && !options.lineIds.includes(l.id)) continue;
     if (!l.claim_id || !l.service_line_id) { unmatched++; continue; }
+    if (heldBy(l)) { held++; continue; }
     const plan = await postLine(ctx, remit, l, postedOn);
     if (!plan) continue;
     posted++;
@@ -202,20 +251,22 @@ export async function postRemittance(ctx: Ctx, remittanceId: string, options: { 
   for (const [claimId, payerNumber] of claims) await afterClaimPosted(ctx, claimId, remit, payerNumber);
   const saved = await refreshRemittance(ctx, remittanceId);
   await logBilling(ctx, `Posted ${posted} remittance ${posted === 1 ? 'line' : 'lines'} from ${remit.number}`, 'remittance', remittanceId);
-  return { remittance: saved, posted, unmatched, denials, underpayments };
+  return { remittance: saved, posted, unmatched, held, denials, underpayments };
 }
 
-/** Undoes a posted remittance line with opposite ledger entries. The original entries stay in the ledger. */
+/** Undoes a posted remittance line with opposite ledger entries. The original entries stay in the ledger, and the line waits again: to be corrected, moved to its right charge, posted, or held as unapplied money. */
 export async function reverseRemittanceLine(ctx: Ctx, remittanceLineId: string, reason: string): Promise<RecordRow> {
   const lineRow = await get(ctx, 'remittance_line', remittanceLineId);
   if (!lineRow.posted || lineRow.reversed) throw badRequest('Only a posted line that has not been reversed can be reversed.');
   const postedOn = today(ctx);
   await assertPeriodOpen(ctx, postedOn);
-  const entries = await rows(ctx, 'billing_transaction', `t.remittance_line_id = $2 and t.status = 'posted' and t.reverses_id is null`, [remittanceLineId]);
+  const entries = await rows(ctx, 'billing_transaction', `t.remittance_line_id = $2 and t.status = 'posted' and t.reverses_id is null and not exists (select 1 from o_billing_transaction b where b.reverses_id = t.id and b.deleted_at is null)`, [remittanceLineId]);
   for (const e of entries) {
     await postEntry(ctx, { type: e.type, amount: round2(-n(e.amount)), posted_on: postedOn, claim_id: e.claim_id, service_line_id: e.service_line_id, member_id: e.member_id, payer_id: e.payer_id, remittance_id: e.remittance_id, remittance_line_id: e.remittance_line_id, group_code: e.group_code, reason_code: e.reason_code, reason_text: `Reversal: ${reason}`.slice(0, 250), reverses_id: e.id });
   }
-  const saved = await update(ctx, 'remittance_line', remittanceLineId, { reversed: true, match_note: `Posting reversed: ${reason}`.slice(0, 250) }, reason);
+  const saved = await update(ctx, 'remittance_line', remittanceLineId, { posted: false, posted_at: null, posted_by: null, result: null, is_denial: null, reversed: false, match_note: `Posting reversed: ${reason}`.slice(0, 250) }, reason);
+  // What this posting opened for follow-up rests on nothing now.
+  for (const w of await rows(ctx, 'work_item', `t.remittance_line_id = $2 and t.status in ('open', 'working') and t.type in ('denial', 'underpayment')`, [remittanceLineId])) await update(ctx, 'work_item', w.id, { status: 'resolved', outcome_code: 'withdrawn', outcome: 'The posting was reversed', resolved_at: now().toISOString(), deadline: null, follow_up_on: null }, reason);
   if (lineRow.service_line_id) await recomputeLine(ctx, String(lineRow.service_line_id), null);
   if (lineRow.claim_id) await recomputeClaim(ctx, String(lineRow.claim_id));
   await refreshRemittance(ctx, String(lineRow.remittance_id));
@@ -240,17 +291,37 @@ export async function recordDeposit(ctx: Ctx, remittanceId: string, input: { dat
 
 export interface ManualRemittance {
   payerId: string; paymentDate: string; paymentReference?: string | null; paymentMethod?: string | null; totalPaid: number; notes?: string | null; post?: boolean;
-  lines: Array<{ claimId: string; serviceLineId?: string | null; paid: number; allowed?: number | null; adjustments?: Adjustment[]; remarkCodes?: string[]; payerClaimNumber?: string | null; denied?: boolean; reversal?: boolean }>;
+  lines: Array<{ claimId: string; serviceLineId?: string | null; paid: number; allowed?: number | null; adjustments?: Adjustment[]; remarkCodes?: string[]; payerClaimNumber?: string | null; denied?: boolean; reversal?: boolean; /** What an open difference is. Asked for when the figures don't add up. */ difference?: DifferenceKind | null; comment?: string | null }>;
 }
 
-/** A remittance typed in from a paper or portal explanation of payment. */
-export async function createManualRemittance(ctx: Ctx, input: ManualRemittance) {
-  const remit = await create(ctx, 'remittance', { payer_id: input.payerId, source: 'manual', status: 'new', payment_date: input.paymentDate, received_on: today(ctx), payment_reference: input.paymentReference ?? null, payment_method: await safePick(ctx, 'payment_method', input.paymentMethod ?? null), total_paid: input.totalPaid, notes: input.notes ?? null, posted: 0, unposted: input.totalPaid, balanced: true, provider_adjustment_total: 0 });
-  const problems: string[] = [];
+/** A difference that a person must name before the figures are kept. Null when nothing is wrong. */
+export function differenceProblem(difference: number, kind: DifferenceKind | null | undefined): string | null {
+  if (Math.abs(difference) < 0.005) return null;
+  const words = difference > 0 ? `$${difference.toFixed(2)} of the charge is not explained by the payment and its adjustments.` : `The payment and its adjustments are $${Math.abs(difference).toFixed(2)} more than the charge.`;
+  if (!kind) return `${words} Say what the difference is.`;
+  return difference < 0 && kind === 'underpayment' ? `${words} That is not an underpayment.` : null;
+}
+/** What the payer had to explain: the charge, or for a claim to the next payer what the payers before it left open. */
+const toExplain = (claim: Row, line: Row, v: Omit<Parameters<typeof differenceOf>[0], 'billed'>): number => {
+  const whole = differenceOf({ ...v, billed: n(line.charge) });
+  return whole !== 0 && claim.primary_claim_id ? differenceOf({ ...v, billed: n(line.balance) }) : whole;
+};
+const tidy = (list: Adjustment[]) => list.map((a) => ({ group: String(a.group).toUpperCase(), reason: String(a.reason).toUpperCase(), amount: Number(a.amount) }));
+
+/** A payment entered by hand waits for its corrections: the lines marked as posting errors, in words. */
+async function refreshIssues(ctx: Ctx, remittanceId: string): Promise<void> {
+  const wrong = (await rows(ctx, 'remittance_line', `t.remittance_id = $2 and not coalesce(t.posted, false) and t.difference_kind = 'posting_error' and abs(coalesce(t.difference, 0)) > 0.004`, [remittanceId], 'order by t.created_at'));
+  await update(ctx, 'remittance', remittanceId, { balanced: !wrong.length, issues: wrong.map((l) => `${l.claim_number_on_file} ${l.service_code ?? ''} on ${usDay(String(isoDate(l.service_date)))}: $${Math.abs(n(l.difference)).toFixed(2)} ${n(l.difference) > 0 ? 'is not explained' : 'too much'}. Correct the line.`) });
+}
+
+/** A remittance typed in from a paper or portal explanation of payment, or read from a payer's roster. */
+export async function createManualRemittance(ctx: Ctx, input: ManualRemittance, more: { source?: 'manual' | 'roster'; fields?: Row; unmatched?: Row[] } = {}) {
+  // Every line is checked before anything is saved, so a refused one leaves nothing behind.
+  const ready: Row[] = [];
   for (const [i, entry] of input.lines.entries()) {
     const claim = await get(ctx, 'claim', entry.claimId);
     const claimLines = await linesAsSent(ctx, claim);
-    const adjustments = (entry.adjustments ?? []).map((a) => ({ group: String(a.group).toUpperCase(), reason: String(a.reason).toUpperCase(), amount: Number(a.amount) }));
+    const adjustments = tidy(entry.adjustments ?? []);
     const targets = entry.serviceLineId ? claimLines.filter((l) => l.id === entry.serviceLineId) : claimLines;
     if (!targets.length) throw badRequest(`Line ${i + 1}: that charge is not on claim ${claim.number}.`);
     // One amount for a whole claim is split across its charges by their size.
@@ -259,18 +330,47 @@ export async function createManualRemittance(ctx: Ctx, input: ManualRemittance) 
     const adjustmentShares = adjustments.map((a) => allocate(a.amount, weights));
     for (const [t, line] of targets.entries()) {
       const mine = adjustments.map((a, k) => ({ ...a, amount: adjustmentShares[k]![t]! })).filter((a) => a.amount !== 0);
-      const adjusted = round2(mine.reduce((s, a) => s + a.amount, 0));
-      if (Math.abs(n(line.charge) - adjusted - paidShares[t]!) > 0.005 && !entry.reversal) problems.push(`${claim.number} charge ${line.number}: billed ${n(line.charge).toFixed(2)} less adjustments ${adjusted.toFixed(2)} is not the paid amount ${paidShares[t]!.toFixed(2)}. The difference stays on the charge’s balance.`);
-      await create(ctx, 'remittance_line', {
-        remittance_id: remit.id, claim_id: claim.id, service_line_id: line.id, member_id: claim.member_id, payer_claim_number: entry.payerClaimNumber ?? claim.payer_claim_number ?? null, claim_status_code: entry.denied ? '4' : entry.reversal ? '22' : '1',
+      const difference = toExplain(claim, line, { paid: paidShares[t]!, adjustments: mine, reversal: entry.reversal, denied: entry.denied });
+      const problem = differenceProblem(difference, entry.difference); if (problem) throw fieldError(`lines.${i}.difference`, `${claim.number}, charge ${line.number}: ${problem}`);
+      ready.push({
+        claim_id: claim.id, service_line_id: line.id, member_id: claim.member_id, payer_claim_number: entry.payerClaimNumber ?? claim.payer_claim_number ?? null, claim_status_code: entry.denied ? '4' : entry.reversal ? '22' : '1',
         service_date: line.service_date, service_code: lineCode(line), modifiers: modifiersOf(line).join(' '), billed: n(line.charge), allowed: entry.allowed ?? null, paid: paidShares[t], adjustments: mine, adjustment_summary: summary(mine),
-        remark_codes: (entry.remarkCodes ?? []).join(' ') || null, posted: false, is_reversal: Boolean(entry.reversal), claim_number_on_file: claim.number,
+        remark_codes: (entry.remarkCodes ?? []).join(' ') || null, posted: false, is_reversal: Boolean(entry.reversal), claim_number_on_file: claim.number, difference: difference || null, difference_kind: difference ? entry.difference : null, comment: entry.comment || null,
       });
     }
   }
-  if (problems.length) await update(ctx, 'remittance', remit.id, { issues: problems, balanced: false });
+  const remit = await create(ctx, 'remittance', { payer_id: input.payerId, source: more.source ?? 'manual', status: 'new', payment_date: input.paymentDate, received_on: today(ctx), payment_reference: input.paymentReference ?? null, payment_method: await safePick(ctx, 'payment_method', input.paymentMethod ?? null), total_paid: input.totalPaid, notes: input.notes ?? null, posted: 0, unposted: input.totalPaid, balanced: true, provider_adjustment_total: 0, ...more.fields });
+  for (const l of [...ready, ...(more.unmatched ?? [])]) await create(ctx, 'remittance_line', { ...l, remittance_id: remit.id });
+  await refreshIssues(ctx, remit.id);
   const result = input.post === false ? null : await postRemittance(ctx, remit.id);
-  return { remittance: result?.remittance ?? (await refreshRemittance(ctx, remit.id)), problems, posting: result };
+  const saved = result?.remittance ?? (await refreshRemittance(ctx, remit.id));
+  return { remittance: saved, problems: (saved.issues ?? []) as string[], posting: result };
+}
+
+export interface LineEdit { paid?: number; allowed?: number | null; adjustments?: Adjustment[]; remarkCodes?: string[]; difference?: DifferenceKind | null; comment?: string | null }
+/** Says what a difference is, adds a comment, or corrects a line entered by hand while it is not posted. The payer's own file is never changed. */
+export async function editRemittanceLine(ctx: Ctx, lineId: string, i: LineEdit): Promise<RecordRow> {
+  const l = await get(ctx, 'remittance_line', lineId); const remit = await get(ctx, 'remittance', String(l.remittance_id));
+  const figures = i.paid !== undefined || i.allowed !== undefined || i.adjustments !== undefined || i.remarkCodes !== undefined;
+  if (l.posted && (figures || i.difference !== undefined)) throw badRequest('This line is posted. Reverse it first.');
+  if (figures && remit.source === '835') throw badRequest('This line came in the payer’s file, so its figures stay as they are.');
+  const patch: Row = {}; if (i.comment !== undefined) patch.comment = i.comment || null;
+  if (figures || i.difference !== undefined) {
+    const adjustments = i.adjustments ? tidy(i.adjustments) : ((l.adjustments ?? []) as Adjustment[]); const paid = i.paid ?? n(l.paid);
+    let difference = n(l.difference);
+    if (figures) {
+      const v = { paid, adjustments, reversal: Boolean(l.is_reversal), denied: l.claim_status_code === '4' };
+      difference = l.claim_id && l.service_line_id ? toExplain(await get(ctx, 'claim', String(l.claim_id)), await get(ctx, 'service_line', String(l.service_line_id)), v) : differenceOf({ ...v, billed: n(l.billed) });
+      Object.assign(patch, { paid, adjustments, adjustment_summary: summary(adjustments), ...(i.allowed !== undefined ? { allowed: i.allowed } : {}), ...(i.remarkCodes ? { remark_codes: i.remarkCodes.join(' ') || null } : {}) });
+    }
+    const kind = (i.difference === undefined ? l.difference_kind : i.difference) as DifferenceKind | null;
+    const problem = differenceProblem(difference, kind); if (problem) throw fieldError('difference', problem);
+    Object.assign(patch, { difference: difference || null, difference_kind: difference ? kind : null });
+  }
+  const saved = await update(ctx, 'remittance_line', lineId, patch);
+  if (remit.source !== '835') await refreshIssues(ctx, remit.id);
+  await refreshRemittance(ctx, remit.id);
+  return saved;
 }
 
 async function findPayer(ctx: Ctx, remit: Remit835, fallback?: string | null): Promise<Row | null> {
@@ -317,7 +417,6 @@ async function matchClaim(ctx: Ctx, c: RemitClaim): Promise<Row | null> {
 
 /** Stores an 835 as a remittance with its lines matched to claims and charges, then posts it if the file adds up. */
 export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, options: { payerId?: string | null; post?: boolean } = {}) {
-  const settings = billingSettings(ctx);
   const payer = (await findPayer(ctx, remit, options.payerId)) ?? null;
   const matched: Array<{ source: RemitClaim; claim: Row | null }> = [];
   for (const c of remit.claims) matched.push({ source: c, claim: await matchClaim(ctx, c) });
@@ -345,19 +444,21 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
     };
     // Services the payer listed, or one entry per charge when it gave only a claim total.
     const used = new Set<string>();
-    let services = c.services.map((x) => ({ ...x }));
+    // What each line leaves unexplained is read before the claim's own adjustments are placed on the first one: they explain the claim, not that line.
+    const open = (x: { charge: number; paid: number; adjustments: Adjustment[] }) => differenceOf({ billed: x.charge, paid: x.paid, adjustments: x.adjustments, reversal: isReversal, denied: c.status === '4' });
+    let services = c.services.map((x) => ({ ...x, difference: open(x) }));
     let note: string | null = null;
     if (!services.length && claimLines.length) {
       const weights = claimLines.map((l) => n(l.charge));
       const paid = allocate(c.paid, weights);
       const shares = c.adjustments.map((a) => allocate(a.amount, weights));
-      services = claimLines.map((l, i) => ({ code: String(lineCode(l) ?? ''), modifiers: modifiersOf(l), charge: n(l.charge), paid: paid[i]!, unitsPaid: null, unitsBilled: null, serviceDate: String(l.service_date), serviceDateTo: null, adjustments: c.adjustments.map((a, k) => ({ ...a, amount: shares[k]![i]! })).filter((a) => a.amount !== 0), lineControl: String(l.number), allowed: null, remarks: [...c.remarks] }));
+      services = claimLines.map((l, i) => ({ code: String(lineCode(l) ?? ''), modifiers: modifiersOf(l), charge: n(l.charge), paid: paid[i]!, unitsPaid: null, unitsBilled: null, serviceDate: String(l.service_date), serviceDateTo: null, adjustments: c.adjustments.map((a, k) => ({ ...a, amount: shares[k]![i]! })).filter((a) => a.amount !== 0), lineControl: String(l.number), allowed: null, remarks: [...c.remarks], difference: 0 })).map((x) => ({ ...x, difference: open(x) }));
       note = claimLines.length > 1 ? 'The payer gave one amount for the whole claim; it was split across the charges by their size.' : null;
     } else if (services.length && c.adjustments.length) {
       services[0]!.adjustments = [...services[0]!.adjustments, ...c.adjustments];
       note = 'Claim-level adjustments were placed on the first line.';
     }
-    if (!services.length) services = [{ code: '', modifiers: [], charge: c.charge, paid: c.paid, unitsPaid: null, unitsBilled: null, serviceDate: c.serviceFrom, serviceDateTo: null, adjustments: c.adjustments, lineControl: null, allowed: null, remarks: [...c.remarks] }];
+    if (!services.length) services = [{ code: '', modifiers: [], charge: c.charge, paid: c.paid, unitsPaid: null, unitsBilled: null, serviceDate: c.serviceFrom, serviceDateTo: null, adjustments: c.adjustments, lineControl: null, allowed: null, remarks: [...c.remarks], difference: open(c) }];
     for (const [i, s] of services.entries()) {
       const free = claimLines.filter((l) => !used.has(l.id));
       const sameMods = (l: Row) => modifiersOf(l).sort().join(',') === [...s.modifiers].sort().join(',');
@@ -371,7 +472,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
       await create(ctx, 'remittance_line', {
         ...base, service_line_id: line?.id ?? null, service_date: s.serviceDate ?? c.serviceFrom, service_code: s.code || null, modifiers: s.modifiers.join(' ') || null, units_paid: s.unitsPaid, billed: s.charge, allowed: s.allowed, paid: s.paid,
         patient_responsibility: round2(s.adjustments.filter((a) => a.group === 'PR').reduce((sum, a) => sum + a.amount, 0)), adjustments: s.adjustments.map((a) => ({ ...a, meaning: carcText(a.reason) })), adjustment_summary: summary(s.adjustments),
-        remark_codes: [...new Set([...s.remarks, ...c.remarks])].join(' ') || null, line_control: s.lineControl, interest: i === 0 ? c.interest || null : null, match_note: why?.slice(0, 250) ?? null,
+        remark_codes: [...new Set([...s.remarks, ...c.remarks])].join(' ') || null, line_control: s.lineControl, interest: i === 0 ? c.interest || null : null, difference: s.difference || null, match_note: why?.slice(0, 250) ?? null,
       });
     }
   }
@@ -389,7 +490,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
     }
   }
 
-  const shouldPost = (options.post ?? settings.autoPost) && remit.balanced;
+  const shouldPost = (options.post ?? postsByItself(ctx, payerId)) && remit.balanced;
   const posting = shouldPost ? await postRemittance(ctx, record.id) : null;
   const saved = posting?.remittance ?? (await refreshRemittance(ctx, record.id));
   return {
@@ -505,12 +606,3 @@ export async function memberLedger(ctx: Ctx, memberId: string) {
   return { memberId, balance: running, accountBalance: round2(charges.reduce((s, c) => s + n(c.balance), 0)), lines };
 }
 
-export async function postMemberPayment(ctx: Ctx, input: { memberId: string; amount: number; date: string; reference?: string | null; serviceLineId?: string | null; refund?: boolean }): Promise<RecordRow> {
-  await assertPeriodOpen(ctx, input.date);
-  const line = input.serviceLineId ? await get(ctx, 'service_line', input.serviceLineId) : null;
-  // A refund pays money back out, so it waits for a second person like a write-off (BILL-275).
-  if (input.refund) return create(ctx, 'billing_transaction', { type: 'refund', status: 'pending_approval', amount: -Math.abs(input.amount), posted_on: input.date, member_id: input.memberId, service_line_id: line?.id ?? null, claim_id: line?.claim_id ?? null, reference: input.reference ?? null, requested_by: ctx.user.id });
-  const tx = await postEntry(ctx, { type: 'patient_payment', amount: input.amount, posted_on: input.date, member_id: input.memberId, service_line_id: line?.id ?? null, claim_id: line?.claim_id ?? null, reference: input.reference ?? null });
-  if (line) { await recomputeLine(ctx, line.id); if (line.claim_id) await recomputeClaim(ctx, String(line.claim_id)); }
-  return tx;
-}

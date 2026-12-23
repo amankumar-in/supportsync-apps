@@ -1,32 +1,16 @@
-// Moving a member's credit, and expected charges for booked visits.
+// Expected charges for booked visits.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Segmented } from 'antd';
+import { Segmented } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { LookupInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
-import { useBillingRefresh } from './data';
 import { csvName, ReportCard } from './reportShared';
-import { count, FormDialog, LoadError, Money, paths, required, saveCsv } from './shared';
+import { count, LoadError, Money, paths, saveCsv } from './shared';
 import { Status } from '../../ui/Page';
 
 /** Moves a member's unapplied credit to another member, for example when one person paid for both. */
-export function TransferCreditButton({ memberId, credit }: { memberId: string; credit: number }) {
-  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button size="small" onClick={() => setOpen(true)}>Transfer credit</Button>
-      {open && <FormDialog<{ to_member_id: string; amount: number; reason: string }> title="Transfer credit" ok="Transfer credit" initial={{ amount: credit }} onClose={() => setOpen(false)} onSave={async (v) => { await act('transfer_member_credit', { from_member_id: memberId, ...v }); message.success('Credit transferred'); refresh(); }}>
-        <Form.Item name="to_member_id" label="To member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" /></Form.Item>
-        <Form.Item name="amount" label="Amount" rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber min={0.01} max={credit} precision={2} prefix="$" className="ss-full" /></Form.Item>
-        <Form.Item name="reason" label="Reason" extra="Shown on both accounts. Do not name the other member." rules={[required('Reason')]}><Input maxLength={150} /></Form.Item>
-      </FormDialog>}
-    </>
-  );
-}
-
 interface Visit { event_id: string; start: string; date: string; member_id: string; member: string; member_number: string; code: string | null; modifiers: string[]; units: number | null; payer: string | null; charge: number | null; expected: number | null; missing: string | null }
 interface Expected { from: string; to: string; weeks: Array<{ from: string; to: string; visits: number; priced: number; charge: number; expected: number }>; visits: Visit[]; hidden: number }
 export function ExpectedChargesTab() {

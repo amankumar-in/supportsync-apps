@@ -10,7 +10,7 @@ import { coverageIsCurrent } from '../eligibility/shared';
 
 export function MemberCoverageFacts({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const history = useMemberHistory(member.id); const money = can('service_line.view') || can('billing.post');
-  const account = useQuery({ queryKey: ['member-account', member.id], queryFn: () => api<{ balance: number }>(`/api/billing/member-accounts/${member.id}`), enabled: money });
+  const account = useQuery({ queryKey: ['billing', 'member-account', member.id], queryFn: () => api<{ balance: number }>(`/api/billing/member-accounts/${member.id}`), enabled: money });
   const current = (history.data?.coverage ?? []).filter((c) => coverageIsCurrent(c, agencyToday()));
   const first = [...current].sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9))[0];
   const items: Array<[string, string]> = [];

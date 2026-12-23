@@ -1,5 +1,6 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
+import { placeOf } from '../../platform/sensitive.js';
 import { exportFile, startExportJobs } from '../export/agency-export.js';
 import { env } from '../../env.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -312,7 +313,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
 
   // ----- The agency's data export -----
   if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startExportJobs(app.log); });
-  app.get<{ Params: { id: string; name: string } }>('/api/data-exports/:id/files/:name', async (request, reply) => { const { file, data } = await exportFile(await requireMember(request), z.string().uuid().parse(request.params.id), request.params.name); return reply.type(file.mime).header('content-disposition', `attachment; filename="${file.name}"`).header('cache-control', 'no-store').send(data); });
+  app.get<{ Params: { id: string; name: string } }>('/api/data-exports/:id/files/:name', async (request, reply) => { const { file, data } = await exportFile(await requireMember(request), z.string().uuid().parse(request.params.id), request.params.name, placeOf(request)); return reply.type(file.mime).header('content-disposition', `attachment; filename="${file.name}"`).header('cache-control', 'no-store').send(data); });
 
   // ----- Folders -----
   const folderSchema = z.object({

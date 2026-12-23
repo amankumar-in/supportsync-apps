@@ -98,3 +98,19 @@ defineAction({
     return { mailbox: i.address.toLowerCase() || null };
   },
 });
+
+defineAction({
+  name: 'set_intake_timing', title: 'Set referral timing', effect: 'change', permission: ['setup.agency'],
+  description: 'When the agency is reminded about referrals: not opened, unchanged status, no care manager. These are the agency’s own settings, not plan deadlines.',
+  input: z.object({
+    not_opened_hours: z.number().int().min(1).max(240).describe('Hours before an unopened referral is raised.'),
+    stale_days: z.number().int().min(1).max(365).describe('Days a status may stand before its owner is reminded.'),
+    assign_days: z.number().int().min(1).max(90).describe('Days from receiving a referral to naming a care manager.'),
+  }),
+  run: async (ctx, i) => {
+    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{intake}', coalesce(settings->'intake', '{}'::jsonb) || $2::jsonb) where id = $1`,
+      [ctx.agency.id, JSON.stringify({ notOpenedHours: i.not_opened_hours, staleDays: i.stale_days, assignDays: i.assign_days })]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id });
+    return { saved: true };
+  },
+});

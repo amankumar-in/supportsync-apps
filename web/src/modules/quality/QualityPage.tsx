@@ -3,6 +3,7 @@ import { SettingOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, InputNumber, Modal, Tag, Typography } from 'antd';
 import { useState } from 'react';
+import { LeftOut } from '../../platform/LeftOut';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
@@ -19,6 +20,7 @@ export function QualityPage() {
     <div className="ss-page">
       <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Quality measures</Typography.Title>{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</header>
       <ScopeBar scope={scope} set={set} />
+      <LeftOut />
       <DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No quality measures' }} columns={[
         { title: 'Measure', render: (_, m) => <><strong>{m.name}</strong>{m.id && <small className="qm-id">{m.id}{m.version}</small>}</> },
         { title: 'Rate', align: 'right', render: (_, m) => { const ok = onTarget(m, m.rate, m.target); return <span className={ok === false ? 'qm-rate qm-low' : 'qm-rate'}>{pct(m.rate)}</span>; } },

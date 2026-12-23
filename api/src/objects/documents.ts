@@ -93,7 +93,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'document', label: 'Document', plural: 'Documents', group: 'documents', icon: 'file', numberPrefix: 'DOC', phi: true, route: '/documents',
+  key: 'document', taggable: true, label: 'Document', plural: 'Documents', group: 'documents', icon: 'file', numberPrefix: 'DOC', phi: true, route: '/documents',
   description: 'Agency documents',
   nameField: 'name',
   fields: [

@@ -1,5 +1,7 @@
 // One conversation: who it is with, every message in order (texts, email, secure messages, notes and
 // what staff did), and the reply box.
+import { useSensitiveTags } from '../../platform/SensitiveTags';
+import { withRestricted } from '../../lib/restricted';
 import {
   CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined, WarningOutlined,
 } from '@ant-design/icons';
@@ -53,7 +55,7 @@ function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: Thr
 /** A long conversation opens on its newest messages. */
 const FOLD = 12;
 type ItemAction = 'task' | 'cancel' | 'retry' | 'reply' | 'replyAll' | 'forward' | 'time' | 'now' | 'call';
-const mailUrl = (id: string) => `${API_URL}/api/messaging/messages/${id}/file${activeAgency.get() ? `?agency=${activeAgency.get()}` : ''}`;
+const mailUrl = (id: string) => withRestricted(`${API_URL}/api/messaging/messages/${id}/file${activeAgency.get() ? `?agency=${activeAgency.get()}` : ''}`);
 const names = (list: Array<{ name?: string | null; address?: string | null }>) => list.map((c) => c.name ?? c.address).join(', ');
 
 function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChanged }: { m: Message; mine: boolean; onAction: (action: ItemAction, m: Message) => void; canEdit: boolean; canFile: boolean; /** Reply all has somebody to reach. */ others: boolean; last: boolean; onChanged: () => void }) {
@@ -168,6 +170,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     return days;
   }, [detail?.messages, whole]);
 
+  const sensitive = useSensitiveTags('conversation', detail ? { id, memberId: detail.thread.member_id } : null, canEdit);
   if (isLoading) return <div className="msg-conversation"><Skeleton active paragraph={{ rows: 8 }} className="msg-pad" /></div>;
   if (error || !detail) return <div className="msg-conversation"><Result status="warning" title="Could not open the conversation" subTitle={errorText(error, 'It may have been removed, or you may not have access.')} extra={onBack ? <Button onClick={onBack}>Back</Button> : undefined} /></div>;
 
@@ -202,7 +205,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
       { key: 'tags', label: 'Tags' }, { key: 'unread', label: 'Mark as unread' }, { type: 'divider' as const },
       { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'task', label: 'Create task' },
-      { key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' },
+      { key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' }, ...sensitive.items,
       ...(ofMember ? [] : [{ type: 'divider' as const }, t.spam_at ? { key: 'notspam', label: 'Not spam' } : { key: 'spam', label: 'Mark as spam', icon: <Icon name="warning" /> }, t.trashed_at ? { key: 'restore', label: 'Take out of the trash' } : { key: 'trash', label: 'Move to trash', icon: <Icon name="trash" /> }]),
       ...(boot.devTools ? [{ type: 'divider' as const }, { key: 'simulate', label: 'Simulate reply' }] : []),
     ] : []),
@@ -275,7 +278,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
 
       <SnoozeDialog open={dialog === 'time'} title="Send at" ok="Save" onClose={() => setDialog(null)} onPick={(iso) => (moving ? move(moving, iso) : undefined)} />
       <ForwardPanel detail={detail} m={passOn} onClose={() => setPassOn(null)} onDone={() => void changed()} />
-      <SnoozeDialog open={dialog === 'snooze'} onClose={() => setDialog(null)} onPick={(iso) => patch({ snoozedUntil: iso }, 'Snoozed')} />
+      {sensitive.dialog}<SnoozeDialog open={dialog === 'snooze'} onClose={() => setDialog(null)} onPick={(iso) => patch({ snoozedUntil: iso }, 'Snoozed')} />
       <MergeDialog open={dialog === 'merge'} onClose={() => setDialog(null)} target={t} onDone={() => void changed()} />
       <LinkDialog open={dialog === 'link'} onClose={() => setDialog(null)} threadId={id} onDone={() => void changed()} />
       <TaskDialog open={dialog === 'task'} onClose={() => setDialog(null)} thread={t} messageId={taskMessage} onDone={() => void changed()} />

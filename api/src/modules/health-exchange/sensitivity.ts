@@ -17,6 +17,9 @@ const WORDS: Array<[RegExp, DisclosureCategory]> = [
   [/gender (affirm|dysphor|identity)|transgender/i, 'gender_affirming_care'], [/genetic|genotype|brca|karyotype/i, 'genetic'],
 ];
 
+/** What a sensitive tag (platform/sensitive.ts) means for a disclosure: the kind of information a permission has to cover. */
+export const TAG_KIND: Record<string, DisclosureCategory> = { part2: 'sud_part2', minor_consent: 'minor_consent_service', abortion: 'reproductive_health', hiv: 'hiv', mental_health: 'mental_health' };
+
 export function categoryOf(entry: Pick<Entry, 'kind' | 'name' | 'code' | 'system' | 'sensitive' | 'data'>): DisclosureCategory | 'unsorted' {
   // Family health history is genetic information (45 CFR 160.103).
   if (entry.kind === 'family') return 'genetic';

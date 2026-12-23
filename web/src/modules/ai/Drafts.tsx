@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, Form, Input, Modal, Tag } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { NotRead } from '../../platform/LeftOut';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { FieldInput } from '../../platform/FieldInput';
@@ -22,7 +23,7 @@ const day = (d: string) => formatDate(d).replace(/, \d{4}$/, '');
 
 export function useDrafts(record?: { type: string; id: string }) { const on = useAssistant().data?.problem === null; return useQuery({ queryKey: ['assistant', 'drafts', record?.type ?? null, record?.id ?? null], queryFn: () => act<{ drafts: Draft[] }>('list_ai_drafts', record ? { record_type: record.type, record_id: record.id } : {}), enabled: on, staleTime: 60_000 }); }
 /** Where a draft is reviewed. A visit summary opens where it stands. */
-const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?group=case&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up?item=${d.record_id}&draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}` };
+const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?group=case&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up/${d.record_id}?draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}` };
 
 export function DraftsCard() {
   const q = useDrafts(); const navigate = useNavigate(); const [visit, setVisit] = useState<Draft<Visit> | null>(null); const rows = q.data?.drafts ?? []; if (!rows.length) return null;
@@ -77,6 +78,7 @@ function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[] }>; onV
             <p>{from(c)}</p></div>
           {c.type === 'check' ? can('task.create') && <Button size="small" disabled={tasks.includes(c.key)} onClick={() => void run(async () => { await act('task_from_draft_check', { id: draft.id, key: c.key }); setTasks([...tasks, c.key]); void message.success('Task added'); })}>{tasks.includes(c.key) ? 'Task added' : 'Add task'}</Button> : <Button size="small" onClick={() => { form.setFieldsValue(c); setEdit(c); }}>Edit</Button>}
         </li>))}</ul>
+      <NotRead />
       {!real.length && <Alert type="info" showIcon title="No changes to add. Clear up the item above first." />}
       <Modal open={Boolean(edit)} title="Edit change" okText="Done" onCancel={() => setEdit(null)} onOk={() => form.submit()} destroyOnHidden>
         {edit && <Form form={form} layout="vertical" initialValues={edit} onFinish={saveEdit}>
@@ -93,7 +95,7 @@ function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[] }>; onV
 export function ReplyDraft({ threadId, onUse }: { threadId: string; onUse: (text: string) => void }) {
   const { message } = App.useApp(); const q = useDrafts({ type: 'conversation', id: threadId }); const d = q.data?.drafts.find((x) => x.kind === 'reply') as Draft<{ text: string }> | undefined; const [busy, setBusy] = useState(false); if (!d) return null;
   const end = async (name: string) => { setBusy(true); try { await act(name, { id: d.id }); if (name === 'use_ai_draft') onUse(d.content.text); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
-  return <div className="ai-reply"><div className="ai-title"><span className="ai-spark"><Spark /></span><strong>AI draft reply</strong></div><p>{d.content.text}</p><div className="ai-review-act"><Button size="small" type="primary" ghost loading={busy} onClick={() => void end('use_ai_draft')}>Start with this draft</Button><Button size="small" disabled={busy} onClick={() => void end('dismiss_ai_draft')}>Dismiss</Button></div></div>;
+  return <div className="ai-reply"><div className="ai-title"><span className="ai-spark"><Spark /></span><strong>AI draft reply</strong></div><p>{d.content.text}</p><NotRead /><div className="ai-review-act"><Button size="small" type="primary" ghost loading={busy} onClick={() => void end('use_ai_draft')}>Start with this draft</Button><Button size="small" disabled={busy} onClick={() => void end('dismiss_ai_draft')}>Dismiss</Button></div></div>;
 }
 
 interface Part { label: string; text?: string; items?: string[] }
@@ -105,6 +107,7 @@ export function TextDraft({ kind, record, useLabel, onUse }: { kind: string; rec
     <Card size="small" className="ss-gap-bottom ai-text">
       <header className="ai-review-head"><div><h3 className="ai-title"><span className="ai-spark"><Spark /></span>AI draft: {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</h3><span className="ai-note">Prepared {formatDateTime(d.made_at)} · {d.made_from}</span></div><div className="ai-review-act"><Button disabled={busy} onClick={() => void end('dismiss_ai_draft')}>{onUse ? 'Dismiss' : 'Remove'}</Button>{onUse && d.content.use && <Button type="primary" loading={busy} onClick={() => void end('use_ai_draft')}>{useLabel ?? 'Use this text'}</Button>}</div></header>
       {d.content.sections.map((s) => <section key={s.label}><h4 className="ai-sub">{s.label}</h4>{s.items ? <ul className="ai-points">{s.items.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="ai-body">{s.text}</p>}</section>)}
+      <NotRead />
     </Card>
   );
 }

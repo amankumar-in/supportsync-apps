@@ -54,7 +54,7 @@ function multiCategories() {
 }
 
 defineObject({
-  key: 'conversation', label: 'Conversation', plural: 'Conversations', group: 'messaging', icon: 'message', hidden: true, phi: true, nameField: 'subject', dateField: 'last_message_at',
+  key: 'conversation', taggable: true, label: 'Conversation', plural: 'Conversations', group: 'messaging', icon: 'message', hidden: true, phi: true, nameField: 'subject', dateField: 'last_message_at',
   description: 'Conversation',
   fields: [
     text('subject', 'Subject', { required: true, searchable: true, maxLength: 200 }),

@@ -4,6 +4,7 @@ import { WITH_PAYER } from './open-balance.js';
 import { mine } from './access.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
@@ -102,7 +103,7 @@ export async function unbilled(ctx: Ctx) {
     return { ...l, stage: l.claim_number ? (l.claim_status === 'approved' ? 'approved_not_sent' : 'on_draft_claim') : l.status, daysToDeadline: daysLeft, daysSinceService: daysBetween(String(l.service_date), day), atRisk: daysLeft !== null && daysLeft <= warn, amountAtRisk: daysLeft !== null && daysLeft < 0 ? round2(n(l.expected) * (reduce || 100) / 100) : 0 };
   });
   const stages = ['ready', 'encounter_only', 'held', 'on_draft_claim', 'approved_not_sent'];
-  const missing = await q(ctx, `select n.id, n.number, n.service_date, n.member_id from o_note n where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.billable, false) and n.service_line_id is null and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null) and ${openNotes} order by n.service_date asc limit 500`, forNotes);
+  const missing = await openTags('billing', () => q(ctx, `select n.id, n.number, n.service_date, n.member_id from o_note n where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.billable, false) and n.service_line_id is null and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null) and ${openNotes} order by n.service_date asc limit 500`, forNotes));
   return {
     asOf: day, summary: stages.map((stage) => { const mine = list.filter((l) => l.stage === stage); return { stage, charges: mine.length, amount: round2(mine.reduce((s, l) => s + n(l.charge), 0)), noRate: mine.filter((l) => l.charge === null).length }; }),
     deadlineRisk: { charges: list.filter((l) => l.atRisk).length, amount: round2(list.filter((l) => l.atRisk).reduce((s, l) => s + n(l.expected), 0)), pastDeadline: list.filter((l) => (l.daysToDeadline ?? 1) < 0).length, amountAtRisk: round2(list.reduce((s, l) => s + l.amountAtRisk, 0)) },
@@ -144,7 +145,7 @@ export async function periodChecklist(ctx: Ctx, period: string) {
   const d = new Date(`${from}T00:00:00Z`);
   const to = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
   const settings = billingSettings(ctx);
-  const one = async (sql: string, params: unknown[] = [from, to]) => (await q<{ count: number }>(ctx, sql, params))[0]!.count;
+  const one = async (sql: string, params: unknown[] = [from, to]) => (await openTags('billing', () => q<{ count: number }>(ctx, sql, params)))[0]!.count;
   const items = [
     { key: 'notes_without_charge', label: 'Signed billable notes with no charge', count: await one(`select count(*)::int as count from o_note n where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.billable, false) and n.service_date between $2 and $3 and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null)`) },
     { key: 'held_charges', label: 'Charges on hold', count: await one(`select count(*)::int as count from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' and service_date between $2 and $3`) },
@@ -236,10 +237,10 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
     claims("c.status in ('submitted', 'accepted') and c.submitted_at < $2::timestamptz", 'submitted_at', [noAnswerBefore]),
     one(`${base('total_charge')}, agency_day($1, min(created_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status in ('prepared', 'failed')`),
     one(`${base('total_charge')}, agency_day($1, min(sent_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status = 'transmitted'`),
-    one(`${base('unposted')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and coalesce(unposted, 0) <> 0`),
+    one(`${base('unposted')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and to_post`),
     one(`${base('paid')}, agency_day($1, min(created_at))::text as oldest from o_remittance_line where agency_id = $1 and deleted_at is null and not coalesce(posted, false) and (claim_id is null or service_line_id is null)`),
     one(`${base('total_paid')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' and coalesce(unposted, 0) = 0`),
-    one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and type in ('denial', 'rejection', 'no_response') and status in ('open', 'working', 'resubmitted')`, [day]),
+    one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and type = 'denial' and status in ('open', 'working', 'resubmitted')`, [day]),
     one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and type = 'underpayment' and status in ('open', 'working', 'resubmitted')`, [day]),
     one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and status = 'appealed' or (agency_id = $1 and deleted_at is null and type in ('appeal', 'dispute') and status not in ('resolved', 'written_off'))`, [day]),
     one(`${base('abs(amount)')}, agency_day($1, min(created_at))::text as oldest from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval'`),
@@ -272,7 +273,7 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
       row('to_post', 'payments', 'Remittances to post', 'Payer payments not fully posted to the ledger.', 'Payment poster', toPost),
       row('unmatched', 'payments', 'Remittance lines with no match', 'Lines the payer sent that did not match a claim and charge.', 'Payment poster', unmatched),
       row('deposits', 'payments', 'Not matched to a bank deposit', 'Posted remittances still waiting for their deposit.', 'Payment poster', deposits),
-      row('denials', 'follow_up', 'Denials and rejections to work', 'Open follow-up with the payer’s reason, the amount and the deadline.', 'Billing specialist', denials),
+      row('denials', 'follow_up', 'Denials to work', 'Claims the payer processed and did not pay, with its reason, the amount and the deadline.', 'Billing specialist', denials),
       row('underpaid', 'follow_up', 'Underpayments', 'Paid less than the contract rate.', 'Billing specialist', under),
       row('appeals', 'follow_up', 'Appeals and disputes in progress', 'Waiting for the payer’s decision on an appeal or dispute.', 'Billing specialist', appeals),
       row('balance', 'follow_up', 'Processed claims with money open', 'The payer decided, but part of the charge is still unpaid.', 'Billing specialist', balance),

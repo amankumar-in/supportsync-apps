@@ -30,6 +30,19 @@ grant app_name_system to app_name;
 
 The second name is always the first one with `_system` at the end. The account in `DATABASE_URL` must own the tables, so that it can put the rules on them.
 
+## The second key, for records with a sensitive tag
+A row with a sensitive tag is refused by the database to every question that has not opened it by a named way (`TAG_WAYS` in `api/src/db/scope.ts`).
+Its words, and the contents of its files, are stored encrypted with a key of their own, so a dump, a backup or a query by hand shows no word of them.
+
+| Setting | What it is |
+| --- | --- |
+| `SENSITIVE_RECORDS_KEY` | At least 32 random characters, different from `BETTER_AUTH_SECRET`. **Needed at the release.** Without it the server starts, but nobody can add a tag; the reason is shown. |
+
+Keep a copy of this key apart from the backups. If it is lost, the words of tagged records cannot be read again. Do not change it: a change needs every tagged record to be written again, and there is no script for that yet.
+
+Records tagged Sensitive service or Abortion open only in California. The server reads the place from `cf-ipcountry` and `cf-region-code`. The first comes by itself; the second
+needs "Add visitor location headers" turned on in Cloudflare (Rules, Settings, Managed Transforms). Without it the place counts as unknown and these two tags stay closed to everybody.
+
 ## What is checked at every start
 The server signs in as the second account and stops with the reason when that account
 - is the first account, a superuser, or may bypass the rules on rows,
@@ -90,5 +103,17 @@ Median time of a request on the server, with and without the rule, on a made-up 
 | Task list, care manager | 76 ms | 71 ms |
 | Note list, care manager | 92 ms | 102 ms |
 | My tasks, care manager | 65 ms | 80 ms |
+
+With the rule for sensitive tags as well (2026-12-24, 4 agencies, 20,000 members, 240,000 notes, 2,400 of them tagged):
+
+| Question | Without | With |
+| --- | --- | --- |
+| Newest 50 notes | 138 ms | 142 ms |
+| Notes of one member | 0.8 ms | 1 ms |
+| Notes counted by type | 78 ms | 77 ms |
+| 500 notes with their text | 143 ms | 158 ms |
+| First 50 members | 15 ms | 15 ms |
+
+Opening 500 encrypted notes in one answer takes 28 ms more.
 
 The rule names the agency once per question and the database compares it with the indexed column, so it reads no more rows than before. Counting the 240,000 notes took 64 ms without it and 58 ms with it.

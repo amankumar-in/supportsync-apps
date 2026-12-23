@@ -4,6 +4,7 @@ import { licenseProblem } from '../workforce/logic.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -64,9 +65,13 @@ export interface BillingSettings {
   /** Reason codes this agency's plans use for "paid under the case rate". Starts empty; built from real remittances. */
   caseRateCarcs: string[];
   autoPost: boolean;
+  /** Payers whose remittances post by themselves, or never do, whatever `autoPost` says. */
+  autoPostPayers: Record<string, boolean>;
   autoSecondary: boolean;
   overpaymentReturnDays: number;
   noResponseDays: number;
+  /** Ask payers by itself about sent claims without a decision after this many days, and once a week from then on. Empty: only when a person asks. */
+  statusCheckAfterDays: number | null;
   claimsPerBatch: number;
   /** Check eligibility for every member with unbilled charges on a schedule. */
   unbilledEligibility: 'off' | 'daily' | 'weekly';
@@ -94,7 +99,7 @@ export const defaultSettings: BillingSettings = {
   separationOfDuty: true, documenterCannotApprove: false, singlePersonException: EXCEPTION_OFF, denialCategoryMap: {}, chargePolicy: 'contract',
   telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'service_date', billUnreachedAttempts: false,
   filingWarnDays: 30, holdEscalationDays: 7, claimTargetDays: 7, chargeApproval: false, confirmNoteUnits: false, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
-  autoPost: false, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, facility: {}, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
+  autoPost: false, autoPostPayers: {}, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, statusCheckAfterDays: null, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, facility: {}, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
   edi: { senderId: null, senderQualifier: 'ZZ', submitterName: null, submitterId: null, contactName: null, contactPhone: null, contactEmail: null, usageIndicator: 'T', transport: 'download' },
 };
 
@@ -117,18 +122,20 @@ export const sys = { system: true } as const;
 
 /** True unless the agency's single-person exception was approved by a second person and is on (BILL-275). */
 export const twoPeopleRequired = (ctx: Ctx): boolean => billingSettings(ctx).singlePersonException?.status !== 'on';
-export const get = (ctx: Ctx, object: string, id: string) => getRecord(ctx, object, id, sys);
+// A visit with a sensitive tag is billed like any other, so these reach every record. What a person reads of it is decided where it is shown
+// (restricted.ts hides the code; a list for choosing adds `tagsSql`).
+export const get = (ctx: Ctx, object: string, id: string) => openTags('billing', () => getRecord(ctx, object, id, sys));
 export const find = async (ctx: Ctx, object: string, id: unknown): Promise<RecordRow | null> => {
   if (!isUuid(id)) return null;
-  return getRecord(ctx, object, id, sys).catch(ifMissing(null));
+  return get(ctx, object, id).catch(ifMissing(null));
 };
-export const create = (ctx: Ctx, object: string, data: Row) => createRecord(ctx, object, { ...data, [SYSTEM_WRITE]: true }, sys);
+export const create = (ctx: Ctx, object: string, data: Row) => openTags('billing', () => createRecord(ctx, object, { ...data, [SYSTEM_WRITE]: true }, sys));
 /** Saves a change the billing engine makes itself (status, totals, links); passes the locks meant for hand edits. */
-export const update = (ctx: Ctx, object: string, id: string, patch: Row, reason?: string) => updateRecord(ctx, object, id, { ...patch, [SYSTEM_WRITE]: true }, { system: true, reason });
+export const update = (ctx: Ctx, object: string, id: string, patch: Row, reason?: string) => openTags('billing', () => updateRecord(ctx, object, id, { ...patch, [SYSTEM_WRITE]: true }, { system: true, reason }));
 
 /** Rows straight from a record type's table, for sums and bulk reads. Always scoped to the agency. */
 export async function rows<T = Row>(ctx: Ctx, object: string, where: string, params: unknown[] = [], tail = ''): Promise<T[]> {
-  return query<T>(`select t.* from o_${object} t where t.agency_id = $1 and t.deleted_at is null and (${where}) ${tail}`, [ctx.agency.id, ...params]);
+  return openTags('billing', () => query<T>(`select t.* from o_${object} t where t.agency_id = $1 and t.deleted_at is null and (${where}) ${tail}`, [ctx.agency.id, ...params]));
 }
 
 export const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');

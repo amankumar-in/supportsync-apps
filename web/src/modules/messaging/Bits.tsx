@@ -1,4 +1,5 @@
 // Small pieces used across the communication screens.
+import { withRestricted } from '../../lib/restricted';
 import { ClockCircleOutlined, LockOutlined, MailOutlined, MessageOutlined, PaperClipOutlined, PushpinOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Select, Spin, Tag, Tooltip } from 'antd';
@@ -26,7 +27,7 @@ export function BodyText({ text }: { text: string }) {
   return <span className="msg-body-text">{mentionParts(text).map((part, i) => (part.mention ? <span key={i} className="msg-mention">{part.text}</span> : <span key={i}>{part.text}</span>))}</span>;
 }
 
-export const fileUrl = (id: string) => `${API_URL}/api/messaging/files/${id}${activeAgency.get() ? `?agency=${activeAgency.get()}` : ''}`;
+export const fileUrl = (id: string) => withRestricted(`${API_URL}/api/messaging/files/${id}${activeAgency.get() ? `?agency=${activeAgency.get()}` : ''}`);
 
 export function Attachments({ items }: { items: Attachment[] }) {
   if (!items?.length) return null;

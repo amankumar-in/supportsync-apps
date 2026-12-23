@@ -171,6 +171,14 @@ describe.skipIf(!url)('case engine', () => {
     expect(story.entries.map((e) => e.object)).toEqual(expect.arrayContaining(['member', 'coverage', 'referral', 'episode', 'authorization', 'note']));
     expect(story.entries.find((e) => e.object === 'note')!.summary).toMatch(/Note created|→/);
     expect([...story.entries].sort((a, b) => b.at.localeCompare(a.at)).map((e) => e.id)).toEqual(story.entries.map((e) => e.id));
+    // One case, one person, one word, one day: each narrows the list.
+    const ofCase = await memberTimeline(admin, member.id, { episodeId: episode.id });
+    expect(ofCase.entries.map((e) => e.object)).toEqual(expect.arrayContaining(['episode', 'authorization', 'note']));
+    expect(ofCase.entries.some((e) => e.object === 'member' || e.object === 'coverage')).toBe(false);
+    expect((await memberTimeline(admin, member.id, { staff: 'Nobody Here' })).entries).toEqual([]);
+    expect((await memberTimeline(admin, member.id, { q: 'no-such-words' })).entries).toEqual([]);
+    expect((await memberTimeline(admin, member.id, { to: '2000-01-01' })).entries).toEqual([]);
+    expect((await memberTimeline(admin, member.id, { from: '2000-01-01' })).entries.length).toBeGreaterThan(0);
   });
 
   it('allows one care management program at a time, and closes after a decline or a death', async () => {

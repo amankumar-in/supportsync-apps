@@ -6,8 +6,9 @@ import { App, Button, Input, Skeleton, Tag } from 'antd';
 import { useState } from 'react';
 import { papi, portalDownload, type Health, type HealthMed } from './api';
 import { longDate, usePortal } from './context';
-import { Card } from './parts';
+import { Card, Typed } from './parts';
 import { say } from './say';
+import { Chart } from '../ui/Chart';
 import { SharingCards } from './sharing';
 
 /** Signed notes the care team wrote after a visit. A held one is named only to the member, who can ask for it to be reviewed. */
@@ -33,6 +34,52 @@ function Notes() {
   );
 }
 
+/** The safety and crisis plans the member agreed to see here, with the two crisis numbers one press away (PORT-177). Not kept on the device. */
+function Plans() {
+  const { t, lang } = usePortal();
+  const q = useQuery({ queryKey: ['portal-shared'], queryFn: () => papi<{ plans: Array<{ id: string; name: string; date: string; text: string }> }>('/api/portal/shared'), gcTime: 0 });
+  if (!q.data?.plans.length) return null;
+  return (
+    <Card title={t.safetyPlan}>
+      {q.data.plans.map((p) => <div key={p.id}><strong>{p.name}</strong><span className="pt-meta"> · {longDate(p.date, lang)}</span><p className="pt-words">{p.text}</p></div>)}
+      <div className="pt-actions"><Button type="primary" danger size="large" href="tel:988">{t.call988}</Button><Button danger size="large" href="tel:911">{t.call911}</Button></div>
+    </Card>
+  );
+}
+
+/** One row per test, newest first. A test taken more than once shows what came before, and a line over time when the values are numbers. */
+function Results({ results }: { results: NonNullable<Health['results']> }) {
+  const { t, lang } = usePortal();
+  const tests = new Map<string, NonNullable<Health['results']>>();
+  for (const r of results) tests.set(r.test.toLowerCase(), [...(tests.get(r.test.toLowerCase()) ?? []), r]);
+  return (
+    <ul className="pt-list">
+      {[...tests.values()].map((all) => {
+        const r = all[0]!;
+        const points = all.filter((x) => x.day && x.unit === r.unit && x.value !== null && /^\s*-?\d+(\.\d+)?\s*$/.test(x.value)).map((x) => ({ x: longDate(x.day!, lang), y: Number(x.value), series: r.test })).reverse();
+        const words = (n: number) => [n, r.unit].filter(Boolean).join(' ');
+        return (
+          <li key={r.id}>
+            <span className="pt-list-main">
+              <strong>{r.test}</strong><span>{[r.value, r.unit].filter(Boolean).join(' ')}</span>
+              <span className="pt-meta">{[r.day ? longDate(r.day, lang) : null, r.range ? t.normalRange(lang === 'es' ? r.range.replace(/(\d) to (\d)/g, '$1 a $2') : r.range) : null].filter(Boolean).join(' · ')}</span>
+              {r.comment && <><span><strong>{t.fromTeam}:</strong> {r.comment}</span><Typed /></>}
+              {all.length > 1 && (
+                <details className="pt-history">
+                  <summary>{t.earlier(all.length - 1)}</summary>
+                  {points.length > 1 && <Chart kind="line" points={points} height={160} words={words} short={String} order={points.map((p) => p.x)} />}
+                  <ul>{all.slice(1).map((x) => <li key={x.id}>{x.day ? longDate(x.day, lang) : ''}: {[x.value, x.unit].filter(Boolean).join(' ')}</li>)}</ul>
+                </details>
+              )}
+            </span>
+            <span>{r.is_new && <Tag color="blue">{t.docNew}</Tag>}{r.corrected && <Tag>{t.corrected}</Tag>}{t.flags[r.flag] && <Tag color={r.flag === 'normal' ? undefined : r.flag === 'critical' ? 'red' : 'gold'}>{t.flags[r.flag]}</Tag>}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean; onDone: () => void }) {
   const { t, lang } = usePortal(); const { message } = App.useApp();
   const [open, setOpen] = useState(false); const [left, setLeft] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
@@ -43,6 +90,7 @@ function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean
       <span className="pt-list-main">
         <strong>{med.name}</strong>{how && <span>{how}</span>}
         <span className="pt-meta">{[med.why ? t.takenFor(med.why) : null, med.prescriber ? t.prescribedBy(med.prescriber) : null, med.pharmacy].filter(Boolean).join(' · ')}</span>
+        {(med.dose || med.how_often || med.why) && <Typed />}
         {med.refill_asked_at ? <span className="pt-meta">{t.refillAsked(longDate(med.refill_asked_at, lang))}</span> : refills && !med.on_hold && !open && <span><Button onClick={() => setOpen(true)}>{t.askRefill}</Button></span>}
         {open && <span className="pt-ask">
           <label className="pt-label" htmlFor={`left-${med.id}`}>{t.refillLeft}</label><Input id={`left-${med.id}`} maxLength={100} value={left} onChange={(e) => setLeft(e.target.value)} />
@@ -65,26 +113,19 @@ export function HealthPage({ refills }: { refills: boolean }) {
   return (
     <>
       <h1 className="pt-hello">{t.health}</h1>
+      <Plans />
       <Card title={t.meds} icon={<MedicineBoxOutlined />}>
         {h.medications!.length ? <><ul className="pt-list">{h.medications!.map((m) => <Medication refills={refills} key={m.id} med={m} onDone={() => void q.refetch()} />)}</ul><p className="pt-quiet">{t.medWrong}</p></> : none(t.medsNone)}
       </Card>
       <Notes />
       <Card title={t.results} icon={<ExperimentOutlined />}>
-        {h.results!.length ? <ul className="pt-list">{h.results!.map((r) => (
-          <li key={r.id}>
-            <span className="pt-list-main">
-              <strong>{r.test}</strong><span>{[r.value, r.unit].filter(Boolean).join(' ')}</span>
-              <span className="pt-meta">{[r.day ? longDate(r.day, lang) : null, r.range ? t.normalRange(r.range) : null].filter(Boolean).join(' · ')}</span>
-              {r.comment && <span><strong>{t.fromTeam}:</strong> {r.comment}</span>}
-            </span>
-            <span>{r.is_new && <Tag color="blue">{t.docNew}</Tag>}{r.corrected && <Tag>{t.corrected}</Tag>}{t.flags[r.flag] && <Tag color={r.flag === 'normal' ? undefined : r.flag === 'critical' ? 'red' : 'gold'}>{t.flags[r.flag]}</Tag>}</span>
-          </li>))}</ul> : none(t.resultsNone)}
+        {h.results!.length ? <Results results={h.results!} /> : none(t.resultsNone)}
       </Card>
       {h.conditions && <Card title={t.conditions}>
         {h.conditions.length ? <ul className="pt-list">{h.conditions.map((c) => <li key={c.id}><span className="pt-list-main"><strong>{c.name}</strong></span></li>)}</ul> : none(t.conditionsNone)}
       </Card>}
       <Card title={t.allergies}>
-        {h.allergies!.length ? <ul className="pt-list">{h.allergies!.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.name}</strong>{a.reaction && <span className="pt-meta">{a.reaction}</span>}</span></li>)}</ul> : none(h.no_known_allergies ? t.noKnownAllergies : t.allergiesNone)}
+        {h.allergies!.length ? <ul className="pt-list">{h.allergies!.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.name}</strong>{a.reaction && <><span className="pt-meta">{a.reaction}</span><Typed /></>}</span></li>)}</ul> : none(h.no_known_allergies ? t.noKnownAllergies : t.allergiesNone)}
       </Card>
       <Card title={t.vaccines}>
         {h.vaccines!.length ? <ul className="pt-list">{h.vaccines!.map((v) => <li key={v.id}><span className="pt-list-main"><strong>{v.vaccine}</strong><span className="pt-meta">{[v.given_on ? longDate(v.given_on, lang) : null, v.next_due ? t.nextDue(longDate(v.next_due, lang)) : null].filter(Boolean).join(' · ')}</span></span></li>)}</ul> : none(t.vaccinesNone)}

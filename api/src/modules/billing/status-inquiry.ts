@@ -5,14 +5,14 @@
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { noSimulator } from '../platform-console/tenant-info.js';
 import type { RecordRow } from '../../platform/types.js';
 import { buildClaimDoc, envelope } from './claims.js';
 import type { ClaimDoc, InterchangeOptions } from './edi837.js';
 import { typeOfBill } from './facility.js';
 import { parse277CA, type Ack277Claim } from './edi-acks.js';
-import { openWorkItem } from './posting.js';
+import { openWorkItem, settleFollowUp } from './posting.js';
 import { CLAIM_STATUS, CLAIM_STATUS_CATEGORY } from './reference.js';
 import { billingSettings, create, find, get, logBilling, n, rows, today, update, type Row } from './store.js';
 import { amount, clean, controlNumber, digits, pad, seg, ymd } from './x12.js';
@@ -149,6 +149,8 @@ export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ res
       const contract = await find(ctx, 'payer_contract', c.contract_id);
       await openWorkItem(ctx, { type: 'no_response', claim: c, lineId: null, remittanceLineId: null, codes: `${s.category}:${s.status}`, text: s.text, rootCause: 'other', suggestion: s.text, amount: n(c.balance) || n(c.total_charge), receivedOn: day, deadlineDays: n(contract?.correction_days) || null });
     }
+    // The payer has the claim after all: what was opened because it gave no answer is done.
+    else await settleFollowUp(ctx, c, null, `The payer answered: ${s.text}`, ['no_response']);
     await logBilling(ctx, `Claim status inquiry (276) for ${c.number}: ${s.text}`, 'claim', String(c.id));
     results.push({ claimId: String(c.id), claimNumber: String(c.number), inquiry, summary: s.text, tone: s.tone });
   }
@@ -165,4 +167,23 @@ export async function inquireNoResponse(ctx: Ctx): Promise<{ asked: number; resu
   const results: Awaited<ReturnType<typeof inquireStatus>>['results'] = [];
   for (const ids of byPayer.values()) for (let i = 0; i < ids.length; i += 50) results.push(...(await inquireStatus(ctx, ids.slice(i, i + 50))).results);
   return { asked: waiting.length, results };
+}
+
+/** How long after an answer the same claim is asked about again. */
+const ASK_AGAIN_DAYS = 7;
+/**
+ * The agency's switch: claims still without a decision after its number of days are asked about by themselves, then once a week. A payer that cannot be asked
+ * (no connection, a claim that cannot be put in a request) does not stop the others; the count says how many were left out.
+ */
+export async function runStatusChecks(ctx: Ctx): Promise<{ asked: number; leftOut: number }> {
+  const after = billingSettings(ctx).statusCheckAfterDays; if (!after) return { asked: 0, leftOut: 0 };
+  const ago = (days: number) => new Date(now().getTime() - days * 86400000).toISOString();
+  const waiting = await rows(ctx, 'claim', `t.status in ('submitted', 'accepted') and t.submitted_at < $2::timestamptz and not exists (select 1 from o_claim_status_inquiry i where i.claim_id = t.id and i.deleted_at is null and i.sent_at > $3::timestamptz)`, [ago(after), ago(ASK_AGAIN_DAYS)], 'order by t.submitted_at asc limit 500');
+  const byPayer = new Map<string, string[]>(); for (const c of waiting) byPayer.set(String(c.payer_id), [...(byPayer.get(String(c.payer_id)) ?? []), String(c.id)]);
+  let asked = 0; let leftOut = 0;
+  for (const ids of byPayer.values()) for (let i = 0; i < ids.length; i += 50) {
+    const part = ids.slice(i, i + 50);
+    try { asked += (await inquireStatus(ctx, part)).results.length; } catch (e) { if (!(e instanceof HttpError)) throw e; leftOut += part.length; }
+  }
+  return { asked, leftOut };
 }

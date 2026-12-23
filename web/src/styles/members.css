@@ -1,7 +1,9 @@
 /* Member record: timeline and grouped sub-tabs. Tokens only. */
 .mb-timeline { display: grid; gap: 12px; }
-.mb-timeline-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.mb-timeline-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .mb-timeline-filter.ant-select { min-width: 260px; }
+.mb-timeline-bar > .mb-timeline-search, .mb-timeline-bar > .mb-timeline-pick { flex: 0 1 var(--ss-side); }
+@media (max-width: 600px) { .mb-timeline-bar > .mb-timeline-search, .mb-timeline-bar > .mb-timeline-pick, .mb-timeline-bar > .mb-timeline-filter { flex: 1 1 100%; } }
 .mb-entry { display: grid; gap: 2px; }
 .mb-day.ant-typography { display: block; margin: 4px 0 2px; }
 .mb-entry-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

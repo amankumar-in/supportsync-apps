@@ -1,50 +1,33 @@
-// Asking for a write-off. Nothing changes until a second person with write-off rights approves it.
-import { Alert, App, Form, Input, InputNumber, Modal, Select } from 'antd';
-import { useState } from 'react';
+// Asking for a write-off, for one balance or several. Nothing changes until a second person with write-off rights approves it.
+import { App, Form, Input, InputNumber, Select } from 'antd';
 import { useMeta } from '../../lib/meta';
+import { searchBox } from '../../ui/Choose';
 import { billingPost, useBillingRefresh } from './data';
-import { errorText, money } from './shared';
+import { count, FormDialog, money, required } from './shared';
 
 export interface WriteOffTarget { claimId?: string; serviceLineId?: string; label: string; balance: number | null }
+interface Values { reason: string; amount?: number | null; notes: string }
+
+function Fields({ balance, one }: { balance: number | null; one: boolean }) {
+  const { picklist } = useMeta(); const reasons = (picklist('write_off_reason')?.options ?? []).filter((o) => o.active !== false);
+  return (
+    <>
+      <Form.Item name="reason" label="Reason" rules={[required('Reason')]}><Select placeholder="Select" showSearch={searchBox(reasons.length)} options={reasons.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+      {one && <Form.Item name="amount" label="Amount" extra="Left empty, the whole balance."><InputNumber className="ss-full" min={0.01} max={balance ?? undefined} precision={2} prefix="$" placeholder={balance ? balance.toFixed(2) : undefined} /></Form.Item>}
+      <Form.Item name="notes" label="Note to approver" rules={[required('Note to approver'), { min: 5, message: 'Say a little more.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} placeholder="What was tried, and why it stops here" /></Form.Item>
+    </>
+  );
+}
 
 export function WriteOffModal({ target, onClose }: { target: WriteOffTarget | null; onClose: () => void }) {
-  const { picklist, can } = useMeta();
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const [form] = Form.useForm<{ reason: string; amount?: number | null; notes?: string }>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const reasons = (picklist('write_off_reason')?.options ?? []).filter((o) => o.active !== false);
-  const close = () => { form.resetFields(); setError(null); onClose(); };
-  const submit = async () => {
-    if (!target) return;
-    const values = await form.validateFields();
-    setBusy(true); setError(null);
-    try {
-      const result = await billingPost<{ message: string }>('/write-offs', {
-        ...(target.serviceLineId ? { serviceLineId: target.serviceLineId } : { claimId: target.claimId }),
-        ...(values.amount ? { amount: values.amount } : {}), reason: values.reason, notes: values.notes?.trim() || null,
-      });
-      message.success(result.message);
-      refresh(); close();
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  };
+  const { message } = App.useApp(); const refresh = useBillingRefresh(); if (!target) return null;
   return (
-    <Modal open={Boolean(target)} title={`Request write-off: ${target?.label ?? ''}`} okText="Submit for approval" okButtonProps={{ loading: busy, disabled: !can('billing.post') }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
-      <Alert type="info" showIcon className="ss-gap-bottom" title="Second approval required" description={`A second person with write-off rights must approve this request. The balance${target?.balance ? ` of ${money(target.balance)}` : ''} doesn’t change until then.`} />
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}>
-          <Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select reason" options={reasons.map((o) => ({ value: o.value, label: o.label }))} />
-        </Form.Item>
-        <Form.Item name="amount" label="Amount" extra="Leave empty to write off the whole balance.">
-          <InputNumber className="ss-full" min={0.01} max={target?.balance ?? undefined} precision={2} prefix="$" placeholder={target?.balance ? String(target.balance) : undefined} />
-        </Form.Item>
-        <Form.Item name="notes" label="Note to approver" rules={[{ required: true, whitespace: true, message: 'Note to approver is required.' }]}>
-          <Input.TextArea rows={3} maxLength={1000} showCount placeholder="Collection attempts and reason" />
-        </Form.Item>
-      </Form>
-    </Modal>
+    <FormDialog<Values> title="Request write-off" ok="Send for approval" about={`Another person approves it. Until then ${target.label}${target.balance ? ` keeps its balance of ${money(target.balance)}` : ' keeps its balance'}.`} onClose={onClose}
+      onSave={async (v) => { const r = await billingPost<{ message: string }>('/write-offs', { ...(target.serviceLineId ? { serviceLineId: target.serviceLineId } : { claimId: target.claimId }), ...(v.amount ? { amount: v.amount } : {}), reason: v.reason, notes: v.notes.trim() }); refresh(); message.success(r.message); }}>
+      <Fields balance={target.balance} one />
+    </FormDialog>
   );
+}
+export function WriteOffMany({ n, total, onRun, onClose }: { n: number; total: number; onRun: (reason: string, notes: string) => Promise<unknown>; onClose: () => void }) {
+  return <FormDialog<Values> title="Request write-off" ok="Send for approval" about={`${count(n, 'balance')}, ${money(total)} in all. Another person approves each one; until then nothing changes.`} onClose={onClose} onSave={(v) => onRun(v.reason, v.notes.trim())}><Fields balance={null} one={false} /></FormDialog>;
 }

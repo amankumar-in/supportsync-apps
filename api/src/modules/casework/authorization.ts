@@ -2,6 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { hasAgreed } from './engagement.js';
 import { isEcmSql } from './program-rules.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyDay, agencyToday } from '../../lib/agency-date.js';
@@ -47,7 +48,7 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
   const finalForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['finalized', 'sent', 'acknowledged'].includes(f.status));
   const formsPath = (kind: string) => `/plan-forms/for?episode=${String(episode.id)}&kind=${kind}`;
   const items: Array<{ key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm' }> = [
-    { key: 'engaged', label: 'The member was reached and agreed to take part', done: episode.engagement_status === 'accepted', detail: episode.engagement_status === 'accepted' ? `Recorded ${day(episode.engagement_status_date) ?? ''}`.trim() : 'Engagement status is not “Accepted” yet.', fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
+    { key: 'engaged', label: 'The member was reached and agreed to take part', done: hasAgreed(episode), detail: hasAgreed(episode) ? `Recorded ${day(episode.engagement_status_date) ?? ''}`.trim() : 'Engagement status is not “Accepted” yet.', fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
     { key: 'eligible', label: 'Coverage is active with this plan', done: check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= 30 * 86_400_000, detail: check ? `Last checked ${agencyDay(ctx, check.run_at)}${check.active === true ? '' : ': not active'}` : 'Never checked.', fix: { label: 'Check eligibility', path: `/eligibility?member=${memberId}` } },
     { key: 'pof', label: 'A qualified reviewer confirmed at least one Population of Focus', done: Array.isArray(episode.populations_confirmed) && episode.populations_confirmed.length > 0, fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
   ];
@@ -100,7 +101,7 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
   const calendar = await calendarFor(ctx.agency.id);
   // After the approved period nears its end the next request is a reauthorization.
   const kind: 'initial' | 'reauthorization' = open ? (String(open.type) === 'reauthorization' ? 'reauthorization' : 'initial') : approved ? 'reauthorization' : 'initial';
-  const engaged = episode.engagement_status === 'accepted' ? day(episode.engagement_status_date) : null;
+  const engaged = hasAgreed(episode) ? day(episode.engagement_status_date) : null;
   const presumptiveEnd = engaged ? addCalendarDays(engaged, PRESUMPTIVE_DAYS) : null;
   const requestBy = presumptiveEnd ? subtractBusinessDays(presumptiveEnd, REQUEST_LEAD_WORKDAYS, calendar) : null;
   const present = (a: RecordRow) => ({
@@ -271,6 +272,18 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   return { authorizationId: saved.id, decisionDue };
 }
 
+/** An electronic request left for the plan. It starts the same decision clock as a request that staff sent themselves. */
+export async function markSentElectronically(ctx: Ctx, authorizationId: string, i: { units: number; diagnosis: string | null }): Promise<RecordRow> {
+  const today = todayOf(ctx); const { closeTask } = await import('../clinical/common.js');
+  const saved = await updateRecord(ctx, 'authorization', authorizationId, {
+    status: 'submitted', requested_on: today, units_requested: i.units, submitted_via: 'Electronic request (278)', decision_due: addBusinessDays(today, 5, await calendarFor(ctx.agency.id)), decision_on: null, decision_overdue_flagged_at: null,
+    info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, info_reply_proof_id: null, ...(i.diagnosis ? { diagnosis_code: i.diagnosis } : {}),
+  }, { system: true, reason: 'Authorization request sent to the plan' });
+  for (const s of ['renew', 'request']) await closeTask(ctx, `authorization:${authorizationId}:${s}`); return saved;
+}
+/** The plan has the request and has not decided. */
+export const markPended = (ctx: Ctx, authorizationId: string, words: string) => updateRecord(ctx, 'authorization', authorizationId, { status: 'pended' }, { system: true, reason: `Plan’s answer to the 278: ${words}` });
+
 async function openRequest(ctx: Ctx, authorizationId: string, statuses: string[]) {
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
   const a = await getRecord(ctx, 'authorization', authorizationId);
@@ -324,7 +337,7 @@ const leadDays = async (ctx: Ctx, payerId: string): Promise<number> => (await qu
 export async function startStreamlined(ctx: Ctx, memberId: string, startedOn?: string | null) {
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
   const { episode, payer, auths } = await caseOf(ctx, memberId); if (!episode || !payer) throw badRequest('The member has no open ECM case with a payer.');
-  if (episode.engagement_status !== 'accepted') throw badRequest('Record that the member agreed to take part first.');
+  if (!hasAgreed(episode)) throw badRequest('Record that the member agreed to take part first.');
   if (auths.some((a) => String(a.type) === 'presumptive' && String(a.status) === 'approved')) throw conflict('A streamlined period is already recorded for this case.');
   const start = startedOn ?? day(episode.engagement_status_date) ?? todayOf(ctx); if (start > todayOf(ctx)) throw badRequest('Start date cannot be in the future.');
   const { arrangementFor } = await import('./auth-use.js'); const populations = (episode.populations_confirmed as string[] | null) ?? []; const arrangement = await arrangementFor(ctx, String(payer.id), populations, start);
@@ -362,7 +375,7 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
     await decided(ctx, a, decisionOn);
     // The plan sends the member its own notice. Care records are kept, and a person decides what happens next.
     const owner = String((a.episode_id ? (await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1`, [a.episode_id]))[0]?.care_manager_id : null) ?? ctx.user.id);
-    await createRecord(ctx, 'task', { subject: 'Authorization denied: decide the next step with the member', description: `The plan denied the ECM authorization request (${input.reason.trim()}). The plan sends the member its own notice with appeal rights. Decide with your supervisor: send a new request with what was missing, support the member’s appeal, or start closing. Keep every care record.`, assignee_id: owner, member_id: a.member_id, episode_id: a.episode_id ?? null, due_date: addCalendarDays(today, 2), priority: 'high', status: 'open' }, { system: true });
+    await createRecord(ctx, 'task', { subject: 'Authorization denied: decide the next step with the member', description: `The plan denied the authorization request (${input.reason.trim()}). The plan sends the member its own notice with appeal rights. Decide with your supervisor: send a new request with what was missing, support the member’s appeal, or start closing. Keep every care record.`, assignee_id: owner, member_id: a.member_id, episode_id: a.episode_id ?? null, due_date: addCalendarDays(today, 2), priority: 'high', status: 'open' }, { system: true });
     return { ok: true };
   }
   if (!input.planReference?.trim()) throw badRequest('Enter the plan’s authorization number from its notice.');

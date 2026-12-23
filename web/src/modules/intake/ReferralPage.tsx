@@ -7,7 +7,7 @@ import { Columns, Head, MoreActions, Notice, Page } from '../../ui/Page';
 import { RecordsCard } from '../billing/RecordsCard';
 import { FileTextOutlined, HistoryOutlined, LinkOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Segmented, Skeleton, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Descriptions, Form, Input, InputNumber, Modal, Segmented, Skeleton, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { act as actions } from '../../lib/act';
@@ -71,7 +71,8 @@ export function ReferralPage() {
   const step = params.has('step') ? Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step')) || 0)) : null;
   const goStep = (n: number | null) => setParams(n === null ? {} : { step: String(n) }, { replace: true });
   const [saving, setSaving] = useState(false);
-  const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept' | 'status'>(null);
+  const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept' | 'status' | 'waitlist' | 'unlist'>(null);
+  const [priority, setPriority] = useState<number | null>(50); const [outcome, setOutcome] = useState('declined');
   const [text, setText] = useState('');
   const [due, setDue] = useState<string | undefined>();
   const [dupeOf, setDupeOf] = useState<string | undefined>();
@@ -123,6 +124,8 @@ export function ReferralPage() {
     { key: 'assign', label: 'Change owner', onClick: () => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); } },
     { key: 'guided', label: step === null ? 'Guided intake' : 'Show the whole referral', onClick: () => goStep(step === null ? firstOpen() : null) },
     { key: 'status', label: 'Change status', onClick: () => setDialog('status') },
+    r.status !== 'waitlisted' && { key: 'waitlist', label: 'Put on the waitlist', onClick: () => setDialog('waitlist') },
+    r.status === 'waitlisted' && { key: 'unlist', label: 'Take off the waitlist', onClick: () => setDialog('unlist') },
     { key: 'duplicate', label: 'Mark duplicate', onClick: () => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); } },
     { key: 'decline', label: 'Decline', danger: true, onClick: () => setDialog('decline') },
   ].filter(Boolean) as NonNullable<MenuProps['items']> : [];
@@ -250,8 +253,16 @@ export function ReferralPage() {
       </Columns>
 
       <Modal title="Change status" open={dialog === 'status'} onCancel={() => setDialog(null)} footer={null} destroyOnHidden>
-        <Segmented block vertical value={String(r.status)} options={(picklist('referral_status')?.options ?? []).filter((o) => !CLOSED.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))}
+        <Segmented block vertical value={String(r.status)} options={(picklist('referral_status')?.options ?? []).filter((o) => !CLOSED.includes(o.value) && o.value !== 'waitlisted').map((o) => ({ value: o.value, label: o.label }))}
           onChange={(v) => void act('Status changed', () => api(`/api/o/referral/${id}`, { method: 'PATCH', json: { status: v } }))} />
+      </Modal>
+      <Modal title={dialog === 'unlist' ? 'Take off the waitlist' : 'Put on the waitlist'} open={dialog === 'waitlist' || dialog === 'unlist'} onCancel={() => setDialog(null)} destroyOnHidden
+        okText={dialog === 'unlist' ? 'Take off' : 'Put on the waitlist'} okButtonProps={{ disabled: !text.trim() || (dialog === 'waitlist' && !priority) }} confirmLoading={busy}
+        onOk={() => void act(dialog === 'unlist' ? 'Taken off the waitlist.' : 'On the waitlist.', () => actions('set_referral_waitlist', { referral_id: id, priority: dialog === 'unlist' ? null : priority, reason: text.trim() }))}>
+        <Space orientation="vertical" className="ss-full">
+          {dialog === 'waitlist' && <label className="ri-field"><span>Priority, 1 to 100. Higher is served first.</span><InputNumber min={1} max={100} precision={0} value={priority} onChange={setPriority} aria-label="Priority" className="ss-full" /></label>}
+          <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2 }} maxLength={500} placeholder="Why" aria-label="Why" />
+        </Space>
       </Modal>
       <Modal title="Request information" open={dialog === 'info'} onCancel={() => setDialog(null)} okText="Request information" confirmLoading={busy} onOk={() => void act('Information requested.', () => api(`/api/intake/referrals/${id}/request-information`, { json: { what: text, dueDate: due ?? null } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
@@ -266,8 +277,9 @@ export function ReferralPage() {
           <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} placeholder="Reason" autoSize={{ minRows: 2 }} maxLength={1000} aria-label="Reason" />
         </Space>
       </Modal>
-      <Modal title="Decline referral" open={dialog === 'decline'} onCancel={() => setDialog(null)} okText="Decline" okButtonProps={{ danger: true, disabled: !text.trim() }} confirmLoading={busy} onOk={() => void act('Declined', () => api(`/api/intake/referrals/${id}/decline`, { json: { reason: text } }))} destroyOnHidden>
+      <Modal title="Do not take on this referral" open={dialog === 'decline'} onCancel={() => setDialog(null)} okText="Decline" okButtonProps={{ danger: true, disabled: !text.trim() }} confirmLoading={busy} onOk={() => void act('Declined', () => api(`/api/intake/referrals/${id}/decline`, { json: { outcome, reason: text } }))} destroyOnHidden>
         <Typography.Paragraph>The reason goes back to the referrer and the plan.</Typography.Paragraph>
+        <Segmented block vertical value={outcome} onChange={setOutcome} options={(picklist('decision_outcome')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} aria-label="Decline reason" />
       </Modal>
       <Modal title="Link member" open={dialog === 'member'} onCancel={() => setDialog(null)} width={860} footer={null} destroyOnHidden>
