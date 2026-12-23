@@ -16,12 +16,14 @@ registerDdl(
 
 export type RequestKind = 'demo' | 'agency';
 export interface TenantRequest {
-  id: string; kind: RequestKind; status: 'open' | 'done' | 'declined'; opportunity_id: string | null; details: { days?: number; note?: string | null };
+  id: string; kind: RequestKind; status: 'open' | 'done' | 'declined'; opportunity_id: string | null; details: { days?: number; note?: string | null; warnDays?: number | null };
+  /** For a demo that exists: the day its access ends. */
+  ends_on?: string | null;
   tenant_id: string | null; tenant_name: string | null; requested_by_name: string | null; requested_at: string; decided_by_name: string | null; decided_at: string | null; note: string | null;
   opportunity_name: string | null; opportunity_number: string | null; organization: string | null; contact_name: string | null; contact_email: string | null; custom: Record<string, unknown> | null;
 }
 
-const SELECT = `select r.*, a.name as tenant_name, o.name as opportunity_name, o.number as opportunity_number, o.custom, g.name as organization, trim(concat_ws(' ', c.first_name, c.last_name)) as contact_name, c.email as contact_email
+const SELECT = `select r.*, a.name as tenant_name, a.settings->'platform'->>'trialEndsOn' as ends_on, o.name as opportunity_name, o.number as opportunity_number, o.custom, g.name as organization, trim(concat_ws(' ', c.first_name, c.last_name)) as contact_name, c.email as contact_email
   from pc_request r left join agency a on a.id = r.tenant_id left join o_opportunity o on o.id = r.opportunity_id left join o_organization g on g.id = o.organization_id left join o_contact c on c.id = o.contact_id`;
 
 export const listRequests = (filter: { status?: string; opportunityId?: string } = {}) =>
@@ -33,10 +35,10 @@ export async function getRequest(id: string): Promise<TenantRequest> {
   return row;
 }
 
-export async function openRequest(kind: RequestKind, input: { opportunityId: string; days?: number; note?: string | null }, by: { id: string; name: string }): Promise<string> {
+export async function openRequest(kind: RequestKind, input: { opportunityId: string; days?: number; warnDays?: number; note?: string | null }, by: { id: string; name: string }): Promise<string> {
   const [made] = await query<{ id: string }>(
     `insert into pc_request (kind, opportunity_id, details, requested_by, requested_by_name, requested_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing returning id`,
-    [kind, input.opportunityId, JSON.stringify({ days: input.days ?? null, note: input.note?.trim() || null }), by.id, by.name, now()]);
+    [kind, input.opportunityId, JSON.stringify({ days: input.days ?? null, warnDays: input.warnDays ?? null, note: input.note?.trim() || null }), by.id, by.name, now()]);
   if (made) {
     await consoleAudit({ user: { id: by.id, name: by.name, email: '' }, ip: '' }, { action: 'request.open', area: 'sales', target: made.id, summary: kind === 'demo' ? 'A demo tenant was requested.' : 'A new agency was requested after a won sale.' });
     return made.id;

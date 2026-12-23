@@ -438,34 +438,6 @@ export async function runAlertsEverywhere(): Promise<void> {
   for (const a of agencies) await inAgency(a.id, async () => { try { await runAlerts(await systemCtx(a.id)); } catch (error) { console.error('Follow-up alerts failed', a.id, error); } });
 }
 
-// ----- Reports -----
-/** Disputes and appeals by payer and level in a period: how many were sent, how they were decided, and the amounts overturned. */
-export async function appealReport(ctx: Ctx, from: string, to: string) {
-  const byPayer = await query<{ payer_id: string | null; payer: string | null; kind: string; level: number; sent: number; decided: number; overturned: number; upheld: number; waiting: number; amount: number; days: number | null }>(
-    `select s.payer_id, p.name as payer, s.kind, s.level, count(*)::int as sent, count(s.decision)::int as decided, count(*) filter (where s.decision in ('overturned_full', 'overturned_part'))::int as overturned,
-            count(*) filter (where s.decision = 'upheld')::int as upheld, count(*) filter (where s.decision is null)::int as waiting, coalesce(sum(s.amount_overturned), 0)::float as amount,
-            round(avg(s.decision_on - s.sent_on) filter (where s.decision_on is not null))::int as days
-       from denial_step s left join o_payer p on p.id = s.payer_id where s.agency_id = $1 and s.sent_on between $2::date and $3::date group by s.payer_id, p.name, s.kind, s.level order by p.name nulls last, s.kind, s.level`, [ctx.agency.id, from, to]);
-  const total = byPayer.reduce((t, r) => ({ sent: t.sent + r.sent, decided: t.decided + r.decided, overturned: t.overturned + r.overturned, upheld: t.upheld + r.upheld, waiting: t.waiting + r.waiting, amount: round2(t.amount + r.amount) }), { sent: 0, decided: 0, overturned: 0, upheld: 0, waiting: 0, amount: 0 });
-  const causes = await query<{ cause: string | null; items: number; amount: number; recovered: number }>(
-    `select close_cause as cause, count(*)::int as items, coalesce(sum(amount), 0)::float as amount, coalesce(sum(recovered), 0)::float as recovered from o_work_item
-      where agency_id = $1 and deleted_at is null and status in ('resolved', 'written_off') and close_cause is not null and agency_day(agency_id, resolved_at) between $2::date and $3::date group by close_cause order by amount desc`, [ctx.agency.id, from, to]);
-  return { from, to, rows: byPayer, total, causes };
-}
-
-/** Approved write-offs in a period, totalled by reason, with reversals shown against the reason they undo. */
-export async function writeOffReport(ctx: Ctx, from: string, to: string) {
-  const byReason = await query<{ reason: string | null; entries: number; amount: number; reversed: number }>(
-    `select write_off_reason as reason, count(*) filter (where reverses_id is null)::int as entries, coalesce(sum(amount) filter (where reverses_id is null), 0)::float as amount, coalesce(-sum(amount) filter (where reverses_id is not null), 0)::float as reversed
-       from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'posted' and posted_on between $2::date and $3::date group by write_off_reason order by amount desc`, [ctx.agency.id, from, to]);
-  const entries = await query<Row>(
-    `select t.id, t.number, to_char(t.posted_on, 'YYYY-MM-DD') as posted_on, t.amount::float as amount, t.write_off_reason, t.notes, t.claim_id, c.number as claim_number, t.payer_id, p.name as payer, t.requested_by, t.approved_by, t.reverses_id,
-            exists (select 1 from o_billing_transaction r where r.reverses_id = t.id and r.deleted_at is null and r.status = 'posted') as reversed
-       from o_billing_transaction t left join o_claim c on c.id = t.claim_id left join o_payer p on p.id = t.payer_id
-      where t.agency_id = $1 and t.deleted_at is null and t.type = 'write_off' and t.status = 'posted' and t.posted_on between $2::date and $3::date order by t.posted_on desc, t.created_at desc limit 500`, [ctx.agency.id, from, to]);
-  return { from, to, byReason: byReason.map((r) => ({ ...r, net: round2(r.amount - r.reversed) })), total: round2(byReason.reduce((s, r) => s + r.amount - r.reversed, 0)), entries };
-}
-
 // ----- Overpayments -----
 export const NOTICE_ITEMS = [
   { key: 'claim_number', label: 'The payer’s claim number' }, { key: 'service_date', label: 'The date of service' }, { key: 'member_id', label: 'The member’s ID with the payer' },

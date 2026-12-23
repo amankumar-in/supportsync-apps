@@ -1,126 +1,84 @@
-// Deliverables tab. Follows the requirements and reports-due lists of Blackbaud Grantmaking and the deliverables of a
-// Salesforce Nonprofit Cloud award: due dates, who owns each, complete with evidence, change the date with the funder's
-// approval, waive or reopen with a reason. Each open deliverable of a live grant has a task for its owner.
-import { App, Button, Descriptions, Dropdown, Segmented, Space, Typography } from 'antd';
+// What the grant owes the funder: reports, targets and other duties with an owner and a due date. A report whose figures changed after it went out stays on top until the corrected figures are sent.
+import { App, Button, Drawer, Form, Input } from 'antd';
+import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
-import { formatDate } from '../../../lib/format';
+import { useSearchParams } from 'react-router';
+import { agencyToday, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { useDeleteRecord, useRecords } from '../../../lib/records';
+import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
-import { fundingPost, useFundingRefresh, type GrantSummary } from './data';
-import { ActionModal, DeadlineTag, errorText, Loaded, NothingHere, PickTag, RecordModal, type ActionRequest } from './shared';
 import { DataTable } from '../../../platform/DataTable';
-import { Icon } from '../../../ui/Icon';
-import { Status } from '../../../ui/Page';
+import { DateInput } from '../../../platform/FieldInput';
+import { Choose } from '../../../ui/Choose';
+import { Facts, MoreActions, Nothing, Notice, Section, Status } from '../../../ui/Page';
+import { fundingPost, useFundingRefresh } from './data';
+import { DeadlineTag, FormDialog, LoadError, Money, PickTag, RecordDialog, ReasonField, required, text, useDelete, usePickLabel } from './shared';
 
-const FIELDS = ['title', 'type', 'due_date', 'assignee_id', 'recurrence', 'source_clause', 'details', 'target_value', 'current_value', 'measure_definition', 'value_as_of'];
+const FIELDS = ['title', 'type', 'due_date', 'assignee_id', 'recurrence', 'source_clause', 'target_value', 'current_value', 'value_as_of', 'measure_definition', 'details'];
+interface Correction { at: string; why: string; old_amount: number; new_amount: number; old_total: number; new_total: number; old_services: number; new_services: number; sent_on?: string }
+type Ask = 'complete' | 'extend' | 'waive' | 'reopen' | 'correct'; const isOpen = (r: RecordRow) => r.status === 'open';
+/** The figures the report gave and the ones that hold now, over all changes that were not sent yet. */
+const change = (r: RecordRow) => { const open = ((r.corrections as Correction[] | null) ?? []).filter((c) => !c.sent_on); const [first, last] = [open[0], open.at(-1)]; return first && last ? { open, was: first.old_total, now: last.new_total, wasServices: first.old_services, nowServices: last.new_services } : null; };
 
-export function DeliverablesTab({ grantId, summary, closed }: { grantId: string; summary: GrantSummary; closed: boolean }) {
-  const { message, modal } = App.useApp();
-  const { personName } = useMeta();
-  const refresh = useFundingRefresh();
-  const remove = useDeleteRecord('grant_deliverable');
-  const [show, setShow] = useState<'open' | 'finished' | 'all'>('open');
-  const [editing, setEditing] = useState<RecordRow | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [action, setAction] = useState<ActionRequest | null>(null);
-  const filters = useMemo(() => [{ field: 'grant_id', op: 'eq' as const, value: grantId }], [grantId]);
-  const records = useRecords('grant_deliverable', { filters, sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 300 });
-  const canEdit = summary.can.manage && !closed;
-
-  const done = (text: string) => { message.success(text); refresh(); };
-  const complete = (r: RecordRow) => setAction({
-    title: `Complete “${String(r.title)}”`, okText: 'Complete', reasonLabel: '',
-    fields: [
-      { name: 'evidence', label: 'Evidence', kind: 'textarea', },
-      { name: 'delivered_on', label: 'Delivery date', kind: 'date' },
-      { name: 'delivery_method', label: 'Delivery method', kind: 'text' },
-    ],
-    onSubmit: async (v) => { await fundingPost(`/deliverables/${r.id}/complete`, { evidence: v.evidence || null, delivered_on: v.delivered_on || null, delivery_method: v.delivery_method || null }); done('Deliverable completed'); },
-  });
-  const extend = (r: RecordRow) => setAction({
-    title: `Change due date of “${String(r.title)}”`, okText: 'Change due date',
-    fields: [
-      { name: 'due_date', label: 'New due date', kind: 'date', required: true },
-      { name: 'approval', label: 'Funder approval', kind: 'text', required: true },
-    ],
-    onSubmit: async (v) => { await fundingPost(`/deliverables/${r.id}/extend`, { due_date: v.due_date, reason: v.reason, approval: v.approval }); done('Due date changed'); },
-  });
-  const waive = (r: RecordRow) => setAction({
-    title: `Waive “${String(r.title)}”`, okText: 'Waive', danger: true,
-    onSubmit: async (v) => { await fundingPost(`/deliverables/${r.id}/waive`, { reason: v.reason }); done('Deliverable waived'); },
-  });
-  const reopen = (r: RecordRow) => setAction({
-    title: `Reopen “${String(r.title)}”`, okText: 'Reopen',
-    onSubmit: async (v) => { await fundingPost(`/deliverables/${r.id}/reopen`, { reason: v.reason }); done('Deliverable reopened'); },
-  });
-  const askDelete = (r: RecordRow) => modal.confirm({
-    title: `Delete “${String(r.title)}”?`, okText: 'Delete', okButtonProps: { danger: true },
-    onOk: async () => { try { await remove.mutateAsync(r.id); message.success('Deliverable deleted'); refresh(); } catch (e) { message.error(errorText(e)); } },
-  });
-
+export function DeliverablesTab({ grantId, canEdit }: { grantId: string; canEdit: boolean }) {
+  const { personName } = useMeta(); const [params, setParams] = useSearchParams(); const [show, setShow] = useState<'open' | 'done'>('open'); const [editing, setEditing] = useState<RecordRow | 'new' | null>(null); const [ask, setAsk] = useState<{ what: Ask; r: RecordRow } | null>(null);
+  const filters = useMemo(() => [{ field: 'grant_id', op: 'eq' as const, value: grantId }], [grantId]); const list = useRecords('grant_deliverable', { filters, sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 300 }); const all = list.data?.records ?? [];
+  const waits = (r: RecordRow) => isOpen(r) || r.needs_correction === true; const rows = all.filter((r) => (show === 'open' ? waits(r) : !waits(r))).sort((a, b) => Number(b.needs_correction === true) - Number(a.needs_correction === true)); const shown = all.find((r) => r.id === params.get('open'));
+  const open = (id: string | null) => setParams((p) => { const next = new URLSearchParams(p); if (id) next.set('open', id); else next.delete('open'); return next; }, { replace: true });
+  const add = canEdit && <Button onClick={() => setEditing('new')}>Add deliverable</Button>;
+  if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the deliverables" />;
   return (
-    <div className="wf-fund-tab">
-      <div className="wf-fund-tab-head">
-        <Typography.Title level={5}>Deliverables</Typography.Title>
-        {canEdit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add deliverable</Button>}
-      </div>
-      <div className="wf-fund-toolbar">
-        <Segmented value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: 'open', label: 'Open' }, { value: 'finished', label: 'Closed' }, { value: 'all', label: 'All' }]} />
-      </div>
-      <Loaded query={records} rows={4}>
-        {(data) => {
-          const rows = data.records.filter((r) => show === 'all' || (show === 'open' ? r.status === 'open' : r.status !== 'open'));
-          return (
-            <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: (r) => canEdit && r.status === 'open' }}
-              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <NothingHere text={data.records.length ? 'No deliverables' : 'No deliverables'} /> }}
-              expandable={{
-                expandedRowRender: (r) => (
-                  <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
-                    { key: 'details', label: 'Requirements', children: String(r.details ?? '—') },
-                    { key: 'clause', label: 'Source clause', children: String(r.source_clause ?? '—') },
-                    ...(r.original_due_date ? [{ key: 'orig', label: 'Original due date', children: formatDate(r.original_due_date) }, { key: 'ext', label: 'Extension', children: `${String(r.extension_reason ?? '')} · Approval: ${String(r.extension_approval ?? '')}` }] : []),
-                    ...(r.status === 'completed' ? [{ key: 'del', label: 'Delivered', children: `${formatDate(r.delivered_on)}${r.delivery_method ? ` · ${String(r.delivery_method)}` : ''}` }, { key: 'ev', label: 'Evidence', children: String(r.evidence ?? '—') }, { key: 'by', label: 'Completed by', children: personName(r.completed_by) }] : []),
-                    ...(r.status === 'waived' ? [{ key: 'waive', label: 'Waiver reason', children: String(r.waived_reason ?? '—') }] : []),
-                    ...(r.type === 'target' ? [{ key: 'tv', label: 'Target', children: `${String(r.current_value ?? 0)} of ${String(r.target_value ?? '—')}${r.measure_definition ? ` · ${String(r.measure_definition)}` : ''}` }] : []),
-                  ]} />
-                ),
-              }}
-              columns={[
-                { title: 'Deliverable', key: 'title', sorter: (a, b) => String(a.title).localeCompare(String(b.title)), render: (_, r) => <Space size={4} wrap><strong>{String(r.title)}</strong>{r.recurrence && r.recurrence !== 'none' ? <PickTag list="grant_recurrence" value={r.recurrence} /> : null}</Space> },
-                { title: 'Type', dataIndex: 'type', render: (v: string) => <PickTag list="grant_duty_type" value={v} /> },
-                {
-                  title: 'Due', dataIndex: 'due_date', sorter: (a, b) => String(a.due_date ?? '').localeCompare(String(b.due_date ?? '')), defaultSortOrder: 'ascend',
-                  render: (v: string, r) => (r.status === 'open' ? <DeadlineTag date={v} /> : formatDate(v)),
-                },
-                { title: 'Owner', dataIndex: 'assignee_id', render: (v: string | null) => (v ? personName(v) : <Status tone="none">Unassigned</Status>) },
-                { title: 'Status', dataIndex: 'status', render: (v: string) => <PickTag list="grant_duty_status" value={v} /> },
-                { title: 'Task', dataIndex: 'task_id', render: (v: string | null, r) => (v && r.status === 'open' ? <Link to={`/o/task/${v}`}>Open task</Link> : <span className="ss-empty">—</span>) },
-                ...(canEdit ? [{
-                  title: 'Actions', key: 'actions', align: 'right' as const,
-                  render: (_: unknown, r: RecordRow) => (
-                    <Space size={4} wrap>
-                      {r.status === 'open'
-                        ? <Button size="small" icon={<Icon name="check" />} onClick={() => complete(r)}>Complete</Button>
-                        : <Button size="small" onClick={() => reopen(r)}>Reopen</Button>}
-                      <Dropdown trigger={['click']} menu={{ items: [
-                        ...(r.status === 'open' ? [{ key: 'extend', label: 'Change due date', onClick: () => extend(r) }, { key: 'waive', label: 'Waive', onClick: () => waive(r) }] : []),
-                        ...(r.status === 'open' ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditing(r) }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: () => askDelete(r) }] : []),
-                      ] }} disabled={r.status !== 'open'}>
-                        <Button size="small">More</Button>
-                      </Dropdown>
-                    </Space>
-                  ),
-                }] : []),
-              ]}
-            />
-          );
-        }}
-      </Loaded>
-      <RecordModal object="grant_deliverable" fields={FIELDS} open={adding || Boolean(editing)} record={editing} parent={{ field: 'grant_id', id: grantId }} lockedOnEdit={['due_date']} title={editing ? 'Edit deliverable' : 'Add deliverable'} onClose={() => { setAdding(false); setEditing(null); }} onSaved={refresh} />
-      <ActionModal request={action} onClose={() => setAction(null)} />
-    </div>
+    <Section title="Deliverables" extra={all.length > 0 && <span className="bl-row"><Choose<'open' | 'done'> label="Show" value={show} onChange={setShow} options={[{ value: 'open', label: 'To do' }, { value: 'done', label: 'Done' }]} />{add}</span>}>
+      <DataTable<RecordRow> opens={{ run: (r) => open(r.id) }} rowKey="id" loading={list.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} cards={show === 'open' ? ['Due', 'Owner'] : ['Status', 'Delivered']} scroll={{ x: 'max-content' }}
+        locale={{ emptyText: <Nothing title={all.length ? (show === 'open' ? 'Nothing left to do' : 'Nothing done yet') : 'No deliverables'} action={all.length ? undefined : add} /> }} columns={[
+          { title: 'Deliverable', key: 't', render: (_, r) => <><b>{String(r.title)}</b><span className="bl-under"><Kind r={r} /></span></> },
+          { title: 'Owner', key: 'o', render: (_, r) => (r.assignee_id ? personName(r.assignee_id) : 'Nobody') },
+          ...(show === 'open' ? [{ title: 'Due', key: 'd', render: (_: unknown, r: RecordRow) => (r.needs_correction ? <Status tone="bad">Needs a correction</Status> : <DeadlineTag date={r.due_date as string} />) }]
+            : [{ title: 'Status', key: 's', render: (_: unknown, r: RecordRow) => <PickTag list="grant_duty_status" value={r.status} /> }, { title: 'Delivered', key: 'e', render: (_: unknown, r: RecordRow) => formatDate(r.delivered_on) || 'Not delivered' }]),
+        ]} />
+      {shown && <Panel r={shown} canEdit={canEdit} onClose={() => open(null)} onEdit={() => setEditing(shown)} onAsk={(what) => setAsk({ what, r: shown })} />}
+      {editing && <RecordDialog object="grant_deliverable" fields={FIELDS} addOnly={['due_date']} grantId={grantId} record={editing === 'new' ? null : editing} title={editing === 'new' ? 'Add deliverable' : 'Edit deliverable'} ok={editing === 'new' ? 'Add deliverable' : 'Save'} done={editing === 'new' ? 'Deliverable added' : 'Deliverable saved'} onClose={() => setEditing(null)} />}
+      {ask && <Step {...ask} onClose={() => setAsk(null)} />}
+    </Section>
+  );
+}
+const Kind = ({ r }: { r: RecordRow }) => { const pick = usePickLabel(); return <>{[pick('grant_duty_type', r.type), r.recurrence && r.recurrence !== 'none' ? pick('grant_recurrence', r.recurrence).toLowerCase() : ''].filter(Boolean).join(', ')}</>; };
+
+function Panel({ r, canEdit, onClose, onEdit, onAsk }: { r: RecordRow; canEdit: boolean; onClose: () => void; onEdit: () => void; onAsk: (what: Ask) => void }) {
+  const { personName } = useMeta(); const remove = useDelete('grant_deliverable', 'deliverable'); const c = r.needs_correction ? change(r) : null; const open = isOpen(r);
+  const main = !canEdit && !c ? null : c ? <Button type="primary" onClick={() => onAsk('correct')}>Record correction</Button> : open ? <Button type="primary" onClick={() => onAsk('complete')}>Complete</Button> : <Button onClick={() => onAsk('reopen')}>Reopen</Button>;
+  return (
+    <Drawer open onClose={onClose} size={640} rootClassName="bl-phone-drawer" title={<span className="bl-row">{String(r.title)}{r.needs_correction ? <Status tone="bad">Needs a correction</Status> : <PickTag list="grant_duty_status" value={r.status} />}</span>} extra={canEdit && open && <MoreActions items={[{ key: 'e', label: 'Edit', onClick: onEdit }, { key: 'x', label: 'Change due date', onClick: () => onAsk('extend') }, { key: 'w', label: 'Waive', onClick: () => onAsk('waive') }, { key: 'd', label: 'Delete', danger: true, onClick: () => { onClose(); remove(r.id, String(r.title)); } }]} />} footer={main ? <div className="ss-drawer-footer">{main}</div> : null}>
+      <Notice of={[c && { tone: 'bad', title: 'The report needs a correction', why: 'A service in it changed after it went to the funder. Send the corrected figures, and then record it here.' }]} />
+      {c && <Section title="What changed"><Facts items={[['Charged to the grant', <span key="a">The report said <Money value={c.was} />, now <Money value={c.now} strong /></span>], ['Services', `The report said ${c.wasServices}, now ${c.nowServices}`], ...c.open.map((x, i): [string, string] => [i ? '' : 'Why', `${x.why} (${formatDate(x.at)})`])]} /></Section>}
+      <Section title="Deliverable"><Facts items={[
+        ['Type', <Kind key="k" r={r} />], ['Due', open ? <DeadlineTag key="d" date={r.due_date as string} /> : formatDate(r.due_date)], Boolean(r.original_due_date) && ['First due date', formatDate(r.original_due_date)], Boolean(r.extension_reason) && ['Why it moved', text(r.extension_reason)], Boolean(r.extension_approval) && ['Approved by the funder', text(r.extension_approval)], ['Owner', r.assignee_id ? personName(r.assignee_id) : 'Nobody'],
+        Boolean(r.source_clause) && ['Where the award says so', text(r.source_clause)], Boolean(r.details) && ['Requirements', <span key="r" className="wf-fund-words">{text(r.details)}</span>], r.type === 'target' && ['Target', `${text(r.current_value, '0')} of ${text(r.target_value, 'no target')}`], Boolean(r.measure_definition) && ['How it is counted', text(r.measure_definition)],
+      ]} /></Section>
+      {!open && <Section title={r.status === 'waived' ? 'Waived' : 'Delivery'}><Facts items={r.status === 'waived' ? [['Reason', text(r.waived_reason)]] : [
+        ['Delivered', [formatDate(r.delivered_on), r.delivery_method].filter(Boolean).join(', ')], ['Evidence', text(r.evidence)], ['Completed by', r.completed_by ? personName(r.completed_by) : 'Unknown'], Boolean(r.corrected_on) && ['Correction sent', [formatDate(r.corrected_on), r.correction_method].filter(Boolean).join(', ')],
+      ]} /></Section>}
+    </Drawer>
+  );
+}
+
+interface Values { reason?: string; due_date?: string; approval?: string; evidence?: string; delivered_on?: string; delivery_method?: string; sent_on?: string; method?: string; note?: string }
+const ASK: Record<Ask, { title: string; ok: string; done: string; danger?: boolean }> = {
+  complete: { title: 'Complete deliverable', ok: 'Complete', done: 'Deliverable completed' }, extend: { title: 'Change due date', ok: 'Change due date', done: 'Due date changed' }, waive: { title: 'Waive deliverable', ok: 'Waive', done: 'Deliverable waived', danger: true },
+  reopen: { title: 'Reopen deliverable', ok: 'Reopen', done: 'Deliverable reopened' }, correct: { title: 'Record correction', ok: 'Record correction', done: 'Correction recorded' },
+};
+function Step({ what, r, onClose }: { what: Ask; r: RecordRow; onClose: () => void }) {
+  const { message } = App.useApp(); const refresh = useFundingRefresh(); const words = ASK[what]; const past = (d: dayjs.Dayjs) => d.isAfter(dayjs(agencyToday()), 'day'); const none = (v?: string) => v?.trim() || null;
+  const save = async (v: Values) => {
+    const body = what === 'complete' ? { evidence: none(v.evidence), delivered_on: v.delivered_on ?? null, delivery_method: none(v.delivery_method) } : what === 'extend' ? { due_date: v.due_date, reason: v.reason, approval: v.approval } : what === 'correct' ? { sent_on: v.sent_on, method: v.method, note: none(v.note) } : { reason: v.reason };
+    await fundingPost(`/deliverables/${r.id}/${what === 'correct' ? 'correction' : what}`, body); message.success(words.done); refresh();
+  };
+  return (
+    <FormDialog<Values> title={words.title} ok={words.ok} danger={words.danger} about={String(r.title)} initial={what === 'complete' ? { delivered_on: agencyToday() } : what === 'correct' ? { sent_on: agencyToday() } : {}} onClose={onClose} onSave={save}>
+      {what === 'complete' && <><Form.Item name="delivered_on" label="Delivery date" rules={[required('Delivery date')]}><DateInput disabledDate={past} /></Form.Item><Form.Item name="delivery_method" label="How it was sent"><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="evidence" label="Evidence" optional /></>}
+      {what === 'extend' && <><Form.Item name="due_date" label="New due date" rules={[required('New due date')]}><DateInput /></Form.Item><Form.Item name="approval" label="Approval of the funder" extra="Who approved it, and when." rules={[required('Approval of the funder')]}><Input maxLength={500} /></Form.Item><ReasonField /></>}
+      {what === 'correct' && <><Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput disabledDate={past} /></Form.Item><Form.Item name="method" label="How it was sent" rules={[required('How it was sent')]}><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="note" label="Note" optional /></>}
+      {(what === 'waive' || what === 'reopen') && <ReasonField />}
+    </FormDialog>
   );
 }

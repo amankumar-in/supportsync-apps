@@ -2,12 +2,15 @@
 // services that count toward or are charged to a grant, and the "possible duplicate funding" review list.
 // Funders are Organizations and the pipeline of grants being pursued is the Opportunity type "Grant".
 // The product never writes a grant application: every term here is typed by a person from the award documents.
+import { registerDdl } from '../../../platform/ddl.js';
 import { badRequest, forbidden } from '../../../lib/errors.js';
+import { fieldError } from '../../../platform/actions.js';
 import type { Ctx } from '../../../lib/context.js';
 import { defineObject, definePicklist } from '../../../platform/registry.js';
 import type { HookContext, RecordRow } from '../../../platform/types.js';
 import { area, bool, date, datetime, json, money, num, pick, ref, text, user } from '../../../objects/helpers.js';
-import { DUPLICATE_FUNDING_MESSAGE } from './rules.js';
+import { awardProblem } from './award-room.js';
+import { DUPLICATE_FUNDING_MESSAGE, FLAG_RESOLUTIONS, RESOLUTION_WORDS } from './rules.js';
 
 export const SYSTEM_WRITE = Symbol.for('supportsync.system_write');
 export const isSystemWrite = (next: Record<string, unknown>) => (next as Record<symbol, unknown>)[SYSTEM_WRITE] === true;
@@ -32,8 +35,8 @@ definePicklist('grant_duty_status', 'Deliverable status', [c('open', 'Open', 'bl
 definePicklist('grant_recurrence', 'Recurrence', [c('none', 'Does not repeat'), c('monthly', 'Every month'), c('quarterly', 'Every quarter'), c('twice_yearly', 'Twice a year'), c('yearly', 'Every year')], true);
 definePicklist('grant_allocation_kind', 'Relation', [c('counts_toward', 'Counts toward (reported to the funder)', 'blue'), c('charged_to', 'Charged to (cost charged to the grant)', 'gold')], true);
 definePicklist('funding_flag_level', 'Flag level', [c('watch', 'Watch', 'gold'), c('review', 'Review', 'red')], true);
-definePicklist('funding_flag_status', 'Flag status', [c('open', 'Open', 'red'), c('resolved', 'Resolved', 'green', true), c('cleared', 'Cleared', 'default', true)], true);
-definePicklist('funding_flag_resolution', 'Resolution', [c('allowed_by_terms', 'Allowed by the grant terms'), c('remove_from_grant', 'Remove from the grant count'), c('not_same_service', 'Not the same service'), c('escalate', 'Escalate to the Agency Admin')], true);
+definePicklist('funding_flag_status', 'Flag status', [c('open', 'To review', 'red'), c('proposed', 'Waiting for a second person', 'gold'), c('approved', 'Claim to void', 'gold'), c('resolved', 'Resolved', 'green', true), c('cleared', 'Cleared', 'default', true)], true);
+definePicklist('funding_flag_resolution', 'Outcome', FLAG_RESOLUTIONS.map((v) => c(v, RESOLUTION_WORDS[v])), true);
 definePicklist('funding_source_type', 'Funding source type', [c('medi_cal_plan', 'Medi-Cal plan'), c('grant', 'Grant'), c('agency_unfunded', 'Agency unfunded'), c('other', 'Other')], true);
 definePicklist('grant_document_status', 'Document status', [c('needed', 'Needed', 'default'), c('in_progress', 'In progress', 'blue'), c('ready', 'Ready', 'cyan'), c('submitted', 'Submitted', 'green', true), c('not_needed', 'Not needed', 'default', true)]);
 definePicklist('grant_measure_source', 'Value source', [c('typed', 'Manual'), c('report', 'Report')], true);
@@ -163,6 +166,11 @@ defineObject({
       if (lineId && grantId) {
         const line = await ctx.query(`select 1 from o_grant_budget_line where id = $1 and agency_id = $2 and grant_id = $3 and deleted_at is null`, [lineId, ctx.agencyId, grantId]);
         if (!line.length) throw badRequest('Select a budget line of this grant.');
+        // Checked when the money part of an entry is new or changed; an older entry keeps its other details open to change.
+        if (!existing || ['spent_on', 'amount', 'budget_line_id'].some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(existing[k] ?? ''))) {
+          const problem = await awardProblem(ctx.query, ctx.agencyId, String(grantId), { date: String(next.spent_on ?? existing?.spent_on ?? '').slice(0, 10) || null, amount: Number(next.amount ?? existing?.amount ?? 0), budgetLineId: String(lineId), except: existing?.id });
+          if (problem) throw fieldError(problem.field === 'date' ? 'spent_on' : problem.field, problem.message);
+        }
       }
     },
     beforeDelete: blockDeleteWhenClosed,
@@ -183,13 +191,14 @@ defineObject({
     pick('status', 'Status', 'grant_duty_status', { default: 'open', readOnly: true }), date('original_due_date', 'Original due date', { readOnly: true }),
     text('extension_reason', 'Extension reason', { readOnly: true }), text('extension_approval', 'Extension approval', { readOnly: true }),
     date('delivered_on', 'Delivery date', { readOnly: true }), text('delivery_method', 'Delivery method', { readOnly: true }), area('evidence', 'Evidence', { readOnly: true }),
-    ref('evidence_document_id', 'Evidence document', 'document', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('waived_reason', 'Waiver reason', { readOnly: true }),
+    ref('evidence_document_id', 'Evidence document', 'document', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), datetime('completed_at', 'Completed', { readOnly: true }), num('reminded_days', 'Last reminder, days before', { readOnly: true }), text('waived_reason', 'Waiver reason', { readOnly: true }),
     ref('task_id', 'Task', 'task', { readOnly: true }), ref('previous_id', 'Previous period', 'grant_deliverable', { readOnly: true }), json('history', 'History', { readOnly: true }),
+    bool('needs_correction', 'Needs a correction', { readOnly: true, help: 'A service in this report changed after the report was sent.' }), json('corrections', 'Corrections', { readOnly: true }), date('corrected_on', 'Correction sent', { readOnly: true }), text('correction_method', 'Correction delivery method', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Deliverable', columns: 2, fields: ['grant_id', 'title', 'type', 'due_date', 'assignee_id', 'recurrence', 'source_clause', 'details'] },
     { key: 'target', label: 'Target', columns: 2, fields: ['target_value', 'current_value', 'measure_definition', 'value_as_of'] },
-    { key: 'done', label: 'Completion', columns: 2, fields: ['status', 'delivered_on', 'delivery_method', 'evidence', 'evidence_document_id', 'completed_by', 'waived_reason', 'original_due_date', 'extension_reason', 'extension_approval', 'task_id'] },
+    { key: 'done', label: 'Completion', columns: 2, fields: ['status', 'delivered_on', 'delivery_method', 'evidence', 'evidence_document_id', 'completed_by', 'waived_reason', 'needs_correction', 'corrected_on', 'correction_method', 'original_due_date', 'extension_reason', 'extension_approval', 'task_id'] },
   ],
   listColumns: ['title', 'type', 'due_date', 'assignee_id', 'status', 'grant_id'],
   defaultSort: { field: 'due_date', dir: 'asc' },
@@ -259,8 +268,10 @@ defineObject({
     pick('level', 'Level', 'funding_flag_level', { readOnly: true }), pick('status', 'Status', 'funding_flag_status', { default: 'open', readOnly: true }), text('message', 'Flag', { readOnly: true }), text('detail', 'Detail', { readOnly: true }),
     datetime('raised_at', 'Raised date', { readOnly: true }), pick('resolution', 'Resolution', 'funding_flag_resolution', { readOnly: true }), area('resolution_note', 'Reason', { readOnly: true }), text('clause', 'Grant clause', { readOnly: true }),
     user('resolved_by', 'Resolved by', { readOnly: true }), datetime('resolved_at', 'Resolved date', { readOnly: true }), json('history', 'History', { readOnly: true }),
+    pick('proposed_resolution', 'Proposed outcome', 'funding_flag_resolution', { readOnly: true }), area('proposed_note', 'Reason for the proposal', { readOnly: true }), user('proposed_by', 'Proposed by', { readOnly: true }), datetime('proposed_at', 'Proposed date', { readOnly: true }), text('counsel_reference', 'Counsel reference', { readOnly: true }),
+    ref('report_id', 'Report to the funder', 'grant_deliverable', { readOnly: true }), date('paid_on', 'Paid after the report', { readOnly: true }), ref('overpayment_id', 'Overpayment', 'overpayment_case', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Flag', columns: 2, fields: ['number', 'message', 'level', 'status', 'grant_id', 'service_line_id', 'claim_id', 'detail', 'raised_at', 'resolution', 'resolution_note', 'clause', 'resolved_by', 'resolved_at'] }],
+  sections: [{ key: 'main', label: 'Flag', columns: 2, fields: ['number', 'message', 'level', 'status', 'grant_id', 'service_line_id', 'claim_id', 'detail', 'raised_at', 'report_id', 'paid_on', 'proposed_resolution', 'proposed_note', 'proposed_by', 'proposed_at', 'resolution', 'resolution_note', 'counsel_reference', 'clause', 'resolved_by', 'resolved_at', 'overpayment_id'] }],
   listColumns: ['number', 'level', 'status', 'grant_id', 'service_line_id', 'claim_id', 'raised_at', 'resolution', 'resolved_by'],
   defaultSort: { field: 'raised_at', dir: 'desc' },
   hooks: {
@@ -313,3 +324,13 @@ defineObject({
     },
   },
 });
+
+// Flags decided under the earlier four answers take on today's outcomes. "Taken off the grant" stays. "Allowed by the grant terms" for a service that is only
+// reported is "counted for reporting only". Every other answer says nothing certain about who pays, so it is open again for a person, with the old answer in its history.
+registerDdl(
+  `update o_funding_flag f set resolution = 'reporting_only' from o_grant_allocation a where a.id = f.allocation_id and f.status = 'resolved' and f.resolution = 'allowed_by_terms' and a.kind = 'counts_toward'`,
+  `update o_funding_flag f set status = 'open', resolution = null, resolution_note = null, resolved_by = null, resolved_at = null,
+      history = coalesce(f.history, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('action', 'reopened', 'by_name', 'SupportSync', 'at', to_char(f.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'detail', 'Earlier answer: ' || case f.resolution when 'allowed_by_terms' then 'allowed by the grant terms' when 'escalate' then 'escalated' else 'not the same service' end || '. ' || coalesce(f.resolution_note, '')))
+    where f.status = 'resolved' and f.resolution in ('allowed_by_terms', 'not_same_service', 'escalate')`,
+);

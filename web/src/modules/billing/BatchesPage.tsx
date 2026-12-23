@@ -17,7 +17,7 @@ import { Count, Head, MoreActions, Notice, Nothing, Page, Status } from '../../u
 import { AckImportDrawer } from './AckImport';
 import { useBillingRefresh, useSettings } from './data';
 import { useMakeBatches } from './makeBatches';
-import { AgeTag, count, errorText, FilterFold, label, LoadError, Money, NoAccess, PickTag, paths } from './shared';
+import { AgeTag, count, errorText, FilterFold, label, LoadError, Money, NoAccess, PickTag, paths, useListExport } from './shared';
 import type { Batch } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
 
@@ -51,7 +51,7 @@ function BatchList() {
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const narrow = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('show'); next.set('tab', tab); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); };
   const payers = usePayers(); const canSubmit = can('billing.submit'); const filters: Filter[] = [...filtersOf(tab), ...payers.filter(payer), ...(from && to ? [{ field: 'created_at', op: 'between' as const, value: [fromAgencyWall(dayjs(from).startOf('day'), tz), fromAgencyWall(dayjs(to).endOf('day'), tz)] }] : [])];
-  const list = useRecords('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }], page, pageSize: 25 });
+  const files = useListExport(); const list = useRecords('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }], page, pageSize: 25 });
   const ready = useRecords('billing_batch', { filters: filtersOf('ready'), pageSize: 1 }).data?.total; const waiting = useRecords('billing_batch', { filters: filtersOf('waiting'), pageSize: 1 }).data?.total; const problems = useRecords('billing_batch', { filters: filtersOf('problems'), pageSize: 1 }).data?.total;
   const { batchAll } = useMakeBatches(async (_, run) => { setBusy(true); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); refresh(); } });
   const rows = (list.data?.records ?? []) as Batch[]; const filtered = Boolean(q || payer || from); const usage = settings.data?.settings.edi.usageIndicator;
@@ -72,7 +72,7 @@ function BatchList() {
   const importItem = { key: 'import', label: 'Import acknowledgment', onClick: () => setImporting(true) };
   return (
     <Page className="ss-list">
-      <Head title="Batches" actions={<><MoreActions items={can('billing.post') ? [importItem] : []} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>} />
+      <Head title="Batches" actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>} />
       <Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' }]} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => narrow({ tab: k })} items={[tabOf('ready', 'Ready to send', ready), tabOf('waiting', 'With the payer', waiting), tabOf('answered', 'Answered'), tabOf('problems', 'Problems', problems, true), tabOf('all', 'All')]} />
       <div className="ss-list-toolbar">

@@ -19,7 +19,7 @@ interface Prefs {
   events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'daily' | 'weekly'; push: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
   push: { configured: boolean; publicKey: string | null; subscriptions: number }; email: { connected: boolean; message: string };
 }
-type Filter = 'all' | 'unread' | 'mentions' | 'snoozed' | 'archived';
+type Filter = 'all' | 'unread' | 'mentions' | 'assigned' | 'approvals' | 'system' | 'snoozed' | 'archived';
 const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
 
 function Centre() {
@@ -41,7 +41,7 @@ function Centre() {
   return (
     <Card>
       <div className="ss-list-toolbar">
-        <Segmented value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); setSelected([]); }} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: `Unread${data?.unread && filter !== 'archived' ? ` (${data.unread})` : ''}` }, { value: 'mentions', label: 'Mentions' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'archived', label: 'Archived' }]} />
+        <Segmented value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); setSelected([]); }} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: `Unread${data?.unread && filter !== 'archived' ? ` (${data.unread})` : ''}` }, { value: 'mentions', label: 'Mentions' }, { value: 'assigned', label: 'Assigned' }, { value: 'approvals', label: 'Approvals' }, { value: 'system', label: 'System' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'archived', label: 'Archived' }]} />
         <span className="ss-toolbar-spacer" />
         {selected.length > 0 ? (
           <Space wrap>

@@ -590,7 +590,7 @@ export async function memberLedger(ctx: Ctx, memberId: string) {
   await get(ctx, 'member', memberId);
   const charges = await rows(ctx, 'service_line', `t.member_id = $2 and t.voided_at is null and (t.claim_id is not null or t.status in ('on_claim', 'paid', 'denied', 'written_off'))`, [memberId], 'order by t.service_date asc, t.number asc');
   const ids = charges.map((c) => c.id);
-  const entries = ids.length ? await rows(ctx, 'billing_transaction', `t.service_line_id = any($2::uuid[]) and t.status = 'posted'`, [ids], 'order by t.posted_on asc, t.created_at asc') : [];
+  const entries = ids.length ? await rows(ctx, 'billing_transaction', `t.service_line_id = any($2::uuid[]) and t.status = 'posted'`, [ids], 'order by t.posted_on asc, coalesce(t.approved_at, t.created_at) asc') : [];
   const people = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...new Set(entries.map((e) => String(e.created_by ?? '')).filter(Boolean))]])).map((u) => [u.id, u.name]));
   const byId = new Map(charges.map((c) => [c.id, c]));
   type Item = { date: string; order: number; kind: 'charge' | 'entry'; id: string; number: string | null; chargeNumber: string | null; claimId: string | null; type: string; description: string; amount: number; change: number; by: string | null };
@@ -598,7 +598,7 @@ export async function memberLedger(ctx: Ctx, memberId: string) {
     ...charges.map((c): Item => ({ date: String(isoDate(c.service_date) ?? ''), order: 0, kind: 'charge', id: c.id, number: String(c.number), chargeNumber: String(c.number), claimId: (c.claim_id as string) ?? null, type: 'charge', description: `${c.service_code ?? ''} ${modifiersOf(c).join(' ')}`.trim() + ` × ${n(c.units)}`, amount: n(c.charge), change: n(c.charge), by: null })),
     ...entries.map((e): Item => {
       const line = byId.get(String(e.service_line_id));
-      return { date: String(isoDate(e.posted_on) ?? ''), order: 1, kind: 'entry', id: e.id, number: (e.number as string) ?? null, chargeNumber: line ? String(line.number) : null, claimId: (e.claim_id as string) ?? null, type: String(e.type), description: [e.group_code && e.reason_code ? `${e.group_code}-${e.reason_code}` : null, e.reason_text, e.reference].filter(Boolean).join(' · '), amount: n(e.amount), change: REDUCES.includes(String(e.type)) ? -n(e.amount) : 0, by: people.get(String(e.created_by ?? '')) ?? null };
+      return { date: String(isoDate(e.posted_on) ?? ''), order: 1, kind: 'entry', id: e.id, number: (e.number as string) ?? null, chargeNumber: line ? String(line.number) : null, claimId: (e.claim_id as string) ?? null, type: String(e.type), description: [e.group_code && e.reason_code ? `${e.group_code}-${e.reason_code}` : null, e.reason_text, e.reference].filter(Boolean).map((x) => String(x).replace(/\.$/, '')).join(', '), amount: n(e.amount), change: REDUCES.includes(String(e.type)) ? -n(e.amount) : 0, by: people.get(String(e.created_by ?? '')) ?? null };
     }),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
   let running = 0;

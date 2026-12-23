@@ -1,9 +1,11 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { messageFigures } from '../modules/messaging/figures.js';
 import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
+import '../modules/messaging/member-files.js';
 import { textNumbers } from '../modules/messaging/numbers.js';
 import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';
 import '../modules/messaging/template-versions.js';
@@ -84,8 +86,15 @@ export async function messagingRoutes(app: FastifyInstance) {
     };
   });
 
+  app.get('/api/messaging/figures', async (request) => {
+    const ctx = await requireMember(request);
+    const { days } = z.object({ days: z.coerce.number().int().min(1).max(366).default(30) }).parse(request.query);
+    return messageFigures(ctx, days);
+  });
+
   app.get('/api/messaging/counts', async (request) => {
     const ctx = await requireMember(request);
+    await chat.markPresent(ctx);
     if (!ctx.can('conversation.view')) return { counts: null, chatUnread: await chat.chatUnread(ctx) };
     return { counts: await svc.viewCounts(ctx), chatUnread: await chat.chatUnread(ctx) };
   });
@@ -173,6 +182,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const body = personRef.parse(request.body);
     const thread = await svc.threadFor(ctx, request.params.id, 'edit');
     const existing = await svc.participantsOf(thread.id);
+    if (body.userId) await svc.assertMayJoin(ctx.agency.id, body.userId, thread.member_id);
     const participant = await svc.addParticipant(ctx.agency.id, thread.id, body, { primary: !body.userId && !existing.some((p) => p.kind !== 'staff') });
     await svc.addEvent(ctx.agency.id, thread.id, `${ctx.user.name} added ${participant.name} to this conversation.`, { id: ctx.user.id, name: ctx.user.name });
     return participant;
@@ -206,9 +216,16 @@ export async function messagingRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.post<{ Params: { id: string } }>('/api/messaging/threads/:id/member-todo', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ kind: z.enum(['upload', 'answer', 'confirm', 'review']), title: z.string().min(1).max(160), question: z.string().max(1000).nullable().optional(), detail: z.string().max(2000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }).parse(request.body);
+    reply.code(201);
+    return svc.todoFromThread(ctx, request.params.id, body);
+  });
+
   app.post<{ Params: { id: string } }>('/api/messaging/threads/:id/task', async (request, reply) => {
     const ctx = await requireMember(request);
-    const body = z.object({ messageId: uuid.nullable().optional(), subject: z.string().max(200).optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), assigneeId: z.string().nullable().optional(), priority: z.string().nullable().optional() }).parse(request.body ?? {});
+    const body = z.object({ messageId: uuid.nullable().optional(), subject: z.string().max(200).optional(), type: z.string().max(40).optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), assigneeId: z.string().nullable().optional(), priority: z.string().nullable().optional() }).parse(request.body ?? {});
     const task = await svc.convertToTask(ctx, request.params.id, body);
     reply.code(201);
     return { id: task.id, subject: task.subject };
@@ -454,7 +471,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Staff chat -----
   app.get('/api/chat/channels', async (request) => {
     const ctx = await requireMember(request);
-    return { channels: await chat.listChannels(ctx), me: ctx.user.id };
+    return { channels: await chat.listChannels(ctx), me: ctx.user.id, present: await chat.presentNow(ctx) };
   });
   app.post('/api/chat/channels', async (request, reply) => {
     const ctx = await requireMember(request);
@@ -504,13 +521,13 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Notification centre -----
   app.get('/api/messaging/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const q = z.object({ filter: z.enum(['all', 'unread', 'mentions', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
+    const q = z.object({ filter: z.enum(['all', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
     const at = now();
     const where = ['agency_id = $1', 'user_id = $2', '$3::timestamptz is not null'];
     const params: unknown[] = [ctx.agency.id, ctx.user.id, at];
     if (q.filter === 'archived') where.push('archived_at is not null');
     else if (q.filter === 'snoozed') where.push('snoozed_until > $3 and archived_at is null');
-    else { where.push('archived_at is null', '(snoozed_until is null or snoozed_until <= $3)'); if (q.filter === 'unread') where.push('read_at is null'); if (q.filter === 'mentions') where.push(`(kind = 'mention' or event like '%.mention')`); }
+    else { where.push('archived_at is null', '(snoozed_until is null or snoozed_until <= $3)'); if (q.filter === 'unread') where.push('read_at is null'); if (q.filter === 'mentions') where.push(`(kind = 'mention' or event like '%.mention')`); if (q.filter === 'assigned') where.push(`event like '%assigned'`); if (q.filter === 'approvals') where.push(`(kind = 'approval' or event like 'approval%' or event like 'template.%')`); if (q.filter === 'system') where.push(`(event like 'import.%' or event like 'integration.%' or event like 'calendar.outside' or event = 'broadcast.finished')`); }
     if (q.kind) { params.push(q.kind); where.push(`kind = $${params.length}`); }
     const [items, counts] = await Promise.all([
       query(`select id, kind, event, title, body, link, read_at, snoozed_until, archived_at, created_at from notification where ${where.join(' and ')} order by created_at desc limit 50 offset ${(q.page - 1) * 50}`, params),

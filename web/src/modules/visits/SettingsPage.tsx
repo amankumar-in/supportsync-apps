@@ -70,8 +70,8 @@ function Visits({ a, save }: PartProps) {
       {service && (
         <Ask title={s.interpreter ? 'Change interpreter service' : 'Add interpreter service'} ok="Save service" start={{ ...s.interpreter }} onClose={() => setService(false)} third={s.interpreter && <Button onClick={() => { setService(false); void save({ interpreter: null }); }}>Remove service</Button>}
           onOk={async (v: Partial<Interpreter>) => { await api('/api/visits/settings', { method: 'PATCH', json: { interpreter: { name: v.name, phone: v.phone?.trim() || null, email: v.email?.trim() || null, instructions: v.instructions?.trim() || null } } }); await save({}); }}>
-          <Form.Item name="name" label="Name" rules={neededText('Name')}><Input maxLength={120} /></Form.Item><Form.Item name="email" label="Email (optional)" extra="Receives interpreter requests with the language and a one-time link. The member is not named."><Input maxLength={160} /></Form.Item>
-          <Form.Item name="phone" label="Phone (optional)"><Input maxLength={40} /></Form.Item><Form.Item name="instructions" label="Instructions for staff (optional)"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Form.Item name="name" label="Name" rules={neededText('Name')}><Input maxLength={120} /></Form.Item><Form.Item name="email" label="Email" extra="Receives interpreter requests with the language and a one-time link. The member is not named."><Input maxLength={160} /></Form.Item>
+          <Form.Item name="phone" label="Phone"><Input maxLength={40} /></Form.Item><Form.Item name="instructions" label="Instructions for staff"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         </Ask>
       )}
     </>
@@ -109,8 +109,8 @@ function WaitingFor({ all, at, programs, onClose, onSave }: { all: Waiting[]; at
       onOk={async (v: Partial<Waiting>) => { const next: Waiting = { for: v.for!, id: v.for === 'agency' ? null : v.id ?? null, en: v.en?.trim() ?? '', es: v.es?.trim() ?? '', mediaId: v.mediaId ?? null, alt: v.alt?.trim() ?? '' }; if (taken(next)) throw new Error('There is already a waiting room for this. Change that one.'); await onSave(at === null ? [...all, next] : all.map((x, i) => (i === at ? next : x))); }}>
       <Form.Item name="for" label="For" rules={needed('For')}><Choose label="For" options={[{ value: 'agency', label: 'Everyone' }, { value: 'program', label: 'One program' }, { value: 'staff', label: 'One staff member' }]} onChange={() => form.setFieldValue('id', undefined)} /></Form.Item>
       {who === 'program' && <Form.Item name="id" label="Program" rules={needed('Program')}><Choose label="Program" options={programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}{who === 'staff' && <Form.Item name="id" label="Staff member" rules={needed('Staff member')}><UserInput /></Form.Item>}
-      <Form.Item name="en" label="Message in English (optional)"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item><Form.Item name="es" label="Message in Spanish (optional)"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
-      <Form.Item name="mediaId" label="Image or video (optional)"><MediaInput /></Form.Item>{media && <Form.Item name="alt" label="Alt text" extra="Describes the image or video for screen readers." rules={neededText('Alt text')}><Input maxLength={200} /></Form.Item>}
+      <Form.Item name="en" label="Message in English"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item><Form.Item name="es" label="Message in Spanish"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+      <Form.Item name="mediaId" label="Image or video"><MediaInput /></Form.Item>{media && <Form.Item name="alt" label="Alt text" extra="Describes the image or video for screen readers." rules={neededText('Alt text')}><Input maxLength={200} /></Form.Item>}
     </Ask>
   );
 }

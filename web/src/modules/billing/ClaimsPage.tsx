@@ -18,9 +18,9 @@ import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { electronic, useMakeBatches } from './makeBatches';
 import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
-import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
+import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { RebillModal, rebillable } from './Rebill';
-import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
+import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
 import type { Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
 
@@ -78,7 +78,7 @@ function ClaimList() {
   };
   const filters = filterList();
   const by = tab === 'draft' || tab === 'approved' || tab === 'all' ? 'created_at' : tab === 'balance' ? 'adjudicated_at' : 'submitted_at'; const sort: Sort[] = [{ field: by, dir: tab === 'no_response' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
-  const listParams = { q: q || undefined, filters, sort }; const list = useRecords('claim', { ...listParams, page, pageSize }); const queue = useQueue(); const silent = useRecords('claim', { filters: stateFilters('no_response', silentDays), pageSize: 1 }); const owing = useRecords('claim', { filters: stateFilters('balance', silentDays), pageSize: 1 });
+  const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const list = useRecords('claim', { ...listParams, page, pageSize }); const queue = useQueue(); const silent = useRecords('claim', { filters: stateFilters('no_response', silentDays), pageSize: 1 }); const owing = useRecords('claim', { filters: stateFilters('balance', silentDays), pageSize: 1 });
   const sites = useAll('site', { sort: [{ field: 'name', dir: 'asc' }] });
   const rows = (list.data?.records ?? []) as Claim[]; const filtered = Boolean(q || KEYS.some((k) => p[k])); const total = list.data?.total ?? 0; const countOf = (...states: string[]) => states.reduce((s, x) => s + Number(queue.data?.claims.find((c) => c.status === x)?.count ?? 0), 0);
 
@@ -92,13 +92,6 @@ function ClaimList() {
   });
   const markWorked = (claims: Claim[], worked: boolean) => work('worked', async () => { await billingPost('/claims/worked', { claimIds: claims.map((c) => c.id), worked }); message.success(`${count(claims.length, 'claim')} marked ${worked ? 'worked' : 'not worked'}`); setChosen([]); });
   const { groupOf, makeBatches, batchAll } = useMakeBatches(work, () => setChosen([]));
-  const exportCsv = () => work('export', async () => {
-    const all = await listAll<Claim>('claim', listParams, 10000); const people = new Map(meta.people.map((x) => [x.id, x.name])); const places = new Map((sites.data ?? []).map((x) => [x.id, String(x._name ?? x.name)])); const words = (ids: unknown, names: Map<string, string>) => ((ids as string[] | null) ?? []).map((x) => names.get(x) ?? '').filter(Boolean).join(', ');
-    saveCsv(`claims-${agencyToday()}.csv`, ['Claim', 'Type', 'Billing type', 'Status', 'Member', 'Payer', 'Payer claim number', 'Service from', 'Service to', 'Lines', 'Rendering providers', 'Sites', 'Charged', 'Expected', 'Paid', 'Adjusted', 'Member owes', 'Written off', 'Balance', 'Checks', 'Hold reasons', 'Tags', 'Batch', 'Sent', 'Last answer', 'Decided', 'Filing deadline', 'Prepared by', 'Approved by'],
-      all.map((r) => [r.number, pick('claim_frequency', r.frequency), pick('claim_form', r.form), pick('claim_status', r.status), label(r, 'member_id', ''), label(r, 'payer_id', ''), r.payer_claim_number, r.service_from, r.service_to, r.line_count, words(r.staff_ids, people), words(r.site_ids, places), r.total_charge, r.total_expected, r.total_paid, r.total_adjusted, r.patient_responsibility, r.written_off, r.balance,
-        r.scrub_results ? (r.scrub_results.errors.length ? 'Needs a fix' : r.scrub_results.warnings.length ? 'Warnings' : 'Passed') : 'Not checked', ((r.hold_reasons as string[] | null) ?? []).map((x) => pick('hold_reason', x)).join(', '), (r.tags ?? []).map((x) => pick('claim_tag', x)).join(', '), r.batch_id, r.submitted_at?.slice(0, 10), r.last_status, r.adjudicated_at?.slice(0, 10), r.filing_deadline, label(r, 'prepared_by', ''), label(r, 'approved_by', '')]));
-    message.success(`${count(all.length, 'claim')} exported`);
-  });
 
   const before = ['draft', 'approved', 'rejected'].includes(tab); const sent = ['submitted', 'no_response', 'rejected'].includes(tab);
   const columns: NonNullable<TableProps<Claim>['columns']> = [
@@ -131,7 +124,7 @@ function ClaimList() {
 
   const drafts = chosen.filter((r) => r.status === 'draft'); const unsent = chosen.filter((r) => ['draft', 'approved'].includes(r.status)); const toBatch = chosen.filter((r) => r.status === 'approved' && electronic(r)); const answered = chosen.filter((r) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(r.status)); const again = chosen.filter(rebillable); const part = (n: number) => (n < chosen.length ? ` ${n}` : '');
   const steps = [
-    ...(canSubmit && again.length ? [{ key: 'rebill', label: `Rebill${part(again.length)}`, onClick: () => setRebilling(again) }] : []),
+    ...(can('billing.correct') && again.length ? [{ key: 'rebill', label: `Rebill${part(again.length)}`, onClick: () => setRebilling(again) }] : []),
     ...(canEdit ? [{ key: 'tags', label: 'Change tags', onClick: () => setTagging(true) }, { key: 'worked', label: chosen.every((c) => c.worked) ? 'Mark not worked' : 'Mark worked', onClick: () => void markWorked(chosen, !chosen.every((c) => c.worked)) }] : []),
     { key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') },
   ];
@@ -139,7 +132,8 @@ function ClaimList() {
   const lead = tab === 'approved' && canSubmit ? <Button type="primary" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Ask for all statuses</Button> : null;
   return (
     <Page className="ss-list">
-      <Head title="Claims" actions={<><MoreActions items={[{ key: 'export', label: 'Export', onClick: () => void exportCsv() }, ...(before && canEdit ? [{ key: 'check', label: 'Check these again', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>} />
+      <Head title="Claims" actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
+        ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Check these again', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[tabOf('draft', 'Drafts', countOf('draft')), tabOf('approved', 'Approved', countOf('approved')), tabOf('submitted', 'With the payer', countOf(...WITH_PAYER)), tabOf('rejected', 'Rejected', countOf('rejected'), true), tabOf('no_response', 'No answer', silent.data?.total, true), tabOf('balance', 'Open balance', owing.data?.total), tabOf('all', 'All')]} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search claims" aria-label="Search claims" value={text} onChange={(e) => setText(e.target.value)} />
@@ -169,7 +163,7 @@ function ClaimList() {
       <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setChosen([])} />
       {tagging && <TagDialog claims={chosen} options={listed('claim_tag')} onClose={() => setTagging(false)} onDone={() => { refresh(); setChosen([]); }} />}
       {checked && <Modal open width={640} title={`${count(checked.length, 'claim')} checked`} onCancel={() => setChecked(null)} footer={<Button onClick={() => setChecked(null)}>Close</Button>}>
-        <DataTable<Checked> size="small" rowKey="id" dataSource={[...checked].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} cards={['Result', 'First finding']}
+        <DataTable<Checked> scroll={{ x: 'max-content' }} size="small" rowKey="id" dataSource={[...checked].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} cards={['Result', 'First finding']}
           columns={[{ title: 'Claim', render: (_, x) => <b className="ss-keep">{x.number}</b> }, { title: 'Result', render: (_, x) => (x.state === 'errors' ? <Status tone="bad">{count(x.errors, 'error')}</Status> : x.state === 'warnings' ? <Status tone="warn">{count(x.warnings, 'warning')}</Status> : x.state === 'sent' ? 'Already sent' : 'Passed') }, { title: 'First finding', render: (_, x) => <span className="bl-needs">{x.first}</span> }]} />
       </Modal>}
     </Page>

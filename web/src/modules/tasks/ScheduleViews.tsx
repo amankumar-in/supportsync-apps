@@ -1,0 +1,142 @@
+// My tasks on a month calendar and on a timeline (Asana calendar and timeline). A bar runs from the start date to the due date;
+// drag it to move it, or drag an end to change one date. The same dates are fields of the task, for a keyboard.
+import { LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { Button, Popover, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { useState, type DragEvent } from 'react';
+import { reschedule, runOf, type DragMode } from './schedule';
+import type { useTaskActions } from './TaskRowView';
+import type { TaskRow } from './taskUtils';
+
+interface Props { tasks: TaskRow[]; today: string; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>; onAddOnDay?: (day: string) => void }
+const iso = (d: dayjs.Dayjs) => d.format('YYYY-MM-DD');
+
+function startDrag(t: TaskRow, mode: DragMode, day: string) {
+  return (e: DragEvent) => { e.stopPropagation(); e.dataTransfer.setData('text/task', JSON.stringify({ id: t.id, mode, day })); };
+}
+
+function useDrop({ tasks, actions }: Pick<Props, 'tasks' | 'actions'>) {
+  return (day: string) => ({
+    onDragOver: (e: DragEvent) => e.preventDefault(),
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      const raw = e.dataTransfer.getData('text/task'); if (!raw) return;
+      const held = JSON.parse(raw) as { id: string; mode: DragMode; day: string };
+      const t = tasks.find((x) => x.id === held.id); if (!t) return;
+      const change = reschedule(t, held.mode, held.day, day); if (!change) return;
+      const before = { start_date: t.start_date, due_date: t.due_date };
+      const due = change.due_date ?? t.due_date!.slice(0, 10); const from = change.start_date ?? t.start_date?.slice(0, 10);
+      void actions.patch(t, change).then(() => actions.undoable(from && from < due ? `${dayjs(from).format('MMM D')} to ${dayjs(due).format('MMM D')}` : `Due ${dayjs(due).format('ddd, MMM D')}`, () => void actions.patch(t, before, 'Dates restored')));
+    },
+  });
+}
+
+const tone = (t: TaskRow, today: string) => `${t.status === 'done' ? ' is-done' : ''}${t.due_date && t.due_date.slice(0, 10) < today && t.status !== 'done' ? ' is-overdue' : ''}`;
+const End = ({ t, mode, day }: { t: TaskRow; mode: 'start' | 'due'; day: string }) => <span className={`tk-end is-${mode}`} draggable onDragStart={startDrag(t, mode, day)} title={mode === 'start' ? 'Drag to change the start date' : 'Drag to change the due date'} aria-hidden="true" />;
+
+/** One day's piece of a task's run. */
+function Piece({ t, day, today, label, onOpen }: { t: TaskRow; day: string; today: string; label: boolean; onOpen: (id: string) => void }) {
+  const run = runOf(t)!; const range = run.from !== run.to;
+  return (
+    <button type="button" draggable onDragStart={startDrag(t, 'move', day)} onClick={() => onOpen(t.id)} title={t.subject} aria-label={t.subject}
+      className={`tk-cal-item${tone(t, today)}${range ? ' is-range' : ''}${day === run.from ? ' is-from' : ''}${day === run.to ? ' is-to' : ''}`}>
+      {day === run.from && <End t={t} mode="start" day={day} />}
+      <span>{label ? <>{t.due_time && day === run.to ? <strong>{dayjs(`2000-01-01T${t.due_time}`).format('h:mm A')} </strong> : null}{t.subject}</> : ' '}</span>
+      {day === run.to && <End t={t} mode="due" day={day} />}
+    </button>
+  );
+}
+
+function Undated({ tasks, onOpen }: { tasks: TaskRow[]; onOpen: (id: string) => void }) {
+  return (
+    <aside className="tk-cal-tray" aria-label="No due date">
+      <Typography.Text strong>No due date <span className="tk-group-count">{tasks.length}</span></Typography.Text>
+      {tasks.slice(0, 40).map((t) => <button key={t.id} type="button" draggable onDragStart={startDrag(t, 'move', '')} className="tk-cal-item" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>)}
+    </aside>
+  );
+}
+
+function Move({ back, forward, reset, unit, title }: { back: () => void; forward: () => void; reset: () => void; unit: string; title: string }) {
+  return (
+    <div className="tk-cal-head">
+      <Button icon={<LeftOutlined />} aria-label={`Previous ${unit}`} onClick={back} />
+      <Button onClick={reset}>Today</Button>
+      <Button icon={<RightOutlined />} aria-label={`Next ${unit}`} onClick={forward} />
+      <Typography.Title level={5} className="tk-cal-title">{title}</Typography.Title>
+    </div>
+  );
+}
+
+/** The tasks whose run covers a day, the longest first so that bars sit above single tasks. */
+const on = (tasks: TaskRow[], day: string) => tasks.filter((t) => { const r = runOf(t); return r && r.from <= day && day <= r.to; })
+  .sort((a, b) => runOf(a)!.from.localeCompare(runOf(b)!.from) || runOf(b)!.to.localeCompare(runOf(a)!.to) || a.id.localeCompare(b.id));
+
+export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Props) {
+  const [month, setMonth] = useState(() => dayjs(today).startOf('month'));
+  const start = month.startOf('week'); const drop = useDrop({ tasks, actions });
+  const days = Array.from({ length: 42 }, (_, i) => start.add(i, 'day'));
+  return (
+    <div className="tk-cal">
+      <Move unit="month" title={month.format('MMMM YYYY')} back={() => setMonth(month.subtract(1, 'month'))} forward={() => setMonth(month.add(1, 'month'))} reset={() => setMonth(dayjs(today).startOf('month'))} />
+      <div className="tk-cal-wrap">
+        <div className="tk-cal-grid" role="grid" aria-label={month.format('MMMM YYYY')}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow" role="columnheader">{d}</div>)}
+          {days.map((d) => {
+            const key = iso(d); const list = on(tasks, key);
+            return (
+              <div key={key} role="gridcell" className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} {...drop(key)}>
+                {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add task on ${d.format('dddd, MMMM D')}`} title="Add task">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
+                {list.slice(0, 3).map((t) => <Piece key={t.id} t={t} day={key} today={today} onOpen={onOpen} label={key === runOf(t)!.from || d.day() === 0} />)}
+                {list.length > 3 && (
+                  <Popover trigger="click" title={d.format('dddd, MMM D')} content={<div className="tk-cal-all">{list.map((t) => <Piece key={t.id} t={t} day={key} today={today} onOpen={onOpen} label />)}</div>}>
+                    <Button type="link" size="small" className="tk-cal-more">+{list.length - 3} more</Button>
+                  </Popover>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <Undated tasks={tasks.filter((t) => !t.due_date)} onOpen={onOpen} />
+      </div>
+    </div>
+  );
+}
+
+const DAYS = 35;
+export function Timeline({ tasks, today, onOpen, actions }: Props) {
+  const from = () => dayjs(today).startOf('week').subtract(1, 'week');
+  const [start, setStart] = useState(from); const drop = useDrop({ tasks, actions });
+  const days = Array.from({ length: DAYS }, (_, i) => start.add(i, 'day'));
+  const [first, last] = [iso(days[0]!), iso(days[DAYS - 1]!)];
+  const rows = tasks.filter((t) => { const r = runOf(t); return r && r.to >= first && r.from <= last; })
+    .sort((a, b) => runOf(a)!.from.localeCompare(runOf(b)!.from) || runOf(a)!.to.localeCompare(runOf(b)!.to));
+  const cell = (d: dayjs.Dayjs) => `tk-tl-day${d.day() === 0 || d.day() === 6 ? ' is-weekend' : ''}${iso(d) === today ? ' is-today' : ''}`;
+  return (
+    <div className="tk-cal">
+      <Move unit="week" title={`${days[0]!.format('MMM D')} to ${days[DAYS - 1]!.format('MMM D, YYYY')}`} back={() => setStart(start.subtract(1, 'week'))} forward={() => setStart(start.add(1, 'week'))} reset={() => setStart(from())} />
+      <div className="tk-cal-wrap is-wide">
+        <div className="tk-tl" role="table" aria-label="Timeline">
+          <div className="tk-tl-row is-head" role="row">
+            <div className="tk-tl-name" role="columnheader">Task</div>
+            {days.map((d) => <div key={iso(d)} className={cell(d)} role="columnheader" aria-label={d.format('dddd, MMMM D')}>{(d.day() === 1 || d.date() === 1) && <small>{d.format('MMM')}</small>}<span>{d.date()}</span></div>)}
+          </div>
+          {rows.map((t) => {
+            const run = runOf(t)!;
+            return (
+              <div key={t.id} className="tk-tl-row" role="row">
+                <div className="tk-tl-name" role="rowheader"><button type="button" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button></div>
+                {days.map((d) => { const key = iso(d); return <div key={key} className={cell(d)} role="cell" {...drop(key)}>{run.from <= key && key <= run.to && <Piece t={t} day={key} today={today} onOpen={onOpen} label={false} />}</div>; })}
+              </div>
+            );
+          })}
+          {/* An empty row, so that an undated task can be dropped on a day. */}
+          <div className="tk-tl-row" role="row">
+            <div className="tk-tl-name" role="rowheader">{rows.length === 0 ? 'No tasks in these weeks' : ''}</div>
+            {days.map((d) => <div key={iso(d)} className={cell(d)} role="cell" {...drop(iso(d))} />)}
+          </div>
+        </div>
+        <Undated tasks={tasks.filter((t) => !t.due_date)} onOpen={onOpen} />
+      </div>
+    </div>
+  );
+}

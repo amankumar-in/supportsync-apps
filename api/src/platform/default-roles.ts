@@ -41,7 +41,7 @@ export const roleTemplates: RoleTemplate[] = [
     groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['portal.content', 'scheduling.reschedule', 'scheduling.cancel', 'phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.approve_funds', 'notes.amend_signed', 'reports.view', 'meds.give', 'meds.inject', 'orders.sign', 'rx.prepare', 'rx.prescribe'] },
   { key: 'billing_specialist', name: 'Billing Specialist', description: 'Prepares, checks and sends claims, posts payments, works denials. Sees billing facts, not clinical narrative.', recordAccess: 'all',
     groups: { crm: 'view', care: 'view', work: 'full', clinical: 'none', scheduling: 'view', documents: 'view', billing: 'full', compliance: 'none', workforce: 'view', setup: 'view', exchange: 'edit', messaging: 'edit', reports: 'view', foster: 'none' },
-    objects: { foster_rate: 'full', foster_statement: 'edit', foster_placement: 'view', foster_absence: 'view', foster_home: 'view', note: 'none', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', member_contact: 'none' }, special: ['foster.pay', 'billing.submit', 'billing.post', 'eligibility.run', 'data.export', 'reports.view', 'reports.build'] },
+    objects: { foster_rate: 'full', foster_statement: 'edit', foster_placement: 'view', foster_absence: 'view', foster_home: 'view', note: 'none', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', member_contact: 'none' }, special: ['foster.pay', 'billing.submit', 'billing.correct', 'billing.post', 'billing.request_write_off', 'eligibility.run', 'data.export', 'reports.view', 'reports.build'] },
   { key: 'privacy_officer', name: 'Privacy Officer', description: 'Approves sensitive access and helper grants, handles records requests, disclosures and incidents, reviews the audit trail.', recordAccess: 'all',
     groups: { crm: 'view', care: 'view', work: 'full', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'none', compliance: 'full', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'edit', reports: 'view', foster: 'view' },
     objects: { member_contact: 'full', disclosure: 'edit', report_release: 'edit' }, special: ['portal.content', 'phi.sensitive', 'phi.break_glass', 'audit.view', 'data.export', 'data.restore', 'reports.view', 'compliance.manage', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold'] },
@@ -53,6 +53,9 @@ export const roleTemplates: RoleTemplate[] = [
     groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
     objects: { program: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'data.import', 'data.export', 'reports.view', 'reports.build'] },
 ];
+// Every standard role that writes messages reads what is said about members, except billing: it has the billing facts it needs.
+for (const role of roleTemplates) if (role.key !== 'billing_specialist' && role.groups.messaging !== 'none' && !role.special.includes('messaging.members')) role.special.push('messaging.members');
+
 
 /** What every staff member does for themselves, whatever their role: log their own hours, ask for time off, keep
  *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of

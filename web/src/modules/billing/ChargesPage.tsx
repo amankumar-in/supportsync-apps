@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { agencyDay, agencyToday, formatDate, formatMoney } from '../../lib/format';
+import { agencyDay, formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter, RecordRow, Sort } from '../../lib/types';
@@ -21,8 +21,8 @@ import { ChargeGrid } from './ChargeGrid';
 import { ChargeDrawer } from './ChargePanel';
 import { blocking, ChargeStepDialog, isOpen, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
 import { ChargeRules, GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
-import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
-import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
+import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
+import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
 import { askedPayerBody, PayerFilter, usePayers } from './payerFilter';
 import { STANDS } from './Period';
 import type { Charge } from './types';
@@ -79,7 +79,7 @@ function ChargeList() {
     return [...stateFilters(tab, warnDays, approval), ...eq('member_id', p.member), ...payers.filter(p.payer), ...eq('program_id', p.program), ...eq('rendering_user_id', p.staff), ...eq('authorization_id', p.authorization), ...eq('charge_batch_id', p.batch), ...(tab === 'all' ? [...eq('status', p.state), ...eq('position', p.position)] : []), ...(p.hold ? [{ field: 'hold_reasons', op: 'contains' as const, value: p.hold }] : []), ...(p.from && p.to ? [{ field: 'service_date', op: 'between' as const, value: [p.from, p.to] }] : [])];
   }, [tab, warnDays, approval, p.member, payers, p.payer, p.program, p.staff, p.authorization, p.batch, p.state, p.position, p.hold, p.from, p.to]);
   const sort: Sort[] = tab === 'held' ? [{ field: 'held_at', dir: 'asc' }] : [{ field: tab === 'deadline' ? 'filing_deadline' : 'service_date', dir: tab === 'deadline' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
-  const listParams = { q: q || undefined, filters, sort }; const own = tab !== 'missing' && tab !== 'non_billable'; const list = useRecords('service_line', { ...listParams, page, pageSize }, own); const queue = useQueue(); const c = queue.data?.charges;
+  const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const own = tab !== 'missing' && tab !== 'non_billable'; const list = useRecords('service_line', { ...listParams, page, pageSize }, own); const queue = useQueue(); const c = queue.data?.charges;
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] });
   const rows = (list.data?.records ?? []) as Charge[]; const named = rows[0]; const filtered = Boolean(q || Object.values(p).some(Boolean));
 
@@ -92,12 +92,6 @@ function ChargeList() {
     refresh();
   });
   const many = (name: string, charges: Charge[], word: string) => work(name, async () => { await step(name, { charge_ids: charges.map((x) => x.id) }, word); setChosen([]); });
-  const exportCsv = () => work('export', async () => {
-    const all = await listAll<Charge>('service_line', listParams, 10000);
-    saveCsv(`charges-${agencyToday()}.csv`, ['Charge', 'Date of service', 'Member', 'Code', 'Modifiers', 'Units', 'Minutes', 'Diagnoses', 'Place of service', 'Rendering provider', 'Payer', 'Program', 'Authorization', 'Charge amount', 'Expected', 'Paid', 'Balance', 'Status', 'Hold reason', 'On hold since', 'What is missing', 'Filing deadline', 'Claim'],
-      all.map((r) => [r.number, r.service_date, label(r, 'member_id', ''), r.service_code ?? r.revenue_code, [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' '), r.units, r.minutes, [r.diagnosis_1, r.diagnosis_2, r.diagnosis_3, r.diagnosis_4].filter(Boolean).join(' '), r.place_of_service, label(r, 'rendering_user_id', ''), label(r, 'payer_id', ''), label(r, 'program_id', ''), label(r, 'authorization_id', ''), r.charge, r.expected, r.paid, r.balance, pick('line_status', r.status), pick('hold_reason', r.hold_reason), r.held_at?.slice(0, 10), blocking(r).map((f) => f.message).join(' '), r.filing_deadline, label(r, 'claim_id', '')]));
-    message.success(`${count(all.length, 'charge')} exported`);
-  });
 
   const columns: NonNullable<TableProps<Charge>['columns']> = [
     { title: 'Charge', key: 'number', render: (_, r) => <b>{r.number}</b> },
@@ -133,7 +127,8 @@ function ChargeList() {
   return (
     <Page className="ss-list">
       <Head title="Charges" actions={<>
-        <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(own ? [{ key: 'export', label: 'Export', onClick: () => void exportCsv() }] : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Check held charges again', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
+        <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
+          ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Check held charges again', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
         {canBuild && <Button type="primary" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
       </>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[...(approval || tab === 'approve' ? [label2('approve', 'To approve', c?.to_approve)] : []), label2('ready', 'Ready to bill', c?.ready), label2('held', 'On hold', c?.held), label2('missing', 'Missing'), label2('deadline', 'Filing deadline', c?.deadline_risk, true), ...(c?.encounter_only || tab === 'encounter_only' ? [label2('encounter_only', 'Reported only', c?.encounter_only)] : []), label2('on_claim', 'On claim'), label2('billed', 'Finished'), label2('non_billable', 'Not billable'), label2('all', 'All')]} />
@@ -166,7 +161,7 @@ function ChargeList() {
       {ask && <ChargeStepDialog step={ask} charges={ask === 'accept' ? held : ask === 'release' ? byHand : open} onClose={() => setAsk(null)} onDone={() => setChosen([])} />}
       {eligibility && <UnbilledEligibilityDialog onClose={() => setEligibility(false)} />}
       {built && <Modal open width={640} title={`${count(built.claims.length, 'draft claim')} created`} onCancel={() => setBuilt(null)} footer={<div className="bl-dialog-foot"><span /><Button onClick={() => setBuilt(null)}>Close</Button><Button type="primary" onClick={() => navigate(built.claims.length === 1 ? paths.claim(built.claims[0]!.id) : `${paths.claims}?tab=draft`)}>{built.claims.length === 1 ? 'Review claim' : 'Review claims'}</Button></div>}>
-        <DataTable<BuildResult['claims'][number]> size="small" rowKey="id" dataSource={built.claims} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} columns={[{ title: 'Claim', render: (_, x) => <b>{x.number}</b> }, { title: 'Checks', render: (_, x) => (x.scrub_passed ? (x.scrub_results?.warnings.length ? <Status tone="warn">{count(x.scrub_results.warnings.length, 'warning')}</Status> : 'Passed') : <Status tone="bad">Needs a fix</Status>) }, { title: 'Amount', align: 'right', render: (_, x) => <Money value={x.total_charge} /> }]} />
+        <DataTable<BuildResult['claims'][number]> scroll={{ x: 'max-content' }} size="small" rowKey="id" dataSource={built.claims} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} columns={[{ title: 'Claim', render: (_, x) => <b>{x.number}</b> }, { title: 'Checks', render: (_, x) => (x.scrub_passed ? (x.scrub_results?.warnings.length ? <Status tone="warn">{count(x.scrub_results.warnings.length, 'warning')}</Status> : 'Passed') : <Status tone="bad">Needs a fix</Status>) }, { title: 'Amount', align: 'right', render: (_, x) => <Money value={x.total_charge} /> }]} />
         {built.skipped.length > 0 && <><h3 className="ss-gap-top">{count(built.skipped.length, 'charge')} left out</h3><ul className="bl-plain-list">{built.skipped.slice(0, 10).map((s, i) => <li key={i}>{s.reason}</li>)}</ul></>}
       </Modal>}
     </Page>

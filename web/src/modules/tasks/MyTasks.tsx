@@ -3,9 +3,9 @@
 // Dates move tasks up on their own (the server decides where each task sits); I can drag a task anywhere, or use its
 // menu to move it without dragging.
 import { agencyToday } from '../../lib/format';
-import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
+import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Popover, Skeleton, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
@@ -14,10 +14,11 @@ import { listRecords } from '../../lib/records';
 import { BulkBar } from './BulkBar';
 import { groupTasks, type Group, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
+import { MonthCalendar, Timeline } from './ScheduleViews';
 import { TaskRowView, useTaskActions } from './TaskRowView';
 import { compareTasks, type TaskRow } from './taskUtils';
 
-export type MyLayout = 'list' | 'board' | 'calendar';
+export type MyLayout = 'list' | 'board' | 'calendar' | 'timeline';
 export type MyShow = 'incomplete' | 'completed' | 'all';
 export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'updated';
 interface Section { id: string; name: string; builtin: string | null; position: number }
@@ -184,6 +185,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   };
 
   if (layout === 'calendar') return <MonthCalendar tasks={[...bySection.values()].flat()} today={today} onOpen={onOpen} actions={actions} onAddOnDay={onAddOnDay} />;
+  if (layout === 'timeline') return <Timeline tasks={[...bySection.values()].flat()} today={today} onOpen={onOpen} actions={actions} />;
 
   if (layout === 'board') {
     return (
@@ -287,61 +289,6 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
         );
       })}
       <Button type="text" icon={<PlusOutlined />} onClick={addSection} className="tk-add-section">Add section</Button>
-    </div>
-  );
-}
-
-/** Month calendar of my tasks by due date (Asana My Tasks calendar). Drag a task to another day to change its due date. */
-function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: { tasks: TaskRow[]; today: string; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>; onAddOnDay?: (day: string) => void }) {
-  const [month, setMonth] = useState(() => dayjs(today).startOf('month'));
-  const start = month.startOf('week');
-  const days = Array.from({ length: 42 }, (_, i) => start.add(i, 'day'));
-  const byDay = new Map<string, TaskRow[]>();
-  for (const t of tasks) if (t.due_date) byDay.set(t.due_date.slice(0, 10), [...(byDay.get(t.due_date.slice(0, 10)) ?? []), t]);
-  const undatedList = tasks.filter((t) => !t.due_date);
-  const dropOn = (day: string) => (e: DragEvent) => {
-    e.preventDefault(); const id = e.dataTransfer.getData('text/task'); const t = tasks.find((x) => x.id === id);
-    if (t && t.due_date?.slice(0, 10) !== day) { const before = t.due_date; void actions.patch(t, { due_date: day }).then(() => actions.undoable(`Due ${dayjs(day).format('ddd, MMM D')}`, () => void actions.patch(t, { due_date: before }, 'Date restored'))); }
-  };
-  // Two lines: the time, then as much of the subject as fits.
-  const item = (t: TaskRow, key: string) => (
-    <button key={t.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/task', t.id)} className={`tk-cal-item${t.status === 'done' ? ' is-done' : ''}${key < today && t.status !== 'done' ? ' is-overdue' : ''}`} onClick={() => onOpen(t.id)} title={t.subject}>
-      <span>{t.due_time ? <strong>{dayjs(`2000-01-01T${t.due_time}`).format('h:mm A')} </strong> : null}{t.subject}</span>
-    </button>
-  );
-  return (
-    <div className="tk-cal">
-      <div className="tk-cal-head">
-        <Button icon={<LeftOutlined />} aria-label="Previous month" onClick={() => setMonth(month.subtract(1, 'month'))} />
-        <Button onClick={() => setMonth(dayjs(today).startOf('month'))}>Today</Button>
-        <Button icon={<RightOutlined />} aria-label="Next month" onClick={() => setMonth(month.add(1, 'month'))} />
-        <Typography.Title level={5} className="tk-cal-title">{month.format('MMMM YYYY')}</Typography.Title>
-
-      </div>
-      <div className="tk-cal-wrap">
-      <div className="tk-cal-grid" role="grid" aria-label={month.format('MMMM YYYY')}>
-        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow" role="columnheader">{d}</div>)}
-        {days.map((d) => {
-          const key = d.format('YYYY-MM-DD');
-          const list = byDay.get(key) ?? [];
-          return (
-            <div key={key} role="gridcell" className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={dropOn(key)}>
-              {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add task on ${d.format('dddd, MMMM D')}`} title="Add task">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
-              {list.slice(0, 3).map((t) => item(t, key))}
-              {list.length > 3 && (
-                <Popover trigger="click" title={d.format('dddd, MMM D')} content={<div className="tk-cal-all">{list.map((t) => item(t, key))}</div>}>
-                  <Button type="link" size="small" className="tk-cal-more">+{list.length - 3} more</Button>
-                </Popover>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <aside className="tk-cal-tray" aria-label="No due date" onDragOver={(e) => e.preventDefault()}>
-        <Typography.Text strong>No due date <span className="tk-group-count">{undatedList.length}</span></Typography.Text>
-        {undatedList.slice(0, 40).map((t) => <button key={t.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/task', t.id)} className="tk-cal-item" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>)}
-      </aside>
-      </div>
     </div>
   );
 }

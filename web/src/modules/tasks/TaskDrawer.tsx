@@ -11,7 +11,7 @@ import dayjs from 'dayjs';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { findRecords } from '../../lib/lookup';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -28,6 +28,7 @@ import { dateFormats } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
 import { Notice } from '../../ui/Page';
+import { MAY_BE_DELETED, useAskAdmin } from '../../platform/denied';
 import { searchBox } from '../../ui/Choose';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { act } from '../documents/api';
@@ -45,6 +46,14 @@ function commentHtml(a: ActivityEntry, names: string[]): string {
 }
 const REACTIONS = ['👍', '❤️', '🎉', '👀', '✅'];
 
+/** A task that is closed to this person or gone says which, and whom to ask; only a failure offers another try (TASK-015, SCRM-210). */
+function Unavailable({ error, retry }: { error: Error | null; retry: () => void }) {
+  const askAdmin = useAskAdmin(); const status = error instanceof ApiError ? error.status : 0;
+  if (status === 403) return <Alert type="warning" showIcon title={error!.message} description={askAdmin} />;
+  if (status === 404) return <Alert type="warning" showIcon title="Task not found" description={MAY_BE_DELETED} />;
+  return <Alert type="error" showIcon title="Task could not be loaded." action={<Button size="small" onClick={retry}>Try again</Button>} />;
+}
+
 export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }: { taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
   const { meta, picklist, can, personName } = useMeta();
   const { message, modal } = App.useApp();
@@ -52,7 +61,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const client = useQueryClient();
   const { run, id: runs, next, stop } = useRun(); const inRun = run && runs === taskId;
   const tz = meta.agency.timezone;
-  const task = useQuery({ queryKey: ['record', 'task', taskId], queryFn: () => api<TaskRow>(`/api/o/task/${taskId}`), enabled: Boolean(taskId) });
+  const task = useQuery({ queryKey: ['record', 'task', taskId], queryFn: () => api<TaskRow>(`/api/o/task/${taskId}`), enabled: Boolean(taskId), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 });
   const off = useOff(task.data?.due_date ?? null);
   const proof = useQuery({ queryKey: ['records', 'note', 'from-task', taskId], queryFn: () => listRecords('note', { filters: [{ field: 'from_task_id', op: 'eq', value: taskId }], pageSize: 20 }), enabled: Boolean(taskId) && can('note.view') && task.data?.status === 'done' });
   const t = task.data;
@@ -177,7 +186,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           )}
         </Space>
       ) : null}>
-      {task.isLoading ? <Skeleton active /> : task.error || !t ? <Alert type="error" showIcon title="Task could not be loaded." action={<Button size="small" onClick={() => void task.refetch()}>Try again</Button>} /> : (
+      {task.isLoading ? <Skeleton active /> : task.error || !t ? <Unavailable error={task.error} retry={() => void task.refetch()} /> : (
         <div className="tk-detail">
           {inRun && <div className="tk-run is-inside"><span className="tk-run-at">{run.at + 1} of {run.ids.length}</span><span className="tk-run-do"><Button onClick={() => next(false)}>Skip</Button><Button type="text" onClick={() => { stop(); onClose(); }}>End</Button></span></div>}
           {(t.source || t.recurrence) && (

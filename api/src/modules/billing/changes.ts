@@ -65,6 +65,8 @@ export async function requestChange(ctx: Ctx, input: ChangeInput): Promise<Recor
   }
   const before: Row = {};
   if (record) for (const k of Object.keys(values)) before[k] = record[k] ?? null;
+  // The contract a rate belongs to, so that the contract's page can say what waits there.
+  if (record?.contract_id) before.contract_id = record.contract_id;
   return create(ctx, 'billing_change', {
     object_key: input.object, record_id: record?.id ?? null, action: input.action, summary: describe(input.object, input.action, record, values), before: record ? before : null, after: values,
     effective_date: effective, source_reference: source || null, source_document_id: input.sourceDocumentId ?? null, impact: await impactOf(ctx, input.object, record, values, effective),

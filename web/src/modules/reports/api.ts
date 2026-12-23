@@ -10,7 +10,7 @@ export type Grain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 export interface ReportFilter { field: string; op: string; value?: unknown }
 export interface CalcSpec { id: string; label: string; formula: string; format?: ValueFormat; decimals?: number }
 export interface BucketRange { label: string; from?: number | null; to?: number | null; values?: string[] }
-export interface BucketSpec { id: string; label: string; source: string; ranges: BucketRange[]; other?: string }
+export interface BucketSpec { id: string; label: string; source: string; ranges: BucketRange[]; other?: string; steps?: 'aging' }
 export interface GroupSpec { field: string; grain?: Grain; label?: string }
 export interface RelatedSpec { id: string; label: string; object: string; via: string; from?: string; fn: 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max'; field?: string; filters?: ReportFilter[]; match?: 'and' | 'or' }
 export interface MeasureSpec { id: string; fn: MeasureFn; field?: string; formula?: string; metric?: { key: string; version: number }; label?: string; format?: ValueFormat; decimals?: number; filters?: ReportFilter[]; show?: 'value' | 'pct_row' | 'pct_col' | 'pct_total' }
@@ -22,7 +22,7 @@ export interface ReportDefinition {
   highlights: Highlight[]; sort?: { by: string; dir: 'asc' | 'desc' }; limit?: number | null; detailSort?: Array<{ field: string; dir: 'asc' | 'desc' }>; showDetails?: boolean; showSubtotals?: boolean; showTotals?: boolean;
   chart: ChartSpec; dashboardFields?: Partial<Record<'date' | 'program' | 'payer' | 'careManager', string>>;
 }
-export interface DashboardFilters { date?: string | [string | null, string | null] | null; program?: string[]; payer?: string[]; careManager?: string[]; team?: string | null }
+export interface DashboardFilters { date?: string | [string | null, string | null] | null; program?: string[]; payer?: string[]; payerCategory?: string[]; careManager?: string[]; team?: string | null }
 
 export interface GroupMeta { field: string; label: string; kind: string; grain?: Grain }
 /** `base`: what an average or rate rests on: "records", or the label of the measure it is out of. */
@@ -60,7 +60,7 @@ export type Audience = 'internal' | 'totals' | 'outside';
 export interface OutsideApproval { approved_by: string; approved_on: string; method: 'small_numbers' | 'expert' | 'safe_harbor'; note: string | null; recorded_by: string; recorded_at: string }
 export interface ReportsHome {
   reports: ReportSummary[]; dashboards: DashboardSummary[]; folders: Folder[]; roles: Array<{ key: string; name: string }>;
-  settings: { fiscalStart: number; suppressThreshold: number; minSuppressThreshold: number; thresholdSource: string; outside: OutsideApproval | null };
+  settings: { fiscalStart: number; suppressThreshold: number; agingDays: number[]; minSuppressThreshold: number; thresholdSource: string; outside: OutsideApproval | null };
   can: { build: boolean; export: boolean; approve: boolean; customize: boolean }; pendingApprovals: number; today: string;
 }
 export interface Release { id: string; number: string; report_id: string; report_name: string; report_version: number; status: string; recipient: string; purpose: string; threshold: number | null; requested_by: string; requested_by_name?: string; requested_at: string; decided_by: string | null; decided_by_name?: string | null; decided_at: string | null; decision_note: string | null; expires_on: string | null; export_count?: number | null; last_exported_at?: string | null }
@@ -83,7 +83,7 @@ export interface RunRow {
   id: string; schedule_id: string | null; target_kind: 'report' | 'dashboard'; target_id: string | null; target_name: string | null; status: CopyStatus; started_at: string; finished_at: string | null; row_count: number | null; file_name: string | null; file_format: string | null;
   message: string | null; sent_count: number | null; triggered_by_name: string | null; schedule_name: string | null; mine: boolean; filters: DashboardFilters | null; copies?: Array<{ user_id: string; user_name: string | null; status: CopyStatus; message: string | null; via: string[] }>;
 }
-export interface FilterOptions { programs: Array<{ id: string; name: string; ecm?: boolean }>; payers: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }>; fiscalStart: number; today: string }
+export interface FilterOptions { programs: Array<{ id: string; name: string; ecm?: boolean }>; payers: Array<{ id: string; name: string }>; payerCategories?: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }>; fiscalStart: number; today: string }
 
 export interface RunBody { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; page?: number; pageSize?: number; details?: boolean; drill?: { rows?: Array<string | null>; cols?: Array<string | null>; measure?: string } | null; compare?: boolean }
 

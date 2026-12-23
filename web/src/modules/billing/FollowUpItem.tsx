@@ -36,7 +36,7 @@ function correctionOf(claim: Claim | undefined, related: ClaimDetail['related'])
   if (claim.status === 'draft') return { kind: 'open', label: 'Go to draft claim', to: paths.claim(claim.id), id: claim.id };
   if (claim.status === 'approved') return { kind: 'open', label: 'Go to claim', to: paths.claim(claim.id), id: claim.id };
   if (claim.status === 'rejected') return { kind: 'return', label: 'Correct claim' };
-  if (claim.status === 'superseded') { const next = related.find((c) => c.relation === 'replacement' && c.status !== 'voided'); return next ? { kind: 'open', label: `Go to ${next.number}`, to: paths.claim(next.id), id: next.id } : null; }
+  if (claim.status === 'superseded') { const next = related.find((c) => ['replacement', 'new_claim'].includes(c.relation) && c.status !== 'voided'); return next ? { kind: 'open', label: `Go to ${next.number}`, to: paths.claim(next.id), id: next.id } : null; }
   return claim.primary_claim_id ? null : { kind: 'replace', label: 'Correct claim' };
 }
 
@@ -71,7 +71,7 @@ function Item({ item }: { item: WorkItem }) {
   };
 
   const waiting = work?.open ?? null; const owed = work?.balance ?? Number(item.amount ?? 0); const settled = Boolean(work && (item.type === 'underpayment' && work.expected > 0 ? work.paid + work.writtenOff >= work.expected - 0.005 : work.balance <= 0.005) && ['denial', 'underpayment', 'no_response', 'dispute', 'appeal'].includes(item.type)); const letter = !rejection && item.type !== 'overpayment' && item.type !== 'no_response';
-  const letterButton = <Button onClick={() => navigate(paths.letter(item.id))}>Letter and packet</Button>; const canCorrect = can('billing.submit');
+  const letterButton = <Button onClick={() => navigate(paths.letter(item.id))}>Letter and packet</Button>; const canCorrect = can('billing.correct');
   const main = !open || !work ? null
     : waiting ? (canEdit ? <Button type="primary" onClick={() => setDeciding(waiting)}>Record decision</Button> : null)
       : settled && canEdit ? <Button type="primary" onClick={() => setAsk('close')}>Close item</Button>
@@ -85,7 +85,7 @@ function Item({ item }: { item: WorkItem }) {
     open && letter && waiting && { key: 'letter', label: 'Letter and packet', onClick: () => navigate(paths.letter(item.id)) },
     open && item.type === 'underpayment' && correction && correction.kind !== 'open' && canCorrect && { key: 'correct', label: 'Correct claim', onClick: correct },
     open && canEdit && work?.noteId && { key: 'amend', label: 'Ask for a note amendment', onClick: () => setAsk('amend') },
-    open && can('billing.post') && item.type !== 'overpayment' && owed > 0.005 && { key: 'writeoff', label: 'Request write-off', onClick: () => setWriteOff(target()) },
+    open && can('billing.request_write_off') && item.type !== 'overpayment' && owed > 0.005 && { key: 'writeoff', label: 'Request write-off', onClick: () => setWriteOff(target()) },
     codes.length > 0 && can(entry ? 'denial_playbook.edit' : 'denial_playbook.create') && { key: 'playbook', label: entry ? 'Change playbook entry' : 'Add to playbook', onClick: () => setAsk('playbook') },
     { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('work_item', item.id)) },
     open && canEdit && !settled && work && { key: 'close', label: 'Close item', onClick: () => setAsk('close') },
@@ -161,7 +161,7 @@ function Ways({ work, fault, canSetup }: { work: FollowUpWork; fault: string | n
   const missing = work.ways.some((w) => w.state === 'no_rule');
   return (
     <Section title="Ways forward">
-      <DataTable<Way> opens={null} size="small" rowKey="key" pagination={false} dataSource={work.ways} cards={['Last day', 'Where it comes from']} columns={[
+      <DataTable<Way> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="key" pagination={false} dataSource={work.ways} cards={['Last day', 'Where it comes from']} columns={[
         { title: 'Way', key: 'w', render: (_, w) => <><b>{w.label}</b>{w.key === 'correct' && fault && <span className="bl-under">Look at: {fault}</span>}</> },
         { title: 'Last day', key: 'd', render: (_, w) => (w.state === 'no_rule' ? <Status tone="none">No rule</Status> : <DeadlineTag date={w.deadline} warnDays={14} />) },
         { title: 'Where it comes from', key: 'b', render: (_, w) => <span className="bl-needs">{w.basis}</span> },
@@ -175,7 +175,7 @@ function Sent({ steps, canEdit, onAck }: { steps: Step[]; canEdit: boolean; onAc
   const today = agencyToday(); const by = (date: string | null, done: boolean) => (date ? <>Due {formatDate(date)}{!done && date < today && <> <Status tone="bad">Late</Status></>}</> : <>Waiting<span className="bl-under">No day on the contract</span></>);
   return (
     <Section title="Appeals and disputes" count={steps.length}>
-      <DataTable<Step> opens={null} size="small" rowKey="id" pagination={false} dataSource={steps} cards={['Sent', 'Decision']} columns={[
+      <DataTable<Step> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="id" pagination={false} dataSource={steps} cards={['Sent', 'Decision']} columns={[
         { title: 'What', key: 'k', render: (_, s) => <><b>{KIND[s.kind]}, level {s.level}</b>{s.note && <span className="bl-under">{s.note}</span>}</> },
         { title: 'Sent', key: 's', render: (_, s) => <>{formatDate(s.sent_on)}{s.method ? `, ${s.method.toLowerCase()}` : ''}{s.sent_late && <> <Status tone="bad">After the last day</Status></>}<span className="bl-under">{[s.created_by_name, s.reference && `Reference ${s.reference}`].filter(Boolean).join(', ')}</span></> },
         { title: 'Acknowledged', key: 'a', render: (_, s) => (s.acknowledged_on ? formatDate(s.acknowledged_on) : s.decision ? 'No' : by(s.ack_due, false)) },

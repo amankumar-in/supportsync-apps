@@ -24,7 +24,8 @@ import { ensureLibrary, installLibrary, libraryCatalog, libraryReport } from '..
 import { normalizeDefinition } from '../modules/reports/library-parts.js';
 import { todayIn } from '../modules/reports/period.js';
 import { mayRead, sourcesFor } from '../modules/reports/sources.js';
-import { dashboardField, loadObjects, runReport } from '../modules/reports/run.js';
+import { agencyPicklists } from '../platform/engine.js';
+import { dashboardField, withAgingSteps, loadObjects, runReport } from '../modules/reports/run.js';
 import { describeSchedule, isValidTimezone, nextRun, type ScheduleSpec } from '../modules/reports/schedule.js';
 import {
   ecmSummary, exportDashboard, exportDefinition, exportEcmSummary, exportReport, periodText, checkAudience, readAs, runSaved, runWithComparison,
@@ -58,7 +59,7 @@ const definitionSchema = z.object({
   })).max(12).default([]),
   calcs: z.array(z.object({ id, label: z.string().min(1).max(80), formula: z.string().min(1).max(2000), format: format.optional(), decimals: z.number().int().min(0).max(4).optional() })).max(20).default([]),
   buckets: z.array(z.object({
-    id, label: z.string().min(1).max(80), source: ref, other: z.string().max(80).optional(),
+    id, label: z.string().min(1).max(80), source: ref, other: z.string().max(80).optional(), steps: z.literal('aging').optional(),
     ranges: z.array(z.object({ label: z.string().min(1).max(80), from: z.number().nullable().optional(), to: z.number().nullable().optional(), values: z.array(z.string().max(200)).max(200).optional() })).min(1).max(30),
   })).max(10).default([]),
   related: z.array(z.object({
@@ -86,6 +87,7 @@ const dashFilters = z.object({
   date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional(),
   program: z.array(z.string().uuid()).max(50).optional(),
   payer: z.array(z.string().uuid()).max(50).optional(),
+  payerCategory: z.array(z.string().max(60)).max(30).optional(),
   careManager: z.array(z.string().max(80)).max(100).optional(),
   team: z.string().uuid().nullable().optional(),
 }).optional().nullable();
@@ -174,7 +176,7 @@ export async function reportRoutes(app: FastifyInstance) {
     return {
       // A name that a ready-made report had before still finds it.
       reports: reports.map((r) => ({ ...r, also: r.library_key ? libraryReport(r.library_key)?.formerly ?? null : null })), dashboards, folders, roles,
-      settings: { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside },
+      settings: { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, agingDays: settings.agingDays, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside },
       can: { build: ctx.can('reports.build'), export: ctx.can('data.export'), approve: ctx.can('report_release.edit'), customize: ctx.can('setup.customize') },
       pendingApprovals: pending[0]?.count ?? 0,
       today: todayIn(ctx.agency.timezone, now()),
@@ -184,15 +186,16 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get('/api/reports/settings', async (request) => {
     const ctx = await requireMember(request);
     const settings = await getSettings(ctx.agency.id);
-    return { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside, sources: await sourcesFor(ctx) };
+    return { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, agingDays: settings.agingDays, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside, sources: await sourcesFor(ctx) };
   });
   app.put('/api/reports/settings', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = z.object({ fiscalStart: z.number().int().min(1).max(12).optional(), suppressThreshold: z.number().int().min(MIN_SUPPRESSION_THRESHOLD, `Small numbers are hidden below ${MIN_SUPPRESSION_THRESHOLD} at least. The number can be raised but not lowered.`).max(1000).optional() }).parse(request.body ?? {});
+    const body = z.object({ fiscalStart: z.number().int().min(1).max(12).optional(), suppressThreshold: z.number().int().min(MIN_SUPPRESSION_THRESHOLD, `Small numbers are hidden below ${MIN_SUPPRESSION_THRESHOLD} at least. The number can be raised but not lowered.`).max(1000).optional(),
+      agingDays: z.array(z.number().int().min(1, 'Aging ranges start at 1 day or more.').max(3650)).min(1, 'At least one aging range is required.').max(8, 'An aging has eight ranges at most.').refine((v) => v.every((x, i) => x > (v[i - 1] ?? 0)), 'Enter the days of the aging ranges from the smallest to the largest.').optional() }).parse(request.body ?? {});
     const before = await getSettings(ctx.agency.id);
     const saved = await saveSettings(ctx.agency.id, body);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'report_settings', summary: 'Changed report settings', changes: { fiscalStart: { from: before.fiscalStart, to: saved.fiscalStart }, suppressThreshold: { from: before.suppressThreshold, to: saved.suppressThreshold } }, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'report_settings', summary: 'Changed report settings', changes: { fiscalStart: { from: before.fiscalStart, to: saved.fiscalStart }, suppressThreshold: { from: before.suppressThreshold, to: saved.suppressThreshold }, agingDays: { from: before.agingDays, to: saved.agingDays } }, ip: ctx.ip, userAgent: ctx.userAgent });
     return saved;
   });
 
@@ -266,7 +269,7 @@ export async function reportRoutes(app: FastifyInstance) {
     ]);
     const root = objects.get(report.definition.object);
     return {
-      ...report, full_name: fullName(report), views: report.kind === 'report' ? await viewsOf(ctx, report) : [], favorite: favorite.length > 0, canChange: canChange(ctx, report), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
+      ...report, definition: report.kind === 'report' ? await withAgingSteps(ctx.agency.id, report.definition) : report.definition, full_name: fullName(report), views: report.kind === 'report' ? await viewsOf(ctx, report) : [], favorite: favorite.length > 0, canChange: canChange(ctx, report), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
       dashboardFields: root && report.kind === 'report' ? Object.fromEntries((['date', 'program', 'payer', 'careManager'] as const).map((d) => [d, dashboardField(objects, root, report.definition, d)])) : {},
     };
   });
@@ -486,12 +489,13 @@ export async function reportRoutes(app: FastifyInstance) {
     assertCan(ctx, 'reports.view');
     const [programs, payers, teams, people, settings] = await Promise.all([
       ctx.can('program.view') ? query(`select id, name, ${isEcmSql('o_program')} as ecm from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
-      ctx.can('payer.view') ? query(`select id, name from o_payer where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
+      ctx.can('payer.view') ? query<{ id: string; name: string; category: string | null }>(`select id, name, category from o_payer where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
       query(`select id, name from team where agency_id = $1 order by name`, [ctx.agency.id]),
       query(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
       getSettings(ctx.agency.id),
     ]);
-    return { programs, payers, teams, people, fiscalStart: settings.fiscalStart, today: todayIn(ctx.agency.timezone, now()) };
+    const used = new Set(payers.map((p) => p.category)); const payerCategories = used.size ? ((await agencyPicklists(ctx.agency.id)).find((p) => p.key === 'payer_category')?.options ?? []).filter((o) => used.has(o.value)).map((o) => ({ id: o.value, name: o.label })) : [];
+    return { programs, payers: payers.map(({ id, name }) => ({ id, name })), payerCategories, teams, people, fiscalStart: settings.fiscalStart, today: todayIn(ctx.agency.timezone, now()) };
   });
   app.post('/api/dashboards/period-text', async (request) => {
     const ctx = await requireMember(request);

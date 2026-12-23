@@ -14,7 +14,7 @@ import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { Choose } from '../../ui/Choose';
 import { Count, Facts, Head, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
-import { billingPost } from './data';
+import { billingPost, useAlone } from './data';
 import { useDone } from './memberShared';
 import { dayBefore } from './SetupRates';
 import { count, errorText, FormDialog, label, LoadError, Money, paths, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
@@ -39,7 +39,7 @@ function Fields({ change: c }: { change: RecordRow }) {
 }
 
 interface Sent { id: string; number: string; service_date: string; code: string | null; member_id: string; member: string; claim_id: string | null; claim: string | null; payer_claim_number: string | null; old_charge: number | null; old_expected: number | null; new_charge: number | null; new_expected: number | null; decision: 'leave' | 'correct' | 'rebill' | null; instruction: string | null; result: string | null; decided_by_name: string | null; decided_at: string | null }
-const DECIDED = { leave: 'Left as sent', correct: 'Corrected claim', rebill: 'Billed again' };
+const DECIDED = { leave: 'Left as sent', correct: 'Corrected claim', rebill: 'New claim' };
 /** Charges that were sent before the change was on file, each decided once by the plan's instruction (BILL-036). */
 function SentCharges({ id }: { id: string }) {
   const { can } = useMeta(); const done = useDone(); const { message } = App.useApp(); const q = useQuery({ queryKey: ['billing', 'retro-charges', id], queryFn: () => act<{ charges: Sent[]; open: number }>('list_retro_charges', { change_id: id }), retry: false }); const [picked, setPicked] = useState<Key[]>([]); const [asking, setAsking] = useState(false); const rows = q.data?.charges ?? []; const decide = can('claim.edit') && can('service_line.edit');
@@ -54,7 +54,7 @@ function SentCharges({ id }: { id: string }) {
         ]} />
       {asking && <FormDialog<{ decision: 'leave' | 'correct' | 'rebill'; instruction: string }> title={`Decide ${count(picked.length, 'charge')}`} ok="Save decision" about="Follow the plan’s instruction. Nothing is sent by itself." onClose={() => setAsking(false)}
         onSave={async (v) => { const out = await done(act<{ done: number; failed: unknown[] }>('decide_retro_charges', { change_id: id, charge_ids: picked, decision: v.decision, instruction: v.instruction.trim() }), (r) => `${count(r.done, 'charge')} decided`); setPicked([]); if (out.failed.length) message.warning(`${count(out.failed.length, 'charge')} could not be decided: ${out.failed.map((x) => (typeof x === 'string' ? x : Object.values(x as object).join(': '))).join('. ')}`, 10); }}>
-        <Form.Item name="decision" label="What to do" rules={[required('What to do')]}><Choose options={[{ value: 'leave', label: 'Leave as sent', note: 'The plan does not want these again.' }, { value: 'correct', label: 'Correct the claims', note: 'Starts a corrected claim for each.' }, { value: 'rebill', label: 'Bill again', note: 'For a plan that wants a new claim. A task is made for you.' }]} /></Form.Item>
+        <Form.Item name="decision" label="What to do" rules={[required('What to do')]}><Choose options={[{ value: 'leave', label: 'Leave as sent', note: 'The plan does not want these again.' }, { value: 'correct', label: 'Correct the claims', note: 'Starts a corrected claim for each.' }, { value: 'rebill', label: 'Bill again', note: 'Starts a new claim for each. Not for claims the plan has paid.' }]} /></Form.Item>
         <Form.Item name="instruction" label="The plan’s instruction" rules={[required('The plan’s instruction')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} placeholder="Where the plan says so" /></Form.Item>
       </FormDialog>}
     </Section>
@@ -62,15 +62,15 @@ function SentCharges({ id }: { id: string }) {
 }
 
 export function ChangePage({ id }: { id: string }) {
-  const { meta, can } = useMeta(); const objects = meta.objects; const done = useDone(); const { message } = App.useApp(); const q = useRecord('billing_change', id); const [reason, setReason] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const back = { to: paths.setupAt('changes'), label: 'Changes' }; const c = q.data;
+  const { meta, can } = useMeta(); const alone = useAlone(); const objects = meta.objects; const done = useDone(); const { message } = App.useApp(); const q = useRecord('billing_change', id); const [reason, setReason] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const back = { to: paths.setupAt('changes'), label: 'Changes' }; const c = q.data;
   if (!c) return <Page><Head title="Change" back={back} />{q.isLoading ? <Skeleton active /> : <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this change" />}</Page>;
-  const mine = c.requested_by === meta.user.id; const pending = c.status === 'pending'; const approves = pending && !mine && (can('setup.agency') || can('billing.write_off')); const contract = c.object_key === 'payer_contract' ? c.record_id : ((c.after ?? {}) as Record<string, unknown>).contract_id ?? ((c.before ?? {}) as Record<string, unknown>).contract_id;
+  const mine = c.requested_by === meta.user.id; const pending = c.status === 'pending'; const approves = pending && (!mine || alone) && can('billing.approve_setup'); const contract = c.object_key === 'payer_contract' ? c.record_id : ((c.after ?? {}) as Record<string, unknown>).contract_id ?? ((c.before ?? {}) as Record<string, unknown>).contract_id;
   const approve = async () => { setBusy(true); try { await done(billingPost(`/changes/${c.id}/approve`, {}), 'Change approved'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const no = () => setReason({ title: mine ? 'Take back this change' : 'Refuse this change', okText: mine ? 'Take back' : 'Refuse', onSubmit: (note) => done(billingPost(`/changes/${c.id}/reject`, { note }), mine ? 'Change taken back' : 'Change refused') });
   return (
     <SetupPage title={String(c.summary ?? 'Change')} tab="Change of billing setup" back={back} status={<ChangeStatus c={c} />} about={`${String(c.number)}. Asked for by ${label(c, 'requested_by')}, ${formatDateTime(c.created_at)}.`}
       actions={<>{pending && (mine || approves) && <Button onClick={no}>{mine ? 'Take back' : 'Refuse'}</Button>}{approves && <Button type="primary" loading={busy} onClick={() => void approve()}>Approve</Button>}</>}>
-      <Notice of={[pending && mine && { tone: 'info', title: 'A second person approves this change', why: 'You asked for it, so you cannot approve it.' }]} />
+      <Notice of={[pending && mine && !approves && { tone: 'info', title: 'A second person approves this change', why: 'You asked for it, so you cannot approve it.' }, pending && !mine && !approves && { tone: 'info', title: 'Someone with more rights decides this', why: 'It needs the right to change agency setup or to approve write-offs.' }]} />
       <Section title="What changes"><Fields change={c} /></Section>
       <Section title="About the change"><Facts items={[
         ['In effect from', formatDate(c.effective_date as string)], ['Changes', objects.find((o) => o.key === c.object_key)?.label ?? 'Setup'], Boolean(contract) && can('payer_contract.view') && ['Contract', <Link key="c" to={paths.setupAt('contracts', String(contract))}>Open the contract</Link>],

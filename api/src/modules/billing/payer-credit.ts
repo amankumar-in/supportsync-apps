@@ -11,7 +11,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { createSecondaryClaim, recomputeClaim } from './claims.js';
 import { whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, postEntry, recomputeLine, refreshRemittance } from './posting.js';
-import { get, isoDate, logBilling, n, round2, today, update, type Row } from './store.js';
+import { get, isoDate, logBilling, n, round2, today, twoPeopleRequired, update, type Row } from './store.js';
 
 const money = (v: number) => `$${v.toFixed(2)}`; const PERMISSION = ['billing.post'];
 const AMOUNT = z.number('Amount is required.').positive('Enter an amount above zero.').max(10_000_000); const REASON = z.string().trim().min(3, 'Reason is required.').max(500);
@@ -104,7 +104,7 @@ defineAction({
   name: 'decide_payer_refund', title: 'Decide a payer refund', effect: 'final', permission: PERMISSION, description: 'A second person approves or returns a refund to a payer. The person who asked cannot approve it.',
   input: z.object({ refund_id: z.uuid().describe('The refund.'), approve: z.boolean().describe('Approve, or return it.'), note: z.string().trim().max(500).nullish().describe('Reason when it is returned.') }),
   run: async (ctx, i) => {
-    const m = await refund(ctx, i.refund_id, 'requested'); if (i.approve && m.by_id === ctx.user.id) throw forbidden('A refund is approved by someone else than the person who asked for it.'); if (!i.approve && !i.note) throw fieldError('note', 'Reason is required.');
+    const m = await refund(ctx, i.refund_id, 'requested'); if (i.approve && m.by_id === ctx.user.id && twoPeopleRequired(ctx)) throw forbidden('A refund is approved by someone else than the person who asked for it.'); if (!i.approve && !i.note) throw fieldError('note', 'Reason is required.');
     await query(`update payer_credit_move set status = $2, decided_by = $3, decided_by_name = $4, decided_at = $5, decision_note = $6 where id = $1`, [m.id, i.approve ? 'approved' : 'returned', ctx.user.id, ctx.user.name, now(), i.note ?? null]); if (!i.approve) await query(`update payer_credit set left_amount = left_amount + $2 where id = $1`, [m.credit_id, m.amount]); await closeTask(ctx, `credit:${m.id}:refund`); return { status: i.approve ? 'approved' : 'returned' };
   },
 });
