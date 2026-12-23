@@ -156,6 +156,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Stages of a case** (`modules/casework/care-rules.ts`): Outreach needs a care manager and any coverage answer; until then the case stays in Referral, one task asks, and work goes on.
   The first signed ECM service sets the benefit start, and the care manager confirms the enrollment (`confirm_enrollment`). A decline with its reason, or a death, starts the closing.
   ECM and Complex Care Management are never both open. An outreach attempt is never deleted.
+- **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
+  signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
+  (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.

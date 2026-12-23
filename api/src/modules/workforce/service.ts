@@ -855,10 +855,10 @@ export async function productivity(ctx: Ctx) {
   const a = ctx.agency.id;
   const counts = async (sql: string, from: string) => new Map((await query<{ id: string; n: number }>(sql, [a, from, addDays(today, 1)])).map((r) => [r.id, Number(r.n)]));
   const sources: Record<string, { available: boolean; run: (from: string) => Promise<Map<string, number>> }> = {
-    notes_signed: { available: Boolean(getObject('note')), run: (from) => counts(`select signed_by as id, count(*)::int as n from o_note where agency_id = $1 and deleted_at is null and signed_at >= $2::date and signed_at < $3::date and signed_by is not null group by 1`, from) },
+    notes_signed: { available: Boolean(getObject('note')), run: (from) => counts(`select signed_by as id, count(*)::int as n from o_note where agency_id = $1 and deleted_at is null and signed_at >= $2::date and signed_at < $3::date and signed_by is not null and status not in ('superseded', 'entered_in_error') group by 1`, from) },
     outreach_attempts: { available: Boolean(getObject('outreach_attempt')), run: (from) => counts(`select staff_id as id, count(*)::int as n from o_outreach_attempt where agency_id = $1 and deleted_at is null and attempted_at >= $2::date and attempted_at < $3::date and staff_id is not null group by 1`, from) },
     appointments_completed: { available: Boolean(getObject('calendar_event')), run: (from) => counts(`select staff_id as id, count(*)::int as n from o_calendar_event where agency_id = $1 and deleted_at is null and kind = 'appointment' and completed_at >= $2::date and completed_at < $3::date and staff_id is not null group by 1`, from) },
-    documented_hours: { available: Boolean(getObject('note')), run: (from) => counts(`select author_id as id, round(coalesce(sum(duration_minutes), 0) / 60.0, 1) as n from o_note where agency_id = $1 and deleted_at is null and service_date >= $2::date and service_date < $3::date and author_id is not null group by 1`, from) },
+    documented_hours: { available: Boolean(getObject('note')), run: (from) => counts(`select author_id as id, round(coalesce(sum(duration_minutes), 0) / 60.0, 1) as n from o_note where agency_id = $1 and deleted_at is null and status not in ('superseded', 'entered_in_error') and service_date >= $2::date and service_date < $3::date and author_id is not null group by 1`, from) },
     caseload: { available: Boolean(getObject('member')), run: async () => caseloads(a) },
   };
   const cache = new Map<string, Map<string, number>>();

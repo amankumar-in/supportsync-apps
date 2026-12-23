@@ -11,6 +11,7 @@ import { useAppearance } from '../../lib/appearance';
 import { formatDate, formatDateTime, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { SETTINGS_SECTIONS } from '../../shell/nav';
+import { SigningPinCard } from '../security/SigningPinCard';
 import { TwoStepCard } from './TwoStepCard';
 
 const NotificationPreferences = lazy(() => import('../messaging/NotificationsPage').then((m) => ({ default: m.NotificationPreferences })));
@@ -139,6 +140,7 @@ function Security() {
         </Form>
       </Card>
       <TwoStepCard />
+      <SigningPinCard />
       <Card title="Active sessions" extra={list.length > 1 ? <Button icon={<LogoutOutlined />} onClick={revokeOthers}>Sign out other devices</Button> : null}>
         {sessions.isPending ? <Skeleton active /> : sessions.error ? <Alert type="error" showIcon title="Could not load active sessions." /> : (
           <List dataSource={list} renderItem={(s) => (

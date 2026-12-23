@@ -1,4 +1,5 @@
 // The Notes tab of the member chart: every note for the member, newest first, with search and filters.
+import { NOT_IN_CHART } from './data';
 import { PhoneOutlined, PlusOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { Button, Input, Select } from 'antd';
 import { useMemo, useState } from 'react';
@@ -23,7 +24,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
     { field: 'member_id', op: 'eq', value: memberId },
     ...(type ? [{ field: 'type', op: 'eq' as const, value: type }] : []),
     ...(authorId ? [{ field: 'author_id', op: 'eq' as const, value: authorId }] : []),
-    ...(status ? [{ field: 'status', op: 'eq' as const, value: status }] : []),
+    status ? { field: 'status', op: 'eq' as const, value: status } : { field: 'status', op: 'not_in' as const, value: NOT_IN_CHART },
   ], [memberId, type, authorId, status]);
   const notes = useRecords('note', { q: q.trim() || undefined, filters, sort: [{ field: 'service_date', dir: 'desc' }], page, pageSize: 20 }, Boolean(memberId) && can('note.view'));
   if (!member) return null;
@@ -36,7 +37,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
         <Input className="cl-toolbar-search" prefix={<SearchOutlined />} allowClear placeholder="Search notes" aria-label="Search notes" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <PickFilter list="note_type" placeholder="Note type" value={type} onChange={(v) => { setType(v); setPage(1); }} />
         <PersonFilter placeholder="Author" value={authorId} onChange={(v) => { setAuthorId(v); setPage(1); }} />
-        <Select className="cln-filter-small" allowClear placeholder="Status" aria-label="Status" value={status ?? undefined} onChange={(v) => { setStatus(v ?? null); setPage(1); }} options={[{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }]} />
+        <Select className="cln-filter-small" allowClear placeholder="Status" aria-label="Status" value={status ?? undefined} onChange={(v) => { setStatus(v ?? null); setPage(1); }} options={[{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }, { value: 'superseded', label: 'Superseded' }, { value: 'entered_in_error', label: 'Entered in error' }]} />
         <span className="cl-grow" />
         {can('note.create') && (
           <div className="cln-new-buttons">

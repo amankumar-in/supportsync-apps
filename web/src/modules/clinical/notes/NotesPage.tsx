@@ -1,6 +1,7 @@
 // Notes work list: my drafts, co-signatures waiting for me, notes returned to me, unsigned notes by age, and every note with filters.
+import { NOT_IN_CHART } from './data';
 import { agencyDay } from '../../../lib/format';
-import { PlusOutlined, SearchOutlined, TeamOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined, SettingOutlined, TeamOutlined } from '@ant-design/icons';
 import { Alert, Button, DatePicker, Input, Segmented, Select, Tabs, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -13,6 +14,7 @@ import { errorText, useClinical } from '../api';
 import { Blank, LoadError, PageHead, StatLine } from '../shared';
 import type { NoteRow, UnsignedView } from './data';
 import { NoteList, PersonFilter, PickFilter, rowFromNote, rowFromUnsigned } from './NoteList';
+import { NoteSettings } from './NoteSettings';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 
@@ -32,12 +34,12 @@ function AllNotes() {
     ...(memberId ? [{ field: 'member_id', op: 'eq' as const, value: memberId }] : []),
     ...(type ? [{ field: 'type', op: 'eq' as const, value: type }] : []),
     ...(authorId ? [{ field: 'author_id', op: 'eq' as const, value: authorId }] : []),
-    ...(status.length ? [{ field: 'status', op: 'in' as const, value: status }] : []),
+    status.length ? { field: 'status', op: 'in' as const, value: status } : { field: 'status', op: 'not_in' as const, value: NOT_IN_CHART },
     ...(billable ? [{ field: 'billable', op: 'eq' as const, value: billable === 'yes' }] : []),
     ...(range ? [{ field: 'service_date', op: 'between' as const, value: range }] : []),
   ], [memberId, type, authorId, status, billable, range]);
   const notes = useRecords('note', { q: q.trim() || undefined, filters, sort: [{ field: 'service_date', dir: 'desc' }], page, pageSize: 25 });
-  const active = filters.length > 0 || q.trim();
+  const active = filters.length > 1 || status.length > 0 || q.trim();
   const clear = () => { setQ(''); setMemberId(null); setType(null); setAuthorId(null); setStatus([]); setBillable(null); setRange(null); setPage(1); };
   return (
     <div>
@@ -46,7 +48,7 @@ function AllNotes() {
         <div className="cln-filter"><LookupInput key={memberId ?? 'any'} object="member" placeholder="Member" value={memberId ?? undefined} onChange={(v) => { setMemberId(v ?? null); setPage(1); }} /></div>
         <PickFilter list="note_type" placeholder="Note type" value={type} onChange={(v) => { setType(v); setPage(1); }} />
         <PersonFilter placeholder="Author" value={authorId} onChange={(v) => { setAuthorId(v); setPage(1); }} />
-        <Select className="cln-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }]} />
+        <Select className="cln-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }, { value: 'superseded', label: 'Superseded' }, { value: 'entered_in_error', label: 'Entered in error' }]} />
         <Select className="cln-filter-small" allowClear placeholder="Billable" aria-label="Billable" value={billable ?? undefined} onChange={(v) => { setBillable(v ?? null); setPage(1); }} options={[{ value: 'yes', label: 'Billable' }, { value: 'no', label: 'Not billable' }]} />
         <DatePicker.RangePicker className="cln-filter-range" format={DATE_FORMATS} aria-label="Date of service" value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(dates) => { setRange(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null); setPage(1); }} presets={[{ label: 'Last 7 days', value: [agencyDay().subtract(6, 'day'), agencyDay()] }, { label: 'Last 30 days', value: [agencyDay().subtract(29, 'day'), agencyDay()] }, { label: 'This month', value: [agencyDay().startOf('month'), agencyDay()] }]} />
         {active ? <Button type="link" onClick={clear}>Clear filters</Button> : null}
@@ -61,7 +63,7 @@ function AllNotes() {
 export function NotesPage() {
   const { meta, can } = useMeta();
   const [params, setParams] = useSearchParams();
-  const supervisor = can('notes.cosign');
+  const supervisor = can('notes.cosign'); const [settings, setSettings] = useState(false);
   const tab = (params.get('tab') as TabKey) ?? 'drafts';
   const setTab = (key: string) => setParams(key === 'drafts' ? {} : { tab: key }, { replace: true });
   const [scope, setScope] = useState<'mine' | 'team' | 'all'>('mine');
@@ -87,11 +89,13 @@ export function NotesPage() {
         title="Notes"
         extra={can('note.create') ? (
           <>
+            {can('setup.customize') && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}
             <Link to="/notes/groups/new"><Button icon={<TeamOutlined />}>New group session</Button></Link>
             <Link to="/notes/new"><Button type="primary" icon={<PlusOutlined />}>New note</Button></Link>
           </>
         ) : undefined}
       />
+      {settings && <NoteSettings onClose={() => setSettings(false)} />}
       {mine.error ? <div className="ss-gap-bottom"><Alert type="error" showIcon title={errorText(mine.error)} /></div> : (
         <StatLine items={[
           { label: 'my notes due soon', value: mine.isLoading ? '…' : counts.due_soon ?? 0, tone: counts.due_soon ? 'warn' : undefined, hint: mine.data ? `Sign within ${mine.data.signDueHours} ${mine.data.signDueHours === 1 ? 'hour' : 'hours'} of service` : undefined, onClick: () => { setScope('mine'); setBucket('due_soon'); setTab('aging'); } },

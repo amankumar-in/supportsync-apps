@@ -17,6 +17,7 @@ import { FormRenderer, focusFormField, useFormEvaluation } from '../FormRenderer
 import type { Answers } from '../forms-eval';
 import { LoadError, MemberLink, PageHead, memberPath, usePickLabel } from '../shared';
 import { HEADER_LABELS, agingText, minutesBetween, useNote, useNoteTemplates, type GoalLink, type NoteRow, type NoteView, type OverlapWarning, type SignatureCheck } from './data';
+import { CorrectionMenu, StandingAlert } from './Corrections';
 import { AmendModal, BillingSection, Field, GoalLinksEditor, ReferenceDrawer, SignDialog, VersionsDrawer, type SignProblem } from './EditorParts';
 import { NewReferralDrawer } from '../referrals/NewReferral';
 import { NewNote } from './NewNote';
@@ -206,6 +207,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
         {note.returned_at && note.return_comment && (
           <Alert type="warning" showIcon title={`Returned ${formatDateTime(note.returned_at)}`} description={<div className="cl-pre">{note.return_comment}</div>} />
         )}
+        <StandingAlert note={note} />
         {warnings.map((w) => (
           <Alert key={w.noteId} type="warning" showIcon title={w.message} action={<Link to={`/notes/${w.noteId}`} target="_blank"><Button size="small">Open {w.number}</Button></Link>} />
         ))}
@@ -360,10 +362,12 @@ function NoteLocked({ view, reload }: { view: NoteView; reload: () => void }) {
             {view.can.amend && <Button icon={<EditOutlined />} onClick={() => setAmendOpen(true)}>Amend note</Button>}
             <Link to={`/notes/${note.id}/print`}><Button icon={<PrinterOutlined />}>Print</Button></Link>
             <Link to={`/o/note/${note.id}`}><Button>Audit trail</Button></Link>
+            {view.can.correct && <CorrectionMenu note={note} onDone={done} />}
           </>
         )}
       />
       <div className="cl-stack">
+        <StandingAlert note={note} />
         {draft && <Alert type="info" showIcon title="Read-only draft: your role can’t edit it" />}
         {note.status === 'pending_cosign' && !view.can.cosign && <Alert type="warning" showIcon title="Pending co-signature" description={`Signed by ${note.signer_name ?? 'the author'} · ${formatDateTime(note.signed_at)} · ${note.cosigner_name || note._labels?.cosigner_id ? `Sent to ${note.cosigner_name ?? note._labels?.cosigner_id}` : 'Shared co-signature queue'}. Excluded from billing and reports until co-signed.`} />}
         {view.can.cosign && <ReviewCard note={note} onDone={done} />}

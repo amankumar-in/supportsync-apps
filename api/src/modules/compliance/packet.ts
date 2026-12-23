@@ -24,7 +24,7 @@ const SOURCES: Source[] = [
   { section: 'episode', object: 'episode', day: 'agency_day($1, t.created_at)' }, { section: 'episode', object: 'authorization', day: 't.start_date' }, { section: 'episode', object: 'outreach_attempt', day: 'agency_day($1, t.created_at)' },
   { section: 'assessment', object: 'form_response', day: 't.administered_on', where: `t.status <> 'draft' and t.practice_mode is not true`, sensitive: true },
   { section: 'care_plan', object: 'care_plan', day: 't.start_date', where: `t.status <> 'draft'` },
-  { section: 'note', object: 'note', day: 't.service_date', where: 't.signed_at is not null', sensitive: true },
+  { section: 'note', object: 'note', day: 't.service_date', where: "t.signed_at is not null and t.status not in ('superseded', 'entered_in_error')", sensitive: true },
   { section: 'health', object: 'diagnosis', day: 't.diagnosed_on', sensitive: true }, { section: 'health', object: 'medication', day: 't.start_date', sensitive: true }, { section: 'health', object: 'allergy', day: 'agency_day($1, t.created_at)' },
   { section: 'health', object: 'vital_sign', day: 'agency_day($1, t.taken_at)' }, { section: 'health', object: 'lab_result', day: 't.collected_on', sensitive: true }, { section: 'health', object: 'immunization', day: 'agency_day($1, t.created_at)' },
   { section: 'referral', object: 'referral', day: 'agency_day($1, t.received_at)' }, { section: 'referral', object: 'referral_out', day: 'agency_day($1, t.created_at)' },

@@ -1,5 +1,6 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
+import { remindLateCosigns } from './note-corrections.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -7,7 +8,7 @@ import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
 import { approveCarePlan, returnCarePlan } from './careplans.js';
-import { closeReview, notify, sysUpdate, todayOf } from './common.js';
+import { settingsOf, closeReview, notify, sysUpdate, todayOf } from './common.js';
 import { consentUpkeep } from './consents.js';
 import { reviewResponse } from './forms.js';
 import { cosignNote, returnNote } from './notes.js';
@@ -170,5 +171,6 @@ export async function dailyUpkeep(ctx: Ctx, force = false) {
   if (!force && lastRun.get(ctx.agency.id) === today) return { ran: false, today };
   lastRun.set(ctx.agency.id, today);
   const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]);
-  return { ran: true, today, consents, referrals };
+  const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays);
+  return { ran: true, today, consents, referrals, cosigns };
 }

@@ -9,7 +9,9 @@ import type { Answers, FormDefinition } from '../forms-eval';
 export interface GoalLink { goal_id: string; intervention_ids?: string[]; progress_pct?: number | null; status?: string | null; progress_note?: string | null }
 export interface Amendment { id: string; kind: 'amendment' | 'addendum'; at: string; by: string; by_name: string; credentials: string | null; reason: string; text: string; hash?: string }
 export interface CopiedFields { from_number?: string; from_service_date?: string; fields?: string[]; at?: string; reviewed?: boolean }
-export type NoteStatus = 'draft' | 'pending_cosign' | 'signed' | 'amended';
+export type NoteStatus = 'draft' | 'pending_cosign' | 'signed' | 'amended' | 'superseded' | 'entered_in_error';
+/** Notes that no longer stand. Lists leave them out until someone filters for them. */
+export const NOT_IN_CHART = ['superseded', 'entered_in_error'];
 
 export interface NoteRow extends RecordRow {
   visit_id?: string | null; visit_facts?: { modality?: string; attendees?: Array<{ name: string; role: string; how?: string }>; checks?: { consent?: string | null; identity?: string[] | null; location?: { description?: string | null; state?: string | null; at_home?: boolean } | null; callback?: string | null } } | null;
@@ -29,7 +31,7 @@ export interface NoteAging { bucket: 'not_due' | 'due_soon' | 'overdue' | 'overd
 export interface NoteView {
   note: NoteRow; template: { definition: FormDefinition; version: number } | null;
   goals: Array<{ id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string }>;
-  warnings: OverlapWarning[]; aging: NoteAging | null; can: { edit: boolean; sign: boolean; cosign: boolean; amend: boolean };
+  warnings: OverlapWarning[]; aging: NoteAging | null; noPlan?: boolean; can: { edit: boolean; sign: boolean; cosign: boolean; amend: boolean; correct: boolean };
 }
 export interface NoteVersion { id: string; version: number; reason: string; saved_at: string; saved_by_name: string | null; snapshot: Partial<NoteRow> }
 export interface UnsignedNote {

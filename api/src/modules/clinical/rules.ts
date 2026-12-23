@@ -12,6 +12,10 @@ export interface ClinicalSettings {
   noteLateEntryHours: number;
   /** Notes should be signed within this many hours of the service. */
   noteSignDueHours: number;
+  /** Days a note may wait for a co-signature before the supervisor is reminded. Null: no reminders. */
+  cosignDays: number | null;
+  /** Signing a service note while the case has no active care plan. */
+  signWithoutPlan: 'warn' | 'block' | 'off';
   /** Roles whose notes always wait for a supervisor's co-signature. */
   cosignRoles: string[];
   /** Note types that always need a co-signature, whoever writes them. */
@@ -46,7 +50,7 @@ export interface ClinicalSettings {
 }
 
 export const defaultClinicalSettings: ClinicalSettings = {
-  noteLateEntryHours: 24, noteSignDueHours: 72, cosignRoles: ['trainee'], cosignNoteTypes: [],
+  noteLateEntryHours: 24, noteSignDueHours: 72, cosignDays: null, signWithoutPlan: 'warn', cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanRequiresAssessment: true, consentReminderDays: 30, verbalConsentAccepted: false,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null,
@@ -56,6 +60,8 @@ export const defaultClinicalSettings: ClinicalSettings = {
 /** Where each default comes from. "confirmed: false" means the agency must set it; it is not a rule from a source. */
 export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string; confirmed: boolean; source: string }> = {
   noteLateEntryHours: { label: 'Hours after a service before a note counts as a late entry', confirmed: false, source: 'Agency policy. Not confirmed.' },
+  signWithoutPlan: { label: 'Signing a service note without an active care plan', confirmed: false, source: 'Agency policy. The product warns and never blocks saving.' },
+  cosignDays: { label: 'Days a note may wait for a co-signature', confirmed: false, source: 'Agency policy. No standard was found.' },
   noteSignDueHours: { label: 'Hours after a service by which the note should be signed', confirmed: false, source: 'Agency policy. Not confirmed.' },
   cosignRoles: { label: 'Roles whose notes need a co-signature', confirmed: true, source: 'Product scope CM-091 and CM-105: every trainee note needs a co-signature. Other roles are the agency’s choice.' },
   cosignNoteTypes: { label: 'Note types that always need a co-signature', confirmed: false, source: 'Agency policy.' },

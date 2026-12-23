@@ -188,6 +188,7 @@ export function SignDialog({ open, onClose, view, template, problems, cosign, fl
         {note.billable && !['clinical', 'non_clinical'].includes(String(meta.membership.preferences?.staff_classification ?? note.author_classification ?? '')) && (
           <Alert type="warning" showIcon title="Staff classification not set" description="The charge stays on hold until an administrator sets it on your staff profile." />
         )}
+        {view.noPlan && <Alert type="warning" showIcon title="No active care plan" action={<Link to={`/o/member/${note.member_id}?group=care`} target="_blank"><Button size="small">Care plans</Button></Link>} />}
         {mayNotSign && view.can.sign && <Alert type="warning" showIcon title="Your role requires a co-signature to sign notes." />}
         <Typography.Text type="secondary">After signing, the note is locked. Changes are added as amendments.</Typography.Text>
         <div className="cln-sign-preview" tabIndex={0} aria-label="Note to sign">

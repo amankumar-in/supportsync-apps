@@ -6,10 +6,11 @@ import { query } from '../db/client.js';
 
 export interface SecurityPolicy { minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
   /** How many earlier passwords cannot be chosen again. */ passwordHistory: number; passwordExpiryDays: number | null; /** When expiry was turned on. */ passwordExpirySince: string | null;
-  lockoutAttempts: number; lockoutMinutes: number; accessHours: AccessHours | null }
-export const DEFAULT_POLICY: SecurityPolicy = { minPasswordLength: 12, idleMinutes: 30, maxHours: 12, requireTwoStep: 'off', passwordHistory: 4, passwordExpiryDays: null, passwordExpirySince: null, lockoutAttempts: 10, lockoutMinutes: 15, accessHours: null };
+  lockoutAttempts: number; lockoutMinutes: number; accessHours: AccessHours | null;
+  /** Whether a person proves who they are when they sign: each time, once for a while, or not again. */ signingCheck: 'each' | 'minutes' | 'off'; signingMinutes: number }
+export const DEFAULT_POLICY: SecurityPolicy = { minPasswordLength: 12, idleMinutes: 30, maxHours: 12, requireTwoStep: 'off', signingCheck: 'each', signingMinutes: 15, passwordHistory: 4, passwordExpiryDays: null, passwordExpirySince: null, lockoutAttempts: 10, lockoutMinutes: 15, accessHours: null };
 export const policySchema = z.object({
-  minPasswordLength: z.number().int().min(12).max(64), idleMinutes: z.number().int().min(5).max(30), maxHours: z.number().int().min(1).max(12), requireTwoStep: z.enum(['off', 'admins', 'everyone']),
+  minPasswordLength: z.number().int().min(12).max(64), idleMinutes: z.number().int().min(5).max(30), maxHours: z.number().int().min(1).max(12), requireTwoStep: z.enum(['off', 'admins', 'everyone']), signingCheck: z.enum(['each', 'minutes', 'off']), signingMinutes: z.number().int().min(5).max(60),
   passwordHistory: z.number().int().min(0).max(24), passwordExpiryDays: z.number().int().min(30).max(365).nullable(), passwordExpirySince: z.iso.datetime().nullable(), lockoutAttempts: z.number().int().min(3).max(10), lockoutMinutes: z.number().int().min(15).max(1440), accessHours: accessHoursSchema.nullable(),
 }).partial();
 

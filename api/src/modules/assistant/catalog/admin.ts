@@ -6,3 +6,4 @@ route('PUT /api/admin/security', 'update_security_policy', 'Change the security 
 route('GET /api/admin/sign-ins', 'list_sign_in_history', 'List sign-in history', 'read', 'Lists recent successful and failed sign-ins.', { fields: { outcome: 'success or failed', userId: 'user id', before: 'only before this date and time' } });
 
 skip('sign-in sessions and two-step keys', 'POST /api/admin/users/:id/reset-two-step', 'POST /api/admin/users/:id/sign-out');
+skip('a person proves who they are and signs themselves', 'POST /api/security/signing/check', 'POST /api/security/signing/pin', 'GET /api/security/signing');

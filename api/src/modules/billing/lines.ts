@@ -561,6 +561,8 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   // A contact that did not take place is not a service. An attempt that reached no one is billable only as outreach (see below).
   const happened = String(note.encounter_status ?? 'completed');
   if (['no_show', 'cancelled', 'failed'].includes(happened)) return { created: false, reason: 'The contact did not take place, so there is nothing to bill.' };
+  // A corrected note takes over from the note it corrects: its charge goes, or stays on the claim it is on.
+  const stands = await (await import('../clinical/note-corrections.js')).chargeOfCorrected(ctx, note as RecordRow); if (stands) { await update(ctx, 'note', noteId, { service_line_id: stands }); return { created: false, line: await get(ctx, 'service_line', stands), reason: 'The service is already on a claim. Billing compares it with the corrected note.' }; }
   const existing = await rows(ctx, 'service_line', 't.note_id = $2 and t.voided_at is null', [noteId], 'limit 1');
   if (existing[0]) return { created: false, line: await get(ctx, 'service_line', existing[0].id), reason: 'This note already has a charge.' };
 

@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { assertTraineeSupervised } from './note-corrections.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -46,9 +47,9 @@ export async function overlapWarnings(ctx: Ctx, note: Record<string, unknown>): 
   if (!day || !note.start_time) return [];
   const rows = await query<Record<string, unknown>>(
     `select id, number, member_id, author_id, service_date, start_time, end_time, duration_minutes, group_session_id from o_note
-      where agency_id = $1 and deleted_at is null and service_date = $2::date and start_time is not null and id <> $3
+      where agency_id = $1 and deleted_at is null and service_date = $2::date and start_time is not null and id <> $3 and status not in ('superseded', 'entered_in_error') and id is distinct from $6
         and (author_id = $4 or member_id = $5) and coalesce(encounter_status, 'completed') = 'completed'`,
-    [ctx.agency.id, day, note.id ?? '00000000-0000-0000-0000-000000000000', note.author_id ?? ctx.user.id, note.member_id],
+    [ctx.agency.id, day, note.id ?? '00000000-0000-0000-0000-000000000000', note.author_id ?? ctx.user.id, note.member_id, note.corrects_id ?? null],
   );
   const me = { service_date: day, start_time: String(note.start_time), end_time: (note.end_time as string | null) ?? null, duration_minutes: (note.duration_minutes as number | null) ?? null };
   return rows.filter((other) => {
@@ -64,6 +65,12 @@ export async function overlapWarnings(ctx: Ctx, note: Record<string, unknown>): 
   });
 }
 
+/** An enrolled care management case is served from a care plan. True when a service note stands on a case that has none in effect. */
+async function lacksPlan(ctx: Ctx, note: Record<string, unknown>): Promise<boolean> {
+  if (!note.episode_id || note.billable === false || ['outreach', 'administrative', 'supervision'].includes(String(note.type ?? ''))) return false;
+  return (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.id = $2 and e.stage = 'enrolled' and p.type in ('ecm', 'ccm') and not exists (select 1 from o_care_plan c where c.episode_id = e.id and c.deleted_at is null and c.status = 'active')`, [ctx.agency.id, note.episode_id])).length > 0;
+}
+
 export async function getNote(ctx: Ctx, id: string) {
   const note = await loadNote(ctx, id, true);
   const template = await templateOf(ctx, note).catch(() => null);
@@ -72,12 +79,13 @@ export async function getNote(ctx: Ctx, id: string) {
   const aging = note.status === 'draft' && note.sign_due_at ? noteAging(new Date(note.sign_due_at as string), now()) : null;
   return {
     note, template: template ? { definition: template.def, version: template.version } : null, goals,
-    warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging,
+    warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging, noPlan: note.status === 'draft' && settingsOf(ctx).signWithoutPlan === 'warn' && (await lacksPlan(ctx, note)),
     can: {
       edit: note.status === 'draft' && ctx.can('note.edit'),
       sign: note.status === 'draft' && note.author_id === ctx.user.id,
       cosign: note.status === 'pending_cosign' && ctx.can('notes.cosign') && note.author_id !== ctx.user.id,
       amend: ['signed', 'amended'].includes(String(note.status)) && ctx.can('notes.amend_signed'),
+      correct: ['signed', 'amended', 'pending_cosign'].includes(String(note.status)) && ctx.can('notes.amend_signed') && (note.author_id === ctx.user.id || ctx.can('notes.cosign')),
     },
   };
 }
@@ -113,6 +121,7 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
 }
 
 export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
+  if (input.member_id) await assertTraineeSupervised(ctx);
   assertCan(ctx, 'note.create');
   if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Say why this note is restricted.');
   const links = await checkGoalLinks(ctx, input.member_id, input.goal_links);
@@ -228,6 +237,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
     const evaluation = evaluateForm(template.def, (note.content ?? {}) as Answers, { today: todayOf(ctx) });
     problems.push(...evaluation.errors.map((e) => e.message));
   }
+  if (settings.signWithoutPlan === 'block' && (await lacksPlan(ctx, note))) problems.push('The case has no active care plan, and your agency does not allow signing without one.');
   if (problems.length) {
     const error = new HttpError(400, 'invalid_input', problems.length === 1 ? problems[0]! : `Before signing: ${problems.join(' ')}`);
     (error as HttpError & { fields?: unknown }).fields = problems.map((message) => ({ path: 'note', message }));

@@ -11,7 +11,7 @@ type Range = { from: string; to: string } | null;
 export interface AccessHours { mode: 'reason' | 'block'; days: Range[]; exemptRoles: string[]; exemptUsers: string[] }
 export interface Policy {
   minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
-  passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; accessHours: AccessHours | null;
+  passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; signingCheck: 'each' | 'minutes' | 'off'; signingMinutes: number; accessHours: AccessHours | null;
 }
 export interface Person { id: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: string | null; locked_until: string | null }
 interface Answer { policy: Policy; people: Person[]; canEdit: boolean; roles: Array<{ id: string; name: string; admin: boolean }> }
@@ -48,6 +48,8 @@ export function PolicyTab() {
           <Form.Item name="lockoutMinutes" label="Lockout length"><InputNumber min={15} max={1440} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
           <Form.Item name="idleMinutes" label="Automatic logoff after inactivity"><InputNumber min={5} max={30} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
           <Form.Item name="maxHours" label="Maximum session length"><InputNumber min={1} max={12} precision={0} className="sec-number" suffix="hours" /></Form.Item>
+          <Form.Item name="signingCheck" label="Password or PIN when signing"><Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'each', label: 'Every signature' }, { value: 'minutes', label: 'Once for a set time' }, { value: 'off', label: 'Not asked' }]} /></Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.signingCheck !== b.signingCheck}>{({ getFieldValue }) => (getFieldValue('signingCheck') === 'minutes' ? <Form.Item name="signingMinutes" label="Ask again after"><InputNumber min={5} max={60} precision={0} className="sec-number" suffix="minutes" /></Form.Item> : null)}</Form.Item>
           {data.canEdit && <Button type="primary" htmlType="submit" loading={saving === 'sign-in'}>Save</Button>}
         </Form>
       </Card>
