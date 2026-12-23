@@ -715,7 +715,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { source: string; id: string } }>('/api/billing/payer-files/:source/:id', async (request, reply) => {
     const ctx = await member(request, 'claim.view');
     const f = await payerFile(ctx, z.enum(['batch', 'answer', 'status_out', 'status_in', 'eligibility_out', 'eligibility_in']).parse(request.params.source), id.parse(request.params.id));
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: (f.text.match(/NM1\*(IL|QC)\*/g) ?? []).length, object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w.-]/g, '_')}"`).header('X-File-SHA256', String(f.sha256 ?? '')).send(f.text);
   });
 
@@ -723,7 +723,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'billing.submit');
     const batch = await get(ctx, 'billing_batch', params(request));
     wholeFile(ctx); if (!batch.file_content) throw badRequest('This batch has no file.');
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${count(batch.claim_count, 'claim')}; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(batch.claim_count ?? 0), object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${count(batch.claim_count, 'claim')}; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${batch.file_name}"`).header('X-File-SHA256', String(batch.file_sha256)).send(batch.file_content);
   });
 

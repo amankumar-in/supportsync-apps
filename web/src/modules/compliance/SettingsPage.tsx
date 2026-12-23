@@ -13,6 +13,7 @@ const NUMBERS: Array<{ title: string; rows: Array<[key: string, label: string, u
   { title: 'Records requests', rows: [['inspect_business_days', 'Inspection within', 'working days', 'Legal limit: 5 (Health and Safety Code 123110)'], ['copies_days', 'Copies within', 'days', 'Legal limit: 15 (Health and Safety Code 123110)'], ['accounting_business_days', 'Accounting of disclosures within', 'working days', 'Legal limit: 60 days (45 CFR 164.528)'], ['amendment_days', 'Amendment decision within', 'days', 'Legal limit: 60 (45 CFR 164.526)']] },
   { title: 'Privacy incidents', rows: [['triage_hours_critical', 'Triage severity 1 within', 'hours'], ['triage_hours_other', 'Triage other severities within', 'working hours'], ['breach_days', 'Member notices within', 'days', 'Legal limit: 60 from discovery (45 CFR 164.404)'], ['review_business_days', 'Post-incident review within', 'working days']] },
   { title: 'Safety holds', rows: [['safety_review_days', 'Review every', 'days']] },
+  { title: 'Privacy signals', rows: [['signal_times', 'Restricted records opened in a day', 'times the usual number', 'Compared with the person’s own last 28 days.'], ['signal_opens', 'Only from', 'restricted records in a day'], ['signal_rows', 'Exported in a day', 'records or more']] },
 ];
 
 export function SettingsPage() {
@@ -40,7 +41,7 @@ export function SettingsPage() {
             <div className="cp-two">
               {g.rows.map(([key, label, unit, source]) => (
                 <Form.Item key={key} label={label} extra={<>{source}{d.confirmable.includes(key) && <div><Checkbox checked={confirmed.includes(key)} onChange={(e) => form.setFieldValue('confirmed', e.target.checked ? [...confirmed, key] : confirmed.filter((k) => k !== key))}>{confirmed.includes(key) ? 'Confirmed' : 'Not confirmed'}</Checkbox></div>}</>}>
-                  <Form.Item name={key} noStyle><InputNumber min={1} max={1000} suffix={unit} className="ss-full" /></Form.Item>
+                  <Form.Item name={key} noStyle><InputNumber min={1} max={key === 'signal_rows' ? 100_000 : 1000} suffix={unit} className="ss-full" /></Form.Item>
                 </Form.Item>
               ))}
             </div>

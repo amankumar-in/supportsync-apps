@@ -155,7 +155,7 @@ export async function platformRoutes(app: FastifyInstance) {
         return field?.type === 'json' ? structureWords(r[k], ctx.agency.timezone, 1000) ?? '' : r[k];
       }),
     );
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: object.key, summary: `Exported ${records.length} ${object.plural.toLowerCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: records.length, object: object.key, summary: `Exported ${records.length} ${object.plural.toLowerCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
     const name = `${object.key}-${agencyToday(ctx)}`;
     if (body.format === 'xlsx') {
       const { writeXlsx } = await import('../modules/exchange/table.js');

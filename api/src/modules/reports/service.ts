@@ -114,7 +114,7 @@ export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFo
   const buffer = await build(format, result, report.definition, meta);
   const rowCount = result.details?.total ?? result.rows.length;
   await audit({
-    agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordId: report.id, recordLabel: name,
+    agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: rowCount, object: 'report', recordId: report.id, recordLabel: name,
     summary: `Exported report "${name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')}${options.scheduled ? ', scheduled' : ''})`,
     reason: [...meta.filters].join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent,
   });
@@ -130,7 +130,7 @@ export async function exportDefinition(ctx: Ctx, name: string, definition: Repor
   const meta = await metaFor(ctx, name, null, definition, result, periodText(ctx, options.dashboard?.date, settings.fiscalStart));
   const buffer = await build(format, result, definition, meta);
   const rowCount = result.details?.total ?? result.rows.length;
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordLabel: name, summary: `Exported "${name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')})`, reason: meta.filters.join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: rowCount, object: 'report', recordLabel: name, summary: `Exported "${name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')})`, reason: meta.filters.join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${slugName(name)}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: CONTENT_TYPES[format], rowCount, format };
 }
 
@@ -164,7 +164,7 @@ export async function exportPack(ctx: Ctx, pack: ReportRow, period: DashboardFil
   if (!sections.length) throw badRequest('This pack has no reports you can open. Add reports to it first.');
   const meta = await metaFor(ctx, pack.name, pack.description, null, null, null);
   const buffer = await toPdf(sections, meta, { title: pack.name, subtitle: pack.description ?? undefined, period: periodText(ctx, date, settings.fiscalStart) ?? undefined, lines: ['Internal summary for the agency’s own use.'] });
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordId: pack.id, recordLabel: pack.name, summary: `Exported report pack "${pack.name}" as PDF (${count(sections.length, 'report')})`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: rows, object: 'report', recordId: pack.id, recordLabel: pack.name, summary: `Exported report pack "${pack.name}" as PDF (${count(sections.length, 'report')})`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${slugName(pack.name)}-${todayIn(ctx.agency.timezone, now())}.pdf`, contentType: CONTENT_TYPES.pdf, rowCount: rows, format: 'pdf' };
 }
 
@@ -195,7 +195,7 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
   if (!sections.length) throw badRequest('This dashboard has nothing to export yet.');
   const meta = await metaFor(ctx, board.name, board.description, null, null, null);
   const buffer = await toPdf(sections, meta, { title: board.name, subtitle: board.description ?? undefined, period: periodText(ctx, applied.date, settings.fiscalStart) ?? undefined });
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'dashboard', recordId: board.id, recordLabel: board.name, summary: `Exported dashboard "${board.name}" as PDF (${sections.length} widgets)`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: sections.reduce((n, s) => n + s.result.rows.length, 0), object: 'dashboard', recordId: board.id, recordLabel: board.name, summary: `Exported dashboard "${board.name}" as PDF (${sections.length} widgets)`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${slugName(board.name)}-${todayIn(ctx.agency.timezone, now())}.pdf`, contentType: CONTENT_TYPES.pdf, rowCount: sections.length, format: 'pdf' };
 }
 
@@ -286,7 +286,7 @@ export async function exportEcmSummary(ctx: Ctx, input: EcmSummaryInput, format:
     });
     buffer = Buffer.from(await book.xlsx.writeBuffer());
   }
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordLabel: 'ECM provider summary', summary: `Exported the ECM provider summary for ${summary.period.text} as ${format.toUpperCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: usable.length, object: 'report', recordLabel: 'ECM provider summary', summary: `Exported the ECM provider summary for ${summary.period.text} as ${format.toUpperCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `ecm-provider-summary-${input.from}-to-${input.to}.${format}`, contentType: CONTENT_TYPES[format], rowCount: usable.length, format };
 }
 

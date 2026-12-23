@@ -467,7 +467,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     if (!file.sha256) throw badRequest('This file has not been made yet, so there is nothing to download.');
     const data = await readKept(ctx.agency.id, String(file.sha256));
     await logEvent(ctx, file.id, 'downloaded', `Downloaded ${String(file.file_name)}.`, { sha256: file.sha256 });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: `Downloaded plan data file ${String(file.file_name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(file.row_count ?? 0), object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: `Downloaded plan data file ${String(file.file_name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', String(file.content_type ?? 'application/octet-stream')).header('Content-Disposition', `attachment; filename="${String(file.file_name).replace(/[^A-Za-z0-9._-]+/g, '_')}"`).header('X-File-SHA256', String(file.sha256)).send(data);
   });
   /** What plans have sent about one member, exactly as received. */
@@ -536,7 +536,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
       row_count: out.rows, error_count: 0, warning_count: 0, counts: { rows: out.rows, object: mapping.object }, prepared_by: ctx.user.id, generated_at: now().toISOString(), version: 1,
     }, { system: true });
     await logEvent(ctx, file.id, 'made', `Made ${fileName} with the column map “${String(record.name)}”: ${out.rows} row${out.rows === 1 ? '' : 's'}.`, { sha256: kept.sha256 });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: mapping.object, summary: `Exported ${count(out.rows, 'record')} with the column map ${String(record.name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: out.rows, object: mapping.object, summary: `Exported ${count(out.rows, 'record')} with the column map ${String(record.name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
     reply.code(201);
     return { fileId: file.id, number: file.number, fileName, rows: out.rows };
   });

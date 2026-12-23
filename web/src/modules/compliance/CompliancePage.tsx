@@ -9,6 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { EmergencyAccessTab } from '../security/EmergencyAccess';
+import { PrivacySignals } from '../security/PrivacySignals';
 import { ReportConcern } from './ReportConcern';
 import { Reports } from './Reports';
 import { Safety } from './Safety';
@@ -45,6 +46,7 @@ export function CompliancePage() {
     ...REGISTERS.filter(([, , o]) => can(`${o}.view`)).map(([key, label, object]) => ({ key, label, children: <ObjectListPage object={object} embedded openCreated /> })),
     ...(manages || can('safety.lift_hold') ? [{ key: 'safety', label: 'Safety', children: <Safety /> }] : []),
     ...(can('phi.break_glass') ? [{ key: 'emergency-access', label: 'Emergency access', children: <EmergencyAccessTab /> }] : []),
+    ...(manages ? [{ key: 'signals', label: 'Signals', children: <PrivacySignals /> }] : []),
     ...(manages ? [{ key: 'reports', label: 'Reports', children: <Reports /> }] : []),
   ];
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : 'open';

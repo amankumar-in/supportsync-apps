@@ -29,7 +29,7 @@ export async function importRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); const b = await loadBatch(ctx, request.params.id); if (b.rows_removed_at) throw badRequest('The rows of this file were deleted when its undo period ended.');
     const rows = await query<Row>(`select n, raw, fixes, issues from import_row where batch_id = $1 and (state in ('error', 'failed', 'kept') or (state = 'duplicate')) order by n`, [b.id]);
     const file = writeCsv([[...b.headers, 'Row', 'Problem'], ...rows.map((r) => [...b.headers.map((h, i) => guard(r.fixes[h] ?? r.raw[i] ?? '')), String(r.n + 1), r.issues.map((x) => x.message).join(' ') || 'Possible duplicate'])]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: b.object, recordId: b.id, recordLabel: `Import ${b.number}`, summary: `Downloaded ${rows.length} rows that were not imported`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: rows.length, object: b.object, recordId: b.id, recordLabel: `Import ${b.number}`, summary: `Downloaded ${rows.length} rows that were not imported`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="import-${b.number}-problems.csv"`).send(Buffer.concat([Buffer.from('\uFEFF'), file]));
   });
   if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startImportJobs(app.log); });

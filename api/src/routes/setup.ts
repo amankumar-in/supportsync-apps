@@ -16,6 +16,7 @@ import { auth } from '../auth/auth.js';
 import { EXPIRY_WARNING_DAYS, forgetPasswordExpiry, lockedUntil, passwordExpires } from '../auth/passwords.js';
 import { dayIn } from '../lib/agency-date.js';
 import '../modules/security/emergency-access.js';
+import '../modules/security/signals.js';
 import { hoursFor } from '../modules/security/sign-in.js';
 import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';

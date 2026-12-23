@@ -235,8 +235,8 @@ export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boo
 export type AccessAction = 'view' | 'download' | 'print' | 'upload' | 'new_version' | 'restore_version' | 'move' | 'link' | 'unlink' | 'trash' | 'restore' | 'share' | 'sign_request' | 'send';
 
 /** Every look at a file is written to the audit trail: who, when, from where, and what they did. Never the content. */
-export async function logAccess(ctx: Ctx, doc: Pick<DocumentRow, 'id' | 'name'>, action: AccessAction, summary?: string, reason?: string): Promise<void> {
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: action === 'view' ? 'view' : `document_${action}`, object: 'document', recordId: doc.id, recordLabel: doc.name, summary: summary ?? null, reason: reason ?? null, ip: ctx.ip, userAgent: ctx.userAgent });
+export async function logAccess(ctx: Ctx, doc: Pick<DocumentRow, 'id' | 'name'> & { sensitive?: boolean | null }, action: AccessAction, summary?: string, reason?: string): Promise<void> {
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: action === 'view' ? 'view' : `document_${action}`, object: 'document', recordId: doc.id, recordLabel: doc.name, summary: summary ?? null, reason: reason ?? null, restricted: Boolean(doc.sensitive) && ['view', 'download', 'print'].includes(action), ...(action === 'download' ? { rows: 1 } : {}), ip: ctx.ip, userAgent: ctx.userAgent });
 }
 
 export async function documentActivity(ctx: Ctx, id: string) {

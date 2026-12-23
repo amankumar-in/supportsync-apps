@@ -1,0 +1,115 @@
+// Signals for the privacy officer: a person opens far more restricted records than they usually do, exports many records, signs in
+// from a new country, or keeps failing the identity check. A signal states facts about work with records. It opens no incident, stops nobody
+// and names no member; the privacy officer decides. Precedent: the access alerts in Imprivata FairWarning. Rule: 45 CFR 164.308(a)(1)(ii)(D).
+import { z } from 'zod';
+import { onNewCountry } from '../../auth/events.js';
+import { query, queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
+import { addDays, dayIn } from '../../lib/agency-date.js';
+import { now } from '../../lib/clock.js';
+import { conflict, notFound } from '../../lib/errors.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
+import { audit, watchAudit } from '../../platform/audit.js';
+import { registerDdl } from '../../platform/ddl.js';
+import { picklistOptions } from '../../platform/engine.js';
+import { notify } from '../clinical/common.js';
+import { openDetectedIncident } from '../compliance/privacy.js';
+import { officerFor, settingsFor } from '../compliance/settings.js';
+import { systemCtx } from '../workflow/store.js';
+
+registerDdl(
+  `create table if not exists privacy_signal (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, user_id text not null, kind text not null, first_at timestamptz not null, last_at timestamptz not null,
+     facts jsonb not null, reviewed_at timestamptz, reviewed_by text, outcome text, note text, incident_id uuid)`,
+  `create unique index if not exists privacy_signal_open_idx on privacy_signal (agency_id, user_id, kind) where reviewed_at is null`,
+  `create index if not exists privacy_signal_at_idx on privacy_signal (agency_id, last_at desc)`,
+);
+
+export const KINDS = {
+  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated wrong identity checks',
+} as const;
+type Kind = keyof typeof KINDS;
+interface Fact { name: string; value: string | number }
+interface Signal { id: string; user_id: string; kind: Kind; first_at: Date; last_at: Date; facts: Fact[]; reviewed_at: Date | null; reviewed_by: string | null; outcome: string | null; note: string | null; incident_id: string | null }
+
+/** Keeps one open signal per person and kind; what is noticed again brings it up to date. The officer is told once, and never about themselves. */
+async function raise(agencyId: string, userId: string, kind: Kind, facts: Fact[]): Promise<void> {
+  if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, userId])).length) return;
+  const [made] = await query<{ fresh: boolean }>(
+    `insert into privacy_signal (agency_id, user_id, kind, first_at, last_at, facts) values ($1,$2,$3,$4,$4,$5) on conflict (agency_id, user_id, kind) where reviewed_at is null
+     do update set last_at = excluded.last_at, facts = excluded.facts returning (xmax = 0) as fresh`, [agencyId, userId, kind, now(), JSON.stringify(facts)]);
+  if (made?.fresh) await notify(await systemCtx(agencyId), await officerFor(agencyId, [userId]), 'A privacy signal needs your review', 'Open it to see what was noticed.', '/compliance?tab=signals');
+}
+
+const DAYS = 28;
+/** The start of what is counted: the agency's day, or the last review on it, so that a reviewed signal does not come back for the same work. */
+const SINCE = `greatest(($3::date::timestamp at time zone $4), coalesce((select max(reviewed_at) from privacy_signal where agency_id = $1 and user_id = $2 and kind = $5), '-infinity'::timestamptz))`;
+const zoneOf = async (agencyId: string) => (await query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]))[0]!.timezone;
+
+async function manyOpens(agencyId: string, userId: string): Promise<void> {
+  const s = await settingsFor(agencyId); const zone = await zoneOf(agencyId); const today = dayIn(zone, now());
+  const [n] = await query<{ opened: number }>(`select count(distinct (object, record_id))::int as opened from audit_log where agency_id = $1 and user_id = $2 and restricted and at >= ${SINCE}`, [agencyId, userId, today, zone, 'restricted_opens']);
+  if (!n || n.opened < s.signal_opens) return;
+  const [usual] = await query<{ usual: number | null }>(
+    `select avg(n)::float as usual from (select count(distinct (object, record_id)) as n from audit_log where agency_id = $1 and user_id = $2 and restricted and at >= ($3::date::timestamp at time zone $5) and at < ($4::date::timestamp at time zone $5) group by (at at time zone $5)::date) d`,
+    [agencyId, userId, addDays(today, -DAYS), today, zone]);
+  if (n.opened < (usual?.usual ?? 0) * s.signal_times) return;
+  await raise(agencyId, userId, 'restricted_opens', [{ name: 'Restricted records opened today', value: n.opened }, { name: 'Usual number in a day', value: Math.round((usual?.usual ?? 0) * 10) / 10 }]);
+}
+
+async function manyExported(agencyId: string, userId: string, whole: boolean): Promise<void> {
+  const s = await settingsFor(agencyId); const zone = await zoneOf(agencyId);
+  const [n] = await query<{ rows: number; files: number }>(`select coalesce(sum(rows), 0)::int as rows, count(*)::int as files from audit_log where agency_id = $1 and user_id = $2 and rows is not null and at >= ${SINCE}`, [agencyId, userId, dayIn(zone, now()), zone, 'bulk_export']);
+  if (!whole && (!n || n.rows < s.signal_rows)) return;
+  await raise(agencyId, userId, 'bulk_export', [...(whole ? [{ name: 'Whole data file', value: 'Downloaded' }] : []), { name: 'Records exported today', value: n?.rows ?? 0 }, { name: 'Files today', value: (n?.files ?? 0) + (whole ? 1 : 0) }]);
+}
+
+watchAudit(async (e) => {
+  if (!e.agencyId || !e.userId) return;
+  if (e.restricted) await manyOpens(e.agencyId, e.userId);
+  if (e.rows === 'all' || (e.rows && e.rows > 0)) await manyExported(e.agencyId, e.userId, e.rows === 'all');
+});
+
+const countryName = (code: string) => (code === 'T1' ? 'Tor network' : new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code);
+onNewCountry(async (userId, country, before) => {
+  const agencies = await queryAs<{ agency_id: string }>('sign-in', `select agency_id from membership where user_id = $1 and status = 'active'`, [userId]);
+  for (const a of agencies) await inAgency(a.agency_id, () => raise(a.agency_id, userId, 'new_country', [{ name: 'Country', value: countryName(country) }, { name: 'Countries before', value: before.map(countryName).sort().join(', ') }]));
+});
+
+/** Too many wrong passwords or PINs where the person has to confirm who they are. */
+export const wrongEntries = (agencyId: string, userId: string, tries: number) => raise(agencyId, userId, 'wrong_entries', [{ name: 'Wrong entries in a row', value: tries }]);
+
+defineAction({
+  name: 'list_privacy_signals', title: 'List privacy signals', effect: 'read', permission: ['compliance.manage'], duty: true,
+  description: 'What the product noticed about access to records: many restricted records opened, large exports, a sign-in from a new country, repeated wrong identity checks. Newest first. Signals about yourself are not shown.',
+  input: z.object({ status: z.enum(['to_review', 'all']).default('to_review').describe('to_review: not decided yet. all: also the reviewed ones.') }),
+  run: async (ctx, i) => ({ signals: (await query<Signal & { user_name: string | null; reviewed_by_name: string | null; incident_number: string | null }>(
+    `select s.*, u.name as user_name, r.name as reviewed_by_name, p.number as incident_number from privacy_signal s left join "user" u on u.id = s.user_id left join "user" r on r.id = s.reviewed_by left join o_privacy_incident p on p.id = s.incident_id
+      where s.agency_id = $1 and s.user_id <> $2 and ($3 or s.reviewed_at is null) order by s.last_at desc limit 300`, [ctx.agency.id, ctx.user.id, i.status === 'all'])).map((s) => ({ ...s, title: KINDS[s.kind] })) }),
+});
+
+defineAction({
+  name: 'review_privacy_signal', title: 'Review a privacy signal', effect: 'change', permission: ['compliance.manage'], duty: true,
+  description: 'Records what the privacy officer found: explained, or a privacy incident, which is then opened with the facts of the signal. Nobody reviews a signal about themselves.',
+  input: z.object({
+    signal_id: z.uuid('Signal is required.').describe('The signal.'), outcome: z.enum(['explained', 'incident'], { error: 'Decision is required.' }).describe('explained: the access was in order. incident: open a privacy incident.'),
+    category: z.string().optional().describe('With incident: a value of the picklist privacy_category.'), severity: z.enum(['1', '2', '3', '4']).optional().describe('With incident: 1 critical to 4 low.'),
+    note: z.string({ error: 'Comments are required.' }).trim().min(1, 'Comments are required.').max(1000).describe('What was checked and found.'),
+  }),
+  run: async (ctx, i) => {
+    const [s] = await query<Signal>(`select * from privacy_signal where id = $1 and agency_id = $2 and user_id <> $3`, [i.signal_id, ctx.agency.id, ctx.user.id]);
+    if (!s) throw notFound('Privacy signal'); if (s.reviewed_at) throw conflict('This signal has been reviewed.');
+    if (i.outcome === 'incident' && !(await picklistOptions(ctx.agency.id, 'privacy_category')).some((o) => o.value === i.category)) throw fieldError('category', 'Category is required.');
+    if (i.outcome === 'incident' && !i.severity) throw fieldError('severity', 'Severity is required.');
+    // Taken first, so that two reviewers at the same moment do not both decide.
+    const [taken] = await query<Signal>(`update privacy_signal set reviewed_at = $2, reviewed_by = $3, outcome = $4, note = $5 where id = $1 and reviewed_at is null returning *`, [s.id, now(), ctx.user.id, i.outcome, i.note]);
+    if (!taken) throw conflict('This signal has been reviewed.');
+    let incident: { id: string; number: string } | null = null;
+    if (i.outcome === 'incident') {
+      try { incident = await openDetectedIncident(ctx.agency.id, { rule: s.kind, rule_name: KINDS[s.kind], severity: i.severity!, category: i.category!, what_happened: `${KINDS[s.kind]}.`, facts: s.facts, user_id: s.user_id, occurred_at: new Date(s.first_at), same: s.id }); }
+      catch (error) { await query(`update privacy_signal set reviewed_at = null, reviewed_by = null, outcome = null, note = null where id = $1`, [s.id]); throw error; }
+      await query(`update privacy_signal set incident_id = $2 where id = $1`, [s.id, incident.id]);
+    }
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'privacy_signal_reviewed', object: 'security', recordId: s.id, summary: `Privacy signal reviewed: ${i.outcome === 'incident' ? `incident ${incident!.number}` : 'explained'}`, reason: i.note, ip: ctx.ip, userAgent: ctx.userAgent });
+    return { outcome: i.outcome, incident };
+  },
+});

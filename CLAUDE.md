@@ -126,7 +126,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
 - A field whose restricted parts only its own screen can hide (form answers) is marked `ownScreen`; generic lists, exports and history leave it out. A match or count the person may
   not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first (`platform/holds.ts`; `heldIds` for many, `heldAbout` for something that is no record). Code that erases for good calls `refuseKept` (`modules/compliance/keeping.ts`), which asks the holds and then the retention schedule.
-- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`.
+- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`. An export of more than one record says how many (`rows`), an opened restricted record says `restricted`:
+  the signals for the privacy officer (`modules/security/signals.ts`) count both. A signal names no member and opens no incident; a person decides.
 
 ## Records from and to other organizations
 - Every format (C-CDA, CCR, FHIR, HL7) is read into and written from one shape, `Summary` in `api/src/modules/health-exchange/model.ts`.

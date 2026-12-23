@@ -648,7 +648,7 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   if (!rows[0]) throw notFound(object.label);
   const [record] = await present(ctx, object, rows, options.system);
   if (options.audit && object.phi) {
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(object.base.restrictedField && rows[0][object.base.restrictedField]), ip: ctx.ip, userAgent: ctx.userAgent });
   }
   return record!;
 }
