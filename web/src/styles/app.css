@@ -273,6 +273,10 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
 .ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
 
+/* The first column starts at the edge of the page, under its title, and the last one ends at the other edge. */
+.ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):first-child { padding-inline-start: 0; }
+.ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):last-child { padding-inline-end: 0; }
+
 /* What stays on one line in a table (platform/DataTable.tsx). */
 .ss-keep, .ant-table-wrapper .ant-table-cell :is(.ant-tag, .ss-num, .ant-btn, time, a[href^='tel:']) { white-space: nowrap; }
 
@@ -567,15 +571,6 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-empty { margin-block: 12px; }
 .ant-empty .ant-empty-description { color: var(--ant-color-text-secondary); }
 
-/* My day: one line per appointment or task. */
-.md-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.md-line { display: grid; grid-template-columns: 150px 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.md-line:last-child { border-bottom: 0; }
-.md-time { font-variant-numeric: tabular-nums; color: var(--ant-color-text-secondary); white-space: nowrap; }
-.md-icon { color: var(--ant-color-text-tertiary); }
-.md-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.md-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-@media (max-width: 600px) { .md-line { grid-template-columns: 20px minmax(0, 1fr); } .md-time { grid-column: 2; } .md-icon { grid-row: 1 / span 2; } .md-what { grid-column: 2; white-space: normal; } .md-tags { grid-column: 2; justify-content: flex-start; } }
 .clp-notes { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 
 /* Rows that open their record (platform/DataTable.tsx). Only these get a pointer and a hover state. */

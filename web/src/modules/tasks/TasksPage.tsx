@@ -67,7 +67,7 @@ export function TasksPage() {
           <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={actions.refresh} className="tk-refresh" /></Tooltip>
         </Space>
       </header>
-      {view === 'my' && can('calendar_event.view') && <div className="ss-gap-bottom"><MyDayCard only="appointments" /></div>}
+      {view === 'my' && can('calendar_event.view') && <div className="ss-gap-bottom"><MyDayCard /></div>}
       {view === 'my' && (
         <div className="tk-filterbar">
           <Input.Search allowClear placeholder="Search tasks" defaultValue={params.get('q') ?? ''} onSearch={(v) => set({ q: v || null })} className="tk-search" aria-label="Search tasks" />

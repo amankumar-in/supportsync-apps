@@ -86,6 +86,7 @@
   .pg-lead-words { flex: 1 1 0; }
   .pg-lead-do { width: 100%; }
   .pg-lead-do > * { flex: 1; }
+  .pg-lead-do > a > .ant-btn { width: 100%; }
   .pg-fold > button b { width: auto; }
   .pg-stages { gap: var(--ss-4); padding-bottom: 28px; position: relative; }
   .pg-stages li::before { inset: 0 0 auto; height: 4px; border-radius: 2px; }

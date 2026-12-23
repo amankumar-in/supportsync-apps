@@ -317,12 +317,12 @@ export function DashboardView({ dashboard, embedded, onChanged, extraActions }: 
   return (
     <div ref={frame} className={`ss-dash${full ? ' ss-dash-full' : ''}${embedded ? ' ss-dash-embedded' : ''}`}>
       <div className="ss-dash-bar">
-        {full && <Typography.Title level={3} className="ss-page-title">{dashboard.name}</Typography.Title>}
+        {full ? <Typography.Title level={3} className="ss-page-title">{dashboard.name}</Typography.Title> : embedded && <h2 className="ss-dash-name">{dashboard.name}</h2>}
         <DashboardFilterBar value={filters} onChange={setFilters} />
         <span className="ss-toolbar-spacer" />
         <Space wrap className="ss-dash-actions">
-          <Tooltip title={`As of ${dayjs(refreshed).format('h:mm A')}${refreshSeconds ? ` · Refreshes every ${Math.round(refreshSeconds / 60)} min` : ''}`}>
-            <Button icon={<ReloadOutlined />} onClick={refresh} aria-label="Refresh">{screens.lg ? `Updated ${fromNow(refreshed)}` : null}</Button>
+          <Tooltip title={`Refresh. Updated ${fromNow(refreshed)}, ${dayjs(refreshed).format('h:mm A')}${refreshSeconds ? ` · Refreshes every ${Math.round(refreshSeconds / 60)} min` : ''}`}>
+            <Button icon={<ReloadOutlined />} onClick={refresh} aria-label="Refresh" />
           </Tooltip>
           {!editing && <Tooltip title={full ? 'Exit full screen' : 'Full screen'}><Button icon={full ? <FullscreenExitOutlined /> : <FullscreenOutlined />} onClick={toggleFull} aria-label={full ? 'Exit full screen' : 'Full screen'} /></Tooltip>}
           {!editing && !full && can('data.export') && <Tooltip title="Download as PDF"><Button icon={<DownloadOutlined />} aria-label="Download as PDF" onClick={() => void download(`/api/dashboards/${dashboard.id}/export`, { filters }).catch((error: Error) => message.error(error.message))} /></Tooltip>}

@@ -169,10 +169,6 @@
   "width": 20,
   "capitals": 1
  },
- "src/styles/mywork.css": {
-  "size": 11,
-  "capitals": 1
- },
  "src/styles/nav.css": {
   "width": 2
  },
@@ -200,9 +196,9 @@
   "width": 1
  },
  "src/styles/reports.css": {
-  "size": 18,
+  "size": 14,
   "color": 1,
-  "width": 19,
+  "width": 18,
   "capitals": 1
  },
  "src/styles/required.css": {
