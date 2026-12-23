@@ -720,6 +720,7 @@ export async function attachToReferral(ctx: Ctx, id: string, referralId: string)
   assertCan(ctx, 'referral_out.edit');
   const { response } = await loadResponse(ctx, id);
   if (!String(response.form_key).startsWith('dhcs_8765_') || response.status === 'draft') throw badRequest('Choose a completed screening.');
+  if (response.practice_mode === true) throw conflict('This screening was done in practice mode. It is not for referral.');
   const referral = await getRecord(ctx, 'referral_out', referralId);
   if (referral.member_id !== response.member_id) throw badRequest('That referral is for another member.');
   const saved = await sysUpdate(ctx, 'referral_out', referralId, { screening_response_id: id, screening_summary: screeningSummary(response) }, 'Screening attached');
