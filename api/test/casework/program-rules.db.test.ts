@@ -59,4 +59,13 @@ describe.skipIf(!url)('rules by program', () => {
     await (await import('../../src/modules/casework/program-repair.js')).repairProgramRequirements(); const read = (o: string, id: unknown) => engine.getRecord(ctx, o, String(id), { system: true });
     expect(await read('task', a.id)).toMatchObject({ status: 'cancelled' }); expect((await read('task', a.id)).cancel_reason).toContain('another program'); expect((await read('episode', wrong.id)).outreach_attempts_required ?? null).toBeNull(); expect((await read('task', b.id)).status).toBe('open'); expect((await read('episode', right.id)).outreach_attempts_required).toBe(3);
   });
+
+  it('holds the agency’s case statuses to the moves set for the program, and counts each as its state value (MEMB-145)', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    const e = await caseIn('ecm', payers.medi_cal_mcp!); const set = (status: string, next: string[], engagement: string | null = null) => runAction(ctx, 'set_case_status', { program_id: e.program_id, status, engagement, next });
+    await set('waiting_records', ['waiting_plan']); await set('waiting_plan', [], 'outreach_initiated');
+    await engine.updateRecord(ctx, 'episode', String(e.id), { sub_status: 'waiting_records' });
+    await expect(engine.updateRecord(ctx, 'episode', String(e.id), { sub_status: 'paused' })).rejects.toThrow(/cannot move to that status/);
+    expect(await engine.updateRecord(ctx, 'episode', String(e.id), { sub_status: 'waiting_plan' })).toMatchObject({ sub_status: 'waiting_plan', engagement_status: 'outreach_initiated' });
+  });
 });

@@ -14,9 +14,9 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
-import { openReview } from '../clinical/common.js';
+import { closeTask, createTask, openReview } from '../clinical/common.js';
 import { assertKeepsWaitlist } from '../casework/care-rules.js';
-import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { chosenMember } from '../../platform/lookup-purposes.js';
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
@@ -211,9 +211,25 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
     assignee_id: owner, referral_id: id, member_id: r.member_id ?? null, due_date: input.dueDate ?? null,
     description: `Ask ${r.referrer_name ? String(r.referrer_name) : 'the referrer'}${r.referrer_phone ? ` (${String(r.referrer_phone)})` : r.referrer_email ? ` (${String(r.referrer_email)})` : ''} for: ${what}`, source: 'person',
   }, { reason: 'Referral waiting on information' });
+  await closeTask(ctx, `referral:${id}:missing`); // the person's own request takes over from the one the product made
   await log(ctx, r, `Asked for information${openWords(r, what) ? `: ${what}` : ''}`);
   return saved;
 }
+
+// A value nobody has given stays blank, and the product itself asks for it (MEMB-087): a new referral with gaps gets one task naming who must supply them.
+onRecordEvent(async ({ type, ctx, object, record }) => {
+  if (object !== 'referral' || type === 'deleted') return;
+  const key = `referral:${record.id}:missing`; const gaps = isOpen(record.status) ? missingElements(record) : [];
+  if (!gaps.length) { if (type === 'updated') await closeTask(ctx, key); return; }
+  if (type !== 'created' || record.status === 'waiting' || !record.owner_id || !await ownerOpens(ctx, record)) return;
+  const who = record.referrer_name ? String(record.referrer_name) : 'the person or organization that sent it';
+  const reach = record.referrer_phone ?? record.referrer_email;
+  await createTask(ctx, {
+    subject: record.sensitive_tags ? `Get missing information for referral ${String(record.number)}` : `Get missing referral information from ${who}`, assignee_id: String(record.owner_id), source: 'system', source_key: key,
+    priority: record.urgency === 'expedited' ? 'high' : 'normal', member_id: (record.member_id as string | null) ?? null, links: { referral_id: record.id },
+    description: record.sensitive_tags ? null : `Ask ${who}${reach ? ` (${String(reach)})` : ''} for: ${gaps.map((g) => g.label.toLowerCase()).join(', ')}.`,
+  });
+});
 
 /** The member's most recent eligibility answer. */
 async function latestCheck(ctx: Ctx, memberId: string) {

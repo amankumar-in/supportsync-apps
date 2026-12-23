@@ -70,6 +70,8 @@ describe.skipIf(!url)('referral inbox', () => {
     const row = page.rows.find((x) => x.id === r.id)!;
     expect(row).toMatchObject({ name: 'Nora Zztestvega', age_hours: 3 });
     expect(row.missing).toBeGreaterThan(0);
+    // The product itself asks for what is missing, naming who must supply it; it fills nothing in (MEMB-087).
+    await expect.poll(async () => (await db.query<{ description: string }>(`select description from o_task where referral_id = $1 and source_key = $2 and status = 'open'`, [r.id, `referral:${r.id}:missing`]))[0]?.description ?? '').toMatch(/^Ask .+ for: .*medi-cal/i);
     expect(page.counts.mine).toBeGreaterThanOrEqual(1);
     // A referral time in the future (a fast clock on someone's computer) is taken as now.
     const future = await hospitalReferral({ person_first_name: 'Tia', received_at: '2027-03-02T18:00:00Z' });
@@ -93,7 +95,7 @@ describe.skipIf(!url)('referral inbox', () => {
 
     await intake.requestInformation(intakeUser, r.id, { what: 'Medi-Cal ID and preferred language', dueDate: '2027-03-03' });
     expect((await engine.getRecord(intakeUser, 'referral', r.id)).status).toBe('waiting');
-    const [task] = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where referral_id = $1`, [r.id]);
+    const [task] = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where referral_id = $1 and status = 'open'`, [r.id]);
     expect(task).toMatchObject({ assignee_id: intakeUser.user.id });
     expect(task!.subject).toMatch(/Medi-Cal ID/);
 

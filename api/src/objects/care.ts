@@ -48,6 +48,7 @@ defineObject({
     json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved places', { min: 0, help: 'Kept free, for example for a hospital partner. They count as taken.' }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
     text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
     pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
+    json('case_statuses', 'Case statuses', { readOnly: true }), // set on the program's Case statuses tab (programs/statuses.ts)
     bool('keeps_waitlist', 'Keeps a waitlist', { help: 'For Enhanced Care Management, which keeps none otherwise.' }),
     bool('part2_program', 'Substance use treatment program', { help: 'Treatment whose records 42 CFR Part 2 protects. A young child enrolled here signs sharing forms beside the parent.' }),
   ],
@@ -618,6 +619,14 @@ defineObject({
       }
       // Excluding somebody says why; staff then choose the closure reason that goes with it (MEMB-203).
       if (!ctx.system && next.engagement_status === 'excluded' && existing?.engagement_status !== 'excluded' && !String(next.engagement_reason ?? '').trim()) throw fieldError('engagement_reason', 'Say why the member is excluded.');
+      // The agency's case statuses in this program: which may follow which, and what each counts as for the state (MEMB-145).
+      const status = next.sub_status === undefined ? existing?.sub_status : next.sub_status;
+      if (status && status !== existing?.sub_status) {
+        const [program] = await ctx.query<{ case_statuses: Array<{ status: string; engagement: string | null; next: string[] }> | null }>('select case_statuses from o_program where agency_id = $1 and id = $2', [ctx.agencyId, next.program_id ?? existing?.program_id]);
+        const from = program?.case_statuses?.find((r) => r.status === existing?.sub_status); const to = program?.case_statuses?.find((r) => r.status === status);
+        if (!ctx.system && from?.next.length && !from.next.includes(String(status))) throw fieldError('sub_status', 'In this program a case cannot move to that status from the one it has. The program’s Case statuses tab lists the moves allowed.');
+        if (to?.engagement && to.engagement !== (next.engagement_status ?? existing?.engagement_status)) { next.engagement_status = to.engagement; next.engagement_status_date = await todayAt(ctx.query, ctx.agencyId); }
+      }
       // Stage and engagement tell one story: an enrolled member is not "pending" or "in outreach" (the five state values).
       if (stage === 'enrolled' && ['pending', 'outreach_initiated'].includes(String(next.engagement_status ?? '')) && !ctx.system) throw fieldError('engagement_status', 'The member is enrolled, so engagement can’t go back to outreach.');
       if (stage === 'enrolled' && existing?.stage !== 'enrolled' && (next.engagement_status ?? existing?.engagement_status) !== 'accepted') { next.engagement_status = 'accepted'; next.engagement_status_date ??= await todayAt(ctx.query, ctx.agencyId); }
