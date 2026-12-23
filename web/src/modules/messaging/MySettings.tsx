@@ -1,6 +1,9 @@
 // A person's own messaging settings: email signature and time away (who covers their conversations).
+import { useMeta } from '../../lib/meta';
+import { fromAgencyWall, toAgencyWall } from '../../lib/agencyTime';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, DatePicker, Form, Input, Select, Space } from 'antd';
+import { Alert, App, Button, Card, Form, Input, Select, Space } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
@@ -11,18 +14,19 @@ import { dateFormats } from '../../lib/dates-input';
 interface Mine { signature: string | null; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
 
 export function MySettings() {
+  const tz = useMeta().meta.agency.timezone;
   const { message } = App.useApp();
   const { data: boot } = useBootstrap();
   const refresh = useRefreshMessaging();
   const { data, refetch, isLoading } = useQuery({ queryKey: ['messaging', 'me'], queryFn: () => api<Mine>('/api/messaging/me') });
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (data) form.setFieldsValue({ signature: data.signature ?? '', range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? dayjs(data.outOfOffice.from) : null, data.outOfOffice.until ? dayjs(data.outOfOffice.until) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form]);
+  useEffect(() => { if (data) form.setFieldsValue({ signature: data.signature ?? '', range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? toAgencyWall(data.outOfOffice.from, tz) : null, data.outOfOffice.until ? toAgencyWall(data.outOfOffice.until, tz) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form, tz]);
   const away = Boolean(data && (data.outOfOffice.from || data.outOfOffice.until) && (!data.outOfOffice.from || dayjs(data.outOfOffice.from).isBefore(dayjs())) && (!data.outOfOffice.until || dayjs(data.outOfOffice.until).isAfter(dayjs())));
   const save = async (v: { signature?: string; range?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null; coverUserId?: string; coverQueueId?: string }) => {
     setSaving(true);
     try {
-      await api('/api/messaging/me', { method: 'PATCH', json: { signature: v.signature?.trim() || null, outOfOffice: { from: v.range?.[0]?.startOf('day').toISOString() ?? null, until: v.range?.[1]?.endOf('day').toISOString() ?? null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
+      await api('/api/messaging/me', { method: 'PATCH', json: { signature: v.signature?.trim() || null, outOfOffice: { from: v.range?.[0] ? fromAgencyWall(v.range[0].startOf('day'), tz) : null, until: v.range?.[1] ? fromAgencyWall(v.range[1].endOf('day'), tz) : null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
       message.success('Saved'); await refetch(); void refresh();
     } catch (e) { message.error(errorText(e, 'Could not save.')); } finally { setSaving(false); }
   };

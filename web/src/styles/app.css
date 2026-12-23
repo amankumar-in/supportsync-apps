@@ -532,6 +532,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:not(.ss-cell-primary):nth-child(n+8) { display: none; }
 }
 
+/* A cell with several lines keeps them under each other. */
+.ss-list .ss-card-cell { min-width: 0; }
+.ss-list td[data-label]:not(.ss-cell-primary) > .ss-card-cell { text-align: end; }
 .ss-card-title { display: none; }
 @media (max-width: 600px) {
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title { flex-wrap: wrap; font-size: 13px; padding-bottom: 2px !important; }

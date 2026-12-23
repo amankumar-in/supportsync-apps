@@ -84,7 +84,7 @@ const ITEMS: Array<[string, string, string, ChecklistOwner, string]> = [
   ['G07', 'Consent', 'Agency consent templates approved by the agency’s lawyer', 'agency', 'lawyer approval reference'],
   ['G08', 'Consent', 'ASCMI form version checked against the current DHCS edition', 'supportsync', 'registry ID'],
   ['G09', 'Access', 'Staff accounts created with roles; sensitive-services access approved by the privacy officer', 'agency', 'access review reference'],
-  ['G10', 'Access', 'Two-factor sign-in on for every staff account', 'supportsync', 'settings reference'],
+  ['G10', 'Access', 'Two-step verification on for every staff account', 'supportsync', 'settings reference'],
   ['G11', 'Safety', 'Safety hold and confidential address procedures trained', 'agency', 'training record'],
   ['G12', 'Messaging', 'Text purposes and wording approved; STOP handling tested', 'both', 'test run ID'],
   ['G13', 'Records', 'Records-request timers and reviewer named', 'agency', 'policy reference'],

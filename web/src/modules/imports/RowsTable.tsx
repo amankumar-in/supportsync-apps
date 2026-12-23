@@ -1,7 +1,7 @@
 // The rows of the file as a sheet: a wrong cell is marked and corrected in place, a possible duplicate is compared with
 // the record it looks like. Precedent: Flatfile's review sheet; Salesforce's compare for duplicates.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Drawer, Grid, Input, Radio, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Drawer, Grid, Input, Radio, Space, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -10,6 +10,8 @@ import { DataTable } from '../../platform/DataTable';
 import { FieldValue } from '../../platform/FieldValue';
 import { act } from '../cards/data';
 import { ROW_STATE, useStep, type Row, type RowState, type View } from './data';
+import { Status as Tag } from '../../ui/Page';
+import { toneOf } from '../../ui/tone';
 
 export function RowsTable({ view, states, editable }: { view: View; states: RowState[]; editable: boolean }) {
   const wide = Boolean(Grid.useBreakpoint().md); const { object } = useMeta(); const def = object(view.batch.object);
@@ -32,7 +34,7 @@ export function RowsTable({ view, states, editable }: { view: View; states: RowS
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       <DataTable<Row> rowKey="n" size="small" className="im-sheet" loading={rows.isLoading || busy === 'fix_import_row'} dataSource={rows.data?.rows ?? []} opens={editable ? { run: setComparing, when: (r) => r.candidates.length > 0 } : b.object === 'staff' ? null : { to: (r) => (r.record_id && r.state !== 'undone' ? `/o/${b.object}/${r.record_id}` : null) }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No rows' }} pagination={{ current: page, pageSize: 50, total: rows.data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }} columns={[
         { title: 'Row', width: 64, align: 'right', render: (_, r) => r.n + 1 },
-        { title: 'Result', width: 170, render: (_, r) => <><Tag color={ROW_STATE[r.state]?.[1]}>{said(r)}</Tag>{!wide && why(r)}</> },
+        { title: 'Result', width: 170, render: (_, r) => <><Tag tone={toneOf(ROW_STATE[r.state]?.[1])}>{said(r)}</Tag>{!wide && why(r)}</> },
         ...(wide && (rows.data?.rows ?? []).some((r) => why(r)) ? [{ title: 'Comments', key: 'why', render: (_: unknown, r: Row) => why(r) }] : []),
         ...shown.map((h) => ({ title: h, key: h, render: (_: unknown, r: Row) => {
           const kept = saved(r, h); if (kept) return kept; const issue = r.issues.find((i) => i.column === h); const v = text(r, h); const on = cell?.n === r.n && cell.column === h;

@@ -2,7 +2,8 @@
 // same way as Admin › Scheduling rules: each change saves as it is made.
 import { agencyDay } from '../../lib/format';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, DatePicker, Segmented, Select, Tag, Typography } from 'antd';
+import { Alert, Segmented, Select, Tag, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { api } from '../../lib/api';

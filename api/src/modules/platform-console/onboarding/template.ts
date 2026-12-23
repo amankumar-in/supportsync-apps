@@ -18,8 +18,8 @@ export const DEFAULT_TEMPLATE: TemplateStage[] = [
     t('legal', 'Have the agency’s lawyer approve the consent and notice drafts', 'client', 20, { auto: 'legal', link: '/readiness' }),
   ] },
   { key: 'people', name: 'People and access', tasks: [
-    t('staff', 'Add staff and send invitations', 'client', 8, { auto: 'staff', link: '/setup/teams' }), t('sensitive', 'Approve who can see sensitive records', 'client', 10, { link: '/setup/roles' }),
-    t('two_factor', 'Turn on two-factor sign-in for every staff account', 'client', 12, { auto: 'two_factor', link: '/setup/teams' }),
+    t('staff', 'Add staff and send invitations', 'client', 8, { auto: 'staff', link: '/workforce/staff', description: 'Enter the staff classification of everyone who writes billable notes. Charges are held without it.' }), t('sensitive', 'Approve who can see sensitive records', 'client', 10, { link: '/setup/roles' }),
+    t('two_factor', 'Turn on two-step verification for every staff account', 'client', 12, { auto: 'two_factor', link: '/admin/security' }),
   ] },
   { key: 'plans', name: 'Health plans and billing', tasks: [
     t('contract', 'Enter health plan contracts and rates', 'client', 12, { auto: 'contract', link: '/o/payer_contract' }), t('billing_provider', 'Enter the billing provider', 'client', 12, { auto: 'billing_provider', link: '/o/billing_provider' }),

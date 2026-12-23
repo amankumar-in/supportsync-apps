@@ -1,8 +1,8 @@
 // Broadcasts: pick who, pick a template, read the report of who will be skipped and why, then send.
+import { DateInput } from '../../platform/FieldInput';
 import { PlusOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, DatePicker, Drawer, Empty, Form, Input, InputNumber, Popconfirm, Progress, Radio, Result, Segmented, Select, Space, Statistic, Steps, Tag, Typography } from 'antd';
-import type { Dayjs } from 'dayjs';
+import { Alert, App, Button, Card, Drawer, Empty, Form, Input, InputNumber, Popconfirm, Progress, Radio, Result, Segmented, Select, Space, Statistic, Steps, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -38,12 +38,12 @@ function Wizard({ open, group, onClose, onStarted }: { open: boolean; /** A memb
   const [templateId, setTemplateId] = useState<string | undefined>();
   const [name, setName] = useState('');
   const [throttle, setThrottle] = useState(30);
-  const [when, setWhen] = useState<Dayjs | null>(null);
+  const [when, setWhen] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) { setStep(0); setAudience('member'); setFilters(group ? [{ field: 'member_group', op: 'in', value: [group] }] : []); setQ(''); setTemplateId(undefined); setName(''); setReport(null); setWhen(null); setThrottle(30); } }, [open, group]);
   const templates = (boot?.templates ?? []).filter((t) => !t.variant_of_id && t.purpose === 'operational' && (t.channel === 'any' || t.channel === channel));
-  const payload = () => ({ name: name || undefined, audience, channel, templateId, filters: filters.filter(filterIsComplete), match, q: q || undefined, throttlePerMinute: throttle, scheduledAt: when ? when.toISOString() : null });
+  const payload = () => ({ name: name || undefined, audience, channel, templateId, filters: filters.filter(filterIsComplete), match, q: q || undefined, throttlePerMinute: throttle, scheduledAt: when });
   const check = async () => {
     if (!templateId) { message.warning('Select a template.'); return; }
     setBusy(true);
@@ -88,7 +88,7 @@ function Wizard({ open, group, onClose, onStarted }: { open: boolean; /** A memb
           <Form.Item label="Name" className="ss-gap-top"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Holiday office hours" /></Form.Item>
           <Space size="middle" wrap className="msg-form-row">
             <Form.Item label="Send rate (per minute)"><InputNumber min={1} max={600} value={throttle} onChange={(v) => setThrottle(v ?? 30)} /></Form.Item>
-            <Form.Item label="Send time" extra="Leave empty to send now. Quiet hours still apply."><DatePicker showTime={{ format: 'h:mm A', minuteStep: 15 }} format="MMM D, YYYY h:mm A" value={when} onChange={setWhen} disabledDate={(d) => d.isBefore(agencyDay(), 'day')} /></Form.Item>
+            <Form.Item label="Send time" extra="Leave empty to send now. Quiet hours still apply."><DateInput showTime value={when ?? undefined} onChange={setWhen} disabledDate={(d) => d.isBefore(agencyDay(), 'day')} /></Form.Item>
           </Space>
         </Form>
       )}

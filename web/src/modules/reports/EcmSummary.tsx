@@ -1,6 +1,7 @@
 // ECM provider summary for a period. An internal summary, clearly not an official submission format.
 import { DownloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Dropdown, Result, Select, Skeleton, Space, Typography } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Result, Select, Skeleton, Space, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';

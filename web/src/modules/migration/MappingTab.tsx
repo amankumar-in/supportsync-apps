@@ -1,6 +1,6 @@
 // The field mapping of every file, version by version, with real rows beside the fields. Precedent: Flatfile mapping; research PL-222.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Col, Empty, Form, Grid, Input, Menu, Modal, Row, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Col, Form, Grid, Input, Menu, Modal, Row, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
@@ -11,6 +11,7 @@ import { ColumnTable } from '../imports/ColumnTable';
 import type { ColumnMap } from '../imports/data';
 import { Section } from './bits';
 import { useMigration, type Detail, type MappingView, type Sheet, type View } from './data';
+import { Facts, Nothing, Status as Tag } from '../../ui/Page';
 
 export function MappingTab({ view, detail }: { view: View; detail: Detail }) {
   const p = view.project; const wide = Boolean(Grid.useBreakpoint().md); const { step, busy, problem } = useMigration(p.id); const [version, setVersion] = useState<number | null>(null); const [at, setAt] = useState<string | null>(null); const [publishing, setPublishing] = useState(false); const [reason, setReason] = useState(''); const lead = (view.lead || view.my_slots.includes('owner')) && !p.closed_at && !p.signed_off_at;
@@ -18,7 +19,7 @@ export function MappingTab({ view, detail }: { view: View; detail: Detail }) {
   const start = () => void step('start_migration_mapping'); const stale = detail.mapping?.state === 'published' && files.some((f) => f.object && !query.data?.sheets.some((s) => s.file_id === f.id));
   return (
     <Loadable query={query}>{(m) => {
-      if (!m.mapping) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={files.length ? 'No field mapping' : 'No spreadsheets'}>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}{lead && files.length > 0 && <Button type="primary" loading={busy !== null} onClick={start}>Start mapping</Button>}</Empty>;
+      if (!m.mapping) return <Nothing title={files.length ? 'No field mapping' : 'No spreadsheets'}>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}{lead && files.length > 0 && <Button type="primary" loading={busy !== null} onClick={start}>Start mapping</Button>}</Nothing>;
       const draft = m.mapping.state === 'draft' && version === null; const editable = draft && lead && wide; const sheet = m.sheets.find((s) => s.file_name === at) ?? (at === 'staff' ? null : m.sheets[0] ?? null); const left = m.sheets.reduce((n, s) => n + s.problems.length, 0); const nav = [...m.sheets.map((s) => ({ key: s.file_name, label: draft && s.problems.length ? `${s.label} (${s.problems.length})` : s.label })), { key: 'staff', label: 'Staff names' }];
       return (
         <>
@@ -42,7 +43,7 @@ function SheetEditor({ sheet: s, editable, busy, onSave }: { sheet: Sheet; edita
     <>
       {s.problems.length > 0 && editable && <Alert type="warning" showIcon className="ss-gap-bottom" title={s.problems.join(' ')} />}
       <Section title={s.name}>
-        <Form layout="vertical"><Row gutter={16}>{s.specials.map((x) => <Col key={x.key} xs={24} sm={12} xl={8}><Form.Item label={x.label} required={x.key === 'external_id' || (x.key === 'file' && s.object === 'legacy_record')}><Select allowClear disabled={!editable} showSearch={{ optionFilterProp: 'label' }} placeholder="Column" value={s.special[x.key]} onChange={(v) => onSave(s.columns, Object.fromEntries(Object.entries({ ...s.special, [x.key]: v }).filter(([, y]) => y)) as Record<string, string>)} options={s.headers.map((h) => ({ value: h, label: h }))} /></Form.Item></Col>)}</Row></Form>
+        {editable ? <Form layout="vertical"><Row gutter={16}>{s.specials.map((x) => <Col key={x.key} xs={24} sm={12} xl={8}><Form.Item label={x.label} required={x.key === 'external_id' || (x.key === 'file' && s.object === 'legacy_record')}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Column" value={s.special[x.key]} onChange={(v) => onSave(s.columns, Object.fromEntries(Object.entries({ ...s.special, [x.key]: v }).filter(([, y]) => y)) as Record<string, string>)} options={s.headers.map((h) => ({ value: h, label: h }))} /></Form.Item></Col>)}</Row></Form> : <Facts items={s.specials.filter((x) => s.special[x.key]).map((x) => [x.label, s.special[x.key]] as [string, string])} />}
         <ColumnTable reasons rows={s.rows} busy={busy} readOnly={!editable} options={s.options} fields={s.fields.map((f) => ({ value: f.key, label: f.label, type: f.type, required: f.required }))} onChange={change} columns={s.columns.map((c) => { const p = s.profile[c.column]; return { column: c.column, samples: p?.samples ?? [], filled: p?.filled ?? 0, distinct: p?.distinct ?? 0, map: c, words: s.words[c.column] ?? [], ask_date_order: Boolean((p?.dates?.ambiguous || p?.dates?.mixed) && !c.date_order), used: usedAs(c.column) }; })} />
       </Section>
       {s.preview.length > 0 && <Section title="First rows"><DataTable<string[]> rowKey={(r) => r.join('|')} size="small" pagination={false} opens={null} dataSource={s.preview} scroll={{ x: 'max-content' }} columns={s.headers.map((h, i) => ({ title: <>{h}<div className="im-sample">{s.fields.find((f) => f.key === s.columns.find((c) => c.column === h)?.field)?.label ?? usedAs(h) ?? 'Not imported'}</div></>, key: h, render: (_: unknown, r: string[]) => <span className="im-cell">{r[i]}</span> }))} /></Section>}
@@ -53,7 +54,7 @@ interface StaffRow { source: string; count: number; name: string | null; user_id
 function StaffNames({ id, lead }: { id: string; lead: boolean }) {
   const { step, busy, problem } = useMigration(id); const query = useQuery({ queryKey: ['migration', id, 'staff'], queryFn: () => act<{ staff: StaffRow[] }>('list_migration_staff', { migration_id: id }) });
   return <>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Loadable query={query}>{({ staff }) => <DataTable<StaffRow> rowKey="source" size="middle" pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={null} loading={busy !== null} dataSource={staff} locale={{ emptyText: 'No staff names' }} scroll={{ x: 'max-content' }} columns={[
-    { title: 'Name in the export', render: (_, s) => <><strong>{s.source}</strong><div className="im-sample">{s.count.toLocaleString('en-US')} times</div></> }, { title: 'Staff', width: 320, render: (_, s) => (s.historical ? <Space><Tag>Former staff</Tag>{s.name}</Space> : <UserInput disabled={!lead} value={s.user_id ?? undefined} onChange={(v) => { if (v) void step('match_migration_staff', { source: s.source, user_id: v }); }} />) },
+    { title: 'Name in the export', render: (_, s) => <><strong>{s.source}</strong><div className="im-sample">{s.count.toLocaleString('en-US')} times</div></> }, { title: 'Staff', width: 320, render: (_, s) => (s.historical ? <Space><Tag tone="none">Former staff</Tag>{s.name}</Space> : <UserInput disabled={!lead} value={s.user_id ?? undefined} onChange={(v) => { if (v) void step('match_migration_staff', { source: s.source, user_id: v }); }} />) },
     ...(lead ? [{ title: '', key: 'do', render: (_: unknown, s: StaffRow) => <Space>{s.suggested && !s.user_id && <Button size="small" onClick={() => void step('match_migration_staff', { source: s.source, user_id: s.suggested })}>Accept match</Button>}{!s.user_id && <Button size="small" onClick={() => void step('match_migration_staff', { source: s.source, former: true })}>Former staff</Button>}</Space> }] : []),
   ]} />}</Loadable></>;
 }

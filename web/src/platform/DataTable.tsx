@@ -23,7 +23,7 @@ export interface RowOpens<T> {
   /** False for a row that opens nothing. */
   when?: (record: T) => boolean;
 }
-export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null };
+export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone each row is a card, as in the record lists: the first column is its title, then these columns by their title, then the rest. */ cards?: string[] };
 
 /** Things inside a row that act for themselves. A click on one of these is never a click on the row. */
 const OWN_ACTION = 'a, button, input, textarea, select, label, summary, [role="button"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .ant-select, .ant-picker, .ant-dropdown-trigger, .ant-table-selection-column, .ant-table-row-expand-icon-cell, [data-own-action]';
@@ -71,7 +71,7 @@ export function useRowOpens<T>() {
 }
 
 /** Dates, times, money, phone and record numbers, and short words stay on one line; a longer text gives way first. */
-const KEEP = /^(?:-?\$?[\d,.]+%?|[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?(?:,? \d{1,2}:\d{2} [AP]M)?(?: (?:-|–|to) [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?)?|.{1,12})$/;
+const KEEP = /^(?:-?\$?[\d,.]+%?|[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?(?:,? \d{1,2}:\d{2} [AP]M(?: [A-Z]{2,4})?)?(?: (?:-|–|to) [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?)?|.{1,12})$/;
 /** The words of a cell that holds nothing but words, however they are wrapped. */
 const wordsOf = (value: ReactNode, deep = 0): string | null => (typeof value === 'string' || typeof value === 'number' ? String(value) : Array.isArray(value) && value.every((v) => typeof v === 'string' || typeof v === 'number') ? value.join('') : deep < 4 && isValidElement<{ children?: ReactNode }>(value) ? wordsOf(value.props.children, deep + 1) : null);
 const kept = (value: ReactNode): ReactNode => { const words = wordsOf(value); return words !== null && KEEP.test(words) ? <span className="ss-keep">{value}</span> : value; };
@@ -90,6 +90,19 @@ function fitted<T>(columns: Columns<T>): Columns<T> {
   });
 }
 
+/** A column without a title holds the row's own buttons. */
+const isBlank = (v: ReactNode) => v === null || v === undefined || v === '' || v === false;
+function asCards<T>(columns: Columns<T>, first: string[]): Columns<T> {
+  const at = (c: Columns<T>[number]) => { const i = first.indexOf(String(c.title)); return i < 0 ? first.length : i; }; const [head, ...rest] = columns; if (!head) return columns;
+  return [head, ...[...rest].sort((a, b) => at(a) - at(b))].map((column, i) => {
+    const { render, dataIndex, title } = column as Exclude<Columns<T>[number], { children: unknown }>; const label = typeof title === 'string' ? title : '';
+    return {
+      ...column, width: undefined, fixed: undefined, align: undefined, responsive: undefined, onCell: () => ({ ...(label ? { 'data-label': label } : {}), className: i === 0 ? 'ss-cell-primary' : label ? undefined : 'ss-cell-actions' }) as HTMLAttributes<HTMLElement>,
+      render: (value: unknown, record: T, index: number) => { const drawn = (render ? render(value as never, record, index) : dataIndex === undefined ? null : value) as ReactNode; return isBlank(drawn) ? <span className="ss-empty" /> : <div className="ss-card-cell">{drawn}</div>; },
+    };
+  }) as Columns<T>;
+}
+
 /** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
 const STAYS = /status|stage|name|member$|amount|balance|charge$|paid|payment|total/i;
 /** Put away last: what is due, by when, and figures. */
@@ -101,13 +114,13 @@ const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
-export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTableProps<T>) {
+export function DataTable<T = any>({ opens, onRow, scroll, cards, ...props }: DataTableProps<T>) {
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone';
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
-  const sideways = Boolean(scroll?.x); const fits = sideways && !phone;
+  const stacked = Boolean(cards && phone && props.columns); const sideways = Boolean(scroll?.x) && !stacked; const fits = sideways && !phone;
   const table = useRef<TableRef>(null); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
-  const drawn = fits && props.columns ? fitted(props.columns) : props.columns;
+  const drawn = stacked ? asCards(props.columns!, cards!) : fits && props.columns ? fitted(props.columns) : props.columns;
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
   const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;
@@ -129,10 +142,10 @@ export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTable
   const [first, ...rest] = columns ?? []; const pin = fits && first && rest.length > 3 && !columns!.some((c) => c.fixed);
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
-    <>
+    <div className={stacked ? 'ss-list' : undefined}>
       <Table<T>
         {...props} ref={table}
-        scroll={fits ? { ...scroll, x: true } : scroll}
+        scroll={stacked ? undefined : fits ? { ...scroll, x: true } : scroll}
         columns={pin ? [{ ...first, fixed: 'left' }, ...rest] : columns}
         onRow={(record, index) => {
           const own = onRow?.(record, index) ?? {};
@@ -141,7 +154,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTable
         }}
       />
       {(hidden.length > 0 || (all && away.length > 0)) && <p className="ss-table-away">{all ? 'All columns shown.' : `Not shown at this width: ${hidden.join(', ')}.`} <Button type="link" size="small" onClick={() => setAll(!all)}>{all ? 'Fit to the page' : 'Show all columns'}</Button></p>}
-    </>
+    </div>
   );
 }
 

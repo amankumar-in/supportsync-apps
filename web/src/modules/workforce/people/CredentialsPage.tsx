@@ -2,7 +2,8 @@
 // check with its expiration and verification state, a worklist of what needs action, exclusion checks against the
 // federal and state lists, and each provider's enrollment with each payer.
 import { PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Select, Skeleton, Tabs, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, Modal, Select, Skeleton, Tabs, Tag, Typography, Upload } from 'antd';
+import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useState } from 'react';

@@ -5,7 +5,8 @@
 import { TextDraft } from '../ai/Drafts';
 import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, DatePicker, Form, Input, Modal, Progress, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, Modal, Progress, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';

@@ -1,7 +1,8 @@
 // One overpayment case, worked in order: confirm the amount, write the notice and tick what it contains, have the
 // notice and the return approved by a second person, then record that the money went back with proof.
 // The agency writes and sends the notice and the money itself; nothing here sends either.
-import { Alert, App, Button, Checkbox, DatePicker, Drawer, Form, Input, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, Select, Skeleton, Tag, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';

@@ -1,6 +1,7 @@
 // Rates of one payer contract: a grid edited in place, dated rows, copying to a new period, and CSV in and out.
 import { CheckOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, DatePicker, Form, Input, InputNumber, Modal, Segmented, Switch, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Switch, Tag, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';

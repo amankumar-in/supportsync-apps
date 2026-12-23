@@ -1,6 +1,5 @@
 // What every agency's readiness is measured against: each plan's forms, the statewide parts, the checklist and the questions.
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Checkbox, Col, Drawer, Form, Input, Modal, Row, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
+import { Button, Checkbox, Col, Drawer, Form, Input, Modal, Row, Select, Space, Switch, Tabs, Typography } from 'antd';
 import { useState } from 'react';
 import type { Question } from '../../onboarding/types';
 import { formatDate } from '../../lib/format';
@@ -8,6 +7,8 @@ import { DataTable } from '../../platform/DataTable';
 import { useConsole } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { Page, Status as Tag } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
 
 interface KnownForm { id: string; title: string; mapped: boolean; confirmedBy: string | null }
 interface Research { key: string; planId: string; program: string; status: 'not_researched' | 'partial' | 'complete'; forms: KnownForm[]; note?: string | null }
@@ -21,7 +22,7 @@ const OWNERS = [{ value: 'agency', label: 'Agency' }, { value: 'supportsync', la
 export function ReadinessSetupPage() {
   const query = useConsole<Setup>(['readiness-setup'], '/api/console/readiness/setup');
   return (
-    <div className="ss-page">
+    <Page>
       <PageHead title="Readiness setup" />
       <QueryState query={query}>
         {(d) => <Tabs items={[
@@ -29,7 +30,7 @@ export function ReadinessSetupPage() {
           { key: 'checklist', label: 'Go-live checklist', children: <Checklist key={JSON.stringify(d.checklist)} initial={d.checklist} /> }, { key: 'questions', label: 'Questionnaire', children: <Questions d={d} /> },
         ]} />}
       </QueryState>
-    </div>
+    </Page>
   );
 }
 
@@ -42,7 +43,7 @@ function Forms({ d }: { d: Setup }) {
     <>
       <Select className="pc-filter ss-gap-bottom" value={program} onChange={setProgram} aria-label="Program" options={d.programs.map((p) => ({ value: p.key, label: p.name }))} />
       <DataTable<Research> rowKey="key" size="middle" pagination={false} dataSource={rows} opens={{ run: setOpen }} columns={[
-        { title: 'Health plan', render: (_, r) => plan(r.planId).name }, { title: 'Form research', render: (_, r) => <Tag color={r.status === 'complete' ? 'green' : r.status === 'partial' ? 'blue' : undefined}>{RESEARCH[r.status]}</Tag> },
+        { title: 'Health plan', render: (_, r) => plan(r.planId).name }, { title: 'Form research', render: (_, r) => <Tag tone={r.status === 'complete' ? 'good' : r.status === 'partial' ? 'info' : 'none'}>{RESEARCH[r.status]}</Tag> },
         { title: 'Forms mapped', render: (_, r) => (r.forms.length ? `${r.forms.filter((f) => f.mapped).length} of ${r.forms.length}` : '') }, { title: 'Forms confirmed', render: (_, r) => (r.forms.length ? `${r.forms.filter((f) => f.confirmedBy).length} of ${r.forms.length}` : '') },
       ]} />
       {open && <ResearchDrawer key={open.key} value={open} title={`${plan(open.planId).shortName} · ${d.programs.find((p) => p.key === open.program)!.name}`} onClose={() => setOpen(null)} />}
@@ -68,10 +69,10 @@ function ResearchDrawer({ value, title, onClose }: { value: Research; title: str
                   <Col xs={24} md={9}><Form.Item name={[f.name, 'title']} rules={[{ required: true, message: 'Title is required.' }]}><Input placeholder="Title" aria-label="Title" maxLength={200} /></Form.Item></Col>
                   <Col xs={10} md={4}><Form.Item name={[f.name, 'mapped']} valuePropName="checked"><Checkbox>Mapped</Checkbox></Form.Item></Col>
                   <Col xs={10} md={4}><Form.Item name={[f.name, 'confirmed']} valuePropName="checked"><Checkbox>I confirm</Checkbox></Form.Item></Col>
-                  <Col xs={4} md={1}><Button type="text" size="small" icon={<DeleteOutlined />} aria-label="Remove form" onClick={() => remove(f.name)} /></Col>
+                  <Col xs={4} md={1}><Button type="text" size="small" icon={<Icon name="trash" />} aria-label="Remove form" onClick={() => remove(f.name)} /></Col>
                 </Row>
               ))}
-              <Button className="ss-gap-bottom" icon={<PlusOutlined />} onClick={() => add({ mapped: false, confirmed: false })}>Add form</Button>
+              <Button className="ss-gap-bottom" icon={<Icon name="plus" />} onClick={() => add({ mapped: false, confirmed: false })}>Add form</Button>
             </>
           )}
         </Form.List>
@@ -104,7 +105,7 @@ function Checklist({ initial }: { initial: Item[] }) {
   const dirty = items !== initial;
   return (
     <>
-      <Space className="ss-gap-bottom"><Button icon={<PlusOutlined />} onClick={() => setOpen('new')}>Add item</Button><Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save('/api/console/readiness/checklist', 'PUT', { items }, 'Checklist saved')}>Save checklist</Button></Space>
+      <Space className="ss-gap-bottom"><Button icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add item</Button><Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save('/api/console/readiness/checklist', 'PUT', { items }, 'Checklist saved')}>Save checklist</Button></Space>
       <Problem error={problem} />
       <DataTable<Item> rowKey="id" size="middle" pagination={false} dataSource={items} opens={{ run: (r) => setOpen(items.indexOf(r)) }} columns={[
         { title: 'ID', dataIndex: 'id', width: 80 }, { title: 'Area', dataIndex: 'area', width: 150, responsive: ['md'] }, { title: 'Item', dataIndex: 'item' }, { title: 'Owner', width: 130, render: (_, r) => OWNERS.find((o) => o.value === r.owner)?.label }, { title: 'Evidence', dataIndex: 'evidence', responsive: ['lg'] },
@@ -126,7 +127,7 @@ function Questions({ d }: { d: Setup }) {
   const [open, setOpen] = useState<Question | 'new' | null>(null);
   return (
     <>
-      <Button className="ss-gap-bottom" icon={<PlusOutlined />} onClick={() => setOpen('new')}>Add question</Button>
+      <Button className="ss-gap-bottom" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add question</Button>
       <DataTable<Question> rowKey="id" size="middle" pagination={false} dataSource={d.questions} opens={{ run: setOpen }} columns={[
         { title: 'Section', dataIndex: 'section', width: 140 }, { title: 'Question', dataIndex: 'text' }, { title: 'Answer', width: 190, responsive: ['lg'], render: (_, q) => TYPES[q.type] },
         { title: 'Required', width: 100, responsive: ['md'], render: (_, q) => (q.required ? 'Yes' : 'No') }, { title: 'Needed before go-live', width: 180, responsive: ['md'], render: (_, q) => (q.blocksGoLive ? 'Yes' : 'No') },

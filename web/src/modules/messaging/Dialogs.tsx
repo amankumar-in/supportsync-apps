@@ -1,6 +1,6 @@
 // Dialogs opened from the inbox: snooze, merge, link, make a task, and the shortcut list.
 import { useQuery } from '@tanstack/react-query';
-import { App, Alert, Button, DatePicker, Form, Input, List, Modal, Select, Space, Typography } from 'antd';
+import { App, Alert, Button, Form, Input, List, Modal, Select, Space, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
@@ -19,15 +19,15 @@ const snoozeChoices = (): Array<{ label: string; at: Dayjs }> => {
 };
 
 export function SnoozeDialog({ open, onClose, onPick, title = 'Snooze until' }: { open: boolean; onClose: () => void; onPick: (iso: string) => void | Promise<void>; title?: string }) {
-  const [custom, setCustom] = useState<Dayjs | null>(null);
+  const [custom, setCustom] = useState<string | null>(null);
   return (
     <Modal title={title} open={open} onCancel={onClose} footer={null} destroyOnHidden width={380}>
       <List size="small" dataSource={snoozeChoices()} renderItem={(c) => (
         <List.Item className="msg-snooze-item"><Button type="text" block className="msg-snooze-button" onClick={() => { void onPick(c.at.toISOString()); onClose(); }}><span>{c.label}</span><span className="msg-quiet">{c.at.format('ddd h:mm A')}</span></Button></List.Item>
       )} />
       <Space.Compact className="ss-full ss-gap-top">
-        <DatePicker showTime={{ format: 'h:mm A', minuteStep: 15 }} format="MMM D, YYYY h:mm A" value={custom} onChange={setCustom} className="ss-full" placeholder="Date and time" disabledDate={(d) => d.isBefore(dayjs(), 'day')} aria-label="Date and time" />
-        <Button type="primary" disabled={!custom || custom.isBefore(dayjs())} onClick={() => { if (custom) { void onPick(custom.toISOString()); onClose(); } }}>Snooze</Button>
+        <DateInput showTime value={custom ?? undefined} onChange={setCustom} className="ss-full" placeholder="Date and time" disabledDate={(d) => d.isBefore(dayjs(), 'day')} aria-label="Date and time" />
+        <Button type="primary" disabled={!custom || dayjs(custom).isBefore(dayjs())} onClick={() => { if (custom) { void onPick(custom); onClose(); } }}>Snooze</Button>
       </Space.Compact>
     </Modal>
   );

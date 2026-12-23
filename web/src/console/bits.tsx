@@ -1,19 +1,11 @@
 // Small shared pieces every console screen uses, so loading, empty and error states look the same everywhere.
-import { Alert, Button, Result, Spin, Typography } from 'antd';
+import { Alert, Button, Result, Spin } from 'antd';
 import type { ReactNode } from 'react';
+import { Head } from '../ui/Page';
 import { ApiError, errorText } from './api';
 
-export function PageHead({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
-  return (
-    <header className="ss-page-head">
-      <div>
-        <Typography.Title level={3} className="ss-page-title">{title}</Typography.Title>
-        {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
-      </div>
-      {actions}
-    </header>
-  );
-}
+/** The head of a console page. `subtitle` is one line about the thing itself, never about the feature. */
+export const PageHead = ({ title, status, subtitle, actions, back }: { title: ReactNode; status?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; back?: { to: string; label: string } }) => <Head title={title} status={status} about={subtitle} actions={actions} back={back} />;
 
 export function Loading({ label = 'Loading' }: { label?: string }) {
   return <div className="ss-center-block" role="status" aria-live="polite"><Spin size="large" /><span className="ss-sr-only">{label}</span></div>;

@@ -1,6 +1,7 @@
 // A paper or portal remittance typed in by hand: the payment, then what the payer decided on each charge.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, AutoComplete, Button, Checkbox, DatePicker, Form, Input, InputNumber, Radio, Result, Select, Tag, Tooltip, Typography } from 'antd';
+import { Alert, AutoComplete, Button, Checkbox, Form, Input, InputNumber, Radio, Result, Select, Tag, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';

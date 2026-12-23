@@ -35,8 +35,8 @@ const hashOf = (v: unknown) => sha256Of(JSON.stringify(v));
 
 // ---------- Starting ----------
 
-/** One prior system is imported by one migration. A second one would add every visit and case again, because each migration knows only its own rows. */
-export async function oneProject(agencyId: string, system: string, not: string | null = null): Promise<void> { const [x] = await query<{ name: string }>(`select p.name from mig_project p where p.agency_id = $1 and lower(trim(p.source_system)) = lower(trim($2)) and ($3::uuid is null or p.id <> $3) and exists (select 1 from mig_record r where r.project_id = p.id) limit 1`, [agencyId, system, not]); if (x) throw conflict(`Records from ${system} are already imported by the migration “${x.name}”. Import later exports there, or roll its runs back first.`); }
+/** One prior system is imported by one migration. A second one would add every visit and case again, because each migration knows only its own rows. What stayed after a rollback stops nothing: it is found by its ID. */
+export async function oneProject(agencyId: string, system: string, not: string | null = null): Promise<void> { const [x] = await query<{ name: string }>(`select p.name from mig_project p where p.agency_id = $1 and lower(trim(p.source_system)) = lower(trim($2)) and ($3::uuid is null or p.id <> $3) and exists (select 1 from mig_record r join mig_run u on u.id = r.run_id where r.project_id = p.id and u.status <> 'rolled_back') limit 1`, [agencyId, system, not]); if (x) throw conflict(`Records from ${system} are already imported by the migration “${x.name}”. Import later exports there, or roll its runs back first.`); }
 export async function startRun(ctx: Ctx, projectId: string, mode: Mode, waveId: string | null = null): Promise<Run> {
   const p = await openProject(ctx, projectId, { lead: true }); if (p.closed_at) throw conflict('This migration is closed.'); const m = await latestMapping(p.id, true); if (!m) throw badRequest('Publish the field mapping first.'); const newer = await latestMapping(p.id); if (newer!.version > m.version) throw badRequest(`Version ${newer!.version} of the mapping is a draft. Publish it first.`);
   const files = (await currentFiles(p.id, waveId)).filter((f) => f.kind !== 'document'); if (!files.some((f) => f.kind === 'table')) throw badRequest('There is no spreadsheet to import.');
@@ -105,11 +105,12 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const { ctx, p } = w; const { sheet, file } = u; const object = sheet.object; const target = TARGETS[object]!; const n = i + 1; const hold = (reason: Reason, detail: string, more?: Parameters<typeof item>[7]) => item(w, u, n, object, ext, reason, detail, more);
   if (['legacy_claim', 'legacy_open_item'].includes(object) && !(p.billing.legacy_on && p.billing.approved_by)) return out('skipped', { reason: 'billing_off', detail: 'The billing approver has not approved the import of billing history.' });
   for (const [k, item_] of w.items) if (k.startsWith(`${object}|${ext}|`) && item_.decision?.do === 'skip') return out('skipped', { reason: 'decided', detail: item_.decision.reason ?? 'Left out by a person.' });
+  // Work about a person waits until it is settled who the person is; a person this migration already imported is settled, whatever else is asked about them. The same ID can still lead to somebody from an import before, and the visit would stand with one person while the review asks who it is.
+  for (const key of target.parents) { const map = sheet.columns.find((c) => c.field === key); const field = u.fields.find((f) => f.key === key); if (!map || field?.type !== 'lookup') continue; const text = cellOf(map, read.cell); const state = text ? w.seen.get(`${field.ref}|${text}`) : undefined; if (state && !['created', 'updated', 'unchanged'].includes(state) && !(await query(`select 1 from mig_record where project_id = $1 and object = $2 and external_id = $3`, [p.id, field.ref, text])).length) return out('held', { reason: 'parent', detail: `${field.label} ${text} was not imported yet.` }); }
   const { data, issues } = await u.reader.read(read.cell);
   for (const x of issues) {
     const map = sheet.columns.find((c) => c.field === x.field)!; const field = u.fields.find((f) => f.key === x.field)!; const text = cellOf(map, read.cell);
     if (field.type === 'lookup' && target.parents.includes(field.key)) {
-      const state = w.seen.get(`${field.ref}|${text}`); if (state && state !== 'created' && state !== 'updated' && state !== 'unchanged') return out('held', { reason: 'parent', detail: `${field.label} ${text} was not imported yet.` });
       return hold(object === 'legacy_record' ? 'orphan' : 'inaccessible', `${field.label} ${text || '(empty)'} is not in the export.`);
     }
     if (object === 'legacy_record' && field.key === 'sensitivity') { if (decided(w, object, ext, 'restriction')?.do === 'release') continue; return hold('restriction', `The label “${text}” is not matched to a sensitivity.`, { restricted: true, critical: true }); }
@@ -124,7 +125,9 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
     return change(w, u, n, ext, made, data, current, rowHash, dates, extra, hold);
   }
   let link: string | null = null; const said = decided(w, object, ext, 'identity');
-  if (target.identity) {
+  // Known by its ID: kept when an earlier import was rolled back, because people had worked on it. It is the same record, never a second one.
+  const known = said?.do ? null : await knownById(w, object, ext); if (known) link = known;
+  if (target.identity && !link) {
     if (said?.do === 'link' && said.id) link = said.id; else if (said?.do !== 'create') {
       link = await strong(w, object, data); if (!link) { const { findDuplicates } = await import('../../routes/crm.js'); const found = (await findDuplicates(ctx, object, data)).filter((c) => c.reasons.some((r) => (object === 'organization' ? /name|NPI|tax/i : /^same (medi|medicare|social)|name/i).test(r))).slice(0, 5); if (found.length) return hold('identity', [...new Set(found.flatMap((c) => c.reasons))].join(', '), { critical: object === 'member', candidates: found.map((c) => ({ id: c.id, name: c.name, reasons: c.reasons })) }); }
     }
@@ -132,8 +135,8 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const reason = why(w, file, n);
   if (link) {
     // A record that is already here keeps what it says. The export only fills what is empty.
-    const current = await raw(object, link, p.agency_id); if (!current) throw badRequest('The record chosen for this row no longer exists.'); const fill = Object.fromEntries(Object.entries(data).filter(([k]) => empty(valueOf(current, k)))); const before = pick(current, Object.keys(fill)); if (Object.keys(fill).length) await updateRecord(ctx, object, link, { ...fill, ...MARK }, { system: true, quiet: true, incomplete: true, reason });
-    await remember(w, u, n, ext, link, 'linked', data, rowHash, dates, []); return out('updated', { record_id: link, before, detail: 'Linked to an existing record' });
+    const current = await raw(object, link, p.agency_id); if (!current) throw badRequest('The record chosen for this row no longer exists.'); const fill = Object.fromEntries(Object.entries(object.startsWith('legacy_') ? {} : data).filter(([k]) => empty(valueOf(current, k)))); const before = pick(current, Object.keys(fill)); if (Object.keys(fill).length) await updateRecord(ctx, object, link, { ...fill, ...MARK }, { system: true, quiet: true, incomplete: true, reason });
+    await remember(w, u, n, ext, link, 'linked', data, rowHash, dates, []); return out('updated', { record_id: link, before, detail: known ? 'Already here under the same ID' : 'Linked to an existing record' });
   }
   const missing = u.all.filter((f) => f.required && !f.readOnly && f.type !== 'autonumber' && empty(data[f.key])).map((f) => f.key);
   // What nobody wrote down stays empty: a default of today's forms is not a fact of the old record.
@@ -149,6 +152,10 @@ const raw = async (object: string, id: string, agencyId: string) => (await query
 const valueOf = (r: Record<string, unknown>, k: string) => (k in r ? r[k] : (r.custom as Record<string, unknown> | null)?.[k]); const pick = (r: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, valueOf(r, k) ?? null]));
 
 /** The only way two people are joined without a person: every field of the key the project set agrees with exactly one member. */
+async function knownById(w: W, object: string, ext: string): Promise<string | null> {
+  const [x] = await query<{ record_key: string }>(`select record_key from import_external_id where agency_id = $1 and object = $2 and system = $3 and external_id = $4`, [w.p.agency_id, object, systemOf(w.p), ext]); if (!x) return null;
+  const id = await keptRecord(w.p.agency_id, object, x.record_key); return (await raw(object, id, w.p.agency_id)) ? id : null;
+}
 async function strong(w: W, object: string, data: Record<string, unknown>): Promise<string | null> {
   const keys = object === 'member' ? w.p.settings.strong_key : []; if (!keys.length || keys.some((k) => empty(data[k])) || !keys.some((k) => ['cin', 'mbi', 'ssn', 'plan_member_id'].includes(k))) return null;
   const rows = await query<{ id: string }>(`select id from o_member t where agency_id = $1 and deleted_at is null and ${keys.map((k, i) => `upper(t."${k}"::text) = upper($${i + 2})`).join(' and ')} and not exists (select 1 from mig_record r where r.project_id = $${keys.length + 2} and r.record_id = t.id) limit 2`, [w.p.agency_id, ...keys.map((k) => String(data[k])), w.p.id]); return rows.length === 1 ? rows[0]!.id : null;
@@ -292,7 +299,7 @@ async function fullExport(w: W): Promise<boolean> {
   // The files of documents belong to their rows, also when a row is already here.
   const numbers = new Set(tables.filter((t) => t.kind === 'document').flatMap((t) => { const at = t.headers.findIndex((h) => /number$/i.test(h)); return t.rows.map((r) => (r[at] ?? '').toLowerCase()); })); for (const f of new Set([...w.docs.values()].flat())) if (numbers.has(f.name.split(' ')[0]!.toLowerCase()) || f.name === 'files not included.csv') w.used.add(f.id);
   return loadOwn({ ctx: w.ctx, dry: w.dry, staff, reason: `Loaded from a full export: run ${w.run.number}`,
-    document: async (number, name) => { const want = safe(`${number} ${name}`).toLowerCase(); const f = [...w.docs.values()].flat().find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().startsWith(`${number.toLowerCase()} `)); if (!f) return null; w.used.add(f.id); const data = await stagedBytes(w.p.agency_id, f); if (w.dry) return { data, text: null }; await keepBuffer(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); return { data, text: (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null }; },
+    document: async (number, name, plain = false) => { const want = safe(`${number} ${name}`).toLowerCase(); const f = [...w.docs.values()].flat().find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().startsWith(`${number.toLowerCase()} `)); if (!f) return null; w.used.add(f.id); const data = await stagedBytes(w.p.agency_id, f); if (w.dry || plain) return { data, text: null }; await keepBuffer(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); return { data, text: (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null }; },
     keep: async (data, mime) => { if (!w.dry) await keepBuffer(w.p.agency_id, data, mime); }, known: async (object, ext) => (await query<{ record_id: string }>(`select record_id from mig_record where agency_id = $1 and project_id = $2 and object = $3 and external_id = $4`, [w.p.agency_id, w.p.id, object, ext]))[0]?.record_id ?? null,
     remember: async (object, file, n, ext, id, missing) => { const [now_] = await query<Record<string, unknown>>(`select * from ${tableOf(object)} where id = $1`, [id]); await query(`insert into mig_record (agency_id, project_id, object, external_id, record_id, run_id, file_id, n, mapping_version, row_hash, saved, source_dates, missing, action, imported_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'{"in":{},"out":{}}','{}',$11,'created',$12) on conflict do nothing`, [w.p.agency_id, w.p.id, object, ext, id, w.run.id, file.id, n, w.run.mapping_version, hashOf(now_?.updated_at ?? null), missing, now()]); },
     done: async (rows) => { await store(w, rows as Result[]); return (await outsideIf(() => query(`update mig_run set lease_until = $2 where id = $1 and status = 'running' returning id`, [w.run.id, new Date(now().getTime() + LEASE_MS)]))).length > 0; } }, tables);
@@ -358,3 +365,8 @@ let busy = false; let timer: NodeJS.Timeout | null = null;
 export async function drainMigrations(): Promise<void> { if (busy) return; busy = true; try { while (await migrationStep()); } finally { busy = false; } }
 const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainMigrations().catch((e: Error) => console.error('Migrations failed', e.message))); };
 export function startMigrationJobs(log_: { error: (o: object, m: string) => void }, daily: () => Promise<unknown>): void { if (timer) return; let last = 0; timer = setInterval(() => void drainMigrations().then(async () => { if (now().getTime() - last > 3_600_000) { last = now().getTime(); await daily(); } }).catch((e: Error) => log_.error({ error: e.message }, 'Migrations failed')), 5_000); timer.unref(); }
+/** What a rollback takes back, and what a loaded full export leaves behind: setup, messages and history have no undo of their own. */
+export async function rollbackPreview(ctx: Ctx, projectId: string, runId: string): Promise<{ removes: number; restores: number; stays: Array<{ label: string; n: number }> }> {
+  const p = await openProject(ctx, projectId); const rows = await query<{ object: string; state: string; own: boolean; n: number }>(`select r.object, r.state, r.record_id is null as own, count(*)::int as n from mig_result r join mig_run u on u.id = r.run_id where r.run_id = $1 and u.project_id = $2 and r.state in ('created', 'updated') group by 1, 2, 3`, [runId, p.id]); const sum = (f: (r: (typeof rows)[number]) => boolean) => rows.filter(f).reduce((n, r) => n + r.n, 0);
+  return { removes: sum((r) => !r.own && r.state === 'created'), restores: sum((r) => !r.own && r.state === 'updated'), stays: rows.filter((r) => r.own && r.state === 'created').map((r) => ({ label: targetOf(r.object).plural, n: r.n })) };
+}
