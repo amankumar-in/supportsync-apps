@@ -40,6 +40,11 @@ describe.skipIf(!url)('claim outputs', () => {
     // Under a county format a new claim is an invoice, whatever the payer's usual way is.
     await t.useRoute(t.payer.id, 'direct_edi'); const next = await t.approvedClaim(); expect(next.claim.form).toBe('invoice'); await expect(t.claims.createBatch(t.approver, { claimIds: [next.claim.id] })).rejects.toThrow();
     await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: null }); await t.sql("update o_payer_contract set claim_form = '837p' where id = $1", [t.contract.id]);
+    // A claim made for an electronic file before the county's format was on the contract stays out of the file too, and becomes an invoice when it is checked as a draft.
+    const before = await t.approvedClaim(); expect(before.claim.form).toBe('837p'); await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format });
+    await expect(t.claims.createBatch(t.approver, { claimIds: [before.claim.id] })).rejects.toThrow('takes only its own invoice');
+    await t.claims.returnToDraft(t.approver, before.claim.id, 'ZZTEST county format'); expect((await t.claims.scrub(t.ctx, before.claim.id)).claim.form).toBe('invoice');
+    await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: null }); await t.sql("update o_payer_contract set claim_form = '837p' where id = $1", [t.contract.id]);
   });
 
   it('reads units and the invoice decision of each class from the county referral', async () => {
