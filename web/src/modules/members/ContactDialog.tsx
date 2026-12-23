@@ -17,7 +17,7 @@ import { dateFormats } from '../../lib/dates-input';
 import '../../styles/members.css';
 
 export interface ContactContext {
-  member: { id: string; name: string; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; safety_hold: boolean };
+  member: { id: string; name: string; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; safety_hold: boolean };
   cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null }>;
   episode: null | { id: string; number: string; stage: string; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
   referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
@@ -74,8 +74,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   };
 
   const numbers = d ? [
-    ...(d.member.phone ? [{ value: formatPhone(d.member.phone), label: `${formatPhone(d.member.phone)} · main` }] : []),
-    ...(d.member.phone_alt ? [{ value: formatPhone(d.member.phone_alt), label: `${formatPhone(d.member.phone_alt)} · other` }] : []),
+    ...(d.member.phone && !d.member.phone_no_calls ? [{ value: formatPhone(d.member.phone), label: `${formatPhone(d.member.phone)} · main` }] : []),
+    ...(d.member.phone_alt && !d.member.phone_alt_no_calls ? [{ value: formatPhone(d.member.phone_alt), label: `${formatPhone(d.member.phone_alt)} · other` }] : []),
     ...(d.member.email ? [{ value: d.member.email, label: `${d.member.email} · email` }] : []),
     ...d.helpers.filter((h) => h.phone).map((h) => ({ value: formatPhone(h.phone), label: `${formatPhone(h.phone)} · ${[h.first_name, h.last_name].filter(Boolean).join(' ')}${h.relationship ? `, ${label('relationship', h.relationship)}` : ''}` })),
   ] : [];
@@ -91,8 +91,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
             {d.cautions.map((c) => <Alert key={c} type="error" showIcon title={c} />)}
             <Typography.Title level={5}>Contact details</Typography.Title>
             <dl className="cs-contact-facts">
-              <dt>Main phone</dt><dd>{d.member.phone ? formatPhone(d.member.phone) : 'None'}</dd>
-              {d.member.phone_alt && <><dt>Other phone</dt><dd>{formatPhone(d.member.phone_alt)}</dd></>}
+              <dt>Main phone</dt><dd>{d.member.phone ? formatPhone(d.member.phone) : 'None'}{d.member.phone_no_calls && <Tag color="red" variant="filled">Do not call</Tag>}</dd>
+              {d.member.phone_alt && <><dt>Other phone</dt><dd>{formatPhone(d.member.phone_alt)}{d.member.phone_alt_no_calls && <Tag color="red" variant="filled">Do not call</Tag>}</dd></>}
               {d.member.email && <><dt>Email</dt><dd>{d.member.email}</dd></>}
               <dt>Language</dt><dd>{d.member.language ? label('language', d.member.language) : 'Not recorded'}</dd>
               {d.member.preferred_contact && <><dt>Preferred contact method</dt><dd>{label('contact_method', d.member.preferred_contact)}</dd></>}

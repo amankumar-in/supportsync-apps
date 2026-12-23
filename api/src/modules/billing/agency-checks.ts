@@ -93,7 +93,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'try_charge_rule', title: 'Try a billing rule', effect: 'read', permission: ['payer_contract.edit'], description: 'Says which open charges a rule would speak about, before it is saved.', input: z.object({ conditions }),
+  name: 'check_charge_rule', title: 'Try a billing rule', effect: 'read', permission: ['payer_contract.edit'], description: 'Says which open charges a rule would speak about, before it is saved.', input: z.object({ conditions }),
   run: async (ctx, i) => { checkConditions(i.conditions); const hit = await touched(ctx, i.conditions); return { charges: hit.length, examples: hit.slice(0, 5).map((l) => ({ id: l.id, number: l.number })) }; },
 });
 defineAction({

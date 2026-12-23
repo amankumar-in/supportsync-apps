@@ -3,6 +3,7 @@
 // of the balance and a message chosen by that age. Only charges that may be billed to the member appear; a Medi-Cal
 // service never does. Follows the patient statement runs of practice billing products (cycle, minimum balance,
 // aging messages, hold, preview before sending).
+import { addressLines, memberReach } from '../members/contact-use.js';
 import { memberLink } from '../portal/links.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -10,7 +11,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
 import { faxAdapter } from '../documents/fax.js';
-import { queueOutbox } from '../scheduling/tables.js';
+import { notSent, sendToPerson } from '../messaging/send.js';
 import { AGING_BUCKETS, memberAccount, memberAccounts, memberBillingSettings, type AgingBucket } from './member-billing.js';
 import { carcText } from './reference.js';
 import { create, find, get, isoDate, n, round2, rows, today, update, type Row } from './store.js';
@@ -63,21 +64,19 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
     const cur = byRef.get(key) ?? { date: String(isoDate(e.posted_on)), description: e.reference ? `Payment received, receipt ${e.reference}` : e.type === 'refund' ? 'Refund' : 'Credit moved', amount: 0 };
     cur.amount = round2(cur.amount + n(e.amount)); byRef.set(key, cur);
   }
-  // The address: a confidential address is never printed. The mailing address is the replacement; without one, the statement cannot be mailed.
-  const mailing = [member.mailing_street, member.mailing_unit].filter(Boolean).join(' ');
-  const home = [member.street, member.unit].filter(Boolean).join(' ');
-  const cityLine = (p: string) => [member[`${p}city`], [member[`${p}state`], member[`${p}zip`]].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  // Where the envelope goes: the mailing address, else the home address unless it may not be used.
+  const reach = memberReach(member, 'mail');
   const name = `${member.first_name} ${member.last_name}`;
   // A guarantor gets the statement: at their own address when it is on file, else at the member's.
   const [payer] = await rows(ctx, 'member_contact', `t.member_id = $2 and t.is_guarantor and t.revoked_on is null and (t.valid_until is null or t.valid_until >= $3::date)`, [memberId, day], 'order by t.created_at limit 1');
   const to = payer ? [`${payer.first_name} ${payer.last_name}`, `For ${name}`] : [name];
   const theirs = payer?.street ? [[payer.street, payer.unit].filter(Boolean).join(' '), [payer.city, [payer.state, payer.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')] : null;
-  const mailTo = theirs ? { lines: [...to, ...theirs] } : mailing ? { lines: [...to, mailing, cityLine('mailing_')] } : member.confidential_address ? null : home ? { lines: [...to, home, cityLine('')] } : null;
+  const mailTo = theirs ? { lines: [...to, ...theirs] } : reach.address ? { lines: [...to, ...addressLines(reach.address)] } : null;
   const a = (ctx.agency.address ?? {}) as Record<string, string>;
   return {
     agency: { name: ctx.agency.name, phone: (ctx.agency.phone as string) ?? null, address: a.street ? [a.street, [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].join(', ') : null },
     member: { id: member.id, number: String(member.number), name },
-    mail_to: mailTo, mail_note: mailTo ? (member.confidential_address ? 'The member’s home address is confidential. The statement goes to the mailing address on file.' : null) : member.confidential_address ? 'The member’s address is confidential and no other mailing address is on file, so this statement cannot be mailed.' : 'No mailing address is on file.',
+    mail_to: mailTo, mail_note: mailTo ? (member.confidential_address && !theirs ? 'The member’s home address is confidential. The statement goes to the mailing address on file.' : null) : member.safety_hold ? 'A safety hold is on this member, so no statement is mailed.' : member.confidential_address ? 'The member’s address is confidential and no other mailing address is on file, so this statement cannot be mailed.' : 'No mailing address is on file.',
     statement_date: day, activity_from: from, previous_balance: last ? n(last.balance) : null,
     charges: owing.map((l) => {
       const row = lineRows.find((r) => r.id === l.id);
@@ -145,9 +144,12 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
   }
   if (how === 'email') {
     if (member.no_email_statements) throw badRequest('This member is never emailed a statement. Print it or put it on the member website.');
-    if (!member.ok_email || !member.email) throw badRequest('The member has not agreed to email, or has no email address on file.');
     // The email says a statement is ready and nothing else: no amount, no service, no date of service.
-    reference = await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: String(member.email), subject: `A statement from ${ctx.agency.name}`, body: `You have a new statement from ${ctx.agency.name}. Sign in to read it: ${memberLink(ctx.agency, '/bills')}\n\nOr call us${ctx.agency.phone ? ` at ${ctx.agency.phone}` : ''} and we will go through it with you.`, memberId: member.id, userId: ctx.user.id, kind: 'member_statement', at: now() });
+    const link = memberLink(ctx.agency, '/bills'); const phone = ctx.agency.phone ? String(ctx.agency.phone) : null;
+    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(member.id) }, channel: 'email', use: 'member_statement', about: { object: 'member_statement', id: String(statement.id) }, subject: { en: `A statement from ${ctx.agency.name}`, es: `Un estado de cuenta de ${ctx.agency.name}` },
+      words: { en: `You have a new statement. Sign in to read it: ${link}\n\nOr call us${phone ? ` at ${phone}` : ''} and we will go through it with you.`, es: `Tiene un nuevo estado de cuenta. Inicie sesión para leerlo: ${link}\n\nO llámenos${phone ? ` al ${phone}` : ''} y lo revisaremos con usted.` } });
+    if (!answer.sent) throw badRequest(`${notSent(answer)} Print it or put it on the member website.`);
+    reference = answer.messageId; note = answer.waits;
   }
   if (how === 'portal') note = 'Shown on the member website.';
   const deliveries = [...((statement.deliveries as Row[] | null) ?? []), { how, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, reference, note }];

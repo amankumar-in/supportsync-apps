@@ -138,7 +138,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string } }>('/api/billing/receipts/:id', async (request) => mb.updateReceipt(await requireMember(request), params(request), Object.fromEntries(Object.entries(receiptInput(receiptBody.partial().parse(request.body))).filter(([, v]) => v !== undefined))));
   app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/issue', async (request) => mb.issueReceipt(await requireMember(request), params(request), z.object({ how: z.enum(['print', 'email', 'text']) }).parse(request.body).how));
   app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/void', async (request) => mb.voidReceipt(await requireMember(request), params(request), z.object({ comment: z.string().max(300) }).parse(request.body).comment));
-  app.get<{ Params: { id: string } }>('/api/billing/receipts/:id/text', async (request) => { const ctx = await requireMember(request); const { getRecord } = await import('../platform/engine.js'); const r = await getRecord(ctx, 'member_receipt', params(request)); return { print: mb.receiptText(ctx, r, 'print'), text: mb.receiptText(ctx, r, 'text') }; });
+  app.get<{ Params: { id: string } }>('/api/billing/receipts/:id/text', async (request) => { const ctx = await requireMember(request); const { getRecord } = await import('../platform/engine.js'); const r = await getRecord(ctx, 'member_receipt', params(request)); return { print: mb.receiptText(ctx, r) }; });
   app.get('/api/billing/till', async (request) => {
     const q = z.object({ user_id: z.string().max(80).optional(), day: date.optional() }).parse(request.query);
     return mb.tillFor(await requireMember(request), { userId: q.user_id, day: q.day });

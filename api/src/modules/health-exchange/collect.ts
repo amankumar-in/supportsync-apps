@@ -1,5 +1,6 @@
 // Collects a member's chart into one summary: what C-CDA, FHIR, the printed copy and the member app all send.
 // Only finished work goes in: approved care plans, signed notes (as visits, never their text) and results that were not replaced.
+import { memberReach } from '../members/contact-use.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -32,11 +33,11 @@ export async function labeller(agencyId: string): Promise<(list: string, value: 
 }
 
 export function personOf(ctx: Ctx, m: RecordRow, forMember: boolean): Person {
-  const s = (k: string) => (m[k] as string | null) ?? null; const hide = m.confidential_address === true && !forMember;
+  const s = (k: string) => (m[k] as string | null) ?? null; const reach = memberReach(m, forMember ? 'screen' : 'print'); const home = reach.address?.from === 'mailing' && !forMember ? null : reach.address;
   return {
     first_name: String(m.first_name), last_name: String(m.last_name), middle_name: s('middle_name'), date_of_birth: toDay(m.date_of_birth), sex: s('sex_at_birth') as Person['sex'],
     ids: [{ value: String(m.number), kind: 'record' }, ...(m.cin ? [{ value: String(m.cin), kind: 'medi_cal' as const }] : [])],
-    phone: hide ? null : s('phone'), email: hide ? null : s('email'), address: hide || m.no_fixed_address ? null : { line1: s('street'), line2: s('unit'), city: s('city'), state: s('state')?.toUpperCase() ?? null, zip: s('zip') },
+    phone: reach.phone, email: !forMember && (m.safety_hold === true || m.confidential_address === true) ? null : s('email'), address: !home || m.no_fixed_address ? null : { line1: home.street || null, line2: home.unit || null, city: home.city || null, state: home.state.toUpperCase() || null, zip: home.zip || null },
     language: s('spoken_language'), race: (m.race as string[] | null) ?? [], ethnicity: s('ethnicity'),
   };
 }

@@ -120,7 +120,7 @@ describe.skipIf(!url)('working through charges', () => {
     const m = await member(); const { line } = await signedNote(m.member.id); expect(line!.status).toBe('ready');
     const conditions = [{ field: 'member', op: 'is', values: ['x'] }]; await expect(act(ctx, 'save_charge_rule', { name: 'x', conditions, level: 'hold', message: 'Check it now.', owner: 'billing' })).rejects.toThrow();
     const rule = { name: 'ZZTEST long visits', conditions: [{ field: 'code', op: 'is', values: ['G9008'] }, { field: 'minutes', op: 'more_than', values: ['37'] }], level: 'hold', message: 'Attach the visit log.', owner: 'supervisor' };
-    expect((await act(ctx, 'try_charge_rule', { conditions: rule.conditions })).charges).toBeGreaterThan(0);
+    expect((await act(ctx, 'check_charge_rule', { conditions: rule.conditions })).charges).toBeGreaterThan(0);
     const saved = await act(ctx, 'save_charge_rule', rule); const held = await read('service_line', line!.id);
     expect(held).toMatchObject({ status: 'held', hold_reason: 'agency_rule' }); expect(held.held_at).toBeTruthy(); expect(codesOf(held)).toContain(`agency_rule:${saved.id}:hold`);
     await expect(act(ctx, 'save_charge_rule', rule)).rejects.toThrow('Another rule has this name.');

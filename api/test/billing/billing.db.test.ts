@@ -62,6 +62,8 @@ describe.skipIf(!url)('billing with a database', () => {
     const [row] = await sql(`select id from o_service_line where note_id = $1 and deleted_at is null`, [note.id]);
     return { note, line: row ? await read('service_line', row.id) : null };
   };
+  /** Somebody confirmed that the phone and email on file are this member's. */
+  const confirmed = async (id: string) => { const m = await read('member', id); for (const [channel, address] of [['sms', m.phone], ['email', m.email]]) if (address) await sql(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1, $2, $3, 'member', $4, now(), now()) on conflict do nothing`, [ctx.agency.id, channel, address, id]); };
   const n2 = (v: unknown) => Number(v ?? 0);
   const findings = (line: RecordRow) => ((line.check_results as any)?.findings ?? []).filter((f: any) => f.level === 'hold' || f.level === 'refuse').map((f: any) => f.code);
   /** A sent, accepted claim with one charge of $75. */
@@ -1344,12 +1346,13 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(account).toMatchObject({ owes: 5, unapplied_credit: 0 });
     await expect(mb.updateReceipt(ctx, receipt.id, { apply: [{ lineId: b.id, amount: 40 }] })).rejects.toThrow(/more than that/);
     // The text receipt carries an amount, a date and a number, and nothing about the service.
-    const text = mb.receiptText(ctx, changed, 'text');
-    expect(text).toMatch(/\$90\.00/);
-    expect(text).not.toMatch(/G9012|Counseling|visit|service/i);
+    expect(mb.receiptText(ctx, changed)).toMatch(/\$90\.00/);
+    // A number nobody confirmed as the member's gets no text, and the receipt stays open.
+    await expect(mb.issueReceipt(ctx, receipt.id, 'text')).rejects.toThrow(/^Not sent\. .*Print the receipt instead\.$/); expect((await read('member_receipt', receipt.id)).status).toBe('open');
+    await confirmed(m.id);
     const issued = await mb.issueReceipt(ctx, receipt.id, 'text');
     expect(issued.status).toBe('issued');
-    expect((await sql(`select body, channel from outbox_message where kind = 'payment_receipt' and member_id = $1`, [m.id]))[0]).toMatchObject({ channel: 'sms', body: text });
+    expect((await sql(`select body, channel from outbox_message where kind = 'payment_receipt' and member_id = $1`, [m.id]))[0]).toMatchObject({ channel: 'sms', body: expect.stringMatching(/^ZZTEST Billing Agency: We received \$90\.00 on Nov 18, 2026\. Receipt RCT-\d+\. Thank you\./) });
     await expect(mb.updateReceipt(ctx, receipt.id, { comment: 'late change' })).rejects.toThrow(/can no longer be changed/);
 
     // The payer covers the copay after all: the $10 moves to credit, then goes to the next charge.
@@ -1475,7 +1478,10 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(paidRow).toMatchObject({ received: 20, posted: 20, to_apply: 0, method_label: 'Test card ending 4242' });
     expect((await mb.listReceipts(ctx, { memberId: m.id, method: 'card' })).receipts).toHaveLength(1);
     // Text-to-pay: the text carries the agency, the amount and the link, nothing else.
-    await pay.textPayLink(ctx, m.id, 5);
+    const pending = async () => (await sql(`select count(*)::int as n from o_processor_transaction where member_id = $1`, [m.id]))[0]!.n; const pages = await pending(); await expect(pay.textPayLink(ctx, m.id, 5)).rejects.toThrow(/^Not sent\./); expect(await pending()).toBe(pages);
+    // The agency allows more than one message a day here: a receipt already went to this member.
+    await sql(`update agency set settings = jsonb_set(settings, '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || '{"capPerDay": 20, "capPerWeek": 50}'::jsonb) where id = $1`, [ctx.agency.id]);
+    await confirmed(m.id); await pay.textPayLink(ctx, m.id, 5);
     const [sms] = await sql(`select body from outbox_message where kind = 'pay_link' and member_id = $1`, [m.id]);
     expect(sms!.body).toMatch(/\$5\.00 securely here: http/);
     expect(sms!.body).not.toMatch(/G9012|Counseling|visit|statement/i);

@@ -64,7 +64,7 @@ export function ObjectSetup() {
   const customDefs: FieldDef[] = data.customFields.filter((c) => c.active).map((c) => ({ key: c.key, label: c.label, type: c.type as FieldDef['type'], custom: true, required: Boolean(c.config.required) }));
   const allFields = [...base.fields, ...customDefs];
   const labelOf = (key: string) => override.fieldLabels?.[key] ?? allFields.find((f) => f.key === key)?.label ?? (key === 'owner_id' ? 'Owner' : key);
-  const hidden = new Set(override.hiddenFields ?? []);
+  const hidden = new Set(override.hiddenFields ?? base.fields.filter((f) => f.offByDefault).map((f) => f.key));
   const required = new Set(override.requiredFields ?? []);
   const sections: SectionDef[] = override.sections ?? base.sections;
   const placed = new Set(sections.flatMap((s) => s.fields));
