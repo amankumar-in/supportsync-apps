@@ -39,6 +39,8 @@ export interface PortalSettings {
   min_member_age: number;
   /** Staff send member to-dos from templates only (PORT-096). */
   todo_templates_only: boolean;
+  privacy_notice?: string;
+  privacy_notice_es?: string;
   /** Sentence shown above the message box about how fast the team answers. Empty until the agency writes one. */
   response_time_text: string;
   /** Where the quick-exit button goes. A neutral, everyday site. */
@@ -207,7 +209,7 @@ export async function describeMe(request: FastifyRequest) {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
     agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
-    quick_exit_url: view.settings.quick_exit_url, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
+    quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
     billing: Boolean((view.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on),
@@ -363,9 +365,24 @@ export async function respondTodo(view: View, id: string, input: { text?: string
   await closeTodoWork(staffSide, todo.id, ['call', 'overdue', 'ask']);
   if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, `Update what the member says changed: “${todo.title}”`, `Reported: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
   else if (todo.kind === 'rsvp' && input.choice === 'change') await followUp(view, `Change what the member asked to change: “${todo.title}”`, `The member asked: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
-  else if (todo.kind !== 'review') await followUp(view, `Check what the member sent for “${todo.title}”`, 'Verify it on the member’s record, or return it with the reason.', 'follow_up', todoKey(todo.id, 'check'), todo.created_by);
+  else if (todo.kind !== 'review') await followUp(view, input.category === 'directive' ? 'Review and file the advance directive the member sent' : `Check what the member sent for “${todo.title}”`, 'Verify it on the member’s record, or return it with the reason.', 'follow_up', todoKey(todo.id, 'check'), todo.created_by === FROM_MEMBER ? null : todo.created_by);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_responded', detail: { id: todo.id, kind: todo.kind } });
   return { ok: true, message: 'Sent. Your care team will check it.' };
+}
+
+const FROM_MEMBER = 'member';
+const SENT_FILE: Record<UploadCategory, [string, string]> = {
+  id: ['File sent: ID', 'Archivo enviado: identificación'], insurance: ['File sent: insurance card', 'Archivo enviado: tarjeta del seguro'], income: ['File sent: proof of income', 'Archivo enviado: comprobante de ingresos'],
+  directive: ['File sent: advance directive', 'Archivo enviado: instrucciones anticipadas'], other: ['A file you sent', 'Un archivo que envió'],
+};
+export async function assertCanSendFile(view: View) { noPreview(view); await assertAllowed(view, { scope: 'documents' }, 'upload'); }
+/** A file sent from Documents waits for staff exactly like one sent for a to-do: same queue, same review, same way back (PORT-154). */
+export async function sentFileTodo(view: View, category: UploadCategory): Promise<string> {
+  const [title, es] = SENT_FILE[category]; const at = now();
+  const [row] = await query<{ id: string }>(
+    `insert into portal_todo (agency_id, member_id, kind, title, status, only_member, spanish, created_by, created_by_name, created_at, updated_at) values ($1,$2,'upload',$3,'open',$4,$5,$6,$7,$8,$8) returning id`,
+    [view.agency.id, view.member.id, title, view.member.is_minor_consent, JSON.stringify({ title: es, question: null, detail: null }), FROM_MEMBER, view.actorName, at]);
+  return row!.id;
 }
 
 export async function callMeTodo(view: View, id: string) {

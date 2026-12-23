@@ -25,6 +25,8 @@ import { receiveCard } from '../modules/cards/receive.js';
 import { decideChange } from '../modules/portal/changes.js';
 import { addPiece, finishUpload, startUpload, UPLOAD_PIECE } from '../modules/portal/uploads.js';
 import { staffQueue } from '../modules/portal/queue.js';
+import { askRelease, decideRelease, myReleases } from '../modules/portal/releases.js';
+import { shareDocument, staffDocuments, unshareDocument } from '../modules/portal/sharing.js';
 import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
@@ -109,6 +111,19 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/uploads', async (request) => startUpload(await portal.requireView(request), id.parse(request.params).id,
     z.object({ name: z.string().min(1).max(200), size: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.body)));
   app.put<{ Params: { id: string }; Querystring: { at?: string } }>('/api/portal/uploads/:id', async (request) => addPiece(await portal.requireView(request), uuid.parse(request.params.id), z.coerce.number().int().min(0).parse(request.query.at), request.body));
+  app.get('/api/portal/releases', async (request) => myReleases(await portal.requireView(request)));
+  app.post('/api/portal/releases', async (request) => {
+    const body = z.object({ recipient: z.string().trim().min(1, 'Say who.').max(200), contact: z.string().trim().min(1, 'Say how to reach them.').max(300), what: z.string().trim().min(1, 'Say what to send.').max(500), purpose: z.string().trim().max(300).nullable().optional() }).parse(request.body);
+    return askRelease(await portal.requireView(request), body);
+  });
+  app.post<{ Params: { id: string; release: string } }>('/api/members/:id/portal/releases/:release/action', async (request) => {
+    const body = z.object({ action: z.enum(['form_sent', 'sent', 'declined']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
+    return decideRelease(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.release), body.action, body.reason ?? null);
+  });
+  app.post('/api/portal/documents/uploads', async (request) => {
+    const body = z.object({ name: z.string().min(1).max(200), size: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.body);
+    return startUpload(await portal.requireView(request), null, body);
+  });
   app.post<{ Params: { id: string } }>('/api/portal/uploads/:id/finish', async (request) => finishUpload(await portal.requireView(request), uuid.parse(request.params.id), z.object({ category: z.enum(UPLOAD_CATEGORIES).catch('other') }).parse(request.body).category));
 
   app.get('/api/portal/messages', async (request) => portal.listMessages(await portal.requireView(request)));
@@ -171,8 +186,9 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/portal/documents', async (request) => wired.listDocuments(await portal.requireView(request)));
   app.get<{ Params: { id: string } }>('/api/portal/documents/:id/download', async (request, reply) => {
     const file = await wired.downloadDocument(await portal.requireView(request), id.parse(request.params).id);
-    return reply.header('content-type', file.mime).header('cache-control', 'no-store')
-      .header('content-disposition', `attachment; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).send(file.data);
+    const inline = (request.query as { view?: string }).view === '1' && /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(file.mime);
+    return reply.header('content-type', file.mime).header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).send(file.data);
   });
 
   app.get('/api/portal/care-plan', async (request) => wired.carePlan(await portal.requireView(request)));
@@ -244,6 +260,9 @@ export async function portalRoutes(app: FastifyInstance) {
     const body = z.object({ action: z.enum(['verify', 'decline']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
     return decideChange(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.change), body.action, body.reason ?? null);
   });
+  app.get<{ Params: { id: string } }>('/api/members/:id/portal/documents', async (request) => staffDocuments(await staff(request, member(request), 'view'), member(request)));
+  app.put<{ Params: { id: string; document: string } }>('/api/members/:id/portal/documents/:document', async (request) => shareDocument(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.document)));
+  app.delete<{ Params: { id: string; document: string } }>('/api/members/:id/portal/documents/:document', async (request) => unshareDocument(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.document)));
   // The file of an upload to-do that could not be filed in Documents, so nobody is ever asked to verify what they cannot see.
   app.get<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/file', async (request, reply) => {
     const file = await portal.staffTodoFile(await staff(request, member(request), 'view'), await ofMember(request, 'portal_todo', request.params.todo));

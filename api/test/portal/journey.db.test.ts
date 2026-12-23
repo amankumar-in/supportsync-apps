@@ -14,7 +14,7 @@ describe.skipIf(!url)('member app journey', () => {
   let memberId = ''; let start = ''; let member: Record<string, string> = {};
   const slug = `zztest-portal-${Date.now()}`;
   const memberEmail = `mila@${slug}.test`;
-  const call = (method: 'GET' | 'POST' | 'PUT', path: string, headers: Record<string, string>, payload?: unknown) => app.inject({ method, url: path, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, headers: Record<string, string>, payload?: unknown) => app.inject({ method, url: path, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -559,6 +559,51 @@ describe.skipIf(!url)('member app journey', () => {
     const episode = await record('episode', { member_id: memberId, program_id: await record('program', { name: 'ZZTEST Care', type: 'ecm' }), stage: 'outreach' });
     const hidden = await make({ kind: 'review', title: 'Read about your benefits', detail: 'Something to read.', episode_id: episode });
     expect((await db.query<{ only_member: boolean }>(`select only_member from portal_todo where id = $1`, [hidden]))[0]!.only_member).toBe(true);
+  });
+
+  it('lets staff share a document and the member send one nobody asked for', async () => {
+    // A file sent from Documents has no to-do until it has all arrived, then waits for staff like any other.
+    const file = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('ZZTEST directive\n%%EOF')]);
+    const before = (await db.query<{ n: number }>(`select count(*)::int as n from portal_todo where member_id = $1`, [memberId]))[0]!.n;
+    const begun = await call('POST', '/api/portal/documents/uploads', member, { name: 'wishes.pdf', size: file.length, sha256: createHash('sha256').update(file).digest('hex') });
+    expect(begun.statusCode, begun.body).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from portal_todo where member_id = $1`, [memberId]))[0]!.n).toBe(before);
+    const upload = (begun.json() as { upload: string }).upload;
+    await app.inject({ method: 'PUT', url: `/api/portal/uploads/${upload}?at=0`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: file });
+    expect((await call('POST', `/api/portal/uploads/${upload}/finish`, member, { category: 'directive' })).statusCode).toBe(200);
+    const items = ((await call('GET', `/api/members/portal-queue?member=${memberId}`, staff)).json() as { items: Array<{ title: string; response: { file?: { document_id?: string } } }> }).items;
+    const sent = items.find((i) => i.title === 'File sent: advance directive')!;
+    expect(sent).toBeTruthy();
+    const document = sent.response.file!.document_id!;
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where member_id = $1 and subject = 'Review and file the advance directive the member sent'`, [memberId]))[0]!.n).toBe(1);
+    // Staff share it back; the member sees it, can open it on the page, and it goes again when staff stop.
+    const listed = async () => ((await call('GET', '/api/portal/documents', member)).json() as { documents: Array<{ id: string; is_new: boolean }> }).documents.find((d) => d.id === document);
+    expect(await listed()).toBeUndefined();
+    const shared = await call('PUT', `/api/members/${memberId}/portal/documents/${document}`, staff, {});
+    expect(shared.statusCode, shared.body).toBe(200);
+    expect(await listed()).toMatchObject({ is_new: true });
+    const seen = await call('GET', `/api/portal/documents/${document}/download?view=1`, member);
+    expect(seen.headers['content-disposition']).toMatch(/^inline/);
+    expect(seen.headers['cache-control']).toBe('no-store');
+    expect(await listed()).toMatchObject({ is_new: false });
+    expect((await call('DELETE', `/api/members/${memberId}/portal/documents/${document}`, staff)).statusCode).toBe(200);
+    expect(await listed()).toBeUndefined();
+  });
+
+  it('sends nothing elsewhere until a signed release is on file, and tells the member where their request stands', async () => {
+    const asked = await call('POST', '/api/portal/releases', member, { recipient: 'ZZTEST Clinic', contact: 'fax (805) 555-0142', what: 'My care plan' });
+    expect(asked.statusCode, asked.body).toBe(200);
+    const items = ((await call('GET', `/api/members/portal-queue?member=${memberId}`, staff)).json() as { items: Array<{ id: string; type: string; on_file: string }> }).items;
+    const item = items.find((i) => i.type === 'release')!;
+    expect(item).toMatchObject({ on_file: 'No release form sent' });
+    const act = (action: string, reason?: string) => call('POST', `/api/members/${memberId}/portal/releases/${item.id}/action`, staff, { action, reason });
+    expect((await act('sent')).json().message).toMatch(/no signed release/);
+    expect((await act('form_sent')).statusCode).toBe(200);
+    expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ recipient: 'ZZTEST Clinic', stage: 'form_sent' }] });
+    expect((await act('declined')).json().message).toMatch(/Say why/);
+    expect((await act('declined', 'ZZTEST wrong fax number')).statusCode).toBe(200);
+    expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ stage: 'declined', reason: 'ZZTEST wrong fax number' }] });
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where source_key = $1 and status not in ('done','cancelled')`, [`portal_release:${item.id}`]))[0]!.n).toBe(0);
   });
 
   it('tells a helper who may see to-dos, and nobody else about a private one', async () => {

@@ -176,7 +176,7 @@ export function helperCanOpen(viewer: Viewer, member: MemberFacts, today: string
 
 export const TODO_KINDS = ['answer', 'upload', 'confirm', 'rsvp', 'review'] as const;
 /** What a paper or photo is, as the person sending it says (PORT-093). */
-export const UPLOAD_CATEGORIES = ['id', 'insurance', 'income', 'other'] as const;
+export const UPLOAD_CATEGORIES = ['id', 'insurance', 'income', 'directive', 'other'] as const;
 export type UploadCategory = (typeof UPLOAD_CATEGORIES)[number];
 export type TodoKind = (typeof TODO_KINDS)[number];
 /** What a confirm to-do may show a member, and only once it is verified as theirs (PORT-079). */

@@ -22,7 +22,7 @@ const useRefresh = () => { const queries = useQueryClient(); return () => { void
 const KIND_ICON: Record<Todo['kind'], IconName> = { answer: 'note', confirm: 'ok', rsvp: 'calendar', upload: 'upload', review: 'file' };
 
 /** One thing in a list: a picture of what it is, its name, one line about it, and the whole row opens it. */
-function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string; onClick?: () => void; icon: IconName; title: string; line?: ReactNode; tag?: ReactNode; busy?: boolean }) {
+export function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string; onClick?: () => void; icon: IconName; title: string; line?: ReactNode; tag?: ReactNode; busy?: boolean }) {
   const inside = (
     <>
       <span className="pt-row-icon"><Icon name={icon} size={24} /></span>
@@ -124,7 +124,7 @@ function Pick<V extends string>({ label, value, options, onChange }: { label: st
 const words = (todo: Todo) => [todo.title, todo.detail, todo.question].filter(Boolean).join('. ');
 
 /** A photo or a paper: taken now or chosen, said what it is, then sent with a bar that shows how far it is. */
-function Upload({ todo, onSent }: { todo: Todo; onSent: () => void }) {
+export function Upload({ todoId, onSent }: { /** None for a file sent from Documents, where nobody asked for it. */ todoId: string | null; onSent: () => void }) {
   const { t } = usePortal();
   const camera = useRef<HTMLInputElement | null>(null);
   const chooser = useRef<HTMLInputElement | null>(null);
@@ -144,7 +144,7 @@ function Upload({ todo, onSent }: { todo: Todo; onSent: () => void }) {
     if (!file) return setProblem(t.pickFirst);
     if (!category) return setProblem(t.whatIsIt);
     setProblem(null); setState(0);
-    try { await sendInPieces(todo.id, file, category, setState); onSent(); }
+    try { await sendInPieces(todoId, file, category, setState); onSent(); }
     catch (e) {
       // A send that reached us before the connection dropped is already on file: it is not sent twice.
       if ((e as PortalError).status === 409) return onSent();
@@ -171,8 +171,9 @@ function Upload({ todo, onSent }: { todo: Todo; onSent: () => void }) {
         </div>
       )}
       <p className="pt-label">{t.whatIsIt}</p>
-      <Pick label={t.whatIsIt} value={category} onChange={(v) => { setCategory(v); setProblem(null); }} options={(['id', 'insurance', 'income', 'other'] as const).map((v) => ({ value: v, label: t.categories[v] }))} />
+      <Pick label={t.whatIsIt} value={category} onChange={(v) => { setCategory(v); setProblem(null); }} options={(['id', 'insurance', 'income', 'directive', 'other'] as const).map((v) => ({ value: v, label: t.categories[v] }))} />
       {typeof state === 'number' && <div role="status"><Progress percent={state} showInfo={false} /><p className="pt-quiet">{t.sending(state)}</p></div>}
+      {category === 'directive' && <p className="pt-quiet">{t.directiveHelp}</p>}
       {problem && <Alert type="error" showIcon title={problem} />}
       <Button type="primary" size="large" block loading={typeof state === 'number'} onClick={() => void send()}>{t.sendFile}</Button>
     </>
@@ -270,7 +271,7 @@ export function TodoPage() {
           {todo.question && <p className="pt-question">{todo.question}</p>}
           {todo.known && <p className="pt-known">{todo.known.includes('@') ? todo.known : formatPhone(todo.known)}</p>}
           {(todo.detail || todo.question) && <ReadAloud text={words(todo)} language={todo.not_translated ? 'en' : lang} start={t.readAloud} stop={t.stopReading} />}
-          {todo.kind === 'upload' ? <Upload todo={todo} onSent={done} /> : <Ask todo={todo} onSent={done} />}
+          {todo.kind === 'upload' ? <Upload todoId={todo.id} onSent={done} /> : <Ask todo={todo} onSent={done} />}
           {todo.status !== 'call_requested' && <Button size="large" block icon={<Icon name="phone" />} loading={calling} onClick={() => void callMe()}>{todo.not_translated ? t.callMyLanguage : t.callMe}</Button>}
         </div>
       )}

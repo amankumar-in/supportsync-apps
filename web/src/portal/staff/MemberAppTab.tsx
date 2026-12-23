@@ -16,6 +16,7 @@ import type { RecordRow } from '../../lib/types';
 import { dateFormats } from '../../lib/dates-input';
 import '../../styles/portal-staff.css';
 import { Link } from 'react-router';
+import { SharedDocuments } from './SharedDocuments';
 import { ReviewDialog, type ReviewItem } from './ReviewDialog';
 import { todoAnswer, type StaffTodo } from './todo-words';
 
@@ -187,6 +188,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         {d.todos.some((t) => t.status === 'cancelled') && <Button type="link" onClick={() => setCanceled(!canceled)}>{canceled ? 'Hide canceled' : `Show canceled (${d.todos.filter((t) => t.status === 'cancelled').length})`}</Button>}
       </section>
 
+      <SharedDocuments memberId={id} canEdit={editable} />
       {can('conversation.view') && <section className="ps-card" aria-label="Messages">
         <header className="ps-head"><Typography.Title level={5}>Messages</Typography.Title><Button onClick={() => { setReply(''); open({ kind: 'thread', thread: 'member', name: d.member.name }); }}>Open messages</Button></header>
         {d.threads.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (

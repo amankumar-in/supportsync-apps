@@ -40,6 +40,14 @@ export async function portalDownload(path: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+/** A file kept in the page for showing it; the caller lets the address go when it leaves. */
+export async function portalFile(path: string): Promise<{ url: string; type: string }> {
+  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() });
+  if (!response.ok) { const body = await response.json().catch(() => null); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
+  const blob = await response.blob();
+  return { url: URL.createObjectURL(blob), type: blob.type };
+}
+
 /** Whose website this is before anyone signs in. The address of a link names the agency; this device remembers it for the next visit. */
 export interface Face { slug: string; name: string; phone: string | null; logo: string | null; quick_exit_url: string }
 const FACE = 'ss-portal-agency'; const ofAddress = () => new URLSearchParams(window.location.search).get('agency');
@@ -51,12 +59,13 @@ export const leaveQuickly = (to?: string | null) => { void papi('/api/auth/sign-
 
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
+  privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
   agency?: { slug?: string; logo?: string | null; name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
   quick_exit_url?: string; response_time_text?: string; refills?: boolean; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
-export type UploadCategory = 'id' | 'insurance' | 'income' | 'other';
+export type UploadCategory = 'id' | 'insurance' | 'income' | 'directive' | 'other';
 export interface ToSign { id: string; source: 'sign'; title: string; due_on: string | null; needs_staff: boolean }
 export interface FormItem { id: string; source: 'form'; title: string; due_on: string | null; can_open: boolean }
 export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; offered?: boolean; again?: boolean; join_soon?: boolean; how: string | null; where: string | null; video_link: string | null; video_here?: boolean; can_check_in?: boolean; arrived?: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; sign_first: 'telehealth_video' | 'telehealth_audio' | null; past: boolean; can_confirm: boolean; can_ask: boolean }
@@ -98,10 +107,10 @@ export function papiUpload<T>(path: string, form: FormData, onProgress: (percent
 
 /** A file sent in pieces. Each piece that arrives is kept, so after a dropped connection only the rest is sent, also when the
  *  person presses Send again later (PORT-091). */
-export async function sendInPieces(todoId: string, file: File, category: string, onProgress: (percent: number) => void): Promise<void> {
+export async function sendInPieces(todoId: string | null, file: File, category: string, onProgress: (percent: number) => void): Promise<void> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const { upload, received, piece } = await papi<{ upload: string; received: number; piece: number }>(`/api/portal/todos/${todoId}/uploads`, { json: { name: file.name, size: bytes.length, sha256 } });
+  const { upload, received, piece } = await papi<{ upload: string; received: number; piece: number }>(todoId ? `/api/portal/todos/${todoId}/uploads` : '/api/portal/documents/uploads', { json: { name: file.name, size: bytes.length, sha256 } });
   const put = async (at: number) => {
     let response: Response;
     try { response = await fetch(`${API_URL}/api/portal/uploads/${upload}?at=${at}`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/octet-stream', ...standing() }, body: bytes.slice(at, at + piece) }); }

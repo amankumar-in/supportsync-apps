@@ -48,6 +48,14 @@ registerDdl(
   `create table if not exists portal_upload (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, todo_id uuid not null, account_id uuid,
      name text not null, size integer not null, sha256 text not null, received integer not null default 0, created_at timestamptz not null)`,
+  // A file sent from Documents has no to-do until it has arrived whole (PORT-154).
+  `alter table portal_upload alter column todo_id drop not null`,
+  `alter table portal_upload add column if not exists category text`,
+  // A member asks us to send their records to someone else (PORT-157). Nothing goes until a signed release is on file.
+  `create table if not exists portal_release (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, account_id uuid,
+     recipient text not null, contact text not null, what text not null, purpose text, status text not null default 'asked', reason text,
+     decided_by_name text, created_at timestamptz not null, updated_at timestamptz not null)`,
   `create table if not exists portal_upload_part (upload_id uuid not null references portal_upload(id) on delete cascade, at integer not null, bytes bytea not null, primary key (upload_id, at))`,
   `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,
   // Messages from before the Inbox and the member app had one store. Each one is moved to a conversation at start-up (messaging/member-app.ts); nothing writes here now.
