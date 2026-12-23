@@ -1,5 +1,6 @@
 // Workflows, automation rules and approvals: everything the visual builder, the record page's
 // timeline, My Work and the supervisor's view need. The contract is written up in docs/api/workflow.md.
+import '../modules/workflow/seed.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';

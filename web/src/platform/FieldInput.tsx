@@ -8,7 +8,7 @@ import { useMeta } from '../lib/meta';
 import { inPipeline } from '../lib/pipeline';
 import type { FieldDef, Filter } from '../lib/types';
 import { ListInput } from './ListInput';
-import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
+import { DATE_FORMATS, DATETIME_FORMATS, typedDate } from '../lib/dates-input';
 
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
@@ -18,8 +18,10 @@ export function DateInput({ value, onChange, id, disabled, showTime }: InputProp
   // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
   const shown = value ? (showTime ? toAgencyWall(value, tz) : dayjs(value)) : null;
   const pick = (date: Dayjs | null) => onChange?.(date ? (showTime ? fromAgencyWall(date, tz) : date.format('YYYY-MM-DD')) : null);
+  // The picker hands over a typed date a moment after the field is left. Someone who types a date and selects Save at once would be told that it is missing.
   return (
     <DatePicker
+      onBlur={(e) => { const date = typedDate(e.target, showTime ? DATETIME_FORMATS : DATE_FORMATS); if (date && !(shown && date.isSame(shown, showTime ? 'minute' : 'day'))) pick(date); }}
       id={id}
       disabled={disabled}
       className="ss-full"

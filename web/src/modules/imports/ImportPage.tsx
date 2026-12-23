@@ -42,7 +42,7 @@ function Review({ view }: { view: View }) {
       <RowTabs activeKey={current} onChange={setTab} items={tabs.filter(([k, , s]) => k === 'ready' || k === current || sum(b, ...s)).map(([key, label, s]) => ({ key, label: `${label} (${sum(b, ...s).toLocaleString('en-US')})` }))}
         extra={current === 'duplicate' && sum(b, 'duplicate') > 0 ? <Space><Button size="small" onClick={() => all('skip')}>Skip all</Button><Button size="small" onClick={() => all('create')}>Add all as new</Button></Space> : current === 'error' && sum(b, 'error') > 0 ? <Problems id={b.id} label="Download errors" /> : null} />
       <RowsTable key={current} view={view} states={states} editable />
-      <footer className="im-actions"><Button onClick={() => void step('set_import_columns', {})}>Back</Button><span className="im-missing">{sum(b, 'error', 'duplicate') ? `${sum(b, 'error', 'duplicate').toLocaleString('en-US')} rows will not be imported` : ''}</span>
+      <footer className="im-actions"><Button onClick={() => void step('set_import_columns', {})}>Back</Button><span className="im-missing">{sum(b, 'error', 'duplicate') ? `${sum(b, 'error', 'duplicate').toLocaleString('en-US')} ${sum(b, 'error', 'duplicate') === 1 ? 'row' : 'rows'} will not be imported` : ''}</span>
         <Button type="primary" disabled={!ready} loading={busy === 'run_import'} onClick={() => void step('run_import')}>{sum(b, 'update') && !sum(b, 'create') ? 'Update' : 'Import'} {ready.toLocaleString('en-US')} {ready === 1 ? view.type.label.toLowerCase() : view.type.plural.toLowerCase()}</Button></footer>
     </>
   );
