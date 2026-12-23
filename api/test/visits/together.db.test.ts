@@ -102,6 +102,13 @@ describe.skipIf(!url)('together in a visit', () => {
     const media = await share.addWaitingMedia(h.admin, { name: 'garden.png', data: PNG }); expect((await h.app.inject({ method: 'GET', url: `/api/visits/media/${media.id}` })).headers['content-type']).toBe('image/png'); await expect(share.addWaitingMedia(h.ana, { name: 'garden.png', data: PNG })).rejects.toThrow();
   });
 
+  it('offers a number to call only as the member allows it, and says what to know first', async () => {
+    const { numberToCall } = await import('../../src/modules/visits/call.js'); const of = async (values: Record<string, unknown>) => numberToCall(h.ana, await h.engine.getRecord(h.admin, 'member', await h.member(values)));
+    expect(await of({ phone: '805-555-0142', ok_voicemail: false, confidential_phone: true })).toMatchObject({ phone: expect.stringContaining('0142'), notes: ['No voicemail', 'Confidential'], why: null });
+    expect(await of({ phone: '805-555-0142', phone_no_calls: true, phone_alt: '805-555-0155' })).toMatchObject({ phone: expect.stringContaining('0155'), notes: [] });
+    expect(await of({ phone: '805-555-0142', phone_no_calls: true })).toEqual({ phone: null, notes: [], why: 'The number on file is marked “Do not call”.' });
+  });
+
   it('counts each person once in the attendance, with all their time, also after they came back', async () => {
     const r = await h.inRoom(await h.member(), '2027-06-28T17:00:00Z'); h.setNow('2027-06-28T17:10:00Z'); r.guest.close(); await expect.poll(async () => (await h.kinds(r.id)).includes('disconnected')).toBe(true);
     const again = await h.visits.publicJoin(r.room, { name: 'Zed R.' }); const back = await h.connect(again.ticket); r.host.send({ t: 'admit', seat: again.seatId }); await back.until((m) => m.t === 'welcome'); h.setNow('2027-06-28T17:15:00Z'); back.close();

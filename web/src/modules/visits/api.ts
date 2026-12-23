@@ -22,7 +22,7 @@ export interface VisitView {
   id: string; place: 'video' | 'phone' | 'in_person'; people: Person[]; byHand: { start: string; minutes: number; phone: string; people: Person[]; byName: string; at: string } | null; here: Here | null;
   status: 'not_started' | 'open' | 'ended'; modality: 'video' | 'audio_only'; locked: boolean; hasPasscode: boolean; startedAt: string | null; endedAt: string | null;
   appointment: { id: string; occurrence: string | null; title: string; start: string; end: string; timeZone: string; status: string; staffId: string | null; staffName: string | null; noteId: string | null };
-  member: { id: string; number: string; name: string; language: string | null; interpreterNeeded: boolean; safetyHold: boolean; callbackPhone: string | null; lastKnownPlace: string | null; emergencyContacts: Array<{ name: string; relationship: string | null; phone: string | null }> } | null;
+  member: { id: string; number: string; name: string; language: string | null; interpreterNeeded: boolean; safetyHold: boolean; call: { phone: string | null; notes: string[]; why: string | null }; lastKnownPlace: string | null; emergencyContacts: Array<{ name: string; relationship: string | null; phone: string | null }> } | null;
   join: { url: string; window: { state: 'early' | 'open' | 'expired'; opensAt: string; closesAt: string }; joinFrom: string };
   checks: {
     consent: { type: 'telehealth_video' | 'telehealth_audio' | null; onFile: { id: string; signedOn: string | null; method: string | null } | null; noted: (Stamp & { note: string }) | null; /** Members who have not agreed to this kind of visit; waiting: a form is with them. */ missing: Array<{ id: string; name: string; waiting: boolean }>; asking: boolean };
@@ -41,12 +41,12 @@ export interface VisitView {
 export interface VisitNote { id: string; number: string; status: string; signedAt: string | null; author: string | null }
 export interface Session { id: string; title: string; scheduled: string; started_at: string | null; ended_at: string | null; status: string; place: VisitView['place']; modality: string; outcome: string | null; outcome_label: string | null; member: { id: string; name: string; number: string } | null; staff: string | null; attendees: number; minutes: number; note: { id: string; number: string; status: string } | null }
 export interface QueueVisit { eventRef: string; visitId: string | null; title: string; start: string; end: string; mine: boolean; place: VisitView['place']; staffName: string | null; memberName: string | null; status: string; outcome: string | null; waiting: Array<{ id: string; name: string; role: string; since: string }>; inVisit: number; window: 'early' | 'open' | 'expired'; joinFrom: string }
-export const OUTCOMES: Array<{ value: string; label: string; help: string }> = [
+export const OUTCOMES: Array<{ value: string; label: string; help: string; /** The same for a phone visit. */ phone?: string }> = [
   { value: 'completed', label: 'Completed', help: 'The visit took place' },
   { value: 'interrupted', label: 'Interrupted', help: 'Started but not finished' },
   { value: 'cancelled', label: 'Canceled', help: 'Called off before it started' },
-  { value: 'abandoned', label: 'Abandoned', help: 'Member left before being seen' },
-  { value: 'no_show', label: 'No-show', help: 'Member did not arrive' },
+  { value: 'abandoned', label: 'Abandoned', help: 'Member left before being seen', phone: 'Member hung up before the visit began' },
+  { value: 'no_show', label: 'No-show', help: 'Member did not arrive', phone: 'Member did not answer' },
   { value: 'technical_failure', label: 'Technical failure', help: 'Audio or video did not work' },
 ];
 

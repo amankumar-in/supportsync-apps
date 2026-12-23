@@ -42,7 +42,7 @@ const SWITCHES: Array<{ what: What; label: string; help: string }> = [
   { what: 'recording', label: 'Session recording', help: 'Audio only. Everyone in the session must consent first.' }, { what: 'transcription', label: 'Transcription', help: 'Requires session recording.' }, { what: 'notes', label: 'AI note drafts', help: 'Requires transcription. Staff review every draft.' },
 ];
 export function RecordingRules({ rules: r }: Props & PartProps) {
-  const save = useSave(); const send = useSend(); const [ask, setAsk] = useState<Dialog | null>(null); const c = r.capture; const on: Record<What, boolean> = { recording: r.recording, transcription: c.transcription, notes: c.notes }; const s = r.storage; const name = (list: Named[], id: string) => list.find((x) => x.id === id)?.name ?? 'Removed';
+  const save = useSave(); const send = useSend(); const [ask, setAsk] = useState<Dialog | null>(null); const c = r.capture; const on: Record<What, boolean> = { recording: r.recording, transcription: c.transcription, notes: c.notes }; const name = (list: Named[], id: string) => list.find((x) => x.id === id)?.name ?? 'Removed';
   const off = (what: What) => { const e = c.except[what]; return [...e.programs.map((x) => name(r.programs, x)), ...e.roles.map((x) => name(r.roles, x)), ...e.noteTypes.map((x) => name(r.note_types, x))]; };
   return (
     <>
@@ -77,14 +77,20 @@ export function RecordingRules({ rules: r }: Props & PartProps) {
           { title: 'Category', render: (_, t) => <strong>{t.label}</strong> }, { title: 'Recording', render: (_, t) => (c.tags[t.key]?.recording ? <Status tone="warn">Allowed</Status> : 'Off') }, { title: 'Transcription and AI', render: (_, t) => (c.tags[t.key]?.ai ? <Status tone="warn">Allowed</Status> : 'Off') }, { title: 'Approved by', render: (_, t) => (c.tags[t.key] ? `${c.tags[t.key]!.by}, ${formatDate(c.tags[t.key]!.at)}` : '') },
         ]} />
       </Section>
-      <Section title="Storage">
-        <Facts items={[['Recordings', s.count ? `${s.count}, ${size(s.bytes)}` : 'None'], ['Transcripts', s.transcripts ? String(s.transcripts) : 'None'], ['Due for deletion in 30 days', s.due.audio || s.due.transcripts ? [s.due.audio && `${s.due.audio} recordings`, s.due.transcripts && `${s.due.transcripts} transcripts`].filter(Boolean).join(', ') : 'None'], s.held > 0 && ['On legal hold', String(s.held)]]} />
-        {s.count > 0 && <div className="vv-piles">{([['Program', s.by_program], ['Age', s.by_age]] as Array<[string, Pile[]]>).map(([title, piles]) => <DataTable<Pile> key={title} opens={null} rowKey="label" size="small" dataSource={piles} pagination={false} cards={['Recordings', 'Size']} columns={[{ title, render: (_, p) => <strong>{p.label}</strong> }, { title: 'Recordings', align: 'right', dataIndex: 'count' }, { title: 'Size', align: 'right', render: (_, p) => size(p.bytes) }]} />)}</div>}
-      </Section>
       {ask?.kind === 'stop' && <Ask title="Stop all recording" ok="Stop recording" danger onClose={() => setAsk(null)} onOk={(v) => send('stop_all_recording', v)}><p>Recording, transcription, and AI drafts stop now for the whole agency, including sessions in progress.</p><Reason /></Ask>}
       {ask?.kind === 'again' && <Ask title="Allow recording again" ok="Allow recording" onClose={() => setAsk(null)} onOk={(v) => send('allow_recording_again', v)}><p>The settings on this page apply again.</p><Reason /></Ask>}
       {ask?.kind === 'except' && <ExceptDialog rules={r} what={ask.what} onClose={() => setAsk(null)} send={send} />}{ask?.kind === 'keep' && <KeepDialog rules={r} at={ask.at} onClose={() => setAsk(null)} send={send} />}{ask?.kind === 'tag' && <TagDialog rules={r} tag={r.tags.find((t) => t.key === ask.key)!} onClose={() => setAsk(null)} send={send} />}
     </>
+  );
+}
+// The owner took this section and the page of note drafts (DraftRules) off the screen on 2026-12-23. Their code, routes and data stay, and so do the values in force.
+export function StorageFacts({ rules: r }: Props) {
+  const s = r.storage;
+  return (
+      <Section title="Storage">
+        <Facts items={[['Recordings', s.count ? `${s.count}, ${size(s.bytes)}` : 'None'], ['Transcripts', s.transcripts ? String(s.transcripts) : 'None'], ['Due for deletion in 30 days', s.due.audio || s.due.transcripts ? [s.due.audio && `${s.due.audio} recordings`, s.due.transcripts && `${s.due.transcripts} transcripts`].filter(Boolean).join(', ') : 'None'], s.held > 0 && ['On legal hold', String(s.held)]]} />
+        {s.count > 0 && <div className="vv-piles">{([['Program', s.by_program], ['Age', s.by_age]] as Array<[string, Pile[]]>).map(([title, piles]) => <DataTable<Pile> key={title} opens={null} rowKey="label" size="small" dataSource={piles} pagination={false} cards={['Recordings', 'Size']} columns={[{ title, render: (_, p) => <strong>{p.label}</strong> }, { title: 'Recordings', align: 'right', dataIndex: 'count' }, { title: 'Size', align: 'right', render: (_, p) => size(p.bytes) }]} />)}</div>}
+      </Section>
   );
 }
 type Send = (name: string, input: Record<string, unknown>) => Promise<void>;

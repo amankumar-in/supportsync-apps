@@ -3,19 +3,22 @@
 // Precedents: Abridge (one button to record a visit in the room), Epic telephone encounter. Requirements: TELE-046 to 049, 073 to 083, 106, 126.
 import { App, Button, Form, Input, InputNumber, Progress, Radio } from 'antd';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { formatClock, formatPhone } from '../../lib/format';
+import { formatClock } from '../../lib/format';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Facts, Lead, Section } from '../../ui/Page';
 import { act } from '../cards/data';
+import { CallNumber } from './CallNumber';
 import { Ask, needed, neededText } from './Ask';
 import { clock, isConsentStop, type Here, type Person, type Recs, type VisitView } from './api';
 import { canRecord, openMicrophone, sayAloud, useSound } from './sound';
 import type { Tools } from './tools';
 
+/** Why nothing is recorded, with what to do instead, said once. */
+const byHand = (why: string) => (/write the note/i.test(why) ? why : `${why} Write the note by hand.`);
 const ROLES = ['Member', 'Parent or guardian', 'Family member', 'Caregiver', 'Interpreter', 'Representative', 'Staff', 'Other'];
 /** Who is expected: the member, unless somebody was entered. */
 export const expected = (v: VisitView): Person[] => (v.people.length ? v.people : v.member ? [{ name: v.member.name, role: 'Member' }] : []);
@@ -38,8 +41,8 @@ export function StartSession({ v, set, onClose, onConsent }: Pick<Tools, 'v' | '
   return (
     <Ask title={v.place === 'phone' ? 'Start phone visit' : 'Start session'} ok={v.place === 'phone' ? 'Start phone visit' : 'Start session'} wide start={{ people: expected(v) }} onClose={onClose}
       onOk={async (x: { people?: Person[] }) => { try { set(await act<VisitView>('start_session', { visit_id: v.id, people: x.people })); } catch (e) { if (isConsentStop(e)) { window.setTimeout(() => onConsent(async () => set(await act<VisitView>('start_session', { visit_id: v.id, people: x.people, ask_consent: true }))), 0); return; } throw e; } }}>
-      {v.place === 'phone' && <p>Call {v.member?.callbackPhone ? <b>{formatPhone(v.member.callbackPhone)}</b> : 'the member'} on your phone. Calls from the agency’s own line: Not connected.</p>}
-      <Form.Item label="Other participants" required><PeopleFields /></Form.Item>
+      {v.place === 'phone' && <><p>Call <CallNumber v={v} /></p><p>Use your own phone. Agency phone line: Not connected.</p></>}
+      <Form.Item label="Participants" required><PeopleFields /></Form.Item>
     </Ask>
   );
 }
@@ -47,11 +50,11 @@ interface ByHand { start?: string; minutes?: number; phone?: string; people?: Pe
 export function EnterByHand({ v, set, onClose, onConsent }: Pick<Tools, 'v' | 'set'> & { onClose: () => void; onConsent: (again: () => Promise<void>) => void }) {
   const enter = (x: ByHand, later = false) => act<VisitView>('enter_phone_visit', { visit_id: v.id, started_at: dayjs(x.start).toISOString(), minutes: x.minutes, phone: x.phone, people: x.people, ...(later ? { ask_consent: true } : {}) });
   return (
-    <Ask title="Log phone visit" ok="Log phone visit" wide start={{ start: v.appointment.start, minutes: null, phone: v.checks.callback?.phone ?? v.member?.callbackPhone ?? '', people: expected(v) }} onClose={onClose}
+    <Ask title="Log phone visit" ok="Log phone visit" wide start={{ start: v.appointment.start, minutes: null, phone: v.checks.callback?.phone ?? v.member?.call.phone ?? '', people: expected(v) }} onClose={onClose}
       onOk={async (x: ByHand) => { try { set(await enter(x)); } catch (e) { if (isConsentStop(e)) { window.setTimeout(() => onConsent(async () => set(await enter(x, true))), 0); return; } throw e; } }}>
       <p>For a call made on another phone. The entry is marked as manual.</p>
       <div className="vv-half"><Form.Item name="start" label="Start" rules={needed('Start time')}><DateInput showTime /></Form.Item><Form.Item name="minutes" label="Duration (minutes)" rules={needed('Duration')}><InputNumber className="ss-full" min={1} max={600} /></Form.Item></div>
-      <Form.Item name="phone" label="Number called" rules={neededText('Phone number')}><Input inputMode="tel" maxLength={40} /></Form.Item><Form.Item label="Other participants" required><PeopleFields /></Form.Item>
+      <Form.Item name="phone" label="Number called" rules={neededText('Phone number')}><Input inputMode="tel" maxLength={40} /></Form.Item><Form.Item label="Participants" required><PeopleFields /></Form.Item>
     </Ask>
   );
 }
@@ -61,9 +64,9 @@ export function ChangePeople({ v, set, onClose }: Pick<Tools, 'v' | 'set'> & { o
 
 /** Each person's answer to being recorded, said aloud. Nothing is chosen beforehand. */
 function RecordAsk({ v, names, resume, onClose, onDone }: { v: VisitView; names: Person[]; resume: boolean; onClose: () => void; onDone: (r: { recording: Here | null; declined: string | null }) => Promise<void> }) {
-  const [lang, setLang] = useState<'en' | 'es'>(v.member?.language === 'spanish' ? 'es' : 'en');
+  const [lang, setLang] = useState<'en' | 'es'>(v.member?.language === 'spanish' ? 'es' : 'en'); const [form] = Form.useForm<{ said?: string[] }>(); const said = Form.useWatch('said', form); const no = Boolean(said?.includes('no'));
   return (
-    <Ask title={resume ? 'Resume recording' : 'Record session'} ok={resume ? 'Resume recording' : 'Record session'} wide onClose={onClose} onOk={async (x: { said?: string[] }) => { await onDone(await act(resume ? 'resume_session_recording' : 'start_session_recording', { visit_id: v.id, people: names.map((p, i) => ({ ...p, agreed: x.said?.[i] === 'yes' })) })); }}>
+    <Ask form={form} title={resume ? 'Resume recording' : 'Record session'} ok={no ? 'Save without recording' : resume ? 'Resume recording' : 'Record session'} wide onClose={onClose} onOk={async (x: { said?: string[] }) => { await onDone(await act(resume ? 'resume_session_recording' : 'start_session_recording', { visit_id: v.id, people: names.map((p, i) => ({ ...p, agreed: x.said?.[i] === 'yes' })) })); }}>
       <div className="vv-script"><header><b>Read aloud</b><Radio.Group size="small" optionType="button" value={lang} onChange={(e) => setLang(e.target.value as 'en')} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} /></header><p lang={lang}>{NOTICE[lang]}</p><Button size="small" icon={<Icon name="speaker" />} onClick={() => sayAloud(NOTICE[lang], lang)}>Play aloud</Button></div>
       {names.map((p, i) => <Form.Item key={p.name} name={['said', i]} label={`${p.name} (${p.role}) said`} rules={needed('An answer')}><Choose label={`Answer of ${p.name}`} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} /></Form.Item>)}
       <p className="vv-quiet">If anyone declines, the session is not recorded and you write the note manually.</p>
@@ -73,7 +76,7 @@ function RecordAsk({ v, names, resume, onClose, onDone }: { v: VisitView; names:
 
 type Dialog = 'record' | 'resume' | 'withdraw' | 'people';
 /** The session while it runs: its time, who is here, and the recording on this device. */
-export function RunningSession({ v, set, refresh, run, busy, recs, onEnded }: Tools & { recs: Recs | undefined; onEnded: () => void }) {
+export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, checks }: Tools & { recs: Recs | undefined; onEnded: () => void; checks: ReactNode }) {
   const { message } = App.useApp(); const [ask, setAsk] = useState<Dialog | null>(null); const [mic, setMic] = useState<MediaStream | null>(null); const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   useEffect(() => () => { mic?.getTracks().forEach((t) => t.stop()); }, [mic]);
@@ -87,10 +90,11 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded }: To
   const end = async () => { const next = await run(() => act<VisitView>('end_session', { visit_id: v.id })); if (next) { set(next); onEnded(); } };
   return (
     <>
-      <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={`${v.place === 'phone' ? 'Phone visit' : 'Session'} running for ${clock(minutes)}`} actions={v.can.host && <Button type="primary" loading={busy} onClick={() => void end()}>End session</Button>}>Started {formatClock(v.startedAt)}{people.length ? ` with ${people.map((p) => p.name).join(', ')}` : ''}</Lead>
+      <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={`${v.place === 'phone' ? 'Phone visit' : 'Session'} running for ${clock(minutes)}`} actions={v.can.host && <Button type="primary" loading={busy} onClick={() => void end()}>{v.place === 'phone' ? 'End phone visit' : 'End session'}</Button>}>Started {formatClock(v.startedAt)}{people.length ? ` with ${people.map((p) => p.name).join(', ')}` : ''}{v.place === 'phone' && <><br /><CallNumber v={v} /></>}</Lead>
+      {checks}
       <Section title="Recording" extra={here && v.can.host ? <Button type="text" size="small" onClick={() => setAsk('withdraw')}>Withdraw consent</Button> : undefined}>
         {!here && (stops.length > 0 || (recs && !recs.enabled) ? (
-          <div className="vv-stack"><p>{recs && !recs.enabled && !stops.length ? 'Recording is off for your agency.' : stops[0]?.text} Write the note yourself below.</p>{stops[0]?.to && <Link to={stops[0].to}>View requirements</Link>}</div>
+          <div className="vv-stack"><p>{byHand(recs && !recs.enabled && !stops.length ? 'Recording is off for your agency.' : stops[0]?.text ?? '')}</p>{stops[0]?.to && <Link to={stops[0].to}>View requirements</Link>}</div>
         ) : !canRecord() ? <p>This browser can’t record audio. Use a current version of Chrome, Edge, Firefox, or Safari.</p> : v.can.host && <div className="vv-stack"><p>This device records audio after everyone present consents.</p><div><Button icon={<Icon name="record" />} onClick={() => void listen().then((ok) => { if (ok) setAsk('record'); })}>Record session</Button></div></div>)}
         {here && (
           <div className="vv-recording" role="status">

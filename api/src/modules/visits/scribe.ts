@@ -19,7 +19,7 @@ import type { FormDefinition } from '../clinical/forms-eval.js';
 import { createTask } from '../clinical/common.js';
 import { publishedForm } from '../clinical/forms.js';
 import { createNote, noteTemplatesFor, saveDraft } from '../clinical/notes.js';
-import { askerOf, capturesOf, openJson, sealJson, sessionGate, sessionOf, type Stop } from './capture.js';
+import { askerOf, byHand, capturesOf, openJson, sealJson, sessionGate, sessionOf, type Stop } from './capture.js';
 import { startVisitNote, visitFacts } from './care.js';
 import { linesOf, wordsOf } from './recordings.js';
 import { editClass, habitWords, learn, passagesFrom, render, SCRIBE_VERSION, sectionsOf, SPOKEN_FIELDS, writeDraft, type Ask, type Content, type Habits, type Look, type Passage, type Section, type SpokenField } from './scribe-write.js';
@@ -153,7 +153,7 @@ export const openFor = async (ctx: Ctx, visit: VisitRow): Promise<Stop[]> => (aw
 /** Starts a draft for a session that was recorded, or writes it anew with another template or look. */
 export async function makeDraft(ctx: Ctx, visitId: string, i: { template_form_id?: string | null; speakers?: Record<string, string> } & Partial<Look> = {}) {
   const { visit } = await hostVisit(ctx, visitId); if (!ctx.can('note.create')) throw forbidden('Your role does not allow you to write notes.');
-  const stop = (await openFor(ctx, visit))[0]; if (stop) throw conflict(`${stop.text} Write the note by hand.`);
+  const stop = (await openFor(ctx, visit))[0]; if (stop) throw conflict(byHand(stop.text));
   const members = (await sessionOf(visit)).members; const speakers = i.speakers ?? {};
   if (members.length > 1) { const heard = [...new Set((await passagesOf(visit)).passages.filter((p) => !['host', 'staff'].includes(p.role ?? '')).map((p) => p.speaker))]; const open = heard.filter((h) => !speakers[h]); if (open.length) throw fieldError('speakers', `Say who these people are: ${open.join(', ')}.`); if (Object.values(speakers).some((m) => !members.some((x) => x.id === m))) throw fieldError('speakers', 'Select a member of this session.'); }
   const d = await begin(ctx, { visit, dictation: null, member: visit.member_id, template: await templateFor(ctx, visit, i.template_form_id), options: { length: i.length, style: i.style, person: i.person, speakers }, words: () => passagesOf(visit) });

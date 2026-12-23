@@ -54,7 +54,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const [recording, setRecording] = useState<RecordingState>(() => recordingOf({}));
   const [captions, setCaptions] = useState<CaptionState>({ on: false, test: false, live: false, mine: null, lines: [] });
   const [isPrivate, setPrivate] = useState(false); const [savesChat, setSavesChat] = useState(false); const [observe, setObserve] = useState<Observe | null>(null); const [snapshotAsk, setSnapshotAsk] = useState<{ id: string; by: string } | null>(null); const [snapshot, setSnapshot] = useState<{ id: string; seat: string; name: string; agreed: boolean } | null>(null);
-  const [tasks, setTasks] = useState<VisitTask[]>([]); const [dropped, setDropped] = useState<{ seat: string; name: string; phone: string | null } | null>(null); const [withdrawn, setWithdrawn] = useState<string | null>(null); const [closing, setClosing] = useState<Closing | null>(null);
+  const [tasks, setTasks] = useState<VisitTask[]>([]); const [dropped, setDropped] = useState<{ seat: string; name: string; member: boolean } | null>(null); const [withdrawn, setWithdrawn] = useState<string | null>(null); const [closing, setClosing] = useState<Closing | null>(null);
   const [locked, setLocked] = useState(false);
   const [hand, setHand] = useState(false);
   const [screen, setScreen] = useState<MediaStream | null>(null);
@@ -147,7 +147,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'snapshot': setSnapshot({ id: String(msg.id), seat: String(msg.seat), name: String(msg.name ?? ''), agreed: msg.state === 'agreed' }); return;
         case 'private': setPrivate(msg.on === true); return;
         case 'task': setTasks((all) => [...all, { id: ++seq.current, kind: msg.kind as VisitTask['kind'], url: String(msg.url), title: String(msg.title ?? ''), from: String(msg.from ?? '') }]); return;
-        case 'dropped': setDropped({ seat: String(msg.seat), name: String(msg.name ?? ''), phone: (msg.phone as string | null) ?? null }); return;
+        case 'dropped': setDropped({ seat: String(msg.seat), name: String(msg.name ?? ''), member: msg.role === 'member' }); return;
         case 'closing': setClosing({ next: (msg.next as Closing['next']) ?? null, feedback: (msg.feedback as string | null) ?? null, todos: (msg.todos as string | null) ?? null }); return;
         case 'captions': setCaptions((c) => ({ on: msg.on === true, test: msg.test === true, live: msg.live === true, mine: mineOf(msg.mine), lines: msg.on === true ? c.lines : [] })); return;
         case 'caption': setCaptions((c) => ({ ...c, lines: [...c.lines, { id: `${String(msg.at ?? '')}-${String(msg.seat ?? '')}-${c.lines.length}`, name: String(msg.name ?? ''), text: String(msg.text ?? ''), translated: msg.translated === true, language: (msg.language as string | null) ?? null, shown: Date.now() }].slice(-3) })); return;

@@ -24,7 +24,7 @@ import type { CaptionLang, ChatLine, Room, RoomPeer, WaitingPerson } from './use
 import { Whiteboard } from './Whiteboard';
 
 export interface SideTab { key: string; label: string; icon: IconName; badge?: number; content: ReactNode; /** Also gets a button in the control row. The rest are in "More". */ inBar?: boolean }
-export interface Trouble { title: string; text: string; actions: ReactNode }
+export interface Trouble { title: string; text: ReactNode; actions: ReactNode }
 interface Props {
   room: Room; media: LocalMedia; t: VisitStrings; lang: Lang; features: Features; /** The seat's own pass, for sending files. */ ticket: string;
   staff?: boolean; visitId?: string; member?: { id: string; name: string } | null; tabs?: SideTab[]; header?: ReactNode; /** On a member's screen: gone from this page at once, also in the middle of a visit. */ quickly?: ReactNode; quickReplies?: string[];

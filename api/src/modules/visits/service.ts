@@ -22,9 +22,16 @@ import { logFailure } from '../../lib/errors.js';
 import { sendToPerson } from '../messaging/send.js';
 import { calendarLevel, canManageOthers, eventAccess, loadCalendars, publicBaseUrl } from '../scheduling/access.js';
 import { expandRows, loadEventRow, parseInstanceId, type EventRow } from '../scheduling/events.js';
+import { CALL_FIELDS, numberToCall } from './call.js';
 import { mediaProvider } from './media.js';
 import { visitSettings, type VisitSettings, identifiersFor, waitingFor } from './settings.js';
 import './tables.js';
+
+/** The ways of confirming who somebody is that this kind of visit allows: nothing is shown on a camera in a phone call, and in person a card is simply shown. */
+const identifiersOn = (settings: VisitSettings, visit: { place: string; modality: string }): string[] => {
+  if (visit.place === 'phone' || visit.modality === 'audio_only') return settings.identifiers.filter((x) => !/camera|on video|on screen/i.test(x));
+  return visit.place === 'in_person' ? settings.identifiers.map((x) => x.replace(/ shown on camera$/i, '')) : settings.identifiers;
+};
 
 export type Role = 'host' | 'staff' | 'member' | 'guest';
 export type Place = 'video' | 'phone' | 'in_person';
@@ -180,7 +187,7 @@ export async function visitView(ctx: Ctx, id: string) {
   const { visit, slot } = await staffVisit(ctx, id);
   const settings = visitSettings(ctx.agency);
   const at = now(); const today = at.toLocaleDateString('en-CA', { timeZone: ctx.agency.timezone });
-  const [member] = visit.member_id ? await query<Record<string, unknown>>(`select id, number, first_name, last_name, preferred_name, phone, phone_alt, safety_hold, confidential_address, spoken_language, interpreter_needed, city, state from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [visit.member_id, ctx.agency.id]) : [];
+  const [member] = visit.member_id ? await query<Record<string, unknown>>(`select id, number, first_name, last_name, preferred_name, ${CALL_FIELDS}, confidential_address, spoken_language, interpreter_needed, city, state from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [visit.member_id, ctx.agency.id]) : [];
   // The member's own record is opened through the engine, so a person who may not see this member gets nothing of theirs.
   const mayMember = member ? await getRecord(ctx, 'member', String(member.id)).then(() => true, () => false) : false;
   const contacts = member && mayMember ? await query<Record<string, unknown>>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and is_emergency = true order by created_at limit 3`, [ctx.agency.id, member.id]) : [];
@@ -196,7 +203,7 @@ export async function visitView(ctx: Ctx, id: string) {
     appointment: { id: visit.event_id, occurrence: visit.occurrence || null, title: slot.row.title, start: slot.start, end: slot.end, timeZone: slot.row.time_zone || ctx.agency.timezone, status: slot.row.status, staffId: slot.row.staff_id, staffName: names.get(String(slot.row.staff_id)) ?? null, noteId: slot.row.note_id ?? null },
     member: member && mayMember ? {
       id: member.id, number: member.number, name: `${String(member.preferred_name || member.first_name)} ${String(member.last_name)}`, language: member.spoken_language ?? null, interpreterNeeded: member.interpreter_needed === true, safetyHold: member.safety_hold === true,
-      callbackPhone: (member.phone as string | null) ?? (member.phone_alt as string | null) ?? null,
+      call: await numberToCall(ctx, member),
       // A confidential address stays hidden here exactly as on the chart: only the city and state on file are offered as a starting point.
       lastKnownPlace: member.confidential_address === true ? null : [member.city, member.state].filter(Boolean).join(', ') || null,
       emergencyContacts: contacts.map((c) => ({ name: `${String(c.first_name ?? '')} ${String(c.last_name ?? '')}`.trim(), relationship: c.relationship ?? null, phone: c.phone ?? null })),
@@ -204,7 +211,7 @@ export async function visitView(ctx: Ctx, id: string) {
     join: { url: joinUrl(visit.room), window, joinFrom: new Date(slot.start.getTime() - settings.joinButtonMinutes * 60_000) },
     checks: {
       consent: { type: consentType, onFile: consent, noted: visit.consent_check, missing: await consentMissing(ctx.agency, visit), asking: Boolean(visit.consent_ask_at) },
-      identity: { required: identifiersFor(settings, slot.row.program_id), options: settings.identifiers, done: visit.identity_check },
+      identity: { required: identifiersFor(settings, slot.row.program_id), options: identifiersOn(settings, visit), done: visit.identity_check },
       location: visit.location_check, callback: visit.callback_check,
     },
     outcome: visit.outcome ? { value: visit.outcome, label: OUTCOMES[visit.outcome], by: names.get(String(visit.outcome_by)) ?? null, at: visit.outcome_at, note: visit.outcome_note } : null,
@@ -541,7 +548,7 @@ export async function saveChecks(ctx: Ctx, id: string, input: ChecksInput) {
   const settings = visitSettings(ctx.agency); const needed = identifiersFor(settings, slot.row.program_id);
   const stamp = { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString() };
   if (input.identity) {
-    const ticked = input.identity.identifiers.filter((x) => settings.identifiers.includes(x));
+    const ticked = input.identity.identifiers.filter((x) => identifiersOn(settings, visit).includes(x));
     if (needed && ticked.length < needed) throw badRequest(`This ${slot.row.program_id && settings.identifiersByProgram[slot.row.program_id] !== undefined ? 'program' : 'agency'} asks for ${needed} ways of confirming who the member is. ${ticked.length} ${ticked.length === 1 ? 'is' : 'are'} ticked.`);
     if (!ticked.length) throw badRequest('Tick what you checked.');
     await query(`update video_visit set identity_check = $2 where id = $1`, [visit.id, JSON.stringify({ identifiers: ticked, ...stamp })]);

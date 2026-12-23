@@ -43,7 +43,7 @@ export function Checks({ v, set, run, busy, readOnly, onSpoken }: Tools & { read
       )}
       <Check done={Boolean(c.identity.done)} optional={c.identity.required === 0} title="Identity">
         {c.identity.done ? <><span>{c.identity.done.identifiers.join(', ')}</span>{by(c.identity.done)}</> : may ? (
-          <div className="vv-check-more"><Checkbox.Group className="vv-column" options={c.identity.options} value={picked} onChange={(x) => setPicked(x as string[])} aria-label="Location reported by member" />
+          <div className="vv-check-more"><Checkbox.Group className="vv-column" options={c.identity.options} value={picked} onChange={(x) => setPicked(x as string[])} aria-label="Identity confirmed by" />
             <Button size="small" disabled={busy || picked.length < Math.max(1, c.identity.required)} onClick={() => void save({ identity: { identifiers: picked } })}>Confirm identity</Button>{c.identity.required > 1 && picked.length < c.identity.required && <small>{c.identity.required} are needed</small>}</div>
         ) : <span>Not confirmed</span>}
       </Check>
@@ -61,7 +61,7 @@ export function Checks({ v, set, run, busy, readOnly, onSpoken }: Tools & { read
       {away && (
         <Check done={Boolean(c.callback)} title="Callback number">
           {c.callback ? <><span>{formatPhone(c.callback.phone)}</span>{by(c.callback)}</> : may ? (
-            <Form layout="vertical" requiredMark={false} size="small" initialValues={{ phone: formatPhone(v.member?.callbackPhone ?? '') }} onFinish={(x: { phone: string }) => void save({ callback: { phone: x.phone, confirmed: true } })}>
+            <Form layout="vertical" requiredMark={false} size="small" initialValues={{ phone: formatPhone(v.member?.call.phone ?? '') }} onFinish={(x: { phone: string }) => void save({ callback: { phone: x.phone, confirmed: true } })}>
               <div className="vv-row"><Form.Item name="phone" rules={neededText('Phone number')} noStyle><Input className="vv-phone" maxLength={40} inputMode="tel" aria-label="Phone number" placeholder="Phone number" /></Form.Item><Button size="small" htmlType="submit" disabled={busy}>Confirm number</Button></div>
             </Form>
           ) : <span>Not confirmed</span>}

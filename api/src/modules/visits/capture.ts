@@ -121,6 +121,8 @@ export async function askerOf(agencyId: string, userId: string | null): Promise<
   const [r] = userId ? await query<{ id: string; key: string; permissions: string[] }>(`select r.id, r.key, r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]) : [];
   return { roleId: r?.id ?? null, roleKey: r?.key ?? null, seesTags: r?.permissions.includes('phi.sensitive') ?? false };
 }
+/** A reason with what to do instead, said once: some reasons already say it. */
+export const byHand = (why: string): string => (/write the note/i.test(why) ? why : `${why} Write the note by hand.`);
 const NEUTRAL = 'This session cannot be recorded. Write the note by hand.';
 
 /** What stops a draft from words that staff dictated themselves. Nobody is recorded, so no recording agreement is asked for; the services and the member's no still count. */

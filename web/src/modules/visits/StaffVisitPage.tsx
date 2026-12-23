@@ -10,7 +10,7 @@ import { formatClock, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import '../../styles/visits.css';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Fold, Folds, Head, Lead, MoreActions, Nothing, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Fold, Folds, Head, Lead, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { MemberFacts } from '../members/Head';
 import { errorText } from './Ask';
@@ -18,6 +18,7 @@ import { NewDictation, useMyDictations } from './Dictations';
 import { Brief } from './Brief';
 import { Checks, ConsentFirst, openChecks, SpokenConsent } from './Checks';
 import { Invite } from './Invite';
+import { MemberLanguage } from './CallNumber';
 import { LiveVisit, MemberSafety, Notes } from './LiveVisit';
 import { Attendance, logSummary, VisitLog } from './Log';
 import { MemberSummary } from './MemberSummary';
@@ -84,10 +85,12 @@ function Visit({ id }: { id: string }) {
     : v.note.status === 'draft' ? <Lead icon="note" tone="here" title="Finish and sign the note" actions={<Button type="primary" onClick={() => navigate(`/notes/${v.note!.id}`)}>Open note</Button>}>{v.note.number}, {noteStatusLabel(v.note).toLowerCase()}</Lead>
     : <Lead icon="ok" tone="good" title={v.note.status === 'pending_cosign' ? 'Note pending co-signature' : 'The note is signed'} actions={<Button onClick={() => navigate(`/notes/${v.note!.id}`)}>Open note</Button>}>{v.note.number}{v.note.signedAt ? `, ${formatDate(v.note.signedAt)}` : ''}</Lead>;
 
+  // During a call or a visit in person the checks are the work, so they stand in the main column; on a phone the side column comes last.
+  const checksFirst = !video && !ended && v.status === 'open';
   const side = (
     <>
-      <Side title="Visit checks" extra={open > 0 && !ended ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} readOnly={ended} onSpoken={setSpoken} /></Side>
-      {ended ? v.outcome && <Side title="Outcome"><Facts items={[['Outcome', v.outcome.label], ['Set by', `${v.outcome.by ?? 'Staff'}, ${formatDateTime(v.outcome.at)}`], v.outcome.note && ['Comments', v.outcome.note]]} /></Side> : <>{video && <Side title="Link and guests"><Invite {...tools} /></Side>}<Side title="Member and safety"><MemberSafety v={v} /></Side></>}
+      {!checksFirst && <Side title="Visit checks" extra={open > 0 && !ended ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} readOnly={ended} onSpoken={setSpoken} /></Side>}
+      {ended ? v.outcome && <Side title="Outcome"><Facts items={[['Outcome', v.outcome.label], ['Set by', `${v.outcome.by ?? 'Staff'}, ${formatDateTime(v.outcome.at)}`], v.outcome.note && ['Comments', v.outcome.note]]} /></Side> : <>{video && <Side title="Link and guests"><Invite {...tools} /></Side>}<Side title="Member and safety"><MemberSafety v={v} onPage /></Side></>}
     </>
   );
   const pathOf = (x: DraftPassage) => (x.recording && recs.data?.recordings.find((r) => r.id === x.recording)?.has_audio ? `/api/visits/${id}/recordings/${x.recording}/audio` : null); const lines = words.data?.lines.length ?? 0; const count = recs.data?.recordings.length ?? 0;
@@ -104,16 +107,18 @@ function Visit({ id }: { id: string }) {
   ) : null;
   const summary = ended && draft.data?.member_summary && v.can.host && held ? <MemberSummary visitId={id} spanish={v.member?.language === 'spanish'} canMake={!draft.data.stops.length} /> : null;
 
+  // Before any call or visit: the member's safety instructions are named first, on every kind of visit.
+  const hold = v.member?.safetyHold ? <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <Link to={`/o/member/${v.member.id}?group=record`}>Safety instructions</Link> }]} /> : null;
   if (ended) return <Page>{head}{next}{status === 'ready' ? <>{draftPart}{summary}{rest}</> : <Columns side={side}>{draftPart}{summary}{rest}</Columns>}{dialogs}</Page>;
   const waiting = v.seats.filter((s) => s.state === 'waiting'); const live = v.status === 'open';
   return (
-    <Page>{head}
+    <Page>{head}{hold}
       <Columns side={side}>
-        {v.late && v.status === 'not_started' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<><Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
+        {v.late && v.place !== 'phone' && v.status === 'not_started' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<><Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}
         {video ? <Section title="Camera and audio"><Precall quiet media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
-          : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} />
-          : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <Button type="primary" onClick={() => setAsk('start')}>{v.place === 'phone' ? 'Start phone visit' : 'Start session'}</Button>}>{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'Visit checks complete.'}</Lead>}
+          : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
+          : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <Button type="primary" onClick={() => setAsk('start')}>{v.place === 'phone' ? 'Start phone visit' : 'Start session'}</Button>}>{v.member && <>Language: <MemberLanguage v={v} />. </>}{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'Visit checks complete.'}</Lead>}
         {v.member && <Section title="Pre-visit brief" extra={<Link to={`/o/member/${v.member.id}`}>Open member</Link>}><Brief memberId={v.member.id} /></Section>}
         {v.can.host && <Section title="Notes"><Notes {...tools} /></Section>}
         {live && <Folds><Fold title="Visit log" summary={logSummary(v)}><VisitLog {...tools} /></Fold></Folds>}

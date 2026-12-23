@@ -11,7 +11,7 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { NEVER_TRAINEE } from '../../platform/default-roles.js';
 import { getRecord } from '../../platform/engine.js';
-import { askerOf, captureOf, capturesOf, dueAt, keepRule, openBytes, openJson, sealBytes, sealJson, secondsIn, sessionGate, type Agreed, type CaptureRow } from './capture.js';
+import { askerOf, byHand, captureOf, capturesOf, dueAt, keepRule, openBytes, openJson, sealBytes, sealJson, secondsIn, sessionGate, type Agreed, type CaptureRow } from './capture.js';
 import { startVisitNote } from './care.js';
 import { agencyOf, hostVisit, staffVisit, writeLog, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
@@ -115,7 +115,7 @@ export function withSpeakers(segments: Segment[], heard: Segment[]): Segment[] {
 export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
   await hostVisit(ctx, id); const { visit, rec } = await reach(ctx, id, recordingId);
   const stops = (await sessionGate(ctx.agency, visit, await askerOf(ctx.agency.id, ctx.user.id))).transcription;
-  if (stops.length) throw conflict(`${stops[0]!.text} Nothing was sent. Write the note by hand.`);
+  if (stops.length) throw conflict(byHand(`${stops[0]!.text} Nothing was sent.`));
   if (rec.audio_deleted_at) throw badRequest('The audio of this recording was deleted.');
   const settings = visitSettings(ctx.agency); const adapter = speechAdapter(ctx.agency, settings)!;
   if ((await versionsOf(rec.id)).some((v) => v.source === 'corrected')) throw conflict('This transcript was corrected, so it can’t be created again.');
