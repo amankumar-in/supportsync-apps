@@ -16,6 +16,7 @@ import { closingFor, keepChat } from './share.js';
 import { canTranslate, translateLine, type CaptionLanguage } from './translate.js';
 import { agencyOf, endVisit, markSession, OBSERVER, refreshVisit, seatByTicket, touchSeat, writeLog, type SeatRow, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
+import { logFailure } from '../../lib/errors.js';
 
 registerNotificationEvent({ key: 'visit.waiting', group: 'Video visits', label: 'Someone is waiting for a video visit of mine', defaults: { push: true } });
 
@@ -26,7 +27,7 @@ interface Stroke { id: string; by: string; color: string; width: number; points:
 /** The whiteboard lives only while the room does: it is never written to the database or the visit log. */
 interface Board { open: boolean; everyone: boolean; strokes: Stroke[] }
 /** Breakout rooms: the people of one visit split into smaller rooms. Someone with no place is in the main room. */
-interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>; place: Map<string, string> }
+interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>; place: Map<string, string>; /** When the rooms close by themselves, by the server's running clock, and what does it. */ closes?: number; timer?: NodeJS.Timeout }
 /** Sound recording for the visit note. It runs only while every person in the visit has agreed: it waits when somebody new comes in, and
  *  ends when a person takes their agreement back. `id` is the run in visit_capture; `words` says that the devices also send speech for the transcript. */
 interface Recording { state: 'off' | 'asking' | 'on' | 'paused'; id: string | null; by: string | null; bySeat: string | null; why: 'host' | 'joined' | null; words: boolean; answers: Map<string, Agreed> }
@@ -39,6 +40,12 @@ const noRecording = (): Recording => ({ state: 'off', id: null, by: null, bySeat
 const missing = (room: Room) => admitted(room).filter((c) => !room.recording.answers.get(c.seat.id)?.agreed);
 const recordingOut = (room: Room, extra: Record<string, unknown> = {}) => { const r = room.recording; return { t: 'recording', state: r.state, id: r.id, by: r.by, hostSeat: r.bySeat, why: r.why, words: r.words && r.state === 'on',
   waitingFor: ['asking', 'paused'].includes(r.state) ? admitted(room).filter((c) => !r.answers.has(c.seat.id)).map((c) => c.seat.name) : [], refusedBy: r.state === 'paused' ? admitted(room).filter((c) => r.answers.get(c.seat.id)?.agreed === false).map((c) => c.seat.name) : [], consents: [...r.answers.values()], ...extra }; };
+/** Who agreed and who did not is for staff. Members and guests hear that recording waits or stopped, and see only their own answer. */
+const recordingFor = (room: Room, c: Conn, extra: Record<string, unknown> = {}): Record<string, unknown> => {
+  const all = recordingOut(room, extra) as Record<string, unknown>; if (c.seat.role === 'host' || c.seat.role === 'staff') return all; const mine = room.recording.answers.get(c.seat.id); const open = ['asking', 'paused'].includes(room.recording.state);
+  return { ...all, waitingFor: open && !mine ? [c.seat.name] : [], refusedBy: room.recording.state === 'paused' && mine?.agreed === false ? [c.seat.name] : [], consents: mine ? [mine] : [], who: undefined, reason: ['declined', 'new_declined', 'withdrawn'].includes(String(extra.reason)) ? 'stopped' : extra.reason };
+};
+const tellRecording = (room: Room, extra: Record<string, unknown> = {}): void => { for (const c of admitted(room)) send(c, recordingFor(room, c, extra)); };
 const actor = (seat: SeatRow) => ({ id: seat.user_id, name: seat.name, device: seat.device });
 const stopCaptions = (room: Room) => { if (room.captions || room.live) { if (room.captions) clearInterval(room.captions); room.captions = null; room.live = null; room.readers.clear(); broadcast(room, { t: 'captions', on: false }); } };
 /** What each person is told: whether speech is being turned into captions at all, and whether they read them. */
@@ -57,6 +64,7 @@ function readStroke(raw: unknown, by: string): Stroke | null {
   return { id, by, color: BOARD_COLORS.includes(String(s.color)) ? String(s.color) : BOARD_COLORS[0]!, width: Math.min(12, Math.max(1, Number(s.width) || 3)), points: points.map((n) => Math.round((n as number) * 10000) / 10000) };
 }
 const rooms = new Map<string, Room>();
+const live = (visitId: string) => rooms.get(visitId);
 
 const send = (conn: Conn | undefined, message: Record<string, unknown>) => { if (conn && conn.socket.readyState === 1) conn.socket.send(JSON.stringify(message)); };
 const isHost = (seat: SeatRow) => seat.role === 'host';
@@ -74,9 +82,14 @@ function tellBreakout(room: Room): void {
   for (const c of admitted(room)) {
     const mine = groupOf(room, c.seat.id);
     const name = mine === MAIN ? 'Main room' : b.rooms.find((r) => r.id === mine)?.name ?? 'Room';
-    send(c, { t: 'breakout', active: b.active, mine: b.active ? { id: mine, name } : null,
+    send(c, { t: 'breakout', active: b.active, mine: b.active ? { id: mine, name } : null, seconds: b.active && b.closes ? Math.max(0, Math.round((b.closes - performance.now()) / 1000)) : undefined,
       rooms: b.active && isHost(c.seat) ? [{ id: MAIN, name: 'Main room' }, ...b.rooms].map((r) => ({ ...r, seats: admitted(room).filter((x) => groupOf(room, x.seat.id) === r.id).map((x) => ({ id: x.seat.id, name: x.seat.name, host: isHost(x.seat) })) })) : undefined });
   }
+}
+/** Everyone comes back to the main room, by a host's hand or because the time is up. */
+function endBreakout(room: Room): void {
+  if (room.breakout.timer) clearTimeout(room.breakout.timer);
+  regroup(room, () => { room.breakout = { active: false, rooms: [], place: new Map() }; });
 }
 /** Applies a change to who is in which room, then connects and disconnects exactly the pairs it affects. */
 function regroup(room: Room, change: () => void): void {
@@ -116,7 +129,7 @@ async function goOn(room: Room, visit: VisitRow, seat: SeatRow): Promise<void> {
 /** Ends a recording for everybody. The words are said to all of them. */
 async function endRecording(room: Room, visit: VisitRow | null, seat: SeatRow, reason: 'stopped' | 'left' | 'withdrawn' | 'ended', why: string, withdrawn: Parameters<typeof stopCapture>[4] = null): Promise<void> {
   const was = room.recording; if (was.state === 'off') return;
-  room.recording = noRecording(); broadcast(room, recordingOut(room, { reason, who: seat.name, endedId: was.id }));
+  room.recording = noRecording(); tellRecording(room, { reason, who: seat.name, endedId: was.id });
   if (!visit || !was.id) return;
   // Every answer given so far stays with the recording, also one that came in at this very moment.
   await query(`update visit_capture set consents = $2 where id = $1`, [was.id, JSON.stringify([...was.answers.values()])]);
@@ -127,7 +140,7 @@ async function endRecording(room: Room, visit: VisitRow | null, seat: SeatRow, r
 async function askNewcomer(room: Room, visit: VisitRow, c: Conn): Promise<void> {
   const r = room.recording; if (r.state === 'off' || r.answers.has(c.seat.id)) return;
   const ran = r.state === 'on'; if (ran) { r.state = 'paused'; r.why = 'joined'; }
-  broadcast(room, recordingOut(room, { reason: 'joined', who: c.seat.name }));
+  tellRecording(room, { reason: 'joined', who: c.seat.name });
   if (ran && r.id) { await pauseCapture(visit, r.id, actor(c.seat), `${c.seat.name} joined`); await writeLog(visit, { kind: 'recording_paused', seat: c.seat, detail: { reason: `${c.seat.name} joined` } }); }
 }
 /** The Privacy Officer stopped recording for the agency: every running one ends now. */
@@ -135,7 +148,7 @@ export async function stopAgencyRecordings(agencyId: string, who: { id: string; 
   let n = 0;
   for (const room of rooms.values()) if (room.agencyId === agencyId && room.recording.state !== 'off') {
     const was = room.recording; const visit = await refreshVisit(room.visitId); n++;
-    room.recording = noRecording(); broadcast(room, recordingOut(room, { reason: 'stopped', who: who.name, endedId: was.id }));
+    room.recording = noRecording(); tellRecording(room, { reason: 'stopped', who: who.name, endedId: was.id });
     if (visit && was.id) { await stopCapture(visit, was.id, who, 'stopped for the whole agency'); await writeLog(visit, { kind: 'recording_stopped', label: who.name, userId: who.id, detail: { reason: 'stopped for the whole agency' } }); }
   }
   return n;
@@ -148,7 +161,7 @@ function welcome(room: Room, conn: Conn, visit: VisitRow, waitingMessage: string
     peers: inRoom ? admitted(room).filter((c) => c.seat.id !== conn.seat.id && together(room, c.seat.id, conn.seat.id)).map(peerOf) : [], spotlight: inRoom ? room.spotlight : null,
     waiting: inRoom && isHost(conn.seat) ? waitingList(room) : undefined, waitingMessage: inRoom ? undefined : waitingMessage,
     topology: mediaProvider().topology, maxParticipants: mediaProvider().maxParticipants,
-    board: inRoom ? room.board : undefined, recording: inRoom ? recordingOut(room) : undefined,
+    board: inRoom ? room.board : undefined, recording: inRoom ? recordingFor(room, conn) : undefined,
     captions: inRoom && (room.live || room.captions) ? { on: true, test: !room.live, live: Boolean(room.live), mine: room.readers.get(conn.seat.id) ?? null } : undefined,
     private: visit.private, saveChat: room.saveChat,
   });
@@ -239,7 +252,7 @@ async function depart(room: Room, conn: Conn, chose: boolean): Promise<void> {
     else if (visit && conn.seat.state === 'admitted') {
       // The one whose answer was missing is gone: a first question is then settled; a paused recording goes on when the host says so.
       if (room.recording.state === 'asking') await goOn(room, visit, conn.seat);
-      broadcast(room, recordingOut(room));
+      tellRecording(room);
     }
   }
   if (!room.conns.size) { stopCaptions(room); rooms.delete(room.visitId); }
@@ -288,9 +301,19 @@ async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
   }
 }
 
+/** Somebody who watches goes back to the waiting room when another member arrives, until that member said yes too. */
+async function askAboutObservers(room: Room, by: Conn, member: Conn, v: VisitRow): Promise<void> {
+  for (const o of admitted(room).filter((x) => x.seat.role === 'staff' && x.seat.guest_role === OBSERVER)) {
+    o.seat = await touchSeat(o.seat.id, { state: 'waiting' }); broadcast(room, { t: 'peer_left', id: o.seat.id }); welcome(room, o, v, ''); send(o, { t: 'message', text: 'Another member joined. You return when they agree to an observer.', from: by.seat.name });
+    room.observing.set(o.seat.id, new Map([[member.seat.id, false]])); await writeLog(v, { kind: 'left', seat: o.seat }); await writeLog(v, { kind: 'observer_asked', seat: member.seat, detail: { observer: o.seat.name } });
+    send(member, { t: 'observe', state: 'asking', seat: o.seat.id, name: o.seat.name }); for (const h of admitted(room).filter((x) => isHost(x.seat))) send(h, { t: 'observe', state: 'waiting', seat: o.seat.id, name: o.seat.name, of: [member.seat.name] });
+  }
+  tellHosts(room);
+}
 async function letIn(room: Room, by: Conn, c: Conn, v: VisitRow): Promise<void> {
   c.seat = await touchSeat(c.seat.id, { state: 'admitted', admitted: true });
   welcome(room, c, v, '');
+  if (c.seat.role === 'member') await askAboutObservers(room, by, c, v);
   broadcastNear(room, c, { t: 'peer_joined', peer: peerOf(c) }, false);
   // Someone new has not agreed to be recorded: recording waits for their answer.
   await askNewcomer(room, v, c);
@@ -400,14 +423,16 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const v = await visit(); const spoken = host && !list.has(conn.seat.id);
       if (m.agree !== true) {
         room.observing.delete(observer.seat.id); await writeLog(v, { kind: 'observer_declined', seat: conn.seat, detail: { observer: observer.seat.name, spoken } });
-        for (const c of admitted(room)) send(c, { t: 'observe', state: 'declined', seat: observer.seat.id, name: observer.seat.name }); send(observer, { t: 'message', text: 'The member did not agree to an observer in this visit.', from: conn.seat.name }); return;
+        
+        // Only staff hear that somebody said no: the other members of a group do not.
+        for (const c of admitted(room).filter((x) => isHost(x.seat) || x.seat.role === 'staff')) send(c, { t: 'observe', state: 'declined', seat: observer.seat.id, name: observer.seat.name }); send(observer, { t: 'message', text: 'An observer was declined in this visit.', from: conn.seat.name }); return;
       }
       if (spoken) for (const id of list.keys()) list.set(id, true); else list.set(conn.seat.id, true);
       await writeLog(v, { kind: 'observer_agreed', seat: conn.seat, detail: { observer: observer.seat.name, spoken } });
       if ([...list].some(([id, yes]) => !yes && room.conns.get(id)?.seat.state === 'admitted')) return;
       room.observing.delete(observer.seat.id);
       await query(`insert into visit_staff_invite (visit_id, agency_id, user_id, invited_by, invited_at, purpose, agreed) values ($1,$2,$3,$4,$5,'observe',$6) on conflict (visit_id, user_id) do update set agreed = excluded.agreed`, [v.id, v.agency_id, observer.seat.user_id, conn.seat.user_id ?? observer.seat.user_id, now(), JSON.stringify({ by: conn.seat.name, spoken, at: now().toISOString() })]);
-      for (const c of admitted(room)) send(c, { t: 'observe', state: 'agreed', seat: observer.seat.id, name: observer.seat.name });
+      for (const c of admitted(room).filter((x) => isHost(x.seat) || x.seat.role === 'staff')) send(c, { t: 'observe', state: 'agreed', seat: observer.seat.id, name: observer.seat.name });
       const h = host ? conn : admitted(room).find((c) => isHost(c.seat)); if (h) await letIn(room, h, observer, v); tellHosts(room);
       return;
     }
@@ -428,12 +453,12 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       await writeLog(v, { kind: agreed ? 'recording_agreed' : 'recording_declined', seat: conn.seat });
       if (!agreed && first) {
         // No means no for this whole session. The host goes on without recording and writes the note by hand.
-        room.recording = noRecording(); broadcast(room, recordingOut(room, { reason: 'declined', who: conn.seat.name }));
+        room.recording = noRecording(); tellRecording(room, { reason: 'declined', who: conn.seat.name });
         await query(`update video_visit set capture_declined = $2 where id = $1`, [v.id, JSON.stringify({ name: conn.seat.name, at: now().toISOString() })]);
         return;
       }
       if (agreed && (first || r.why === 'joined')) await goOn(room, v, conn.seat);
-      broadcast(room, recordingOut(room, agreed ? {} : { reason: 'new_declined', who: conn.seat.name }));
+      tellRecording(room, agreed ? {} : { reason: 'new_declined', who: conn.seat.name });
       return;
     }
     case 'recording_stop': {
@@ -468,8 +493,10 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       wanted.forEach((r, i) => { for (const seat of Array.isArray(r.seats) ? r.seats : []) if (typeof seat === 'string' && room.conns.get(seat)?.seat.state === 'admitted') place.set(seat, `b${i + 1}`); });
       // The whiteboard belongs to the whole visit, so it is closed while people are in separate rooms.
       if (room.board.open) { room.board = { ...room.board, open: false, everyone: false }; broadcast(room, { t: 'board', open: false, everyone: false }); }
-      regroup(room, () => { room.breakout = { active: true, rooms, place }; });
-      await writeLog(await visit(), { kind: 'breakout_started', seat: conn.seat, detail: { rooms: rooms.length } });
+      const minutes = Number.isFinite(Number(m.minutes)) ? Math.min(120, Math.max(0, Number(m.minutes))) : 0; if (room.breakout.timer) clearTimeout(room.breakout.timer);
+      const timer = minutes ? setTimeout(() => { if (live(room.visitId) !== room || room.breakout.timer !== timer) return; endBreakout(room); void visit().then((v) => writeLog(v, { kind: 'breakout_ended', seat: conn.seat, detail: { timer: true } })).catch(logFailure('breakout end')); }, minutes * 60_000) : undefined; timer?.unref();
+      regroup(room, () => { room.breakout = { active: true, rooms, place, ...(timer ? { timer, closes: performance.now() + minutes * 60_000 } : {}) }; });
+      await writeLog(await visit(), { kind: 'breakout_started', seat: conn.seat, detail: { rooms: rooms.length, ...(minutes ? { minutes } : {}) } });
       return;
     }
     case 'breakout_move': {
@@ -486,7 +513,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
     }
     case 'breakout_end': {
       if (!room.breakout.active) return;
-      regroup(room, () => { room.breakout = { active: false, rooms: [], place: new Map() }; });
+      endBreakout(room);
       await writeLog(await visit(), { kind: 'breakout_ended', seat: conn.seat });
       return;
     }
@@ -529,19 +556,19 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       await writeLog(v, { kind: 'recording_asked', seat: conn.seat });
       // Alone in the visit: there is nobody else to ask.
       await goOn(room, v, conn.seat);
-      broadcast(room, recordingOut(room));
+      tellRecording(room);
       return;
     }
     case 'recording_pause': {
       const r = room.recording; if (r.state !== 'on' || !r.id) return;
-      r.state = 'paused'; r.why = 'host'; broadcast(room, recordingOut(room, { who: conn.seat.name }));
+      r.state = 'paused'; r.why = 'host'; tellRecording(room, { who: conn.seat.name });
       const v = await visit(); await pauseCapture(v, r.id, actor(conn.seat), 'paused by the host'); await writeLog(v, { kind: 'recording_paused', seat: conn.seat });
       return;
     }
     case 'recording_resume': {
       const r = room.recording; if (r.state !== 'paused') return;
       const no = missing(room); if (no.length) { send(conn, { t: 'error', message: `${no.map((c) => c.seat.name).join(', ')} ${no.length === 1 ? 'has' : 'have'} not agreed to be recorded.` }); return; }
-      await goOn(room, await visit(), conn.seat); broadcast(room, recordingOut(room));
+      await goOn(room, await visit(), conn.seat); tellRecording(room);
       return;
     }
     case 'board_clear': {
@@ -576,7 +603,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       send(target, { t: 'removed' });
       room.conns.delete(target.seat.id);
       target.socket.removeAllListeners('close'); try { target.socket.close(); } catch { /* closed */ }
-      if (was === 'admitted') { broadcast(room, { t: 'peer_left', id: target.seat.id }); if (room.recording.state === 'asking') await goOn(room, v, conn.seat); if (room.recording.state !== 'off') broadcast(room, recordingOut(room)); }
+      if (was === 'admitted') { broadcast(room, { t: 'peer_left', id: target.seat.id }); if (room.recording.state === 'asking') await goOn(room, v, conn.seat); if (room.recording.state !== 'off') tellRecording(room); }
       await writeLog(v, { kind: was === 'admitted' ? 'removed' : 'removed_from_waiting_room', seat: target.seat, detail: { by: conn.seat.name } });
       await hostAudit(conn, v, 'remove', `Removed: ${target.seat.name}`);
       tellHosts(room);

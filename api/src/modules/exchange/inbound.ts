@@ -5,6 +5,7 @@
 // DHCS's layout, and matched to members. Nothing touches a member record until a person applies it.
 // A row that might be an existing member under another ID waits for a person to decide: records are
 // never merged automatically. Receiving the same file twice changes nothing.
+import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { createHash } from 'node:crypto';
 import { claim, release } from './sftp.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
@@ -328,7 +329,7 @@ async function setLink(agencyId: string, key: string, object: string, recordId: 
   await query(`insert into exchange_record_link (agency_id, link_key, object, record_id, file_id) values ($1,$2,$3,$4,$5) on conflict (agency_id, link_key) do nothing`, [agencyId, key, object, recordId, fileId]);
 }
 
-interface ApplyContext { ctx: Ctx; file: RecordRow; payer: RecordRow; settings: ExchangeSettings; reason: string; today: string; programs: { ecm: string | null; cs: string | null } }
+interface ApplyContext { ctx: Ctx; file: RecordRow; payer: RecordRow; settings: ExchangeSettings; reason: string; today: string; programs: { ecm: string | null; /** ECM after a release from custody. */ release: string | null; cs: string | null } }
 
 /** The value of a cell, unless the cell broke a rule: a value the plan got wrong is kept with the file but never copied onto a record. */
 const reader = (row: FileRowRecord) => {
@@ -505,6 +506,15 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   const authEnd = statewideToIso(v(M('ECM Benefit Authorization End Date (MM/DD/YYYY)')));
   const fileNo = String(a.file.number);
 
+  // The ECM work that is already open for this member, in either ECM program. New work goes to the program for care after a release from custody when the plan names that population and the agency has the program.
+  const [open] = await query<{ id: string; program_id: string }>(
+    `select x.id, x.program_id from (
+       select e.id, e.program_id, 1 as rank, e.created_at from o_episode e join o_program p on p.id = e.program_id and ${isEcmSql('p')} where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed'
+       union all select r.id, r.program_id, 2, r.created_at from o_referral r join o_program p on p.id = r.program_id and ${isEcmSql('p')} where r.agency_id = $1 and r.member_id = $2 and r.payer_id = $3 and r.deleted_at is null and r.status in ('new','in_review','waiting')) x
+      order by x.rank, x.created_at limit 1`, [a.ctx.agency.id, member.id, a.payer.id]);
+  const populations = [...new Set(Object.entries(a.settings.crosswalks.populationFromMif).filter(([column]) => v(column) === '1').map(([, value]) => value))];
+  const program = open?.program_id ?? (a.programs.release && populations.some((p) => p === 'justice_adult' || p === 'justice_child') ? a.programs.release : a.programs.ecm);
+
   // The plan's authorization, kept as its own record.
   if (authStart) {
     const key = `MIF-auth:${a.payer.id}:${cin}:${authStart}`;
@@ -519,7 +529,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
       const why = kind === 'initial'
         ? `Listed in the plan’s file ${fileNo} with a services authorization number (W).`
         : `Listed in the plan’s file ${fileNo}. ${/^A/i.test(authNumber) ? 'CenCal’s ECM guide says an A number authorizes outreach only.' : 'The number does not say whether it covers outreach or services; it is kept as outreach until the plan confirms.'} ECM services need their own authorization from the plan’s portal.`;
-      const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: a.programs.ecm, type: kind, status: 'proposed', ...data, proposal, submitted_via: 'Plan member file', notes: why }, { system: true, reason: a.reason });
+      const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: program, type: kind, status: 'proposed', ...data, proposal, submitted_via: 'Plan member file', notes: why }, { system: true, reason: a.reason });
       await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
       result.authorizationsCreated = 1; result.authorizationIds = [created.id];
       if (result.action === 'unchanged') result.action = 'updated';
@@ -539,10 +549,6 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
 
   const referralKey = `MIF-referral:${a.payer.id}:${cin}:${assigned ?? 'no-date'}`;
   if (await linkFor(a.ctx.agency.id, referralKey)) return result;
-  const [open] = await query<{ id: string }>(
-    `select id from o_episode where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and stage <> 'closed'
-     union all select id from o_referral where agency_id = $1 and member_id = $2 and program_id = $3 and payer_id = $4 and deleted_at is null and status in ('new','in_review','waiting') limit 1`,
-    [a.ctx.agency.id, member.id, a.programs.ecm, a.payer.id]);
   if (open) {
     if (recordType === 'New' || recordType === 'Returned') result.notes!.push(`The plan lists this member as ${recordType}, but an open referral or episode already exists, so no second referral was added.`);
     return result;
@@ -563,7 +569,6 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   }
   const windowDays = Number(a.payer.ack_window_days ?? 0);
   const acknowledgeBy = windowDays > 0 ? new Date(new Date(`${a.today}T00:00:00Z`).getTime() + windowDays * 86_400_000).toISOString().slice(0, 10) : null;
-  const populations = [...new Set(Object.entries(a.settings.crosswalks.populationFromMif).filter(([column]) => v(column) === '1').map(([, value]) => value))];
   const address = [v(M('Member Residential Address')), v(M('Member Residential City')), v(M('Member Residential Zip Code'))].filter(Boolean).join(', ');
   const referrerPhone = v(M('Referring Individual Phone Number'));
   // The referring organization is linked when the file names one the agency already knows; when the file names none,
@@ -572,7 +577,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   const [knownOrg] = referringOrg ? await query<{ id: string }>(`select id from o_organization where agency_id = $1 and deleted_at is null and lower(btrim(name)) = lower(btrim($2)) order by created_at limit 1`, [a.ctx.agency.id, referringOrg]) : [];
   const sourceOrganizationId = knownOrg?.id ?? (!referringOrg && typeof a.payer.organization_id === 'string' ? a.payer.organization_id : null);
   const referral = await createRecord(a.ctx, 'referral', {
-    direction: 'in', status: 'new', program_id: a.programs.ecm, payer_id: a.payer.id, received_at: now().toISOString(), referral_date: assigned, origin: 'plan_assignment_file',
+    direction: 'in', status: 'new', program_id: program, payer_id: a.payer.id, received_at: now().toISOString(), referral_date: assigned, origin: 'plan_assignment_file',
     source_organization_id: sourceOrganizationId,
     referrer_name: [v(M('Referring Individual Name')), v(M('Referring Organization Name'))].filter(Boolean).join(' · ').slice(0, 250), referrer_phone: zeroPhone(referrerPhone) ? null : normalizePhone(referrerPhone), referrer_email: v(M('Referring Individual Email Address')).toLowerCase() || null,
     referrer_relationship: codeMeaning('referrer_rel', v(M('Referring Individual Relationship to Member'))),
@@ -650,10 +655,10 @@ async function applyCsAuthRow(a: ApplyContext, row: FileRowRecord): Promise<RowR
 const rowsOf = (fileId: string, where = '') => query<FileRowRecord>(`select * from exchange_file_row where file_id = $1 ${where} order by row_index`, [fileId]);
 
 async function applyContext(ctx: Ctx, file: RecordRow): Promise<ApplyContext> {
-  const programs = await query<{ id: string; type: string }>(`select id, type from o_program where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and type in ('ecm','cs') order by created_at`, [ctx.agency.id]);
+  const programs = await query<{ id: string; type: string }>(`select id, type from o_program where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and type in ('ecm', 'reentry', 'cs') order by created_at`, [ctx.agency.id]);
   return {
     ctx, file, payer: await getRecord(ctx, 'payer', String(file.payer_id), { system: true }), settings: await getSettings(ctx.agency.id), reason: `Plan file ${String(file.number)}`, today: todayIn(ctx.agency.timezone),
-    programs: { ecm: programs.find((p) => p.type === 'ecm')?.id ?? null, cs: programs.find((p) => p.type === 'cs')?.id ?? null },
+    programs: { /* An agency that only gives ECM after a release from custody has that program alone. */ ecm: (programs.find((p) => p.type === 'ecm') ?? programs.find((p) => isEcmType(p.type)))?.id ?? null, release: programs.find((p) => p.type === 'reentry')?.id ?? null, cs: programs.find((p) => p.type === 'cs')?.id ?? null },
   };
 }
 

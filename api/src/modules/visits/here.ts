@@ -1,6 +1,7 @@
 // Sessions outside the video room: a visit in person or by phone, recorded with the microphone of the staff device, and the spoken consent
 // to telehealth. The same rules decide as in the room (capture.ts); staff write down what each person said, and nothing starts before it.
 // Precedent: Abridge and Nuance DAX on the clinician's phone. Requirements: docs/requirements, TELE-048, 049, 052, 075 to 082.
+import { membersOn } from './who.js';
 import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -89,8 +90,8 @@ export async function spokenConsent(ctx: Ctx, id: string, input: { member_id?: s
   const { visit } = await hostVisit(ctx, id); const type = consentTypeOf(visit); const memberId = input.member_id ?? visit.member_id;
   if (!type) throw badRequest('A visit in person needs no telehealth consent.');
   if (!memberId) throw badRequest('This visit has no member.');
-  const [event] = await query<{ ok: boolean }>(`select member_id = $3 or coalesce(member_ids, '[]'::jsonb) ? $3::text as ok from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id, memberId]);
-  if (!event?.ok) throw fieldError('member_id', 'Select a member of this visit.');
+  const [event] = await query<{ member_id: string | null; member_ids: unknown; roster: unknown }>(`select member_id, member_ids, roster from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]);
+  if (!membersOn(event).includes(memberId)) throw fieldError('member_id', 'Select a member of this visit.');
   const { allForms } = await import('../consents/forms.js'); const { consentOptions, sendConsents } = await import('../consents/send.js');
   const form = (await allForms(ctx.agency.id)).find((f) => !f.state && f.active && (f.consent_type === type || f.questions.some((q) => q.consent_type === type)));
   if (!form) throw badRequest('No consent form in use asks about telehealth. Add it under Consent forms.');
