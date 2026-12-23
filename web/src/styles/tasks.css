@@ -39,6 +39,9 @@
 .tk-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--ant-color-text-secondary); align-items: center; }
 .tk-tag.ant-tag { margin: 0; font-size: 11px; line-height: 18px; }
 .tk-priority.ant-tag { margin: 0; }
+.tk-priority-inline { display: none; }
+.tk-filterbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tk-filter-pop { display: grid; gap: 8px; width: var(--ss-side); }
 .tk-due.ant-picker { width: 104px; }
 .tk-due.is-overdue input { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-assignee.ant-select { width: 150px; }
@@ -175,10 +178,17 @@
 .tk-cal-item.is-done { text-decoration: line-through; opacity: 0.6; }
 .tk-cal-more.ant-tag { margin: 0; align-self: start; font-size: 11px; }
 @media (max-width: 767px) {
-  .tk-row.tk-row-my { grid-template-columns: auto 24px minmax(0, 1fr) auto; grid-template-areas: "sel chk main more" "sel chk due due"; }
-  .tk-row-my > :last-child:not(.tk-due) { grid-area: more; justify-self: end; }
-  .tk-row-my .tk-due { justify-self: start; }
+  /* A phone row is the box, the task and its date; a queue's own buttons go on a second line. */
+  .tk-row.tk-row-my, .tk-row.tk-row-my:has(> .tk-select) { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "sel chk main due more" "sel chk acts acts acts"; }
+  .tk-row-my .tk-check, .tk-row-my .tk-check-gap { grid-area: chk; }
+  .tk-row-my > .ant-btn:last-child { grid-area: more; }
+  .tk-row-my .tk-acts { grid-area: acts; }
+  .tk-row-my .tk-due { justify-self: end; }
   .tk-row-my .tk-priority-cell { display: none; }
+  .tk-priority-inline { display: inline; }
+  .tk-row-my .tk-subject { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tk-filterbar { flex-wrap: nowrap; }
+  .tk-filterbar .tk-search { flex: 1; min-width: 0; }
   .tk-cal-cell { min-height: 64px; }
   .tk-cal-item { font-size: 11px; padding: 1px 3px; }
   .tk-inline-add { padding-inline-start: 12px; }
@@ -211,20 +221,14 @@
 .tk-check-gap { width: 20px; }
 .tk-queue-sort.ant-select { margin-inline-start: auto; min-width: 130px; }
 .tk-age.ant-tag { margin: 0; }
-.tk-filterbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .tk-cal-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; align-items: start; }
 .tk-cal-tray { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); max-height: 640px; overflow-y: auto; }
 .tk-cal-tray-hint.ant-typography { font-size: 12px; }
 .tk-cal-add { border: 0; background: none; padding: 0; text-align: start; cursor: pointer; font: inherit; }
 .tk-cal-add:hover { color: var(--ant-color-primary-text); text-decoration: underline; }
 @media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: 1fr; } }
-/* Phones: a shorter header so the first task shows sooner; the month calendar is for tablet and desktop (TASK-044). */
-@media (max-width: 767px) {
-  .tk-page .ss-page-head .ant-typography-secondary { display: none; }
-  .tk-page .tk-refresh { display: none; }
-  .tk-cal-option { display: none; }
-  .tk-filterbar .tk-filter, .tk-filterbar .ant-segmented { display: none; }
-}
+/* The month calendar is for tablet and desktop (TASK-044). */
+@media (max-width: 767px) { .tk-cal-option { display: none; } }
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
 .todo-due .ant-input-number { width: 100%; }

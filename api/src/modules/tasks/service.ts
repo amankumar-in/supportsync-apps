@@ -32,7 +32,7 @@ registerDdl(`do $$ begin if exists (select 1 from information_schema.columns whe
 end if; end $$`);
 registerDdl(`create table if not exists task_digest_sent (agency_id uuid not null, user_id text not null, day date not null, primary key (agency_id, user_id, day))`);
 
-const link = (id: string) => `/tasks?view=all&task=${id}`;
+const link = (id: string) => `/tasks?task=${id}`;
 const people = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
 /** The agency's calendar day for an instant. */
@@ -141,7 +141,7 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
       const fresh = await query(`insert into task_digest_sent (agency_id, user_id, day) values ($1, $2, $3) on conflict do nothing returning user_id`, [agency.id, row.user_id, today]);
       if (!fresh.length) continue;
       digests += 1;
-      await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: `${row.due_today} due today${row.overdue ? `, ${row.overdue} overdue` : ''}`, body: 'Your tasks for today', link: '/tasks?view=today' });
+      await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: `${row.due_today} due today${row.overdue ? `, ${row.overdue} overdue` : ''}`, body: 'Your tasks for today', link: '/tasks' });
     }
   }
   return { reminders: due.length, digests };

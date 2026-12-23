@@ -10,7 +10,7 @@ import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
 import { RecordSelect } from '../calendar/shared';
-import { todayIso } from './taskUtils';
+import { agencyToday } from '../../lib/format';
 import { dateFormats } from '../../lib/dates-input';
 
 interface Template { id: string; name: string; subject: string; type: string | null; priority: string | null; due_in_days: number | null; description: string | null; checklist: unknown; queue_id: string | null }
@@ -20,7 +20,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  const today = todayIso(meta.agency.timezone);
+  const today = agencyToday();
   const templates = useQuery({ queryKey: ['records', 'task_template', 'active'], queryFn: () => listRecords('task_template', { filters: [{ field: 'active', op: 'ne', value: false }], sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }), enabled: open });
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<{ queues: Array<{ id: string; name: string }> }>('/api/tasks/queues'), enabled: open });
   const setup = useQuery({ queryKey: ['tasks', 'setup'], queryFn: () => api<{ statuses: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired: string[] }>('/api/tasks/setup'), enabled: open });

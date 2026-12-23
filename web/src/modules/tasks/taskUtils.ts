@@ -1,4 +1,4 @@
-// Small helpers for the task list: dates in the agency's zone, due-date groups, ordering, where a task came from,
+// Small helpers for the task list: due-date groups, ordering, where a task came from,
 // and the repeat rules (the same format the server reads, see api/src/modules/tasks/recurrence.ts).
 import type { RecordRow } from '../../lib/types';
 
@@ -10,10 +10,6 @@ export interface TaskRow extends RecordRow {
   referral_id: string | null; lead_id: string | null; organization_id: string | null; contact_id: string | null; opportunity_id: string | null;
 }
 
-export function todayIso(tz: string): string {
-  try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
-  catch { return new Date().toISOString().slice(0, 10); }
-}
 export function addDaysIso(day: string, n: number): string {
   const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
 }

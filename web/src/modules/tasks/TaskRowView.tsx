@@ -68,7 +68,8 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         <span className="tk-meta">
           {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag">{category.label}</Tag>}
           {from && <span>{from}</span>}
-          {task.recurrence && <Tooltip title={describeRepeat(task.recurrence)}><RetweetOutlined aria-label={describeRepeat(task.recurrence)} /></Tooltip>}
+          {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}
+          {priority && <span className="tk-priority-inline">{priority.label} priority</span>}
           {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
           {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
@@ -78,7 +79,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
       <span className="tk-priority-cell">{priority && <Tag color={priority.color} className="tk-priority">{priority.label}</Tag>}</span>
       {/* No clear button on the row: one stray click must not wipe a deadline. A date is removed in the task's panel. */}
       <DatePicker
-        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No due date" allowClear={false}
+        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear={false} suffixIcon={null}
         value={task.due_date ? dayjs(task.due_date) : null}
         onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
         aria-label={`Due date for ${task.subject}`}
