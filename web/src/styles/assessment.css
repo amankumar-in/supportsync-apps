@@ -103,3 +103,11 @@
 .rs-match .ant-select { min-width: 0; }
 @media (max-width: 1220px) { .rs-row.is-input { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .rs-row.is-input > .rs-counts { grid-column: 1 / -1; } .rs-row.is-input > .ant-btn { margin-top: 0; justify-self: end; align-self: center; } }
 @media (max-width: 600px) { .rs-row.is-input, .rs-match { grid-template-columns: minmax(0, 1fr); } .rs-row > span.rs-counts { display: none; } }
+
+/* The assessment sections of a member's record. */
+.rs-acts { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
+.ant-table-cell .rs-acts { flex-wrap: nowrap; }
+.rs-measure h3 { margin: var(--ss-16) 0 0; font-size: var(--ss-text-body); font-weight: 600; }
+.rs-measure p, .rs-risk { margin: 0 0 var(--ss-8); }
+.rs-codes { max-width: calc(100vw - 32px); }
+.rs-codes .ant-select-item-option-content { white-space: normal; }
