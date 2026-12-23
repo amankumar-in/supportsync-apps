@@ -9,9 +9,9 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, deleteRecord, updateRecord, visibleIds } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
-import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
+import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
 import { asInstance, conflictsFor, expandRows, findOccurrence, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
@@ -1096,10 +1096,10 @@ export async function waitlistMatches(ctx: Ctx, slot: { start: Date; end: Date; 
     time_from: e.time_from as string | null, time_to: e.time_to as string | null, earliest_date: e.earliest_date as string | null, latest_date: e.latest_date as string | null,
     site_id: e.site_id as string | null, modality: e.modality as string | null, urgency: e.urgency as string | null, added_at: e.created_at.getTime(),
   })), { start: slot.start.getTime(), end: slot.end.getTime(), staff_id: slot.staff_id, appointment_type_id: slot.appointment_type_id, site_id: slot.site_id, modality: slot.modality, tz: ctx.agency.timezone }).slice(0, limit);
-  const seeMembers = ctx.can('member.view');
+  const known = canManageOthers(ctx) || isScheduler(ctx) ? null : await visibleIds(ctx, 'member', entries.map((e) => String(e.member_id)));
   return matches.map((m) => {
     const e = entries.find((x) => x.id === m.id)!;
-    return { ...m, entry: { id: e.id, member_id: e.member_id, member_name: seeMembers ? e.member_name : null, appointment_type_id: e.appointment_type_id, urgency: e.urgency, status: e.status, preferred_days: e.preferred_days, time_from: e.time_from, time_to: e.time_to, created_at: e.created_at, last_contact_at: e.last_contact_at, days_waiting: Math.max(0, Math.floor((now().getTime() - e.created_at.getTime()) / 86_400_000)) } };
+    return { ...m, entry: { id: e.id, member_id: e.member_id, member_name: ctx.can('member.view') && (!known || known.has(String(e.member_id))) ? e.member_name : null, appointment_type_id: e.appointment_type_id, urgency: e.urgency, status: e.status, preferred_days: e.preferred_days, time_from: e.time_from, time_to: e.time_to, created_at: e.created_at, last_contact_at: e.last_contact_at, days_waiting: Math.max(0, Math.floor((now().getTime() - e.created_at.getTime()) / 86_400_000)) } };
   });
 }
 

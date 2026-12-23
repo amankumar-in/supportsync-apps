@@ -3,6 +3,7 @@
 // within 60 days), so the dates belong to the authorization, not to the step a workflow happens to be on: whichever way
 // a case is enrolled, the dates follow as soon as an approved decision has a date. The number of days is read from the
 // plan's published workflow, where an agency can change it, and never assumed for a plan that has none.
+import { openSql } from '../../platform/engine.js';
 import { query } from '../../db/client.js';
 import { isFosterCase } from './gates.js';
 import type { Ctx } from '../../lib/context.js';
@@ -78,9 +79,10 @@ export async function dueDatePatch(ctx: Ctx, episode: RecordRow, decisionChanged
 /** Enrolled cases whose assessment or care plan is not done and has no due date, each with the reason. Without this list they drop out of every due list. */
 export async function undatedCases(ctx: Ctx, which: ClockKey, mine: boolean) {
   const done = which === 'assessment_due' ? 'assessment_done' : 'care_plan_done';
+  const params: unknown[] = [ctx.agency.id]; const own = mine ? `and e.care_manager_id = $${params.push(ctx.user.id)}` : ''; const open = openSql(ctx, 'episode', 'e.id', (v) => `$${params.push(v)}`);
   const rows = await query<RecordRow & { episode_id: string; episode_number: string; first_name: string | null; last_name: string | null }>(
     `select e.*, e.id as episode_id, e.number as episode_number, m.first_name, m.last_name from o_episode e join o_member m on m.id = e.member_id
-      where e.agency_id = $1 and e.deleted_at is null and e.stage = 'enrolled' and e.${which} is null and e.${done} is null ${mine ? 'and e.care_manager_id = $2' : ''} order by e.enrolled_on nulls first limit 200`, mine ? [ctx.agency.id, ctx.user.id] : [ctx.agency.id]);
+      where e.agency_id = $1 and e.deleted_at is null and e.stage = 'enrolled' and e.${which} is null and e.${done} is null ${own} and ${open} order by e.enrolled_on nulls first limit 200`, params);
   return Promise.all(rows.map(async (e) => {
     const { why, authorization } = await dueDatesFor(ctx, e);
     return { episode_id: e.episode_id, episode_number: e.episode_number, member_id: String(e.member_id), first_name: e.first_name, last_name: e.last_name, care_manager_id: (e.care_manager_id as string | null) ?? null, why: why ?? 'Not calculated yet', authorization_id: authorization?.id ?? null };

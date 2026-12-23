@@ -29,7 +29,7 @@ export function Verify({ d, member, services }: { d: Detail; member: string | nu
       <Section title="Compare">
         <Form form={form} layout="vertical" requiredMark={false} disabled={!d.can_edit} initialValues={initial} onValuesChange={(c) => { const p = PARTS.find((x) => x.fields.some((f) => f in c)); if (p) setOk(ok.filter((k) => k !== p.key)); }}>
           {!r.member_id && <Notice of={[{ tone: 'warn', title: 'No member yet', why: 'Choose the member the county means. A person who is not on file is added under Members first.' }]} />}
-          <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" initialLabel={member ?? undefined} placeholder="Search members" /></Form.Item>
+          <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput purpose="intake" object="member" initialLabel={member ?? undefined} placeholder="Search members" /></Form.Item>
           {PARTS.map((p) => <div key={p.key} className="cy-part"><AuthorizedFields services={services} part={p.key} /><Checkbox checked={ok.includes(p.key)} disabled={!r.document_id || !d.can_edit} onChange={(e) => setOk(e.target.checked ? [...ok, p.key] : ok.filter((k) => k !== p.key))}>{p.label}</Checkbox></div>)}
         </Form>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
