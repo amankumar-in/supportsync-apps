@@ -268,6 +268,15 @@ export async function callMeAboutForm(view: View, id: string) {
   return { ok: true };
 }
 
+/** "Call me instead" on something to sign (PORT-082). The request stays open; a person calls. */
+export async function callMeAboutSign(view: View, id: string) {
+  noPreview(view);
+  const item = (await listToSign(view)).find((s) => s.id === id);
+  if (!item) throw neutral();
+  await followUp(view, `Call the member about signing “${item.title}”`, 'Reason: the member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
+  return { ok: true };
+}
+
 // ---------- My documents (documents module) ----------
 
 interface DocRow { id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }

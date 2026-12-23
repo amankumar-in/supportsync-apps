@@ -174,7 +174,10 @@ export function helperCanOpen(viewer: Viewer, member: MemberFacts, today: string
 
 // ---------- To-dos ----------
 
-export const TODO_KINDS = ['answer', 'upload', 'confirm', 'review'] as const;
+export const TODO_KINDS = ['answer', 'upload', 'confirm', 'rsvp', 'review'] as const;
+/** What a paper or photo is, as the person sending it says (PORT-093). */
+export const UPLOAD_CATEGORIES = ['id', 'insurance', 'income', 'other'] as const;
+export type UploadCategory = (typeof UPLOAD_CATEGORIES)[number];
 export type TodoKind = (typeof TODO_KINDS)[number];
 export const TODO_STATES = ['open', 'reported', 'verified', 'returned', 'call_requested', 'done', 'cancelled'] as const;
 export type TodoState = (typeof TODO_STATES)[number];
@@ -203,7 +206,8 @@ export function todoDecision(viewer: Viewer, member: MemberFacts, todo: TodoFact
 export function responseProblem(kind: string, input: { text?: string | null; choice?: string | null; hasFile?: boolean }): string | null {
   if (kind === 'upload') return input.hasFile ? null : 'Choose a file or take a photo first.';
   if (kind === 'confirm') return input.choice === 'correct' || (input.choice === 'needs_change' && Boolean(input.text?.trim())) ? null : input.choice === 'needs_change' ? 'Tell us what needs to change.' : 'Choose “Correct” or “Needs change”.';
-  if (kind === 'review') return input.choice === 'read' ? null : 'Tick the box to say you have read it.';
+  if (kind === 'rsvp') return input.choice === 'yes' || input.choice === 'no' || (input.choice === 'change' && Boolean(input.text?.trim())) ? null : input.choice === 'change' ? 'Tell us what you would like to change.' : 'Choose “Yes”, “No” or “Ask to change”.';
+  if (kind === 'review') return input.choice === 'read' ? null : 'Say that you have read it.';
   return input.text?.trim() ? null : 'Write your answer first.';
 }
 

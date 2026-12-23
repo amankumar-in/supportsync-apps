@@ -55,11 +55,12 @@ export interface Me {
   agency?: { slug?: string; logo?: string | null; name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
   quick_exit_url?: string; response_time_text?: string; refills?: boolean; is_adult?: boolean | null; billing?: boolean;
 }
-export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; at: string | null } | null }
+export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null }
+export type UploadCategory = 'id' | 'insurance' | 'income' | 'other';
 export interface ToSign { id: string; source: 'sign'; title: string; due_on: string | null; needs_staff: boolean }
 export interface FormItem { id: string; source: 'form'; title: string; due_on: string | null; can_open: boolean }
 export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; offered?: boolean; again?: boolean; join_soon?: boolean; how: string | null; where: string | null; video_link: string | null; video_here?: boolean; can_check_in?: boolean; arrived?: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; sign_first: 'telehealth_video' | 'telehealth_audio' | null; past: boolean; can_confirm: boolean; can_ask: boolean }
-export interface Home { todos: Todo[]; waiting: Todo[]; toSign: ToSign[]; forms: FormItem[]; nextAppointment: Appointment | null; appointmentsAvailable: boolean; unread: number; newResults: number }
+export interface Home { todos: Todo[]; waiting: Todo[]; sent: Todo[]; toSign: ToSign[]; forms: FormItem[]; nextAppointment: Appointment | null; appointmentsAvailable: boolean; visitsToAnswer: number; unread: number; newResults: number; balance: number }
 export interface Message { id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; unread: boolean; files: Array<{ id: string; name: string }> }
 export interface Doc { id: string; name: string; signed: boolean; date: string; size: number; is_new: boolean; only_you: boolean }
 export interface CarePlan { available: boolean; shared: boolean; summary?: string | null; in_your_words?: string | null; strengths?: string | null; review_due?: string | null; goals?: Array<{ id: string; goal: string; in_your_words: string | null; status: string | null; target_date: string | null; progress: number | null; actions: Array<{ what: string; who: string | null; how_often: string | null; due: string | null; status: string | null }> }> }
@@ -75,3 +76,22 @@ export interface Grievance { id: string; number: string; appeal: boolean; filed_
 export interface HealthMed { id: string; name: string; dose: string | null; how_often: string | null; how_taken: string | null; route: string | null; as_needed: boolean; why: string | null; prescriber: string | null; pharmacy: string | null; on_hold: boolean; refill_asked_at: string | null }
 export interface HealthResult { id: string; test: string; value: string; unit: string | null; range: string | null; flag: string; corrected: boolean; day: string | null; comment: string | null; is_new: boolean }
 export interface Health { available: boolean; medications?: HealthMed[]; results?: HealthResult[]; allergies?: Array<{ id: string; name: string; reaction: string | null }>; no_known_allergies?: boolean; vaccines?: Array<{ id: string; vaccine: string; given_on: string | null; next_due: string | null }> }
+
+/** A file sent with a bar that shows how far it is. The browser's own fetch cannot say that, so this uses XMLHttpRequest. */
+export function papiUpload<T>(path: string, form: FormData, onProgress: (percent: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', `${API_URL}${path}`);
+    request.withCredentials = true;
+    for (const [name, value] of Object.entries(standing())) request.setRequestHeader(name, value);
+    request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
+    request.onerror = () => reject(new PortalError(0, 'offline', ''));
+    request.onload = () => {
+      let body: { code?: string; message?: string } | null = null;
+      try { body = JSON.parse(request.responseText); } catch { body = null; }
+      if (request.status >= 200 && request.status < 300) resolve(body as T);
+      else reject(new PortalError(request.status, body?.code ?? 'error', body?.message ?? ''));
+    };
+    request.send(form);
+  });
+}

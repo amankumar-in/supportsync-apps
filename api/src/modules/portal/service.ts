@@ -12,11 +12,11 @@ import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { createRecord, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
 import { closeTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
-  decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos,
+  decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_KINDS, type UploadCategory,
   DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer,
 } from './access.js';
 import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
@@ -278,7 +278,7 @@ export async function flagOverdueTodos(): Promise<number> {
 export interface TodoRow {
   id: string; agency_id: string; member_id: string; kind: string; title: string; detail: string | null; question: string | null; due_on: string | null; status: string; only_member: boolean;
   /** The approved Spanish of the template it was made from. Empty for wording staff typed. */ spanish: { title: string; question: string | null; detail: string | null } | null;
-  response: { text?: string; choice?: string; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null } } | null;
+  response: { text?: string; choice?: string; category?: UploadCategory; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null } } | null;
   responded_at: Date | null; responded_as: string | null; responded_name: string | null; verified_by_name: string | null; verified_at: Date | null; return_reason: string | null; cancel_reason: string | null;
   call_requested_at: Date | null; task_id: string | null; created_by: string; created_by_name: string; created_at: Date; updated_at: Date;
 }
@@ -290,7 +290,7 @@ export const memberTodos = (agencyId: string, memberId: string) => query<TodoRow
 const presentTodo = (lang: 'en' | 'es') => (todo: TodoRow) => ({
   id: todo.id, source: 'todo' as const, kind: todo.kind, ...(lang === 'es' && todo.spanish ? todo.spanish : { title: todo.title, detail: todo.detail, question: todo.question }), not_translated: lang === 'es' && !todo.spanish, due_on: todo.due_on, status: todo.status,
   return_reason: todo.status === 'returned' ? todo.return_reason : null, only_you: todo.only_member,
-  sent: todo.response ? { text: todo.response.text ?? null, choice: todo.response.choice ?? null, file_name: todo.response.file?.name ?? null, at: todo.responded_at, by: todo.responded_as } : null,
+  sent: todo.response ? { text: todo.response.text ?? null, choice: todo.response.choice ?? null, file_name: todo.response.file?.name ?? null, category: todo.response.category ?? null, at: todo.responded_at, by: todo.responded_as } : null,
 });
 
 export async function listTodos(view: View) {
@@ -301,6 +301,14 @@ export async function listTodos(view: View) {
     waiting: todos.filter((t) => t.status === 'call_requested').map(presentTodo(view.lang)),
     sent: todos.filter((t) => (t.status === 'reported' || t.status === 'verified' || t.status === 'done') && new Date(t.responded_at ?? t.updated_at).getTime() > recent).map(presentTodo(view.lang)),
   };
+}
+
+/** One to-do, for its own page. One that was answered still opens, so that a person can see what was sent. */
+export const getTodo = async (view: View, id: string) => presentTodo(view.lang)(await todoFor(view, id));
+
+export async function assertCanRespond(view: View, id: string): Promise<void> {
+  noPreview(view);
+  if (!todoCanRespond(await todoFor(view, id))) throw conflict('This was already sent. Your care team will check it.');
 }
 
 async function todoFor(view: View, id: string): Promise<TodoRow> {
@@ -316,13 +324,13 @@ async function todoFor(view: View, id: string): Promise<TodoRow> {
   return todo;
 }
 
-export async function respondTodo(view: View, id: string, input: { text?: string | null; choice?: string | null; file?: NonNullable<TodoRow['response']>['file'] }) {
+export async function respondTodo(view: View, id: string, input: { text?: string | null; choice?: string | null; category?: UploadCategory; file?: NonNullable<TodoRow['response']>['file'] }) {
   noPreview(view);
   const todo = await todoFor(view, id);
   if (!todoCanRespond(todo)) throw conflict('This was already sent. Your care team will check it.');
   const problem = responseProblem(todo.kind, { text: input.text, choice: input.choice, hasFile: Boolean(input.file) });
   if (problem) throw badRequest(problem);
-  const response = { text: clip(input.text, 4000) || undefined, choice: input.choice || undefined, file: input.file };
+  const response = { text: clip(input.text, 4000) || undefined, choice: input.choice || undefined, category: input.category, file: input.file };
   const at = now();
   await query(`update portal_todo set status = 'reported', response = $3, responded_at = $4, responded_account_id = $5, responded_as = $6, responded_name = $7, return_reason = null, updated_at = $4 where id = $1 and agency_id = $2`,
     [todo.id, view.agency.id, JSON.stringify(response), at, view.account?.id ?? null, actorKind(view), view.actorName]);
@@ -331,6 +339,7 @@ export async function respondTodo(view: View, id: string, input: { text?: string
   const staffSide = portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id);
   await closeTodoWork(staffSide, todo.id, ['call', 'overdue']);
   if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, `Update what the member says changed: “${todo.title}”`, `Reported: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
+  else if (todo.kind === 'rsvp' && input.choice === 'change') await followUp(view, `Change what the member asked to change: “${todo.title}”`, `The member asked: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
   else if (todo.kind !== 'review') await followUp(view, `Check what the member sent for “${todo.title}”`, 'Verify it on the member’s record, or return it with the reason.', 'follow_up', todoKey(todo.id, 'check'), todo.created_by);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_responded', detail: { id: todo.id, kind: todo.kind } });
   return { ok: true, message: 'Sent. Your care team will check it.' };
@@ -780,7 +789,7 @@ async function spanishOfTodo(ctx: Ctx, templateId: string, said: { kind: string;
     `select id, todo_kind, subject, body, language, approved from o_message_template where agency_id = $1 and (id = $2 or variant_of_id = $2) and channel = 'todo' and deleted_at is null and coalesce(active, true)`, [ctx.agency.id, templateId]);
   const english = rows.find((r) => r.id === templateId); const es = rows.find((r) => r.language === 'spanish' && r.approved === true);
   if (!english || !es?.subject) return null;
-  const asks = said.kind === 'answer' || said.kind === 'confirm';
+  const asks = said.kind === 'answer' || said.kind === 'confirm' || said.kind === 'rsvp';
   const same = said.kind === english.todo_kind && said.title === english.subject?.trim() && (asks ? said.question === english.body.trim() && !said.detail : said.detail === english.body.trim());
   return same ? { title: es.subject.trim(), question: asks ? es.body.trim() : null, detail: asks ? null : es.body.trim() } : null;
 }
@@ -788,11 +797,12 @@ async function spanishOfTodo(ctx: Ctx, templateId: string, said: { kind: string;
 export async function createTodo(ctx: Ctx, memberId: string, input: { kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean; template_id?: string | null }) {
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) throw notFound('Member');
-  if (!['answer', 'upload', 'confirm', 'review'].includes(input.kind)) throw badRequest('Choose what kind of to-do this is.');
+  if (!(TODO_KINDS as readonly string[]).includes(input.kind)) throw badRequest('Choose what kind of to-do this is.');
   const title = clip(input.title, 160);
   if (!title) throw badRequest('Write a short title the member will see.');
   const question = clip(input.question, 1000) || null;
-  if ((input.kind === 'answer' || input.kind === 'confirm') && !question) throw badRequest(input.kind === 'answer' ? 'Write the question you want answered.' : 'Write what the member should confirm.');
+  const asks = input.kind === 'answer' || input.kind === 'confirm' || input.kind === 'rsvp';
+  if (asks && !question) throw badRequest(input.kind === 'answer' ? 'Write the question you want answered.' : input.kind === 'rsvp' ? 'Write what the member is asked to come to or agree to.' : 'Write what the member should confirm.');
   const detail = clip(input.detail, 2000) || null;
   if (input.kind === 'review' && !detail) throw badRequest('Write what the member should read.');
   const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : null;
@@ -844,6 +854,25 @@ export async function staffAnswerTodo(ctx: Ctx, todoId: string, input: { text?: 
   await closeTodoWork(ctx, todo.id, ['call', 'overdue']);
   await logEvent({ agencyId: ctx.agency.id, memberId: todo.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_answered_by_staff', detail: { id: todo.id } });
   return { ok: true };
+}
+
+/** The to-dos waiting on staff, across the members this person may open (PORT-089). "Change requested" is what a member said
+ *  is wrong or asked to change; "To verify" is every other answer and file. Precedent: the MyChart questionnaire review queue. */
+export async function staffQueue(ctx: Ctx) {
+  const today = todayIn(ctx.agency.timezone);
+  const rows = await query<TodoRow & { member_name: string }>(
+    `select ${TODO_COLUMNS.split(', ').map((c) => `t.${c}`).join(', ')}, concat_ws(' ', m.first_name, m.last_name) as member_name
+       from portal_todo t join o_member m on m.id = t.member_id and m.agency_id = t.agency_id and m.deleted_at is null
+      where t.agency_id = $1 and (t.status in ('reported', 'call_requested') or (t.status in ('open', 'returned') and t.due_on < $2::date)) order by t.responded_at nulls last, t.due_on nulls last, t.created_at limit 500`, [ctx.agency.id, today]);
+  const seen = await visibleIds(ctx, 'member', [...new Set(rows.map((r) => r.member_id))]);
+  const changes = (t: TodoRow) => t.response?.choice === 'needs_change' || t.response?.choice === 'change';
+  return {
+    items: rows.filter((r) => seen.has(r.member_id)).map((t) => ({
+      id: t.id, member_id: t.member_id, member_name: t.member_name, kind: t.kind, title: t.title, question: t.question, due_on: t.due_on, status: t.status,
+      bucket: t.status === 'call_requested' ? 'call' as const : t.status === 'reported' ? (changes(t) ? 'change' as const : 'verify' as const) : 'overdue' as const,
+      response: t.response, responded_name: t.responded_name, responded_as: t.responded_as, responded_at: t.responded_at, call_requested_at: t.call_requested_at,
+    })),
+  };
 }
 
 /** Messages staff have not opened: written by the person after this staff member last read the conversation. */

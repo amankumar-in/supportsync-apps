@@ -458,6 +458,39 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await tasks(two)).toEqual(['call done']);
   });
 
+  it('takes yes, no or a change, keeps no file for a to-do that takes none, and lines up what waits for staff', async () => {
+    const make = async (body: Record<string, unknown>) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, body)).json().id as string;
+    const rsvp = await make({ kind: 'rsvp', title: 'Cooking class on Friday', question: 'Will you come on Friday at 10 AM?' });
+    expect((await call('GET', `/api/portal/todos/${rsvp}`, member)).json()).toMatchObject({ kind: 'rsvp', status: 'open', sent: null });
+    expect((await call('POST', `/api/portal/todos/${rsvp}/respond`, member, { choice: 'change' })).json().message).toMatch(/what you would like to change/i);
+    expect((await call('POST', `/api/portal/todos/${rsvp}/respond`, member, { choice: 'change', text: 'Can I come at noon?' })).statusCode).toBe(200);
+    // What was sent can still be read by the member.
+    expect((await call('GET', `/api/portal/todos/${rsvp}`, member)).json()).toMatchObject({ status: 'reported', sent: { choice: 'change', text: 'Can I come at noon?' } });
+    expect((await call('GET', '/api/portal/home', member)).json().sent.map((t: { id: string }) => t.id)).toContain(rsvp);
+    const [task] = await db.query<{ subject: string }>(`select subject from o_task where source_key = $1`, [`todo:${rsvp}:change`]);
+    expect(task!.subject).toBe('Change what the member asked to change: “Cooking class on Friday”');
+
+    const call1 = await make({ kind: 'answer', title: 'Your ride', question: 'Who drives you?' });
+    await call('POST', `/api/portal/todos/${call1}/call-me`, member, {});
+    const queue = (await call('GET', '/api/members/portal-queue', staff)).json().items as Array<{ id: string; bucket: string; member_name: string }>;
+    expect(queue.find((i) => i.id === rsvp)).toMatchObject({ bucket: 'change', member_name: 'Mila Zztestportal' });
+    expect(queue.find((i) => i.id === call1)).toMatchObject({ bucket: 'call' });
+    // Another agency sees none of it.
+    expect(((await call('GET', '/api/members/portal-queue', outsider)).json().items as unknown[]).length).toBe(0);
+
+    // A file sent to a to-do that was already answered is not kept.
+    const upload = await make({ kind: 'upload', title: 'A photo of your ID' });
+    const boundary = 'zzboundary';
+    const file = (category: string) => Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="category"\r\n\r\n${category}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="id.pdf"\r\nContent-Type: application/pdf\r\n\r\n`), Buffer.from('%PDF-1.4\n%fictional\n'), Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    const sendFile = () => app.inject({ method: 'POST', url: `/api/portal/todos/${upload}/upload`, headers: { ...member, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: file('id') });
+    expect((await sendFile()).statusCode).toBe(200);
+    expect((await call('GET', `/api/portal/todos/${upload}`, member)).json().sent).toMatchObject({ file_name: 'id.pdf', category: 'id' });
+    const filed = async () => (await db.query(`select 1 from o_document where member_id = $1 and name = 'id.pdf'`, [memberId])).length;
+    const before = await filed();
+    expect((await sendFile()).statusCode).toBe(409);
+    expect(await filed()).toBe(before);
+  });
+
   it('shows medications and shared results, and turns a refill request into one task', async () => {
     const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]); const ctx = await systemCtx(a!.agency_id);
