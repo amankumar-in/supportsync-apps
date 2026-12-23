@@ -68,8 +68,12 @@
 /* The list scrolls and the button stays in view. */
 .rs-open .ant-modal-body { max-height: calc(100dvh - 220px); overflow-y: auto; }
 .rs-open .ant-btn-link { height: auto; min-height: var(--ss-touch, 24px); padding-inline: 0; white-space: normal; text-align: start; }
-.rs-verify { display: grid; gap: var(--ss-12); max-height: 50vh; overflow-y: auto; }
-.rs-verify b { display: block; }
+.rs-verify-head { margin: var(--ss-16) 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.rs-verify { margin: 0; padding: 0; list-style: none; }
+.rs-verify li { display: flex; gap: var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.rs-verify li > div { flex: 1; min-width: 0; }
+.rs-verify p { margin: var(--ss-4) 0 0; font-size: var(--ss-text-small); }
+.rs-verify .cl-ff-req { display: none; }
 
 @media (max-width: 1220px) { .rs-paper { padding: 32px; } }
 @media (max-width: 900px) { .rs-letter dl { grid-template-columns: minmax(0, 1fr); } }
@@ -79,18 +83,9 @@
 }
 @media print { .rs-bar { display: none; } }
 
-/* The assessments list and the form library. */
-.rs-filters { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-12); margin-bottom: var(--ss-12); }
-.rs-filters > .ant-input-search { width: 16rem; }
-.rs-filters > .ant-select { min-width: 12rem; }
-.rs-late { color: var(--ss-bad); font-weight: 600; }
-.rs-late > .ss-icon, .rs-why > .ss-icon { margin-inline-end: var(--ss-4); vertical-align: -2px; }
+/* Why a form cannot be started, in its row. */
 .rs-why { color: var(--ss-warn); font-size: var(--ss-text-small); }
-.rs-one { max-width: 52ch; font-size: var(--ss-text-small); }
-@media (max-width: 600px) { .rs-filters > * { width: 100%; } .rs-one { max-width: none; } }
-.rs-popover { display: grid; gap: var(--ss-8); width: 15rem; }
-.rs-alert-cell { display: inline-grid; justify-items: start; gap: var(--ss-4); max-width: 34ch; font-size: var(--ss-text-small); }
-
+.rs-why > .ss-icon { margin-inline-end: var(--ss-4); vertical-align: -2px; }
 /* Comments are a plain place under the paper, not a card. */
 .rs-comments { margin-top: var(--ss-32); }
 .rs-comments .ant-card { border: 0; background: none; }

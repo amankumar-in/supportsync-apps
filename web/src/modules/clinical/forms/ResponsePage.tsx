@@ -10,7 +10,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { api, ApiError, download } from '../../../lib/api';
-import { listRecords } from '../../../lib/records';
+import { listRecords, useRecord } from '../../../lib/records';
+import type { RecordRow } from '../../../lib/types';
+import { FieldValue } from '../../../platform/FieldValue';
 import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
 import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
@@ -20,7 +22,7 @@ import { act as runAction } from '../../cards/data';
 import { RecordFiles } from '../../documents/files/RecordFiles';
 import { MemberFacts } from '../../members/Head';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
-import { displayValue, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
+import { isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
 import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { Phrases } from '../notes/phrases';
 import { MemberLink, SeverityTag, useAsk } from '../shared';
@@ -396,19 +398,40 @@ function Trend({ memberId, formKey, name }: { memberId: string; formKey: string;
   return <Side title="Over time">{days.length > 1 ? <TimeChart label={`${name}: scores over time`} whole height={160} lines={[{ name, points: days }]} /> : <ul className="rs-alerts">{points.map((p, i) => <li key={i}><span><b>{p.value}</b>{p.means ? ` ${p.means}` : ''} · {formatDate(p.on)}</span></li>)}</ul>}</Side>;
 }
 
-/** A form the member filled in through a link: staff check each answer before it counts or updates the record. */
+/** A form the member filled in through a link. What goes into the member's record is ticked line by line, with what the record says now; every other answer is
+ *  only read. Each answer is drawn as the form draws it, so that no stored value reaches the screen. */
 function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (next: ResponseView) => void; onClose: () => void }) {
   const { message } = App.useApp();
-  const [busy, setBusy] = useState(false);
-  const fields = view.definition.pages.flatMap((p) => p.sections.flatMap((s) => s.fields)).filter((f) => view.response.answers?.[f.key] !== undefined && !['heading', 'instructions', 'calculated', 'score'].includes(f.type));
-  const [accept, setAccept] = useState<string[]>(fields.map((f) => f.key));
+  const { object, field: fieldOf } = useMeta();
+  const r = view.response; const def = view.definition; const answers = r.answers ?? {};
+  const member = useRecord('member', r.member_id); const episode = useRecord('episode', (r.episode_id as string | null) ?? undefined);
+  const [busy, setBusy] = useState(false); const [chosen, setChosen] = useState<string[] | null>(null);
+  const places = def.pages.flatMap((page) => page.sections.flatMap((section) => section.fields.map((f) => ({ page, section, f }))));
+  const answered = places.filter(({ f }) => isInput(f) && !isEmpty(answers[f.key]));
+  const targets = (key: string) => (def.writeback ?? []).filter((m) => m.field === key).map((m) => {
+    const [type, ...rest] = m.target.split('.'); const property = rest.join('.'); const held = (type === 'member' ? member.data : type === 'episode' ? episode.data : null) as RecordRow | null | undefined; const known = fieldOf(type!, property);
+    return { ...m, known, held, name: `${object(type!)?.label ?? type}: ${known?.label ?? property}`, has: !isEmpty(held?.[property]) };
+  });
+  const updates = answered.filter(({ f }) => targets(f.key).length); const others = answered.filter(({ f }) => !targets(f.key).length);
+  // Ticked at the start: what the form itself would have saved. What needs a person to accept it, or would replace a value it should not, is left to the person.
+  const accept = chosen ?? updates.filter(({ f }) => targets(f.key).every((t) => t.mode === 'overwrite' || (t.mode === 'if_empty' && !t.has))).map(({ f }) => f.key);
+  const drawn = ({ page, section, f }: (typeof places)[number]) => <FormRenderer def={{ ...def, pages: [{ ...page, title: undefined, sections: [{ ...section, title: undefined, description: undefined, collapsible: false, fields: [f] }] }] }} answers={answers} lang="en" readOnly idPrefix={`vf-${f.key}`} />;
   return (
-    <Modal open title="Verify member answers" okText="Confirm verified answers" confirmLoading={busy} onCancel={onClose} width={640} destroyOnHidden
-      onOk={async () => { setBusy(true); try { onDone(await cPost<ResponseView>(`/responses/${view.response.id}/verify`, { acceptFields: accept })); void message.success('Answers verified'); } catch (e) { void message.error(errorText(e)); setBusy(false); } }}>
-      <p className="rs-quiet">Only selected answers update the member record. Others stay member-reported.</p>
-      <Checkbox.Group value={accept} onChange={(v) => setAccept(v as string[])} className="rs-verify">
-        {fields.map((f) => <Checkbox key={f.key} value={f.key}><span className="rs-quiet">{tr(f.label)}</span><b>{displayValue(f, view.response.answers?.[f.key]) || 'Not answered'}</b></Checkbox>)}
-      </Checkbox.Group>
+    <Modal open title="Verify member answers" okText="Confirm verified answers" confirmLoading={busy} okButtonProps={{ disabled: member.isLoading }} onCancel={onClose} width={640} wrapClassName="rs-open" destroyOnHidden
+      onOk={async () => { setBusy(true); try { onDone(await cPost<ResponseView>(`/responses/${r.id}/verify`, { acceptFields: accept })); void message.success('Answers verified'); } catch (e) { void message.error(errorText(e)); setBusy(false); } }}>
+      {updates.length > 0 && <>
+        <h3 className="rs-verify-head">Updates the record</h3>
+        <ul className="rs-verify">{updates.map((place) => (
+          <li key={place.f.key}>
+            <Checkbox checked={accept.includes(place.f.key)} onChange={(e) => setChosen(e.target.checked ? [...accept, place.f.key] : accept.filter((k) => k !== place.f.key))} aria-label={`Update the record with: ${tr(place.f.label)}`} />
+            <div>{drawn(place)}{targets(place.f.key).map((t) => <p key={t.target} className="rs-quiet">{t.name}. Now: {t.held && t.known ? <FieldValue field={t.known} record={t.held} compact /> : 'not recorded'}</p>)}</div>
+          </li>
+        ))}</ul>
+      </>}
+      {others.length > 0 && <>
+        <h3 className="rs-verify-head">{updates.length ? 'Only for reading' : 'Answers'}</h3>
+        <ul className="rs-verify">{others.map((place) => <li key={place.f.key}><div>{drawn(place)}</div></li>)}</ul>
+      </>}
     </Modal>
   );
 }
