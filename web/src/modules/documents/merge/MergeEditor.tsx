@@ -60,20 +60,20 @@ const STYLES: Array<[LineKind, string]> = [['text', 'Text'], ['h1', 'Heading'], 
 const TESTS: Array<{ value: Test; label: string }> = [{ value: 'filled', label: 'is filled' }, { value: 'empty', label: 'is empty' }, { value: 'is', label: 'is' }, { value: 'not', label: 'is not' }];
 type Asking = { at: number | null; kind: 'field'; path: string; filters: string; fallback: string } | { at: number | null; kind: 'if'; condition: Condition } | { at: number; kind: 'raw'; code: string };
 
-/** Works inside a Form.Item (value, onChange) and by itself. */
-export function MergeEditor({ value = '', onChange, groups, label, disabled, id }: { value?: string; onChange?: (text: string) => void; groups: Group[]; label: string; disabled?: boolean; id?: string }) {
+/** Works inside a Form.Item (value, onChange) and by itself. `plain`: words and fields only, for a text or email (no headings, conditions or page breaks). */
+export function MergeEditor({ value = '', onChange, groups, label, disabled, id, plain = false }: { value?: string; onChange?: (text: string) => void; groups: Group[]; label: string; disabled?: boolean; id?: string; plain?: boolean }) {
   const [ask, setAsk] = useState<Asking | null>(null); const last = useRef(value); const told = useRef(onChange); useEffect(() => { told.current = onChange; });
   const editor = useEditor({
-    extensions: EXTENSIONS, content: toDoc(value), editable: !disabled, immediatelyRender: true,
+    extensions: EXTENSIONS, content: toDoc(value, plain), editable: !disabled, immediatelyRender: true,
     editorProps: {
       attributes: { class: 'dc-words dm-words', role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, spellcheck: 'true', ...(id ? { id } : {}) },
       // Text from elsewhere comes in line by line, and codes in it become fields.
-      handlePaste: (view, event) => { const text = event.clipboardData?.getData('text/plain'); if (!text || event.clipboardData?.types.includes('application/x-supportsync-merge')) return false; const doc = view.state.schema.nodeFromJSON(toDoc(text)); view.dispatch(view.state.tr.replaceSelection(doc.slice(1, doc.content.size - 1)).scrollIntoView()); return true; },
+      handlePaste: (view, event) => { const text = event.clipboardData?.getData('text/plain'); if (!text || event.clipboardData?.types.includes('application/x-supportsync-merge')) return false; const doc = view.state.schema.nodeFromJSON(toDoc(text, plain)); view.dispatch(view.state.tr.replaceSelection(doc.slice(1, doc.content.size - 1)).scrollIntoView()); return true; },
     },
     onUpdate: ({ editor: e }) => { last.current = toText(e.getJSON()); told.current?.(last.current); },
   });
   useEffect(() => { editor.setEditable(!disabled, false); }, [editor, disabled]);
-  useEffect(() => { if (value !== last.current) { last.current = value; editor.commands.setContent(toDoc(value), { emitUpdate: false }); } }, [editor, value]);
+  useEffect(() => { if (value !== last.current) { last.current = value; editor.commands.setContent(toDoc(value, plain), { emitUpdate: false }); } }, [editor, value, plain]);
   const s = useEditorState({ editor, selector: ({ editor: e }) => ({ kind: (e.state.selection.$from.parent.attrs.kind ?? 'text') as LineKind, undo: e.can().undo(), redo: e.can().redo(), inside: insideOf(e, e.state.selection.from) }) });
   const around = useMemo<Around>(() => ({ groups, editable: !disabled, edit: (at, code) => { const c = code.trim(); if (!c.startsWith('#if')) { setAsk({ at, kind: 'field', ...readField(c) }); return; } const condition = readCondition(c); setAsk(condition ? { at, kind: 'if', condition } : { at, kind: 'raw', code: c.slice(4) }); } }), [groups, disabled]);
   const here = (inside: string | null) => groups.filter((g) => !g.list || g.key === inside).sort((a, b) => Number(Boolean(b.list)) - Number(Boolean(a.list)));
@@ -94,16 +94,16 @@ export function MergeEditor({ value = '', onChange, groups, label, disabled, id 
   const known = (path: string) => (all.some((g) => g.options.some((o) => o.value === path)) || !path ? all : [...all, { label: 'Other', options: [{ value: path, label: nameOf(path, groups) }] }]);
   return (
     <Fields.Provider value={around}>
-      <div className="dc dm">
+      <div className={plain ? 'dc dm is-plain' : 'dc dm'}>
         {!disabled && (
           <div className="dc-bar" role="toolbar" aria-label="Formatting">
-            <Dropdown trigger={['click']} menu={{ items: STYLES.map(([kind, l]) => ({ key: kind, label: l, onClick: () => editor.chain().focus().updateAttributes('line', { kind, indent: '' }).run() })) }}><button type="button" className="dc-tool dc-style">{STYLES.find(([k]) => k === s.kind)?.[1] ?? 'Page break'}<Icon name="down" size={12} /></button></Dropdown>
+            {!plain && <Dropdown trigger={['click']} menu={{ items: STYLES.map(([kind, l]) => ({ key: kind, label: l, onClick: () => editor.chain().focus().updateAttributes('line', { kind, indent: '' }).run() })) }}><button type="button" className="dc-tool dc-style">{STYLES.find(([k]) => k === s.kind)?.[1] ?? 'Page break'}<Icon name="down" size={12} /></button></Dropdown>}
             <button type="button" className="dc-tool dc-style" onClick={() => setAsk({ at: null, kind: 'field', path: '', filters: '', fallback: '' })}><Icon name="plus" />Field</button>
-            <Dropdown trigger={['click']} menu={{ items: [
+            {!plain && <Dropdown trigger={['click']} menu={{ items: [
               { key: 'if', label: 'Condition', onClick: () => setAsk({ at: null, kind: 'if', condition: { path: '', test: 'filled', value: '' } }) },
               ...(lists.length ? [{ key: 'list', label: 'List', children: lists.map((g) => ({ key: g.key, label: nameOf(g.key, groups), onClick: () => surround(`#each ${g.key}`, '/each', true) })) }] : []),
               { key: 'break', label: 'Page break', onClick: () => editor.chain().focus().insertContent([{ type: 'line', attrs: { kind: 'break', indent: '' } }, { type: 'line' }]).run() },
-            ] }}><button type="button" className="dc-tool dc-style"><Icon name="plus" />Insert</button></Dropdown>
+            ] }}><button type="button" className="dc-tool dc-style"><Icon name="plus" />Insert</button></Dropdown>}
             {(['undo', 'redo'] as const).map((k) => <Tooltip key={k} title={k === 'undo' ? 'Undo' : 'Redo'}><button type="button" className="dc-tool" aria-label={k === 'undo' ? 'Undo' : 'Redo'} disabled={!s[k]} onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus()[k]().run()}><Icon name={k === 'undo' ? 'undo' : 'refresh'} /></button></Tooltip>)}
           </div>
         )}
@@ -113,7 +113,7 @@ export function MergeEditor({ value = '', onChange, groups, label, disabled, id 
         footer={[<Button key="c" onClick={() => setAsk(null)}>Cancel</Button>, <Button key="s" type="primary" disabled={ask?.kind === 'if' ? !ask.condition.path || (['is', 'not'].includes(ask.condition.test) && !ask.condition.value.trim()) : ask?.kind === 'raw' ? !ask.code.trim() : !ask?.path} onClick={save}>{`${ask?.at === null ? 'Add' : 'Save'} ${ask?.kind === 'field' ? 'field' : 'condition'}`}</Button>]}>
         {ask?.kind === 'field' && <Form layout="vertical">
           <Form.Item label="Field"><Select value={ask.path || undefined} placeholder="Search fields" options={known(ask.path)} showSearch={{ optionFilterProp: 'label' }} onChange={(path: string) => setAsk({ ...ask, path, filters: groups.flatMap((g) => g.fields).find((f) => f.path.split('|')[0]!.trim() === path)?.path.split('|').slice(1).join('|').trim() ?? '' })} /></Form.Item>
-          <Form.Item label="If empty, print"><Input value={ask.fallback} maxLength={120} onChange={(e) => setAsk({ ...ask, fallback: e.target.value })} /></Form.Item>
+          <Form.Item label={plain ? 'If empty, write' : 'If empty, print'}><Input value={ask.fallback} maxLength={120} onChange={(e) => setAsk({ ...ask, fallback: e.target.value })} /></Form.Item>
         </Form>}
         {ask?.kind === 'if' && <Form layout="vertical">
           <Form.Item label="Print this part if"><Select value={ask.condition.path || undefined} placeholder="Search fields" options={known(ask.condition.path)} showSearch={{ optionFilterProp: 'label' }} onChange={(path: string) => setAsk({ ...ask, condition: { ...ask.condition, path } })} /></Form.Item>

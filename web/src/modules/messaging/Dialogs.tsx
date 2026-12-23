@@ -18,7 +18,7 @@ const snoozeChoices = (): Array<{ label: string; at: Dayjs }> => {
   ];
 };
 
-export function SnoozeDialog({ open, onClose, onPick, title = 'Snooze until' }: { open: boolean; onClose: () => void; onPick: (iso: string) => void | Promise<void>; title?: string }) {
+export function SnoozeDialog({ open, onClose, onPick, title = 'Snooze until', ok = 'Snooze' }: { ok?: string; open: boolean; onClose: () => void; onPick: (iso: string) => void | Promise<void>; title?: string }) {
   const [custom, setCustom] = useState<string | null>(null);
   return (
     <Modal title={title} open={open} onCancel={onClose} footer={null} destroyOnHidden width={380}>
@@ -27,7 +27,7 @@ export function SnoozeDialog({ open, onClose, onPick, title = 'Snooze until' }: 
       )} />
       <Space.Compact className="ss-full ss-gap-top">
         <DateInput showTime value={custom ?? undefined} onChange={setCustom} className="ss-full" placeholder="Date and time" disabledDate={(d) => d.isBefore(dayjs(), 'day')} aria-label="Date and time" />
-        <Button type="primary" disabled={!custom || dayjs(custom).isBefore(dayjs())} onClick={() => { if (custom) { void onPick(custom); onClose(); } }}>Snooze</Button>
+        <Button type="primary" disabled={!custom || dayjs(custom).isBefore(dayjs())} onClick={() => { if (custom) { void onPick(custom); onClose(); } }}>{ok}</Button>
       </Space.Compact>
     </Modal>
   );

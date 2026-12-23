@@ -427,6 +427,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
     // Monday March 22, 09:00 occurrence of the weekly series. 24 hours before is Sunday 09:00.
     const sunday = new Date(at(21, 9, 0, 3));
     setNow(sunday.toISOString());
+    // This member heard the warning about unencrypted texts and wants the day and time in them.
+    await db.query(`insert into msg_text_detail (agency_id, member_id, how, language, words, shown_at) select agency_id, member_id, 'told', 'english', 'ZZTEST warning', now() from o_calendar_event where id = $1`, [seriesId]);
     const first = await jobs.runRemindersFor(ana.agency, clock.now());
     expect(first).toMatchObject({ queued: 1 });
     expect((await db.query<{ summary: string }>(`select summary from audit_log where agency_id = $1 and action = 'send' and record_id = $2`, [ana.agency.id, seriesId])).map((a) => a.summary)).toEqual(['Reminder to the member by text']);

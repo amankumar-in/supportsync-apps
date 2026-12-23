@@ -7,6 +7,7 @@ import { audit } from '../../platform/audit.js';
 import { getObject } from '../../platform/registry.js';
 import { forgetAgencyWorkflows, idle, loadVersion, startInstance, withInstance, type Actor, type DefinitionRow } from './runtime.js';
 import { getTemplate } from './templates/index.js';
+import { templateProblems } from './messages.js';
 import { messageProblems, validateBody, workflowBodySchema, type StepDef, type WorkflowBody } from './types.js';
 
 export interface VersionRow { id: string; definition_id: string; version: number; status: 'draft' | 'published' | 'retired'; body: WorkflowBody; notes: string | null; created_at: Date; created_by: string | null; updated_at: Date; published_at: Date | null; published_by: string | null }
@@ -145,7 +146,7 @@ export async function publishDraft(agencyId: string, definitionId: string, actor
   const definition = await getDefinition(agencyId, definitionId);
   const [draft] = await query<VersionRow>(`select * from wf_definition_version where definition_id = $1 and status = 'draft' order by version desc limit 1`, [definitionId]);
   if (!draft) throw badRequest('There is no draft to publish.');
-  const { problems } = checkBody(draft.body);
+  const { problems } = checkBody(draft.body); problems.push(...await templateProblems(agencyId, definition.subject_object, draft.body.steps.flatMap((s) => [...(s.onEnter ?? []), ...(s.onComplete ?? [])])));
   if (problems.length) throw badRequest(`Fix these before publishing: ${problems.slice(0, 8).join(' ')}`);
   const at = now();
   await query(`update wf_definition_version set status = 'retired', updated_at = $2 where definition_id = $1 and status = 'published'`, [definitionId, at]);

@@ -1,4 +1,5 @@
 // Getting in: setting the account up from an invitation link, and signing in afterwards.
+import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
 import { useEffect, useState } from 'react';
@@ -43,13 +44,25 @@ export function ForgotPage() {
 }
 export function NewPasswordPage() {
   const { t } = usePortal(); const [params] = useSearchParams(); const token = params.get('token'); const [busy, setBusy] = useState(false); const [done, setDone] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [dead, setDead] = useState(!token || params.has('error'));
-  const submit = async (v: { password: string }) => { setBusy(true); setProblem(null); try { await papi('/api/auth/reset-password', { json: { newPassword: v.password, token } }); setDone(true); } catch (e) { const error = e as PortalError; if (/token/i.test(error.message)) setDead(true); else setProblem(error.status === 0 ? t.offline : error.message || t.problem); } finally { setBusy(false); } };
+  const submit = async (v: { password: string; code?: string }) => { setBusy(true); setProblem(null); try { await papi('/api/auth/reset-password', { json: { newPassword: v.password, token, code: v.code } }); setDone(true); } catch (e) { const error = e as PortalError; if (/token/i.test(error.message)) setDead(true); else setProblem(error.status === 0 ? t.offline : error.message || t.problem); } finally { setBusy(false); } };
+  // The link alone changes nothing: a code texted to the number on file, or one a staff member gives (PORT-035).
+  const proof = useQuery({ queryKey: ['portal-recovery', token], enabled: Boolean(token), queryFn: () => papi<{ code_needed: boolean; can_text: boolean }>('/api/portal/recovery/start', { json: { token } }) });
+  const [texted, setTexted] = useState<boolean | null>(null);
+  const text = () => void papi<{ sent: boolean }>('/api/portal/recovery/text-code', { json: { token } }).then((r) => setTexted(r.sent)).catch((e: unknown) => setProblem(say(e, t)));
   return (
     <Frame title={t.resetTitle}>
       {done ? <Result status="success" title={t.resetDone} extra={<Link to="/my/sign-in"><Button type="primary" size="large">{t.signIn}</Button></Link>} /> : dead ? <Result status="info" title={t.resetDead} extra={<Link to="/my/forgot-password"><Button type="primary" size="large">{t.resetSend}</Button></Link>} /> : (
-        <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { password: string })}>
+        <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { password: string; code?: string })}>
           {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
-          <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: 12, max: 128, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item><Button type="primary" htmlType="submit" block loading={busy}>{t.save}</Button>
+          <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: 12, max: 128, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item>
+          {proof.data?.code_needed && (
+            <>
+              <Form.Item name="code" label={t.recoveryCode} extra={proof.data.can_text ? t.recoveryCodeWhy : t.recoveryCodeStaff} rules={[{ required: true, message: t.recoveryCode }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>
+              {proof.data.can_text && <Button size="large" block className="pt-gate-alt" onClick={text}>{t.textMeCode}</Button>}
+              {texted !== null && <Alert className="pt-alert" type={texted ? 'success' : 'warning'} showIcon title={texted ? t.codeSent : t.codeNotSent} />}
+            </>
+          )}
+          <Button type="primary" htmlType="submit" block loading={busy}>{t.save}</Button>
         </Form>
       )}
     </Frame>
@@ -90,26 +103,50 @@ export function StartPage() {
   );
 }
 
+/** For someone who cannot get in: the way through the agency, in plain words (PORT-035, 039). */
+export function CantSignInPage() {
+  const { t } = usePortal();
+  return (
+    <Frame title={t.cantSignIn}>
+      <Typography.Paragraph>{t.cantSignInPhone}</Typography.Paragraph>
+      <Typography.Paragraph>{t.cantSignInProof}</Typography.Paragraph>
+      <Typography.Paragraph className="pt-gate-alt"><Link to="/my/sign-in">{t.signIn}</Link></Typography.Paragraph>
+    </Frame>
+  );
+}
+
 export function SignInPage() {
   const { t } = usePortal();
-  const navigate = useNavigate(); const next = useSearchParams()[0].get('next') ?? ''; const after = next.startsWith('/my/') ? next : '/my';
+  const navigate = useNavigate(); const [asked] = useSearchParams(); const next = asked.get('next') ?? ''; const idled = asked.get('reason') === 'session_idle'; const after = next.startsWith('/my/') ? next : '/my';
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const submit = async (values: { email: string; password: string }) => {
     setBusy(true); setProblem(null);
-    try { await papi('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } }); navigate(after); }
+    try { await papi('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password, rememberMe: false } }); navigate(after); }
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : t.wrongSignIn); }
+    finally { setBusy(false); }
+  };
+  const withPasskey = async () => {
+    setBusy(true); setProblem(null);
+    try {
+      const optionsJSON = await papi<PublicKeyCredentialRequestOptionsJSON>('/api/auth/passkey/generate-authenticate-options');
+      await papi('/api/auth/passkey/verify-authentication', { json: { response: await startAuthentication({ optionsJSON }) } });
+      navigate(after);
+    } catch (e) { if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') setProblem((e as PortalError).status === 0 ? t.offline : t.passkeyNotWorking); }
     finally { setBusy(false); }
   };
   return (
     <Frame title={t.signIn}>
+      {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={t.signedOutIdle} />}
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>
         <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
         <Button type="primary" htmlType="submit" block loading={busy}>{t.signIn}</Button>
       </Form>
+      {browserSupportsWebAuthn() && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/forgot-password">{t.forgot}</Link></Typography.Paragraph>
+      <Typography.Paragraph className="pt-gate-alt"><Link to="/my/cant-sign-in">{t.cantSignIn}</Link></Typography.Paragraph>
     </Frame>
   );
 }
