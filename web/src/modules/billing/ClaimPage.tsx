@@ -14,6 +14,7 @@ import { DataTable } from '../../platform/DataTable';
 import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
 import { ProofLink } from '../planforms/ProofFields';
+import { RecordsCard } from './RecordsCard';
 import { Service } from './Service';
 import { CorrectChargeDrawer } from './ChargeForm';
 import { diagnosesOf } from './chargeShared';
@@ -167,6 +168,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
             { title: 'What', key: 'f', render: (_, r) => <b>{r.label}{r.line === null ? '' : `, line ${r.line}`}</b> }, { title: 'Before', key: 'b', render: (_, r) => r.before ?? 'Nothing' }, { title: 'After', key: 'a', render: (_, r) => r.after ?? 'Nothing' },
           ]} /></Section>}
           {facility && <FacilitySection claim={claim} form={facility} document={detail.document} onEdit={canEdit && !isVoid ? () => setAsk('facility') : undefined} />}
+          <RecordsCard object="task" title="Tasks" addText="New task" empty="No tasks" filters={[{ field: 'claim_id', op: 'eq', value: claim.id }]} defaults={{ claim_id: claim.id }} columns={['subject', 'assignee_id', 'due_date', 'status']} />
         </Columns>
       )}
       {tab === 'forms' && <ClaimForms claim={claim} way={way.way} />}

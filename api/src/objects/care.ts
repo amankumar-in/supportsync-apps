@@ -728,7 +728,7 @@ defineObject({
     { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'evidence_source', 'evidence_document_id', 'evidence_reference', 'coverage_ended_on', 'notes'] },
     { key: 'info', label: 'Information request', columns: 3, collapsed: true, fields: ['info_requested', 'info_requested_on', 'info_due', 'info_replied_on', 'info_reply_reference'] },
   ],
-  related: [{ object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
+  related: [{ object: 'task', field: 'authorization_id', label: 'Tasks' }, { object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
   listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
@@ -910,6 +910,7 @@ defineObject({
     datetime('escalated_backup_at', 'Backup told', { readOnly: true }), datetime('escalated_supervisor_at', 'Supervisor told', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
     user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
+    ref('authorization_id', 'Authorization', 'authorization'), ref('claim_id', 'Claim', 'claim'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
     area('description', 'Details'), json('description_rich', 'Formatted details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
@@ -919,7 +920,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
-    { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id'] },
+    { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'authorization_id', 'claim_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id'] },
     { key: 'detail', label: 'Details', columns: 1, fields: ['description', 'labels'] },
     { key: 'done', label: 'Completion', columns: 2, fields: ['completed_at', 'completed_by', 'source', 'due_date_basis'] },
   ],
@@ -958,6 +959,12 @@ defineObject({
       if (!existing && next.source_key) { plainWords('A task', next.subject as string, next.description as string); for (const k of ['subject', 'description'] as const) if (typeof next[k] === 'string') next[k] = await inOwnWords(ctx.agencyId, next[k]); }
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.
       if (!existing && !next.source) next.source = 'person';
+      // A task on an authorization or a claim is about that record's member, with the same privacy.
+      for (const [field, table] of [['authorization_id', 'o_authorization'], ['claim_id', 'o_claim']] as const) {
+        if (typeof next[field] !== 'string' || !next[field] || next[field] === existing?.[field] || (next.member_id ?? existing?.member_id)) continue;
+        const [of] = await ctx.query<{ member_id: string | null }>(`select member_id from ${table} where agency_id = $1 and id = $2`, [ctx.agencyId, next[field]]);
+        if (of?.member_id) next.member_id = of.member_id;
+      }
       await taskDefaults(ctx, next, existing);
       // A task put in a team queue waits there for someone to take it: it is not given to whoever created it.
       if (!existing && typeof next.queue_id === 'string' && next.queue_id && next.assignee_id === ctx.userId) next.assignee_id = null;
