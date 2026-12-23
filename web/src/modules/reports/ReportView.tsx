@@ -3,7 +3,7 @@
 import { App, Button, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Navigate, useNavigate, useParams } from 'react-router';
 import { api, download } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -20,6 +20,7 @@ import { SaveReportDialog } from './build/forms';
 import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
 import { ScheduleDrawer } from './ScheduleForm';
 import { useShelf } from './shelf';
+import { SaveView, ViewDialog, ViewPicker } from './Views';
 import { VersionHistory } from './VersionHistory';
 
 export const RELEASE_STATUS: Record<string, [Tone, string]> = { requested: ['info', 'Waiting for approval'], approved: ['good', 'Approved'], declined: ['bad', 'Declined'], withdrawn: ['none', 'Withdrawn'] };
@@ -43,6 +44,12 @@ function ReleaseDialog({ report, open, onClose }: { report: SavedReport; open: b
   );
 }
 
+/** The period that a report has of its own, by name, for the first entry of the period filter. */
+function usualPeriod(report: SavedReport): string | undefined {
+  const own = report.definition.filters.find((f) => f.field === report.dashboardFields.date); if (!own) return undefined;
+  return (own.op === 'relative' && PERIODS.find((p) => p.value === own.value)?.label) || 'As in the report';
+}
+
 function Releases({ rows }: { rows: ReleaseRow[] }) {
   if (!rows.length) return null;
   return (
@@ -53,19 +60,25 @@ function Releases({ rows }: { rows: ReleaseRow[] }) {
   );
 }
 
-export function ReportViewPage() {
-  const { id } = useParams(); const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const shelf = useShelf(() => navigate('/reports'));
-  const saved = useSavedReport(id); const report = saved.data; const isPack = report?.kind === 'pack';
-  const [filters, setFilters] = useState<DashboardFilters>({}); const [paging, setPaging] = useState({ page: 1, pageSize: 50 }); const [drill, setDrill] = useState<DrillTarget | null>(null); const [period, setPeriod] = useState<string>();
-  const [panel, setPanel] = useState<'versions' | 'share' | 'schedule' | 'how' | 'release' | null>(null); const [savingShare, setSavingShare] = useState(false);
+/** Each report starts afresh: its own filters, page and panels. */
+export function ReportViewPage() { const { id } = useParams(); return <ReportPage key={id} id={id!} />; }
+
+function ReportPage({ id }: { id: string }) {
+  const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const shelf = useShelf(() => navigate(saved.data?.view_of ? `/reports/${saved.data.view_of}` : '/reports'));
+  const saved = useSavedReport(id, true); const report = saved.data; const isPack = report?.kind === 'pack';
+  const [picked, setFilters] = useState<DashboardFilters | null>(null); const filters = picked ?? report?.preset ?? {}; const [paging, setPaging] = useState({ page: 1, pageSize: 50 }); const [drill, setDrill] = useState<DrillTarget | null>(null); const [period, setPeriod] = useState<string>();
+  const [panel, setPanel] = useState<'versions' | 'share' | 'schedule' | 'how' | 'release' | 'view' | null>(null); const [savingShare, setSavingShare] = useState(false);
   const run = useReportRun({ id: report && !isPack ? report.id : undefined }, { dashboard: filters, page: paging.page, pageSize: paging.pageSize }, { enabled: Boolean(report) && !isPack });
   usePrintRecord('report', report?.id);
   const back = { to: '/reports', label: 'Reports' };
   if (!report) return <Page><Head title="Report" back={back} tab="Report" />{saved.error ? <Nothing title="Report not found">It was deleted, or it is not shared with you.</Nothing> : <Skeleton active paragraph={{ rows: 8 }} />}</Page>;
 
+  // An address from before opens the report that took its place.
+  if (report.id !== id) return <Navigate to={`/reports/${report.id}`} replace />;
+
   const result = run.data; const definition = report.definition; const outside = report.outside_sharing;
   const doExport = (format: string) => void download(`/api/reports/${report.id}/export`, { format, dashboard: filters }).catch((error: Error) => void message.error(error.message));
-  const item = { kind: report.kind, id: report.id, name: report.name, favorite: report.favorite, archived: Boolean(report.archived_at), official: Boolean(report.official_at), shared: report.visibility === 'shared', library: Boolean(report.library_key), canChange: report.canChange };
+  const item = { kind: report.kind, id: report.id, name: report.name, favorite: report.favorite, archived: Boolean(report.archived_at), official: Boolean(report.official_at), shared: report.visibility === 'shared', library: Boolean(report.library_key), canChange: report.canChange, filtersOnly: Boolean(report.preset) };
   const chartFirst = !isPack && (isChart(definition.chart.type) || definition.chart.type === 'metric' || definition.chart.type === 'gauge');
   const grouped = (result?.rowGroups.length ?? 0) + (result?.colGroups.length ?? 0) > 0; const groups = result?.rows.filter((r) => r.level === 1 && !r.total).length ?? 0;
   const things = result ? (result.recordCount === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : '';
@@ -74,12 +87,12 @@ export function ReportViewPage() {
 
   return (
     <Page className="ss-report">
-      <Head title={report.name} back={back} tab="Report" status={status} about={report.description} actions={<>
+      <Head title={report.parent_name ?? report.name} back={back} tab="Report" status={status} about={report.description} actions={<>
         <MoreActions items={shelf.items(item, [
-          ...(report.canChange ? [{ key: 'share', label: 'Name and sharing', onClick: () => setPanel('share') }] : []),
-          { key: 'versions', label: 'Version history', onClick: () => setPanel('versions') },
+          ...(report.canChange ? [{ key: 'share', label: 'Name and sharing', onClick: () => setPanel(report.preset ? 'view' : 'share') }] : []),
+          ...(report.preset ? [] : [{ key: 'versions', label: 'Version history', onClick: () => setPanel('versions') }]),
         ])}>
-          {report.canChange && !isPack && <Button icon={<Icon name="edit" />} onClick={() => navigate(`/reports/${report.id}/edit`)}>Edit</Button>}
+          {report.canChange && !isPack && !report.preset && <Button icon={<Icon name="edit" />} onClick={() => navigate(`/reports/${report.id}/edit`)}>Edit</Button>}
           {schedule && <Button icon={<Icon name="clock" />} onClick={() => setPanel('schedule')}>Schedule</Button>}
         </MoreActions>
         {isPack ? <PackActions report={report} period={period ?? definition.period ?? 'last_month'} onPeriod={setPeriod} />
@@ -95,7 +108,9 @@ export function ReportViewPage() {
       {isPack ? <PackBody report={report} period={period ?? definition.period ?? 'last_month'} /> : (
         <>
           <div className="rp-bar ss-no-print">
-            {!report.totalsOnly && <DashboardFilterBar value={filters} only={report.dashboardFields} usual={report.definition.filters.some((f) => f.field === report.dashboardFields.date) ? 'As in the report' : undefined} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
+            <ViewPicker report={report} />
+            {!report.totalsOnly && <DashboardFilterBar value={filters} only={report.dashboardFields} usual={usualPeriod(report)} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
+            <SaveView report={report} filters={filters} />
             <Button type="text" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
           </div>
           {run.error ? <Nothing title={(run.error as { code?: string }).code === 'report_too_slow' ? 'This report takes too long' : 'Could not run the report'} action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing>
@@ -114,13 +129,14 @@ export function ReportViewPage() {
           {outside && <Releases rows={report.releases} />}
         </>
       )}
+      {report.preset && <ViewDialog report={report} filters={report.preset} change open={panel === 'view'} onClose={() => setPanel(null)} />}
       <VersionHistory report={report} open={panel === 'versions'} onClose={() => setPanel(null)} />
       <SaveReportDialog open={panel === 'share'} report={report} saving={savingShare} onCancel={() => setPanel(null)} onSave={async (values) => {
         setSavingShare(true);
         try { await api(`/api/reports/${report.id}`, { method: 'PATCH', json: values }); void message.success('Report saved'); await client.invalidateQueries({ queryKey: ['reports'] }); setPanel(null); } catch (error) { void message.error((error as Error).message); } finally { setSavingShare(false); }
       }} />
-      <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
-      {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.name} />}
+      <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.full_name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
+      {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.full_name} />}
       {outside && <ReleaseDialog report={report} open={panel === 'release'} onClose={() => setPanel(null)} />}
       <DrillDrawer source={{ id: report.id, dashboard: filters }} target={drill} onClose={() => setDrill(null)} />
     </Page>

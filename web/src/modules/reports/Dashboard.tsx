@@ -85,7 +85,7 @@ function LargeWidget({ widget, title, filters, onClose, onDrill }: { widget: Wid
 
 function WidgetTitle({ widget }: { widget: WidgetSpec }) {
   const saved = useSavedReport(widget.reportId);
-  return <>{widget.title ?? saved.data?.name ?? (widget.kind === 'tasks' ? 'My tasks' : widget.kind === 'text' ? '' : 'Report')}</>;
+  return <>{widget.title ?? saved.data?.full_name ?? (widget.kind === 'tasks' ? 'My tasks' : widget.kind === 'text' ? '' : 'Report')}</>;
 }
 
 // ---------- The dashboard ----------

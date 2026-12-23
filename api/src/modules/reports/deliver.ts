@@ -13,7 +13,7 @@ import { publicBaseUrl } from '../scheduling/access.js';
 import { formatValue, type ExportFormat } from './export.js';
 import { describeSchedule, nextRun, type ScheduleSpec } from './schedule.js';
 import { exportDashboard, exportReport, runSaved, type ExportedFile } from './service.js';
-import { ctxForUser, getDashboard, getReport, notify, queueEmail, type DashboardRow, type ReportRow } from './store.js';
+import { ctxForUser, fullName, getDashboard, getReport, notify, queueEmail, type DashboardRow, type ReportRow } from './store.js';
 import type { DashboardFilters } from './types.js';
 
 export interface Recipients { users?: string[]; roles?: string[] }
@@ -33,6 +33,8 @@ const meets = (value: number, op: string, limit: number) => (op === 'gt' ? value
 const OP_TEXT: Record<string, string> = { gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most' };
 
 export const openTarget = async (ctx: Ctx, kind: 'report' | 'dashboard', id: string): Promise<Target> => (kind === 'dashboard' ? { kind, row: await getDashboard(ctx, id) } : { kind, row: await getReport(ctx, id) });
+
+const nameOf = (target: Target): string => (target.kind === 'report' ? fullName(target.row) : target.row.name);
 
 /** Who a schedule goes to today: the people named, and everybody who is active in the roles named. Without either it goes to its owner. */
 export async function recipientsOf(agencyId: string, to: Recipients, ownerId: string): Promise<Array<{ id: string; name: string; email: string; active: boolean }>> {
@@ -61,7 +63,7 @@ export async function whyNot(person: Ctx | null, kind: 'report' | 'dashboard', i
 
 /** Makes one person's copy. Nothing here uses the owner's access. */
 async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promise<Copy> {
-  const target = await openTarget(person, schedule.target_kind, schedule.target_id); const none = { via: [] }; let alertLine: string | null = null;
+  const target = await openTarget(person, schedule.target_kind, schedule.target_id); const title = nameOf(target); const none = { via: [] }; let alertLine: string | null = null;
   if (target.kind === 'report' && target.row.kind === 'report') {
     // Run without the file too: a role that may not download still learns that the report is there, and one that may not read the records is refused here.
     const check = await runSaved(person, target.row, { dashboard: schedule.filters, details: false }); if (check.missing) return { status: 'failed', message: check.missing.message, ...none };
@@ -82,7 +84,7 @@ async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promi
     filePath = path.join(dir, `${runId}-${person.membership.id}.${file.format}`); await writeFile(filePath, file.buffer);
   }
   const via: string[] = []; const link = `/reports/runs/${runId}`;
-  if (schedule.deliver_in_app) { await notify(schedule.agency_id, person.user.id, alertLine ? `Alert: ${target.row.name}` : `${target.row.name} is ready`, alertLine ?? `${describeSchedule(schedule.spec)}.`, link, alertLine ? 'alert' : 'report'); via.push('app'); }
+  if (schedule.deliver_in_app) { await notify(schedule.agency_id, person.user.id, alertLine ? `Alert: ${title}` : `${title} is ready`, alertLine ?? `${describeSchedule(schedule.spec)}.`, link, alertLine ? 'alert' : 'report'); via.push('app'); }
   if (schedule.deliver_email) {
     // The email names neither the report nor a figure: staff type report names, and a name could hold a person's. It carries the link only.
     await queueEmail({ agencyId: schedule.agency_id, to: person.user.email, subject: alertLine ? 'A report alert was reached' : 'A scheduled report is ready', body: `${alertLine ? 'A number you watch in SupportSync crossed its limit.' : 'A report that is scheduled for you in SupportSync is ready.'}\n\nSign in to open it: ${publicBaseUrl()}${link}`, relatedId: runId, createdBy: schedule.owner_id, meta: { run_id: runId, schedule_id: schedule.id } });
@@ -115,7 +117,7 @@ export async function executeSchedule(schedule: ScheduleRow, trigger: { userId: 
     const stop = async (message: string) => { await tellFailure(schedule, owner, message); return finish('failed', message); };
     if (!owner) return await stop('The person who set up this schedule is no longer active in the agency. Someone else needs to take it over.');
     if (!owner.can('reports.view') || !owner.can('data.export')) return await stop('The owner’s role can no longer schedule reports.');
-    try { targetName = (await openTarget(owner, schedule.target_kind, schedule.target_id)).row.name; } catch (error) { return await stop((error as Error).message); }
+    try { targetName = nameOf(await openTarget(owner, schedule.target_kind, schedule.target_id)); } catch (error) { return await stop((error as Error).message); }
 
     const people = await recipientsOf(schedule.agency_id, schedule.recipients, schedule.owner_id); const met = { ...(schedule.alert_state?.people ?? {}) };
     const delivered: Array<{ to: string; how: string }> = []; const tally: Record<CopyStatus, number> = { sent: 0, skipped: 0, no_access: 0, failed: 0 }; const dropped: Dropped[] = []; let firstProblem: string | null = null; const tried = new Set<string>();

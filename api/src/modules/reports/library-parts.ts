@@ -14,7 +14,11 @@ export function normalizeDefinition(partial: Partial<ReportDefinition> & { objec
   };
 }
 
-export interface LibraryReport { key: string; name: string; folder: string; description: string; definition: ReportDefinition; audience?: Audience }
+export interface LibraryReport {
+  key: string; name: string; folder: string; description: string; definition: ReportDefinition; audience?: Audience;
+  /** Views (library-views.ts): the report it belongs to, what its cut is called there, its place, and a name it had before that people may still search for. */
+  viewOf?: string; viewName?: string; viewPos?: number; formerly?: string;
+}
 export const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
 export const g = (field: string, grain?: GroupSpec['grain'], label?: string): GroupSpec => ({ field, ...(grain ? { grain } : {}), ...(label ? { label } : {}) });
 export const count = (label?: string, filters?: ReportFilter[], id = 'count'): MeasureSpec => ({ id, fn: 'count', ...(label ? { label } : {}), ...(filters ? { filters } : {}) });

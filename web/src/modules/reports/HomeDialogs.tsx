@@ -67,7 +67,7 @@ export function OutsideDialog({ open, home, onClose }: { open: boolean; home: Re
   );
 }
 
-interface LibraryRow { key: string; name: string; description: string; folder?: string; installed: boolean; available?: boolean }
+interface LibraryRow { key: string; name: string; description: string; folder?: string; installed: boolean; available?: boolean; views?: string[] }
 export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { message } = App.useApp(); const client = useQueryClient(); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
   const library = useQuery({ queryKey: ['reports', 'library'], queryFn: () => api<{ reports: LibraryRow[]; packs: LibraryRow[]; dashboards: LibraryRow[] }>('/api/reports/library'), enabled: open });
@@ -77,7 +77,7 @@ export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <Modal open={open} title="Ready-made reports" width={960} onCancel={onClose} destroyOnHidden footer={<><Button onClick={onClose}>Close</Button>{missing.length > 1 && <Button type="primary" loading={busy} onClick={() => void add()}>Add {missing.length} missing</Button>}</>}>
       <div className="ss-list-toolbar"><Input.Search className="ss-list-search" allowClear placeholder="Search" aria-label="Search ready-made reports" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      <DataTable opens={null} rowKey="key" size="small" loading={library.isLoading} dataSource={all.filter((r) => `${r.name} ${r.group} ${r.description}`.toLowerCase().includes(q.trim().toLowerCase()))} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: 'No results' }}
+      <DataTable opens={null} rowKey="key" size="small" loading={library.isLoading} dataSource={all.filter((r) => `${r.name} ${r.group} ${r.description} ${('views' in r && r.views ? r.views : []).join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()))} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: 'No results' }}
         columns={[
           { title: 'Name', key: 'n', render: (_, r) => <div className="rp-name"><b>{r.name}</b><small>{r.description}</small></div> },
           { title: 'Folder', dataIndex: 'group', width: 180 },
