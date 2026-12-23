@@ -9,7 +9,7 @@ import { auth } from '../../auth/auth.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
-import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
 import { agencyHas } from '../platform-console/entitlements.js';
@@ -17,6 +17,7 @@ import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos,
   DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer,
 } from './access.js';
+import { appMarkRead, appMessages, appUnread, fromApp, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
 import './tables.js';
 
 // ---------- Settings (every value is a setting, none is a confirmed rule) ----------
@@ -333,21 +334,33 @@ export async function callMeTodo(view: View, id: string) {
 
 // ---------- Messages ----------
 
-export interface MessageRow { id: string; thread: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; body: string; read_at: Date | null; created_at: Date; author_account_id: string | null }
-/** A member has one conversation with the care team. Each helper has a separate one; a helper never sees the member's. */
-export const threadOf = (view: View) => (view.self ? 'member' : `helper:${view.account?.id ?? 'preview'}`);
+/** Whose messages these are: the member's own, or a helper's own. A helper never sees the member's. The messages themselves are the Inbox's (messaging/member-app.ts). */
+const personOf = (view: View): AppPerson => {
+  if (view.self) return { object: 'member', id: view.member.id, memberId: view.member.id };
+  const contact = view.viewer.kind === 'helper' ? view.viewer.contact : null;
+  if (!contact) throw neutral();
+  return { object: 'member_contact', id: contact.id, memberId: view.member.id };
+};
 
 export async function listMessages(view: View) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const rows = await query<MessageRow>(`select id, thread, direction, author_name, author_role, body, read_at, created_at, author_account_id from portal_message where agency_id = $1 and member_id = $2 and thread = $3 order by created_at`, [view.agency.id, view.member.id, threadOf(view)]);
+  const rows = await appMessages(view.agency.id, personOf(view));
   // Staff appear by first name and role only.
-  return { messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at })), response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text) };
+  return { messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name })) })), response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text) };
+}
+
+/** A file is opened only from a message this person can see. */
+export async function messageFile(view: View, fileId: string): Promise<{ name: string; mime: string; storage_key: string }> {
+  await assertAllowed(view, { scope: 'messages' }, 'messages');
+  const mine = (await appMessages(view.agency.id, personOf(view))).some((m) => m.attachments.some((a) => a.id === fileId));
+  const [row] = mine ? await query<{ name: string; mime: string; storage_key: string }>(`select name, mime, storage_key from attachment where id = $1 and agency_id = $2 and deleted_at is null`, [fileId, view.agency.id]) : [];
+  if (!row || !row.storage_key.startsWith('messaging')) throw notFound('File');
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_file_opened', detail: { id: fileId } });
+  return row;
 }
 
 export async function unreadMessages(view: View): Promise<number> {
-  if (!allowed(view, { scope: 'messages' }).allow) return 0;
-  const [row] = await query<{ count: number }>(`select count(*)::int as count from portal_message where agency_id = $1 and member_id = $2 and thread = $3 and direction = 'out' and read_at is null`, [view.agency.id, view.member.id, threadOf(view)]);
-  return row?.count ?? 0;
+  return allowed(view, { scope: 'messages' }).allow ? appUnread(view.agency.id, personOf(view)) : 0;
 }
 
 export async function sendMessage(view: View, body: string) {
@@ -355,18 +368,13 @@ export async function sendMessage(view: View, body: string) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
   const text = clip(body, 4000);
   if (!text) throw badRequest('Write a message first.');
-  const [row] = await query<{ id: string }>(`insert into portal_message (agency_id, member_id, thread, direction, author_account_id, author_user_id, author_name, body, created_at) values ($1,$2,$3,'in',$4,$5,$6,$7,$8) returning id`,
-    [view.agency.id, view.member.id, threadOf(view), view.account?.id ?? null, view.user?.id ?? null, view.self ? displayName(view.member) : `${view.actorName} (helper)`, text, now()]);
-  // The bell notification names nobody's health details: only that a message is waiting.
-  const to = view.member.care_manager_id ?? view.member.backup_care_manager_id;
-  if (to) await query(`insert into notification (agency_id, user_id, kind, title, link, created_at) values ($1,$2,'message',$3,$4,$5)`, [view.agency.id, to, 'New message in the member app', `/o/member/${view.member.id}?tab=member-app`, now()]).catch(() => undefined);
-  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_sent', detail: { id: row!.id } });
-  return { ok: true, id: row!.id };
+  const id = await fromApp(view.agency.id, personOf(view), text);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_sent', detail: { id } });
+  return { ok: true, id };
 }
 
 export async function markMessagesRead(view: View) {
-  if (view.preview || !allowed(view, { scope: 'messages' }).allow) return { ok: true };
-  await query(`update portal_message set read_at = $4 where agency_id = $1 and member_id = $2 and thread = $3 and direction = 'out' and read_at is null`, [view.agency.id, view.member.id, threadOf(view), now()]);
+  if (!view.preview && allowed(view, { scope: 'messages' }).allow) await appMarkRead(view.agency.id, personOf(view));
   return { ok: true };
 }
 
@@ -632,7 +640,12 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
   const grants = await query<GrantRow & { account_status: string | null; account_last_seen: Date | null }>(
     `select ${GRANT_COLUMNS}, pa.status as account_status, pa.last_seen_at as account_last_seen from portal_grant g left join portal_account pa on pa.id = g.account_id where g.agency_id = $1 and g.member_id = $2 order by g.created_at desc`, [ctx.agency.id, memberId]);
   const todos = await memberTodos(ctx.agency.id, memberId);
-  const threads = await query<{ thread: string; unread: number; total: number; last_at: Date }>(`select thread, count(*) filter (where direction = 'in' and read_at is null)::int as unread, count(*)::int as total, max(created_at) as last_at from portal_message where agency_id = $1 and member_id = $2 group by thread order by max(created_at) desc`, [ctx.agency.id, memberId]);
+  // The member's messages and each helper's, from the conversations this person may open in the Inbox.
+  const threads: Array<{ thread: string; name: string; unread: number; total: number; last_at: Date }> = [];
+  if (ctx.can('conversation.view')) for (const who of [{ thread: 'member', name: displayName(member), object: 'member' as const, id: memberId }, ...contacts.map((c) => ({ thread: `helper:${c.id}`, name: `${c.first_name} ${c.last_name}`.trim(), object: 'member_contact' as const, id: c.id }))]) {
+    const rows = await appMessages(ctx.agency.id, { object: who.object, id: who.id, memberId }, ctx);
+    if (rows.length) threads.push({ thread: who.thread, name: who.name, unread: await unreadBy(ctx, rows), total: rows.length, last_at: rows.at(-1)!.created_at });
+  }
   const templates = await query<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean }>(
     `select t.id, t.name, t.todo_kind, t.subject as title, t.body, exists (select 1 from o_message_template v where v.variant_of_id = t.id and v.agency_id = t.agency_id and v.language = 'spanish' and v.approved and v.deleted_at is null and coalesce(v.active, true)) as spanish
        from o_message_template t where t.agency_id = $1 and t.channel = 'todo' and t.variant_of_id is null and t.deleted_at is null and coalesce(t.active, true) and (coalesce(t.scope, 'team') = 'team' or t.owner_id = $2) order by t.name`, [ctx.agency.id, ctx.user.id]);
@@ -806,26 +819,34 @@ export async function staffAnswerTodo(ctx: Ctx, todoId: string, input: { text?: 
   return { ok: true };
 }
 
+/** Messages staff have not opened: written by the person after this staff member last read the conversation. */
+async function unreadBy(ctx: Ctx, rows: Array<{ thread_id: string; direction: string; created_at: Date }>): Promise<number> {
+  const seen = new Map((await query<{ thread_id: string; at: Date | null }>(`select thread_id, max(last_read_at) as at from msg_participant where agency_id = $1 and user_id = $2 and thread_id = any($3::uuid[]) group by thread_id`, [ctx.agency.id, ctx.user.id, [...new Set(rows.map((r) => r.thread_id))]])).map((r) => [r.thread_id, r.at]));
+  return rows.filter((r) => r.direction === 'in' && !(seen.get(r.thread_id) && seen.get(r.thread_id)! >= r.created_at)).length;
+}
+
+/** `thread` is 'member' or 'helper:<contact id>'. */
+async function personIn(ctx: Ctx, memberId: string, thread: string): Promise<AppPerson> {
+  if (thread === 'member') return { object: 'member', id: memberId, memberId };
+  const id = thread.startsWith('helper:') ? thread.slice(7) : '';
+  const [contact] = isUuid(id) ? await query(`select 1 from o_member_contact where agency_id = $1 and member_id = $2 and id = $3 and deleted_at is null`, [ctx.agency.id, memberId, id]) : [];
+  if (!contact) throw notFound('Conversation');
+  return { object: 'member_contact', id, memberId };
+}
+
 export async function staffMessages(ctx: Ctx, memberId: string, thread: string) {
-  const rows = await query<MessageRow>(`select id, thread, direction, author_name, author_role, body, read_at, created_at, author_account_id from portal_message where agency_id = $1 and member_id = $2 and thread = $3 order by created_at`, [ctx.agency.id, memberId, thread]);
-  await query(`update portal_message set read_at = $4 where agency_id = $1 and member_id = $2 and thread = $3 and direction = 'in' and read_at is null`, [ctx.agency.id, memberId, thread, now()]);
-  return { messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.author_name, role: m.author_role, body: m.body, at: m.created_at, read_at: m.read_at })) };
+  if (!ctx.can('conversation.view')) throw forbidden('Your role cannot open conversations.');
+  const rows = await appMessages(ctx.agency.id, await personIn(ctx, memberId, thread), ctx);
+  await staffRead(ctx, rows);
+  return { messages: rows.map((m) => ({ id: m.id, conversation_id: m.thread_id, direction: m.direction, author_name: m.author_name, author_role: m.author_role, body: m.body, created_at: m.created_at, read_at: m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name })) })) };
 }
 
 export async function staffSendMessage(ctx: Ctx, memberId: string, thread: string, body: string) {
-  const member = await loadMember(ctx.agency.id, memberId);
-  if (!member) throw notFound('Member');
   const text = clip(body, 4000);
   if (!text) throw badRequest('Write a message first.');
-  if (thread !== 'member') {
-    const accountId = thread.startsWith('helper:') ? thread.slice(7) : '';
-    const [grant] = isUuid(accountId) ? await query(`select 1 from portal_grant where agency_id = $1 and member_id = $2 and account_id = $3`, [ctx.agency.id, memberId, accountId]) : [];
-    if (!grant) throw notFound('Conversation');
-  }
-  const [row] = await query<{ id: string }>(`insert into portal_message (agency_id, member_id, thread, direction, author_user_id, author_name, author_role, body, created_at) values ($1,$2,$3,'out',$4,$5,$6,$7,$8) returning id`,
-    [ctx.agency.id, memberId, thread, ctx.user.id, ctx.user.name, ctx.membership.title || ctx.role.name, text, now()]);
-  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'message_sent_by_staff', detail: { id: row!.id, thread } });
-  return { ok: true, id: row!.id };
+  const sent = await toApp(ctx, await personIn(ctx, memberId, thread), text);
+  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'message_sent_by_staff', detail: { id: sent.message!.id, thread } });
+  return { ok: true, id: sent.message!.id, notice: sent.prompt?.message?.channel ?? null, no_notice: sent.noNotice ?? [] };
 }
 
 /** Builds the view staff use for "what the member sees". Read-only; nothing the check denies to that viewer is included. */

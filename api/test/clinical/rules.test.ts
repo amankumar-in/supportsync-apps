@@ -63,13 +63,20 @@ describe('signing deadline and aging', () => {
 });
 
 describe('note signing, lock and amendment', () => {
-  const draft = { status: 'draft', member_id: 'm1', type: 'care_coordination', service_date: '2026-12-15', narrative: 'Called the clinic with the member.', billable: true, encounter_status: 'completed' };
+  const draft = { status: 'draft', member_id: 'm1', type: 'care_coordination', service_date: '2026-12-15', narrative: 'Called the clinic with the member.', billable: true, encounter_status: 'completed', start_time: '10:00', end_time: '10:30' };
   const signer = { id: 'u1', name: 'Casey Zztest', credentials: 'LCSW' };
 
   it('a complete draft can be signed', () => expect(signingProblems(draft)).toEqual([]));
   it('lists what is missing before signing', () => {
     expect(signingProblems({ status: 'draft' })).toEqual(['Choose the member.', 'Choose the type of note.', 'Enter the date of service.', 'Write what happened before signing.']);
     expect(signingProblems({ ...draft, narrative: '  ', content: { subjective: 'Feels better' } })).toEqual([]);
+  });
+  it('a contact that took place has its time: no zero minutes, no equal start and end, and none missing where it is billed', () => {
+    const none = { start_time: null, end_time: null };
+    expect(signingProblems({ ...draft, start_time: '23:55', end_time: '23:55:00' })).toEqual(['The start and end time are the same. Enter when the contact ended.']);
+    expect(signingProblems({ ...draft, ...none, duration_minutes: 0 })).toEqual(['The contact has 0 minutes. Enter the start and end time, or the minutes.']);
+    expect(signingProblems({ ...draft, ...none })).toEqual(['A billable service needs its time. Enter the start and end time, or the minutes.']);
+    expect(signingProblems({ ...draft, ...none, duration_minutes: 20 })).toEqual([]); expect(signingProblems({ ...draft, ...none, billable: false })).toEqual([]);
   });
   it('a note cannot be signed twice', () => expect(signingProblems({ ...draft, status: 'signed' })).toContain('This note is already signed.'));
   it('a visit that did not happen cannot be billed', () => {

@@ -16,6 +16,7 @@ await import('./modules/compliance/role-sync.js').then(async (m) => { await m.gr
 await import('./modules/imports/permissions.js').then((m) => m.grantImportPermissions()).catch((error: unknown) => app.log.error(error, 'Import permissions could not be granted'));
 await import('./modules/workforce/removed-areas.js').then((m) => m.closeRemovedAreas()).catch((error: unknown) => app.log.error(error, 'Removed areas could not be closed'));
 await import('./modules/clinical/plan-start.js').then((m) => m.ensurePlanLibrary()).catch((error: unknown) => app.log.error(error, 'The care plan library could not be made'));
+await import('./modules/messaging/member-app.js').then((m) => m.moveOldAppMessages()).catch((error: unknown) => app.log.error(error, 'Older member app messages could not be moved to the Inbox'));
 await import('./platform/signatures.js').then((m) => m.repairSignatureNames()).catch((error: unknown) => app.log.error(error, 'Names of signatures could not be repaired'));
 await import('./modules/billing/old-tasks.js').then((m) => m.repairOldBillingTasks()).catch((error: unknown) => app.log.error(error, 'Old billing tasks could not be repaired'));
 // Agencies with no appointment type get the starter set (a failure here never stops the server from starting).

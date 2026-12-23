@@ -7,7 +7,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { fromNow } from '../../lib/format';
+import { fromNow, zoned } from '../../lib/format';
 import { SnoozeDialog } from './Dialogs';
 import { errorText, fullWhen } from './data';
 import { DataTable } from '../../platform/DataTable';
@@ -62,7 +62,7 @@ function Centre() {
           <Checkbox className="notice-check" checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
           <List.Item.Meta
             title={<button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{n.title}</button>}
-            description={<Space size={6} wrap>{n.body ? <span>{n.body}</span> : null}<span className="msg-quiet" title={fullWhen(n.created_at)}>{fromNow(n.created_at)}</span>{n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? <Tag icon={<ClockCircleOutlined />}>Until {dayjs(n.snoozed_until).format('ddd h:mm A')}</Tag> : null}</Space>} />
+            description={<Space size={6} wrap>{n.body ? <span>{n.body}</span> : null}<span className="msg-quiet" title={fullWhen(n.created_at)}>{fromNow(n.created_at)}</span>{n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? <Tag icon={<ClockCircleOutlined />}>Until {zoned(n.snoozed_until).format('ddd h:mm A')}</Tag> : null}</Space>} />
         </List.Item>
       )} />
       {(data?.total ?? 0) > 50 && <Pagination className="ss-gap-top" size="small" current={page} pageSize={50} total={data?.total ?? 0} onChange={setPage} showSizeChanger={false} />}
@@ -118,7 +118,7 @@ export function NotificationPreferences() {
           <label className="notice-field"><span>Quiet hours from</span><TimePicker use12Hours format="h:mm A" minuteStep={15} value={data?.quietStart ? dayjs(data.quietStart, 'HH:mm') : null} onChange={(v) => void save({ quietStart: v ? v.format('HH:mm') : null })} /></label>
           <label className="notice-field"><span>Quiet hours to</span><TimePicker use12Hours format="h:mm A" minuteStep={15} value={data?.quietEnd ? dayjs(data.quietEnd, 'HH:mm') : null} onChange={(v) => void save({ quietEnd: v ? v.format('HH:mm') : null })} /></label>
           <label className="notice-field"><span>Pause email and browser notifications</span>
-            {data?.pausedUntil && dayjs(data.pausedUntil).isAfter(dayjs()) ? <Space><Tag icon={<ClockCircleOutlined />}>Paused until {dayjs(data.pausedUntil).format('ddd h:mm A')}</Tag><Button size="small" onClick={() => void save({ pausedUntil: null })}>Resume</Button></Space>
+            {data?.pausedUntil && dayjs(data.pausedUntil).isAfter(dayjs()) ? <Space><Tag icon={<ClockCircleOutlined />}>Paused until {zoned(data.pausedUntil).format('ddd h:mm A')}</Tag><Button size="small" onClick={() => void save({ pausedUntil: null })}>Resume</Button></Space>
               : <Select placeholder="Not paused" className="notice-email-select" value={undefined} onChange={(hours: number) => void save({ pausedUntil: dayjs().add(hours, 'hour').toISOString() })} options={[{ value: 1, label: 'For 1 hour' }, { value: 4, label: 'For 4 hours' }, { value: 24, label: 'Until this time tomorrow' }, { value: 168, label: 'For a week' }]} />}
           </label>
         </Space>

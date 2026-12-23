@@ -11,7 +11,7 @@ import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeReview, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
-import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
+import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
 
 type Row = Record<string, unknown>;
 const goalCopy = ['domain', 'problem', 'goal', 'member_words', 'specific', 'measurable', 'achievable', 'relevant', 'time_bound', 'start_date', 'target_date', 'status', 'progress_pct', 'priority', 'strengths', 'barriers', 'objectives', 'core_services', 'diagnosis_id', 'met_on', 'progress_log', 'position'];
@@ -63,7 +63,7 @@ export async function getCarePlan(ctx: Ctx, id: string) {
       where n.agency_id = $1 and n.deleted_at is null and n.member_id = $2 and coalesce(n.sensitive, false) = false order by n.service_date desc limit 300`, [ctx.agency.id, plan.member_id]) : [];
   const snapshot = snapshotOf(plan, goals, interventions);
   const noNeed = (plan.domains ?? {}) as Record<string, string>;
-  const covered = new Set(goals.map((g) => String(g.domain)));
+  const covered = new Set(goals.map((g) => planArea(g.domain)));
   const today = todayOf(ctx);
   return {
     plan, team, versions,

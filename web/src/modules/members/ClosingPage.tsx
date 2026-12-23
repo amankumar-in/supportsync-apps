@@ -31,6 +31,8 @@ interface View {
   episode: { id: string; number: string; stage: string; member_id: string; closed_on: string | null; enrolled_on: string | null; closure_reason: string | null };
   closing: Closing | null; history: Array<{ id: string; status: string; decision: string | null; decision_reason: string | null; decided_by_name: string | null; decided_at: string | null }>;
   reasons: { dhcs: Array<{ code: string; label: string; safety?: boolean }>; dhcsSource: string; loop: Array<{ code: string; label: string }>; loopSource: string; loopOpen: boolean; suggestedLoop: string | null; formNote: string };
+  /** Facts on file that the chosen reason does not match. */
+  contradictions: string[];
   goals: { total: number; met: number; list: Array<{ id: string; goal: string; status: string; progress_pct: number | null }> };
   outreach: { attempts: number; required: number | null; last: string | null } | null;
   work: { tasks: Array<{ id: string; subject: string; due_date: string | null; assignee: string | null }>; referrals: Array<{ id: string; number: string; service: string | null; organization: string | null }>; loopOpen: boolean; memberTodos: number };
@@ -139,7 +141,8 @@ export function ClosingPage() {
                   <Form.Item name="dhcsReason" label="State reason" rules={[{ required: true, message: 'State reason is required.' }]} extra={d.reasons.dhcsSource}>
                     <Select showSearch optionFilterProp="label" options={d.reasons.dhcs.map((r) => ({ value: r.code, label: `${r.code} ${r.label}` }))} />
                   </Form.Item>
-                  <Form.Item name="detail" label="Details" extra="Required for Other."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
+                  {d.contradictions.length > 0 && <Alert className="ss-gap-bottom" type="warning" showIcon title="The record does not match this reason" description={<ul className="cs-auth-list">{d.contradictions.map((x) => <li key={x}>{x}</li>)}</ul>} />}
+                  <Form.Item name="detail" label="Details" extra={d.contradictions.length ? 'Explanation required.' : 'Required for Other.'}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
                 </div>
                 <div>
                   {d.reasons.loopOpen ? (

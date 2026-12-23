@@ -20,6 +20,7 @@ import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJ
 import { mergeFieldsIn, smsSegments } from '../modules/messaging/rules.js';
 import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
 import * as svc from '../modules/messaging/service.js';
+import { sendUpload } from '../modules/messaging/files.js';
 import { DEFAULT_SETTINGS, messagingSettings, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
 
 const uuid = z.string().uuid();
@@ -35,7 +36,7 @@ const patchSchema = z.object({
 const sendSchema = z.object({
   channel: channelEnum, body: z.string().max(20000).optional(), subject: z.string().max(200).nullable().optional(), templateId: uuid.nullable().optional(), purpose: purposeEnum.optional(), participantId: uuid.nullable().optional(),
   urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
-  promptBy: z.enum(['sms', 'email']).nullable().optional(), dryRun: z.boolean().optional(),
+  promptBy: z.enum(['auto', 'sms', 'email']).nullable().optional(), dryRun: z.boolean().optional(),
 });
 
 export async function messagingRoutes(app: FastifyInstance) {
@@ -394,11 +395,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     // A file attached to a message not sent yet is only for the person who attached it.
     else if (!row.record_id && row.uploaded_by !== ctx.user.id) throw notFound('File');
     else if (row.object === 'chat_channel' && row.record_id) await chat.channelFor(ctx, row.record_id);
-    const full = path.resolve(env.UPLOAD_DIR, row.storage_key);
-    if (!full.startsWith(path.resolve(env.UPLOAD_DIR)) || !(await stat(full).catch(() => null))) throw notFound('File');
-    const inline = /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(row.mime);
-    reply.header('content-type', inline ? row.mime : 'application/octet-stream').header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename="${row.name.replace(/[^\w. -]/g, '_')}"`).header('x-content-type-options', 'nosniff');
-    return reply.send(createReadStream(full));
+    return sendUpload(reply, row);
   });
 
   // ----- Broadcasts -----

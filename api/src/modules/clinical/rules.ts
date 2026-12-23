@@ -223,6 +223,11 @@ export function signingProblems(note: Record<string, unknown>, options: { requir
   // Place of service 02 and 10 mean telehealth (outside or in the member's home); they cannot describe an in-person contact.
   if (note.contact_method === 'in_person' && ['02', '10'].includes(String(note.place_of_service ?? ''))) problems.push('The contact was in person, but the place of service is telehealth (02 or 10). Change one of them.');
   const status = String(note.encounter_status ?? 'completed');
+  // A contact that took place took time. The end is after the start, and a service that is billed says how long it was.
+  const start = String(note.start_time ?? '').slice(0, 5); const end = String(note.end_time ?? '').slice(0, 5); const minutes = Number(note.duration_minutes ?? 0);
+  if (status === 'completed' && start && end && start === end) problems.push('The start and end time are the same. Enter when the contact ended.');
+  else if (status === 'completed' && note.duration_minutes !== null && note.duration_minutes !== undefined && note.duration_minutes !== '' && minutes <= 0) problems.push('The contact has 0 minutes. Enter the start and end time, or the minutes.');
+  else if (status === 'completed' && note.billable === true && !(minutes > 0) && !(start && end)) problems.push('A billable service needs its time. Enter the start and end time, or the minutes.');
   // An outreach attempt that reached no one is still a billable service (DHCS pays for ECM outreach attempts, successful or not).
   const attemptOk = status === 'attempted' && (options.billableAttempt ?? note.type === 'outreach');
   if (status !== 'completed' && note.billable === true && !attemptOk) problems.push(status === 'attempted' ? 'A contact attempt that reached no one is billable only as an outreach attempt. Use an outreach note, or clear “Billable”.' : 'A visit that did not happen cannot be billed. Clear “Billable” or change the outcome.');
@@ -512,6 +517,9 @@ export function transitionFollowUp(event: { discharge_date?: string | null; foll
 // ---------------------------------------------------------------------------------------------
 
 /** DHCS care plan domains (scope CM-070): each has an entry or a recorded "no need identified". */
+/** Areas that the state's list holds under another name: a goal about daily living is one for long-term services and supports. */
+const HELD_BY: Record<string, string> = { functional: 'ltss', cognitive: 'dementia', income_benefits: 'community_social' };
+export const planArea = (domain: unknown): string => HELD_BY[String(domain)] ?? String(domain);
 export const carePlanDomains = [
   ['physical_developmental', 'Physical and developmental health'], ['mental_health', 'Mental health'], ['dementia', 'Dementia'],
   ['substance_use', 'Substance use disorder'], ['ltss', 'Long-term services and supports'], ['oral_health', 'Oral health'],
@@ -565,7 +573,7 @@ export function carePlanProblems(snapshot: PlanSnapshot): string[] {
     if (!snapshot.interventions.some((i) => i.goal_lineage_id === goal.lineage_id) && !['met', 'discontinued'].includes(String(goal.status))) problems.push(`“${name}”: add at least one action.`);
   }
   const domains = (snapshot.plan.domains ?? {}) as Record<string, string>;
-  const covered = new Set(snapshot.goals.map((g) => String(g.domain)));
+  const covered = new Set(snapshot.goals.map((g) => planArea(g.domain)));
   const missing = carePlanDomains.filter(([key]) => !covered.has(key) && domains[key] !== 'no_need').map(([, label]) => label);
   if (missing.length) problems.push(`For each area, add a goal or record “No need identified”: ${missing.join(', ')}.`);
   return [...new Set(problems)];
