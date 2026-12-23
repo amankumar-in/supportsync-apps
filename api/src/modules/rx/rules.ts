@@ -1,6 +1,7 @@
 // The arithmetic and the refusals of a prescription. Pure, so each rule is tested without a database.
 // Federal rules used here: 21 CFR 1306.12 (no refills for Schedule II; several prescriptions up to a 90-day supply in all) and
 // 21 CFR 1306.22 (Schedule III and IV: no more than five refills).
+import { licenseProblem } from '../workforce/logic.js';
 import { daysBetween } from '../clinical/rules.js';
 import { amountText, chartWarnings } from '../meds/rules.js';
 
@@ -60,7 +61,7 @@ export function chartChecks(name: string, chart: Chart): Warning[] {
   return out;
 }
 
-export interface Credential { id: string; type: string; identifier: string | null; state: string | null; site_id: string | null; expiry_date: string | null }
+export interface Credential { id: string; type: string; identifier: string | null; state: string | null; site_id: string | null; expiry_date: string | null; name?: string | null; issue_date?: string | null; verification_status?: string | null }
 /** The DEA registration and state license that match the prescribing location, or why a controlled prescription is refused (21 CFR 1306.05). */
 export function credentialsFor(rows: Credential[], site: { id: string; name: string; state: string | null }, today: string): { dea: Credential; license: Credential } | { problem: string } {
   const good = (r: Credential) => Boolean(r.identifier?.trim() && r.expiry_date && r.expiry_date >= today);
@@ -69,7 +70,9 @@ export function credentialsFor(rows: Credential[], site: { id: string; name: str
   const licenses = rows.filter((r) => r.type === 'professional_license' && (!r.site_id || r.site_id === site.id) && (r.state ?? state) === state);
   const why = (list: Credential[], what: string) => (!list.length ? `No ${what} is on file for ${site.name}.` : list.some((r) => !r.identifier?.trim()) ? `The ${what} for ${site.name} has no number.` : list.some((r) => !r.expiry_date) ? `The ${what} for ${site.name} has no expiration date.` : `The ${what} for ${site.name} has expired.`);
   const dea = deas.find(good); if (!dea) return { problem: why(deas, 'DEA registration') };
-  const license = licenses.find(good); if (!license) return { problem: why(licenses, 'state license') };
+  const invalid = (r: Credential) => licenseProblem({ name: r.name || 'The state license', issued_on: r.issue_date ?? null, expires_on: r.expiry_date, verified: r.verification_status === 'verified' }, today);
+  const numbered = licenses.filter(good); if (!numbered.length) return { problem: why(licenses, 'state license') };
+  const license = numbered.find((r) => !invalid(r)); if (!license) return { problem: invalid(numbered[0]!)! };
   return { dea, license };
 }
 

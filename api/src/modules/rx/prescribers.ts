@@ -60,7 +60,7 @@ export async function revokeAccess(ctx: Ctx, id: string, reason: string): Promis
 }
 
 export const credentialRows = (agencyId: string, userId: string) => query<Credential & Record<string, unknown>>(
-  `select id, type, identifier, state, site_id, expiry_date::text as expiry_date, verification_status from o_staff_credential where agency_id = $1 and user_id = $2 and deleted_at is null and type in ('dea','professional_license') order by expiry_date desc nulls last`, [agencyId, userId]);
+  `select id, type, name, identifier, state, site_id, issue_date::text as issue_date, expiry_date::text as expiry_date, verification_status from o_staff_credential where agency_id = $1 and user_id = $2 and deleted_at is null and type in ('dea','professional_license') order by expiry_date desc nulls last`, [agencyId, userId]);
 
 /** The DEA registration and license to use at this location, or why a controlled prescription cannot be signed here. */
 export async function controlledCredentials(ctx: Ctx, userId: string, siteId: string | null) {

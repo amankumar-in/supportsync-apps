@@ -17,6 +17,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('license of a person', () => {
     expect((await lib.licenseOf(ctx, who, { types: ['physician'] })).problem).toMatch(/not a license type that counts/); expect((await lib.licenseOf(ctx, who, { on: '2099-02-01' })).problem).toMatch(/expired on/);
     for (const [change, why] of [[{ verification_status: 'pending' }, /not been verified/], [{ expiry_date: '2020-01-01' }, /expired on/], [{ expiry_date: null }, /expiration date .* not on file/], [{ license_standing: null }, /standing .* not on file/], [{ license_type: null }, /license type .* not on file/], [{ issue_date: '2098-01-01' }, /starts on/]] as Array<[object, RegExp]>) { await put({ ...change }); expect(await lib.licenseOf(ctx, who)).toMatchObject({ license: null, problem: expect.stringMatching(why) }); }
   });
+  it('is asked by billing too: the name says clinical, the license itself has to be valid on the day of service', async () => {
+    const { staffFacts } = await import('../../src/modules/billing/store.js'); await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST Clinician', $2, true, now(), now())`, [who, `${who}@example.test`]);
+    const [role] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, permissions) values ($1, 'clinician', 'ZZTEST', '{}') returning id`, [ctx.agency.id]); await db.query(`insert into membership (agency_id, user_id, role_id, status) values ($1, $2, $3, 'active')`, [ctx.agency.id, who, role!.id]);
+    const facts = async (v: object, day = '2026-05-01') => { await put({ name: 'ZZTEST LCSW license', ...v }); return staffFacts(ctx, who, day); };
+    expect(await facts({})).toMatchObject({ classification: 'clinical', problem: null }); expect(await facts({}, '2099-02-01')).toMatchObject({ classification: null, problem: expect.stringMatching(/expired/) });
+    expect(await facts({ expiry_date: null })).toMatchObject({ classification: null, problem: expect.stringMatching(/expiration date .* not on file/) }); expect(await facts({ verification_status: 'pending' })).toMatchObject({ classification: null, problem: expect.stringMatching(/not been verified/) });
+  });
   it('never takes a registration, a waiver or a trainee for a full license, unless the caller accepts them', async () => {
     for (const standing of ['registered', 'waivered', 'clinical_trainee'] as const) { await put({ license_standing: standing }); expect((await lib.licenseOf(ctx, who)).problem).toMatch(/not a full license/); expect((await lib.licenseOf(ctx, who, { standings: ['licensed', standing] })).license).toMatchObject({ standing, full: false }); }
   });
