@@ -9,7 +9,7 @@ import { FileTextOutlined, HistoryOutlined, LinkOutlined, UserAddOutlined } from
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Segmented, Skeleton, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -48,6 +48,10 @@ const SECTIONS: Array<{ key: string; label: string; fields: string[] }> = [
   { key: 'other', label: 'Other programs', fields: ['other_programs'] },
   { key: 'comments', label: 'Comments', fields: ['notes'] },
 ];
+// The guided intake walks the same sections one at a time (research CM-S04, MEMB-081); each step saves, and it resumes at the first item still missing.
+const STEPS: Array<{ title: string; sections: string[] }> = [
+  { title: 'Member', sections: ['member'] }, { title: 'Source', sections: ['source'] }, { title: 'Eligibility', sections: ['eligibility'] }, { title: 'Notes', sections: ['other', 'comments'] },
+];
 const CLOSED = ['converted', 'declined', 'duplicate'];
 // Who referred the member can still be completed after acceptance: the plan's referral form prints it.
 const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'];
@@ -62,6 +66,9 @@ export function ReferralPage() {
   const q = useQuery({ queryKey: ['intake', 'referral', id], queryFn: () => api<Detail>(`/api/intake/referrals/${id}`) });
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const step = params.has('step') ? Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step')) || 0)) : null;
+  const goStep = (n: number | null) => setParams(n === null ? {} : { step: String(n) }, { replace: true });
   const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept' | 'status'>(null);
   const [text, setText] = useState('');
@@ -98,6 +105,7 @@ export function ReferralPage() {
       message.success('Saved'); setDirty(false); await refresh();
     } catch (e) { message.error((e as Error).message); } finally { setSaving(false); }
   };
+  const firstOpen = () => Math.max(0, STEPS.findIndex((x) => d.missing.some((m) => x.sections.includes(m.section))));
   const resolve = (c: Detail['conflicts'][number], keep: 'referral' | 'member') => act('Updated', () => (keep === 'referral'
     ? api(`/api/o/member/${d.member!.id}`, { method: 'PATCH', json: { [c.memberField]: c.referral } })
     : api(`/api/o/referral/${id}`, { method: 'PATCH', json: { [c.field]: c.member } })));
@@ -112,6 +120,7 @@ export function ReferralPage() {
   const items = editable ? [
     !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     { key: 'assign', label: 'Change owner', onClick: () => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); } },
+    { key: 'guided', label: step === null ? 'Guided intake' : 'Show the whole referral', onClick: () => goStep(step === null ? firstOpen() : null) },
     { key: 'status', label: 'Change status', onClick: () => setDialog('status') },
     { key: 'duplicate', label: 'Mark duplicate', onClick: () => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); } },
     { key: 'decline', label: 'Decline', danger: true, onClick: () => setDialog('decline') },
@@ -181,7 +190,8 @@ export function ReferralPage() {
       </div>}>
         <div className="ri-left">
         <Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
-          {SECTIONS.map((s) => {
+          {step !== null && <Segmented block className="ss-gap-bottom" aria-label="Intake step" value={step} onChange={(n) => void save().then(() => goStep(Number(n)))} options={STEPS.map((x, i) => ({ value: i, label: x.title }))} />}
+          {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {
             return (
               <section key={s.key} className="ri-section" aria-label={s.label}>
                 <Typography.Title level={5}>{s.label}</Typography.Title>
@@ -201,20 +211,30 @@ export function ReferralPage() {
               </section>
             );
           })}
-          {dirty && (editable || accepted) && (
+          {step !== null && (
+            <div className="ri-save">
+              {step > 0 && <Button onClick={() => void save().then(() => goStep(step - 1))}>Back</Button>}
+              {step < STEPS.length - 1
+                ? <Button type="primary" loading={saving} onClick={() => void save().then(() => goStep(step + 1))}>Save and continue</Button>
+                : <Button type="primary" loading={saving} onClick={() => void save().then(() => { goStep(null); setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); })}>Save and assign</Button>}
+              <Button type="text" onClick={() => void save().then(() => goStep(null))}>Leave guided intake</Button>
+            </div>
+          )}
+          {step === null && dirty && (editable || accepted) && (
             <div className="ri-save">
               <Button type="primary" loading={saving} onClick={() => void save()}>Save</Button>
               <Typography.Text type="secondary">Unsaved changes</Typography.Text>
             </div>
           )}
         </Form>
-        {r.direction !== 'out' && <Criteria referralId={id} editable={editable} />}
-        {can('document.view') && (
+        {r.direction !== 'out' && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
+        {step === null && can('document.view') && (
           <section className="ri-section ri-files" aria-label="Referral documents">
             <Typography.Title level={5}><FileTextOutlined /> Referral documents</Typography.Title>
             <RecordFiles object="referral" id={id} label={`Referral ${String(r.number)}`} category="referral" emptyText="No documents" />
           </section>
         )}
+        {step === null && (<>
         <section className="ri-section" aria-label="Tasks and outreach">
           <RecordsCard object="task" title="Tasks" addText="New task" empty="No tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }]} defaults={{ referral_id: id }} columns={['subject', 'status', 'priority', 'due_date', 'assignee_id']} />
           <RecordsCard object="outreach_attempt" title="Outreach attempts" addText="" empty="No outreach attempts" readOnly filters={[{ field: 'referral_id', op: 'eq', value: id }]} columns={['attempted_at', 'method', 'outcome', 'staff_id']} />
@@ -224,6 +244,7 @@ export function ReferralPage() {
           <ActivityTimeline object="referral" id={id} canAdd={can('referral.edit')} />
           <Collapse ghost className="ri-history" items={[{ key: 'h', label: 'Change history', children: <RecordHistory object="referral" id={id} /> }]} />
         </section>
+        </>)}
         </div>
       </Columns>
 
