@@ -21,7 +21,7 @@ registerRecordExtras('disclosure', (record) => ({ actions: <DisclosureActions re
 registerListColumn('disclosure', { title: 'Status', useValues: useEntryStates });
 for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request']) registerListColumn(register, { title: 'Time left', useValues: useTimeLeft });
 registerListAction('privacy_incident', () => <LogAttempts />);
-registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: can('compliance.manage') ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
+registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: ['records_request', 'grievance', 'incident_report'].some((o) => can(`${o}.view`)) ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
 for (const object of ['compliance_duty', 'policy', 'corrective_action', 'access_review']) {
   registerRecordExtras(object, (record, _def, can) => ({
     actions: <ProgramActions object={object} record={record} />,

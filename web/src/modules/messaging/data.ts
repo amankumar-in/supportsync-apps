@@ -14,6 +14,7 @@ export type SlaState = 'none' | 'waiting' | 'warning' | 'breached' | 'met' | 'me
 export interface Thread {
   id: string; subject: string; status: 'open' | 'pending' | 'closed'; priority: string | null; category: string | null; channel: string | null; assignee_id: string | null; assignee_name?: string | null;
   queue_id: string | null; queue_name?: string | null; tags: string[] | null; member_id: string | null; linked_object: string | null; linked_id: string | null; linked_name: string | null; external_address: string | null;
+  /** Only on a conversation with a sensitive tag. */ sensitive_tags?: string[] | null;
   sensitive: boolean | null; replies_off: boolean | null; snoozed_until: string | null; snoozed: boolean; last_message_at: string | null; last_inbound_at: string | null; last_preview: string | null; waiting_since: string | null;
   message_count: number | null; created_at: string; unread?: boolean; person_name?: string | null; person_kind?: string | null; /** The member a helper writes about. */ member_name?: string | null; spam_at?: string | null; trashed_at?: string | null; escalated_at?: string | null; has_attachments?: boolean; merged_into_id: string | null;
   sla: { state: SlaState; dueAt: string | null; minutesLeft: number | null };

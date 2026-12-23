@@ -3,8 +3,11 @@
 import { useSyncExternalStore } from 'react';
 
 const KEY = 'supportsync.restricted';
-export interface Opened { id: string; memberId: string; endsAt: string }
-const read = (): Opened | null => { try { return JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Opened | null; } catch { return null; } };
+/** What was opened: everything restricted on a member, or one record by itself, such as a referral of somebody who is no member yet. */
+export type About = { member_id: string } | { object: string; record_id: string };
+export const sameAbout = (a: About | undefined, b: About) => JSON.stringify(a) === JSON.stringify(b);
+export interface Opened { id: string; about: About; endsAt: string }
+const read = (): Opened | null => { try { const o = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Opened | null; return o?.about ? o : null; } catch { return null; } };
 let current = read();
 const listeners = new Set<() => void>();
 export const restrictedOpening = (): Opened | null => current;

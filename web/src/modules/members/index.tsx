@@ -13,6 +13,7 @@ import { MayTell, RelationshipsTab } from './RelationshipsTab';
 import { TimelineTab } from './TimelineTab';
 import '../../styles/members.css';
 import '../../styles/relationships.css';
+import { CoverageAuthorizations } from './CoverageAuthorizations';
 
 // Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
 registerModule({ routes: [
@@ -34,6 +35,7 @@ registerBulkAction('episode', ({ ids, done }) => <CaseTasks ids={ids} onDone={do
 /** What the head, the sentence under it and the unit counts have said. Without an approval those counts are not there. */
 const SAID = (r: Record<string, unknown>) => ['number', 'member_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference', 'units_used', ...(r.status === 'denied' ? ['denial_reason', 'decision_on'] : []), ...(['approved', 'partial', 'expired'].includes(String(r.status)) ? ['start_date', 'end_date', 'units_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'amount_authorized'] : [])];
 registerRecordExtras('member_contact', (record) => ({ banner: <MayTell helper={record} /> }));
+registerRecordExtras('coverage', (record, _def, can) => ({ tabs: can('authorization.view') && record.member_id && record.payer_id ? [{ key: 'authorizations', label: 'Authorizations', children: <CoverageAuthorizations coverage={record} /> }] : [] }));
 registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, shown: SAID(record), filledOnly: true, without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
 
 registerRecordExtras('member', (record, def) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }] }));

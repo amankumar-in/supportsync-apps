@@ -73,13 +73,13 @@ export function refusals(body: WorkflowBody, standard: WorkflowBody | null, know
       const clock = law.deadline?.clock ? oldClocks.get(law.deadline.clock) : undefined;
       if (clock?.label === 'LAW' && clock.confirmed && step.deadline?.clock !== clock.key) say('deadline', `${name} keeps the deadline “${clock.name}”, which the law sets. For a shorter time, make that deadline shorter.`);
     }
-    for (const law of standard.clocks.filter((c) => c.label === 'LAW' && c.confirmed)) {
-      const clock = clocks.get(law.key); const name = `“${law.name}”`; const say = (id: string, why: string) => out.push({ id: `clock:${law.key}:${id}`, text: `${why}${law.text ? ` Source: ${law.text}` : ''}` });
-      if (!clock) { say('removed', `The deadline ${name} is set by law, so it cannot be removed.`); continue; }
-      if (clock.label !== 'LAW' || !clock.confirmed) say('source', `The deadline ${name} is set by law. Its source cannot be changed, and it stays a deadline.`);
-      if (clock.direction !== law.direction || !sameState(clock.anchor, law.anchor)) say('anchor', `The deadline ${name} is set by law, so it keeps counting from the same date.`);
-      else if (relaxed(law, clock)) say('longer', `The deadline ${name} is set by law: ${lengthWords(law.amount!, law.unit)}. It can be stricter but not ${law.direction === 'after' ? 'longer' : 'closer to the date'}.`);
-      if ((clock.roll ?? 'none') === 'next_business_day' && (law.roll ?? 'none') !== 'next_business_day') say('roll', `The deadline ${name} is set by law, so it cannot move to the next business day.`);
+    for (const law of standard.clocks.filter((c) => (c.label === 'LAW' || c.label === 'PLAN') && c.confirmed)) {
+      const clock = clocks.get(law.key); const name = `“${law.name}”`; const by = law.label === 'PLAN' ? 'the health plan' : 'law'; const say = (id: string, why: string) => out.push({ id: `clock:${law.key}:${id}`, text: `${why}${law.text ? ` Source: ${law.text}` : ''}` });
+      if (!clock) { say('removed', `The deadline ${name} is set by ${by}, so it cannot be removed.`); continue; }
+      if (clock.label !== law.label || !clock.confirmed) say('source', `The deadline ${name} is set by ${by}. Its source cannot be changed, and it stays a deadline.`);
+      if (clock.direction !== law.direction || !sameState(clock.anchor, law.anchor)) say('anchor', `The deadline ${name} is set by ${by}, so it keeps counting from the same date.`);
+      else if (relaxed(law, clock)) say('longer', `The deadline ${name} is set by ${by}: ${lengthWords(law.amount!, law.unit)}. It can be stricter but not ${law.direction === 'after' ? 'longer' : 'closer to the date'}.`);
+      if ((clock.roll ?? 'none') === 'next_business_day' && (law.roll ?? 'none') !== 'next_business_day') say('roll', `The deadline ${name} is set by ${by}, so it cannot move to the next business day.`);
     }
   }
   const confirmedBefore = (clock: ClockDef) => [...(standard?.clocks ?? []), ...known].some((c) => c.key === clock.key && c.confirmed && c.label === clock.label);

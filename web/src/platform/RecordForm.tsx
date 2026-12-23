@@ -94,7 +94,8 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const submit = async () => {
     let input: Record<string, unknown>;
     try {
-      input = await form.validateFields();
+      // What the opener set and the form does not show goes along as well.
+      input = { ...(record ? {} : defaults), ...(await form.validateFields()) };
     } catch (error) {
       const first = (error as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields?.[0];
       if (first) form.scrollToField(first.name, { behavior: 'smooth', block: 'center' });

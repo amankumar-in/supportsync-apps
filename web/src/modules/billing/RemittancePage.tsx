@@ -17,6 +17,7 @@ import { HoldMoney } from './PayerCredits';
 import { OpenLines, RemitLines, waitingCount } from './RemitLines';
 import { NotPaidTable, type NotPaid } from './RemitRoster';
 import { depositOff, isOpenDifference, isWaiting, plbWords, sum } from './remitShared';
+import { entryReason } from './Ledger';
 import { copyText, count, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, saveText, usePickLabel } from './shared';
 import type { LedgerEntry, Remittance, RemittanceDetail } from './types';
 
@@ -90,7 +91,7 @@ function PaymentLevel({ d }: { d: RemittanceDetail }) {
   return (
     <>
       {list.length > 0 && <DataTable opens={null} rowKey={(a) => `${a.reason}-${a.reference}-${a.amount}`} dataSource={list} pagination={false} scroll={{ x: 'max-content' }} cards={['Effect', 'Amount']} columns={[{ title: 'Reason', key: 'r', render: (_, a) => <><b>{plbWords(a.reason)}</b><span className="bl-under"><span className="bl-code">{a.reason}</span> {a.meaning ?? ''}</span></> }, { title: 'Effect', key: 'e', render: (_, a) => (Number(a.amount) < 0 ? 'Added to the payment' : 'Taken from the payment') }, { title: 'Payer reference', key: 'f', render: (_, a) => a.reference ?? 'None' }, { title: 'Amount', key: 'a', align: 'right', render: (_, a) => <Money value={Math.abs(Number(a.amount))} strong /> }]} />}
-      {d.ledger.length > 0 && <DataTable<LedgerEntry> className="ss-gap-top" opens={null} rowKey="id" dataSource={d.ledger} pagination={false} scroll={{ x: 'max-content' }} cards={['Type', 'Amount']} columns={[{ title: 'Ledger entry', key: 'n', render: (_, e) => <b className="ss-keep">{e.number}</b> }, { title: 'Type', key: 't', render: (_, e) => pick('billing_tx_type', e.type) }, { title: 'Posted', key: 'p', render: (_, e) => formatDate(e.posted_on) }, { title: 'Reason', key: 'r', render: (_, e) => <span className="bl-needs">{e.reason_text ?? e.reason_code ?? ''}</span> }, { title: 'Amount', key: 'a', align: 'right', render: (_, e) => <Money value={e.amount} strong /> }]} />}
+      {d.ledger.length > 0 && <DataTable<LedgerEntry> className="ss-gap-top" opens={null} rowKey="id" dataSource={d.ledger} pagination={false} scroll={{ x: 'max-content' }} cards={['Type', 'Amount']} columns={[{ title: 'Ledger entry', key: 'n', render: (_, e) => <b className="ss-keep">{e.number}</b> }, { title: 'Type', key: 't', render: (_, e) => pick('billing_tx_type', e.type) }, { title: 'Posted', key: 'p', render: (_, e) => formatDate(e.posted_on) }, { title: 'Reason', key: 'r', render: (_, e) => <span className="bl-needs">{entryReason({ ...e, reference: null }, pick)}</span> }, { title: 'Amount', key: 'a', align: 'right', render: (_, e) => <Money value={e.amount} strong /> }]} />}
     </>
   );
 }

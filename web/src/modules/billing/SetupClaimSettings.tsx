@@ -68,14 +68,14 @@ function GroupPanel({ group, saved, onClose }: { group: Group; saved: BillingSet
 }
 
 function SinglePerson({ exception, canEdit }: { exception: SinglePersonException; canEdit: boolean }) {
-  const { meta } = useMeta(); const { message } = App.useApp(); const done = useDone(); const [asking, setAsking] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const e = exception ?? { status: 'off' };
+  const { meta, can } = useMeta(); const { message } = App.useApp(); const done = useDone(); const [asking, setAsking] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const e = exception ?? { status: 'off' };
   const run = async (path: string, said: string) => { setBusy(true); try { await done(billingPost(path, {}), said); } catch (x) { message.error(errorText(x)); } finally { setBusy(false); } }; const by = (who?: string | null) => who ?? 'someone';
   return (
     <span className="bl-needs">
       <span className="bl-row">
         {e.status === 'off' ? 'Off' : e.status === 'requested' ? <Status tone="warn">Waits for approval</Status> : <Status tone="warn">On</Status>}
         {canEdit && e.status === 'off' && <Button size="small" onClick={() => setAsking({ title: 'Ask for the single-person exception', about: 'It is used after a second person with setup rights approves it.', okText: 'Ask for approval', onSubmit: (reason) => done(billingPost('/single-person-exception/request', { reason }), 'Sent for approval') })}>Ask for it</Button>}
-        {canEdit && e.status === 'requested' && (e.requestedBy === meta.user.id ? <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request taken back')}>Take back</Button> : <><Button size="small" loading={busy} onClick={() => void run('/single-person-exception/approve', 'Exception turned on')}>Approve</Button><Button size="small" type="text" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request refused')}>Refuse</Button></>)}
+        {canEdit && e.status === 'requested' && (e.requestedBy === meta.user.id ? <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request taken back')}>Take back</Button> : <>{can('billing.approve_setup') && <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/approve', 'Exception turned on')}>Approve</Button>}<Button size="small" type="text" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request refused')}>Refuse</Button></>)}
         {canEdit && e.status === 'on' && <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Exception turned off')}>Turn off</Button>}
       </span>
       <span className="bl-under">{e.status === 'off' ? 'Write-offs, refunds, returned overpayments, setup changes and reopening a month need two people.' : `Asked by ${by(e.requestedByName)}, ${e.status === 'on' ? `approved by ${by(e.approvedByName)}, ${formatDateTime(e.approvedAt)}` : formatDateTime(e.requestedAt)}. ${e.reason ?? ''}`}</span>

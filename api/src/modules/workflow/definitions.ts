@@ -139,6 +139,10 @@ async function standardsOf(definition: DefinitionRow): Promise<WorkflowBody[]> {
   const [published] = definition.published_version ? await query<{ body: WorkflowBody }>(`select body from wf_definition_version where definition_id = $1 and version = $2`, [definition.id, definition.published_version]) : [];
   return [...(template && (template.version === definition.template_version || !published) ? [template.body] : []), ...(published ? [published.body] : [])];
 }
+/** The deadlines this workflow may only make stricter: a confirmed law or plan rule of what it is measured against (TASK-135). */
+export async function lockedClocks(definition: DefinitionRow): Promise<string[]> {
+  return [...new Set((await standardsOf(definition)).flatMap((s) => s.clocks.filter((c) => c.confirmed && (c.label === 'LAW' || c.label === 'PLAN')).map((c) => c.key)))];
+}
 /** What the law does not let this workflow change, and the lengths nobody confirmed. */
 async function refusedIn(definition: DefinitionRow, body: WorkflowBody): Promise<Map<string, string>> {
   const known = templates.flatMap((t) => t.body.clocks).filter((c) => c.confirmed); const standards = await standardsOf(definition);

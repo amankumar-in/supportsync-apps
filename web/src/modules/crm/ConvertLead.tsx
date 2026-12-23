@@ -97,8 +97,8 @@ export function ConvertLeadButton({ lead, main }: { lead: RecordRow; main?: bool
       const result = await api<Record<string, string>>(`/api/crm/leads/${lead.id}/convert`, { json: body });
       invalidate();
       setOpen(false);
-      message.success('Lead converted');
-      navigate(result.referralId ? `/o/referral/${result.referralId}` : `/o/organization/${result.organizationId}`);
+      message.success(result.restricted ? 'Lead converted. The referral is restricted.' : 'Lead converted');
+      navigate(result.restricted ? `/o/member/${result.memberId}` : result.referralId ? `/o/referral/${result.referralId}` : `/o/organization/${result.organizationId}`);
     } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not convert the lead.'); } finally { setBusy(false); }
   };
 

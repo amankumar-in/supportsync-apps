@@ -135,13 +135,13 @@ export async function platformRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string } }>('/api/o/:object/export', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'data.export');
-    const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx']).optional() }).parse(request.body ?? {});
+    const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx', 'pdf']).optional() }).parse(request.body ?? {});
     const object = await objectFor(ctx, request.params.object);
     if (await heldFromExport(ctx, object.key, body as ListOptions)) throw forbidden(object.base.exportNeeds!.message);
     const { records: all, total } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); if (total > all.length) throw badRequest(`This list has ${count(total, object.label.toLowerCase(), object.plural.toLowerCase())}. An export holds 10,000, so narrow the list first.`); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
     // The record ID is the last column, so that an edited file can be imported again and finds its records.
-    columns.push('id');
+    if (body.format !== 'pdf') columns.push('id');
     const header = columns.map((k) => (k === 'id' ? 'Record ID' : object.fieldMap.get(k)?.label ?? (k === 'owner_id' ? 'Owner' : k === 'created_at' ? 'Created' : 'Last changed')));
     const picklists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
     const rows = records.map((r) =>
@@ -156,7 +156,13 @@ export async function platformRoutes(app: FastifyInstance) {
       }),
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: records.length, object: object.key, summary: `Exported ${records.length} ${object.plural.toLowerCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    const name = `${object.key}-${agencyToday(ctx)}`;
+    // A file with health information about members says so in its name.
+    const name = `${object.key}${object.base.phi && records.length ? '-PHI' : ''}-${agencyToday(ctx)}`;
+    if (body.format === 'pdf') {
+      const { listAs } = await import('../modules/reports/export.js');
+      const file = await listAs({ title: object.plural, header, types: columns.map((k) => object.fieldMap.get(k)?.type ?? (k.endsWith('_at') ? 'datetime' : 'text')), rows, phi: Boolean(object.base.phi && records.length), agencyName: ctx.agency.name, preparedBy: ctx.user.name, timezone: ctx.agency.timezone }, 'pdf');
+      return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${name}.pdf"`).send(file);
+    }
     if (body.format === 'xlsx') {
       const { writeXlsx } = await import('../modules/exchange/table.js');
       const file = await writeXlsx([{ name: object.plural, rows: [header, ...rows.map((r) => r.map(cellText))] }]);

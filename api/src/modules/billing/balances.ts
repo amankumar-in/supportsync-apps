@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { HttpError } from '../../lib/errors.js';
+import { forbidden, HttpError } from '../../lib/errors.js';
 import { defineAction, fieldError } from './access.js';
 import { visibleIds } from '../../platform/engine.js';
 import { decideWriteOff, requestWriteOff } from './posting.js';
@@ -26,10 +26,14 @@ async function openBalances(ctx: Ctx, i: { payer_id?: string; payer_category?: s
 }
 defineAction({
   name: 'list_open_balances', title: 'List open balances', effect: 'read', permission: ['service_line.view'], description: 'Lists charges with an open balance: on claims a payer has, or billed to the member. The same balances as in accounts receivable. Claims that were not sent, or were rejected, are not in it. Oldest first. Charges already waiting for a write-off are left out.', input: z.object(filters),
-  run: async (ctx, i) => { const list = await openBalances(ctx, i); return { balances: list, total: round2(list.reduce((s, r) => s + r.balance, 0)) }; },
+  run: async (ctx, i) => {
+    // A role that shows no amounts cannot find one out by asking for balances up to a size.
+    const amounts = ctx.can('rate.view'); if (i.max_balance && !amounts) throw forbidden('Your role does not show rates and amounts, so balances cannot be found by size.');
+    const list = await openBalances(ctx, i); return { balances: list, total: amounts ? round2(list.reduce((s, r) => s + r.balance, 0)) : null };
+  },
 });
 defineAction({
-  name: 'request_write_offs', title: 'Request write-off of many balances', effect: 'change', permission: ['billing.post'], description: 'Asks for the whole balance of each chosen charge to be written off, with one reason. No balance changes until a second person approves the set.',
+  name: 'request_write_offs', title: 'Request write-off of many balances', effect: 'change', permission: ['billing.request_write_off'], description: 'Asks for the whole balance of each chosen charge to be written off, with one reason. No balance changes until a second person approves the set.',
   input: z.object({ service_line_ids: z.array(z.uuid()).min(1, 'Choose at least one balance.').max(500).describe('The charges, from list_open_balances.'), reason: z.string({ error: 'Reason is required.' }).min(1, 'Reason is required.').max(120).describe('A value from the write-off reason list.'), notes: z.string({ error: 'Note to approver is required.' }).trim().min(5, 'Say why these balances are written off. The approver reads it.').max(1000).describe('For the person who approves.') }),
   run: async (ctx, i) => {
     const group = randomUUID(); let total = 0; let requested = 0; const skipped: Array<{ id: string; reason: string }> = [];

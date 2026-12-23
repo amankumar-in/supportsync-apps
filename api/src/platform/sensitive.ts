@@ -33,6 +33,8 @@ registerDdl(
      reason text not null, details text not null, opened_at timestamptz not null, used_at timestamptz not null, ended_at timestamptz)`,
   `alter table tag_opening add column if not exists outside_at timestamptz`,
   `alter table tag_approval add column if not exists ends_on date`,
+  // One record can be opened by itself: a referral has tags before anybody made a member of the person.
+  `alter table tag_opening alter column member_id drop not null`, `alter table tag_opening add column if not exists object text`, `alter table tag_opening add column if not exists record_id uuid`,
   `create index if not exists tag_opening_person on tag_opening (agency_id, user_id, used_at desc)`,
 );
 
@@ -42,6 +44,14 @@ export async function approvedTags(ctx: Ctx): Promise<SensitiveTag[]> {
   if (assistantScope()) return [];
   const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = $3)`, [ctx.agency.id, ctx.user.id, ctx.role.id, agencyToday(ctx)]);
   return TAG_KEYS.filter((t) => (rows.find((r) => r.tag === t && r.user_id) ?? rows.find((r) => r.tag === t))?.approved === true);
+}
+
+/** The staff who may open a record with all these tags, by the same rules as `approvedTags`. For choosing who works on it and who hears of it, never for showing. */
+export async function approvedStaff(agencyId: string, tags: readonly string[], today: string): Promise<Set<string>> {
+  const rows = tags.length ? await query<{ user_id: string }>(`select m.user_id from membership m where m.agency_id = $1 and m.status = 'active' and not exists (select 1 from unnest($2::text[]) t where coalesce(
+      (select a.approved from tag_approval a where a.agency_id = $1 and a.ended_at is null and (a.ends_on is null or a.ends_on >= $3::date) and a.tag = t and a.user_id = m.user_id),
+      (select a.approved from tag_approval a where a.agency_id = $1 and a.ended_at is null and (a.ends_on is null or a.ends_on >= $3::date) and a.tag = t and a.role_id = m.role_id), false) is false)`, [agencyId, tags, today]) : [];
+  return new Set(rows.map((r) => r.user_id));
 }
 
 /** Where the request comes from, as the network in front of the server says it. Development counts as California. */
@@ -68,7 +78,7 @@ export const isOpened = (row: Record<string, unknown> | null | undefined): boole
 export const tagsOfMember = (agencyId: string, memberId: string, tables: string[]): Promise<SensitiveTag[]> => openTags('opening', async () => (await query<{ tag: SensitiveTag }>(
   `select distinct unnest(tags) as tag from (${tables.map((t) => `select sensitive_tags as tags from ${t} where agency_id = $1 and member_id = $2 and sensitive_tags is not null and deleted_at is null`).join(' union all ')}) x`, [agencyId, memberId])).map((r) => r.tag));
 
-export interface TagOpening { id: string; member_id: string; user_id: string; user_name: string; tags: SensitiveTag[]; reason: string; details: string; opened_at: Date; used_at: Date; ended_at: Date | null }
+export interface TagOpening { id: string; /** Of one member, or of one record by itself (`object`, `record_id`). */ member_id: string | null; object: string | null; record_id: string | null; user_id: string; user_name: string; tags: SensitiveTag[]; reason: string; details: string; opened_at: Date; used_at: Date; ended_at: Date | null }
 export const endsAt = (o: Pick<TagOpening, 'opened_at' | 'used_at'>): Date => new Date(Math.min(new Date(o.used_at).getTime() + IDLE_MINUTES * 60_000, new Date(o.opened_at).getTime() + MOST_HOURS * 3_600_000));
 
 /** Addresses that answer for many members, or for more than the screen in front of the person. An opening never counts there. */
@@ -80,10 +90,12 @@ export async function useOpening(ctx: Ctx, request: FastifyRequest): Promise<voi
   const [o] = await query<TagOpening>(`select * from tag_opening where id = $1 and agency_id = $2 and user_id = $3 and ended_at is null`, [id, ctx.agency.id, ctx.user.id]); const at = now();
   if (!o || endsAt(o) <= at) return;
   const may = await approvedTags(ctx); const mine = o.tags.filter((t) => may.includes(t)); const tags = openFrom(mine, placeOf(request));
-  if (tags.length < mine.length && (await query(`update tag_opening set outside_at = $2 where id = $1 and outside_at is null returning 1`, [o.id, at])).length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restricted_refused', object: 'member', recordId: o.member_id, summary: 'Refused: restricted records kept closed outside California', ip: ctx.ip, userAgent: ctx.userAgent });
+  if (tags.length < mine.length && (await query(`update tag_opening set outside_at = $2 where id = $1 and outside_at is null returning 1`, [o.id, at])).length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restricted_refused', object: o.object ?? 'member', recordId: o.record_id ?? o.member_id!, summary: 'Refused: restricted records kept closed outside California', ip: ctx.ip, userAgent: ctx.userAgent });
   if (!tags.length) return;
   // Used means that a person did something: a page that refreshes by itself does not keep the records open.
   const said = Date.parse(String(request.headers['x-activity-at'] ?? '')); const used = Number.isFinite(said) ? new Date(Math.min(at.getTime(), said)) : at;
   if (used.getTime() - new Date(o.used_at).getTime() > 60_000) await query(`update tag_opening set used_at = $2 where id = $1`, [o.id, used]);
-  enterTags(o.member_id, tags);
+  // With a record go the files that hang on it, and with a referral its plan forms, also after they became a member's.
+  const files = o.record_id ? (await query<{ id: string }>(`select document_id as id from doc_link where agency_id = $1 and object = $2 and record_id = $3 union all select id from o_plan_form where agency_id = $1 and $2 = 'referral' and referral_id = $3`, [ctx.agency.id, o.object, o.record_id])).map((f) => f.id) : [];
+  enterTags(o.record_id ? [o.record_id, ...files] : o.member_id!, tags);
 }

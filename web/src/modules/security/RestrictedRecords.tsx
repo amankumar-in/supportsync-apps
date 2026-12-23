@@ -1,43 +1,58 @@
 // Records with a sensitive tag: one neutral entry on the member for people approved for at least one of its tags, opening with a reason, the line that stands on
 // every page while they are open, and their list. Precedent: Epic Break-the-Glass (reason first, then the record under a banner that ends it).
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Dropdown, Form, Input, Modal, Select, Tag } from 'antd';
-import { useEffect, useState } from 'react';
+import { Alert, App, Button, Checkbox, Dropdown, Form, Input, Modal, Select, Skeleton, Tag } from 'antd';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatClock, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { setRestrictedOpening, useRestrictedOpening } from '../../lib/restricted';
+import { sameAbout, setRestrictedOpening, useRestrictedOpening, type About } from '../../lib/restricted';
 import { DataTable } from '../../platform/DataTable';
 import { recordPath } from '../../platform/FieldValue';
 import { Icon } from '../../ui/Icon';
-import { Head, Page, Side } from '../../ui/Page';
+import { Head, Lead, Page, Side } from '../../ui/Page';
 import { act } from '../cards/data';
 import '../../styles/security.css';
 
 interface Present { present: boolean; idle_minutes?: number; opening?: { id: string; ends_at: string } | null }
 interface Row { object: string; kind: string; id: string; name: string; on: string; tags: string[] }
 const text = (e: unknown, other: string) => (e instanceof ApiError ? e.message : other);
-const pathOf = (memberId: string) => `/restricted/${memberId}`;
-const usePresent = (memberId: string, often = false) => useQuery({ queryKey: ['restricted-present', memberId], queryFn: () => act<Present>('get_restricted_records', { member_id: memberId }), retry: false, refetchInterval: often ? 60_000 : false });
+/** Where the opened records are, and where the person stands once they are closed. */
+const pathOf = (a: About) => ('member_id' in a ? `/restricted/${a.member_id}` : a.object === 'referral' ? `/referrals/${a.record_id}` : recordPath(a.object, a.record_id));
+const homeOf = (a: About) => ('member_id' in a ? `/o/member/${a.member_id}` : a.object === 'referral' ? '/referrals' : `/o/${a.object}`);
+const usePresent = (about: About, often = false) => useQuery({ queryKey: ['restricted-present', about], queryFn: () => act<Present>('get_restricted_records', about), retry: false, refetchInterval: often ? 60_000 : false });
 
 /** Nothing at all for somebody without an approval: not even that there could be something. */
 export function RestrictedEntry({ memberId }: { memberId: string }) {
-  const q = usePresent(memberId); const opened = useRestrictedOpening(); const go = useNavigate(); const [asking, setAsking] = useState(false);
+  const about = { member_id: memberId }; const q = usePresent(about); const opened = useRestrictedOpening(); const go = useNavigate(); const [asking, setAsking] = useState(false);
   if (!q.data?.present) return null;
   return (
     <Side title="Restricted records">
-      <Button icon={<Icon name="lock" />} onClick={() => (opened?.memberId === memberId ? go(pathOf(memberId)) : setAsking(true))}>Open restricted records</Button>
-      {asking && <OpenDialog memberId={memberId} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} />}
+      <Button icon={<Icon name="lock" />} onClick={() => (sameAbout(opened?.about, about) ? go(pathOf(about)) : setAsking(true))}>Open restricted records</Button>
+      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} />}
     </Side>
   );
 }
 
-function OpenDialog({ memberId, idle, onClose }: { memberId: string; idle: number; onClose: () => void }) {
+/** The page of one restricted record before it is opened. `other` stands there for everybody else: the same words as for a record that does not exist. */
+export function RestrictedRecord({ object, id, title, back, other }: { object: string; id: string; title: string; back: { to: string; label: string }; other: ReactNode }) {
+  const about = { object, record_id: id }; const q = usePresent(about); const [asking, setAsking] = useState(false);
+  if (q.isLoading) return <Page><Skeleton active /></Page>; if (!q.data?.present) return <>{other}</>;
+  return (
+    <Page>
+      <Head title={title} back={back} />
+      <Lead icon="lock" title="Give a reason to open it" actions={<Button type="primary" onClick={() => setAsking(true)}>Open record</Button>} />
+      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} />}
+    </Page>
+  );
+}
+
+function OpenDialog({ about, idle, onClose }: { about: About; idle: number; onClose: () => void }) {
   const { picklist } = useMeta(); const go = useNavigate(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const open = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
-    try { const o = await act<{ id: string; ends_at: string }>('open_restricted_records', { member_id: memberId, ...v }); setRestrictedOpening({ id: o.id, memberId, endsAt: o.ends_at }); void client.invalidateQueries(); onClose(); go(pathOf(memberId)); }
+    try { const o = await act<{ id: string; ends_at: string }>('open_restricted_records', { ...about, ...v }); setRestrictedOpening({ id: o.id, about, endsAt: o.ends_at }); void client.invalidateQueries(); onClose(); go(pathOf(about)); }
     catch (e) { setError(text(e, 'Not opened. Try again.')); } finally { setBusy(false); }
   };
   return (
@@ -54,17 +69,17 @@ function OpenDialog({ memberId, idle, onClose }: { memberId: string; idle: numbe
 
 /** Stands on every page while restricted records are open in this tab, and closes them. What was read is dropped from the tab by loading it anew. */
 export function RestrictedBar() {
-  const opened = useRestrictedOpening(); return opened ? <OpenLine id={opened.id} memberId={opened.memberId} endsAt={opened.endsAt} /> : null;
+  const opened = useRestrictedOpening(); return opened ? <OpenLine id={opened.id} about={opened.about} endsAt={opened.endsAt} /> : null;
 }
-function OpenLine({ id, memberId, endsAt }: { id: string; memberId: string; endsAt: string }) {
-  const q = usePresent(memberId, true); const [busy, setBusy] = useState(false); const [ended, setEnded] = useState(false); const until = q.data?.opening?.id === id ? q.data.opening.ends_at : endsAt;
+function OpenLine({ id, about, endsAt }: { id: string; about: About; endsAt: string }) {
+  const home = homeOf(about); const q = usePresent(about, true); const [busy, setBusy] = useState(false); const [ended, setEnded] = useState(false); const until = q.data?.opening?.id === id ? q.data.opening.ends_at : endsAt;
   const gone = Boolean(q.data && q.data.opening?.id !== id && !q.isFetching) || (q.error instanceof ApiError && [403, 404].includes(q.error.status));
   useEffect(() => { const t = setInterval(() => { if (new Date(until).getTime() <= Date.now()) setEnded(true); }, 5_000); return () => clearInterval(t); }, [until]);
-  useEffect(() => { if (gone || ended) { setRestrictedOpening(null); location.assign(`/o/member/${memberId}`); } }, [gone, ended, memberId]);
-  const close = async () => { setBusy(true); try { await act('close_restricted_records', { opening_id: id }); } finally { setRestrictedOpening(null); location.assign(`/o/member/${memberId}`); } };
+  useEffect(() => { if (gone || ended) { setRestrictedOpening(null); location.assign(home); } }, [gone, ended, home]);
+  const close = async () => { setBusy(true); try { await act('close_restricted_records', { opening_id: id }); } finally { setRestrictedOpening(null); location.assign(home); } };
   return (
     <section className="tk-run" aria-label="Restricted records">
-      <Icon name="lock" /><Link to={pathOf(memberId)}>Restricted records are open until {formatClock(until)}</Link>
+      <Icon name="lock" /><Link to={pathOf(about)}>Restricted records are open until {formatClock(until)}</Link>
       <span className="tk-run-do"><Button loading={busy} onClick={() => void close()}>Close records</Button></span>
     </section>
   );
@@ -72,8 +87,9 @@ function OpenLine({ id, memberId, endsAt }: { id: string; memberId: string; ends
 
 export function RestrictedRecordsPage() {
   const { memberId = '' } = useParams(); const opened = useRestrictedOpening(); const { picklist, can } = useMeta(); const [removing, setRemoving] = useState<Row | null>(null);
-  const q = useQuery({ queryKey: ['restricted-list', memberId, opened?.id], queryFn: () => act<{ records: Row[] }>('list_restricted_records', { member_id: memberId }), enabled: opened?.memberId === memberId, retry: false });
-  if (opened?.memberId !== memberId) return <Navigate to={`/o/member/${memberId}`} replace />;
+  const mine = sameAbout(opened?.about, { member_id: memberId });
+  const q = useQuery({ queryKey: ['restricted-list', memberId, opened?.id], queryFn: () => act<{ records: Row[] }>('list_restricted_records', { member_id: memberId }), enabled: mine, retry: false });
+  if (!mine) return <Navigate to={`/o/member/${memberId}`} replace />;
   const label = (t: string) => picklist('sensitive_tag')?.options.find((o) => o.value === t)?.label ?? t; const officer = can('privacy.grant_sensitive');
   return (
     <Page>

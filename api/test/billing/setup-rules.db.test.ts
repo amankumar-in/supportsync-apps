@@ -74,6 +74,17 @@ describe.skipIf(!url)('billing setup rules', () => {
     await patch('payer_contract', t.contract.id, { overpayment_rule: 'months_from_remittance', overpayment_months: 2, overpayment_days: null }); expect(await overpaymentDue(q as any, { lineId: line!.id, found: '2026-12-31' })).toBe('2027-02-28');
   });
 
+  it('keeps the contract with a rate change, and lets one person decide only while the exception is on', async () => {
+    await import('../../src/modules/billing/payer-credit.js'); const c = await import('../../src/modules/billing/changes.js'); const [r] = await t.sql(`select id from o_rate where contract_id = $1 and service_code = 'G9012' and deleted_at is null limit 1`, [t.contract.id]);
+    const ask = () => c.requestChange(t.ctx, { object: 'rate', recordId: r!.id, action: 'update', values: { charge_amount: 77 }, sourceReference: 'ZZTEST amendment 2' }); const refund = async () => {
+      const held = await t.act(t.ctx, 'hold_payer_money', { payer_id: t.payer.id, amount: 15, received_on: '2026-12-01', kind: 'advance', comment: 'ZZTEST advance' }); return t.act(t.ctx, 'request_payer_refund', { credit_id: held.id, amount: 15, reason: 'ZZTEST back' });
+    };
+    const change = await ask(); expect((change.before as any).contract_id).toBe(t.contract.id); const back = await refund();
+    await expect(c.approveChange(t.ctx, String(change.id))).rejects.toThrow('someone else must approve'); await expect(t.act(t.ctx, 'decide_payer_refund', { refund_id: back.id, approve: true })).rejects.toThrow('someone else');
+    await c.requestSinglePersonException(t.ctx, 'ZZTEST one biller'); await c.approveSinglePersonException(t.approver);
+    try { expect(await c.approveChange(t.ctx, String(change.id))).toMatchObject({ status: 'applied' }); await t.act(t.ctx, 'decide_payer_refund', { refund_id: back.id, approve: true }); } finally { await c.turnOffSinglePersonException(t.ctx); }
+  });
+
   it('lists sent charges after a past-dated rate change, and changes nothing by itself', async () => {
     const { requestChange, approveChange } = await import('../../src/modules/billing/changes.js'); const sent = await t.approvedClaim(); await patch('claim', sent.claim.id, { status: 'accepted', payer_claim_number: 'ZZPCN1' });
     const [r] = await t.sql(`select id from o_rate where contract_id = $1 and service_code = 'G9008' and modifier_1 = 'U1' and modifier_2 is null`, [t.contract.id]);
@@ -83,6 +94,18 @@ describe.skipIf(!url)('billing setup rules', () => {
     await t.act(t.ctx, 'decide_retro_charges', { change_id: change.id, charge_ids: [sent.line.id], decision: 'correct', instruction: 'ZZTEST: plan asked for corrected claims' });
     const after = await t.read('service_line', sent.line.id); expect(Number(after.expected)).toBe(90); expect(await t.read('claim', after.claim_id)).toMatchObject({ frequency: '7', status: 'draft' });
     expect((await t.act(t.ctx, 'list_retro_charges', { change_id: change.id })).charges.find((x: any) => x.id === sent.line.id).decision).toBe('correct');
+  });
+
+  it('bills a sent charge again on a new first claim with the new price, but not while the plan’s payment stands', async () => {
+    const { requestChange, approveChange } = await import('../../src/modules/billing/changes.js'); const claims = await import('../../src/modules/billing/claims.js');
+    const free = await t.approvedClaim(); const paid = await t.approvedClaim(); await patch('claim', free.claim.id, { status: 'accepted', payer_claim_number: 'ZZPCN2' }); await patch('claim', paid.claim.id, { status: 'adjudicated', payer_claim_number: 'ZZPCN3', total_paid: 40 });
+    const [r] = await t.sql(`select id from o_rate where contract_id = $1 and service_code = 'G9008' and modifier_1 = 'U1' and modifier_2 is null and deleted_at is null order by effective_from desc limit 1`, [t.contract.id]);
+    const change = await requestChange(t.ctx, { object: 'rate', recordId: r!.id, action: 'update', values: { amount: 32 }, effectiveDate: '2026-11-01', sourceReference: 'ZZTEST amendment 2' }); await approveChange(t.approver, String(change.id));
+    const out = await t.act(t.ctx, 'decide_retro_charges', { change_id: change.id, charge_ids: [free.line.id, paid.line.id], decision: 'rebill', instruction: 'ZZTEST: plan wants a new claim' });
+    expect(out).toMatchObject({ done: 1 }); expect(out.failed[0]).toContain('The plan paid $40.00');
+    const line = await t.read('service_line', free.line.id); expect(Number(line.expected)).toBe(96); const next = await t.read('claim', line.claim_id); expect(next).toMatchObject({ frequency: '1', status: 'draft', original_claim_id: free.claim.id, rebilled: true });
+    expect((await claims.buildClaimDoc(t.ctx, next)).originalPayerClaimNumber).toBeNull(); expect(await t.read('claim', free.claim.id)).toMatchObject({ status: 'superseded' }); expect((await t.read('service_line', paid.line.id)).claim_id).toBe(paid.claim.id);
+    await claims.voidClaim(t.ctx, next.id, 'ZZTEST not needed'); expect((await t.read('service_line', free.line.id)).claim_id).toBe(free.claim.id); expect(await t.read('claim', free.claim.id)).toMatchObject({ status: 'accepted' });
   });
 
   it('filters lists and claim building by a category of payers', async () => {

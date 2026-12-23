@@ -1,5 +1,6 @@
 // Turns a report result into files: CSV, Excel (xlsx) and PDF. A "report pack" is several reports
 // in one PDF behind a cover page.
+import { now } from '../../lib/clock.js';
 import { count } from '../../lib/words.js';
 import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
@@ -7,6 +8,9 @@ import type { ResolvedObject } from '../../platform/engine.js';
 import type { FieldDef, PicklistOption } from '../../platform/types.js';
 import { NOT_SHOWN } from './suppress.js';
 import type { GridCell, MeasureMeta, ReportDefinition, ReportFilter, ReportResult, ValueFormat } from './types.js';
+
+/** Stands in every file that holds rows about members. */
+export const PHI_NOTE = 'Contains protected health information. Keep and send it only as your agency’s privacy policy allows.';
 
 export type ExportFormat = 'csv' | 'xlsx' | 'pdf';
 export const CONTENT_TYPES: Record<ExportFormat, string> = {
@@ -111,7 +115,7 @@ function csvCell(value: unknown): string {
 
 const tableCsv = (table: FlatTable) => [table.header.map(csvCell).join(','), ...table.rows.map((row) => row.cells.map((value, i) => csvCell(typeof value === 'string' && /^date/.test(table.formats[i]?.format ?? '') ? csvDate(value) : value)).join(','))].join('\n');
 
-export interface ExportMeta { title: string; description?: string | null; agencyName: string; preparedBy: string; filters: string[]; notes: string[]; asOf: string; timezone: string }
+export interface ExportMeta { title: string; description?: string | null; agencyName: string; preparedBy: string; filters: string[]; notes: string[]; asOf: string; timezone: string; /** Holds rows about single members. */ phi?: boolean }
 
 export function toCsv(result: ReportResult, def: ReportDefinition, grouped: boolean, timezone: string): string {
   const table = grouped ? summaryTable(result, def) : detailTable(result, timezone) ?? summaryTable(result, def);
@@ -307,7 +311,10 @@ function drawSection(doc: PDFKit.PDFDocument, section: PdfSection, timezone: str
   } else if (!grouped) doc.fontSize(10).fillColor(COLORS.muted).text('No records match this report.');
 }
 
-export function toPdf(sections: PdfSection[], meta: ExportMeta, cover?: PdfCover): Promise<Buffer> {
+export const toPdf = (sections: PdfSection[], meta: ExportMeta, cover?: PdfCover): Promise<Buffer> => paper(meta, cover, sections.map((s) => s.title), sections.map((s) => (doc) => drawSection(doc, s, meta.timezone)));
+
+/** Letter pages with an optional cover and the same footer on each. */
+function paper(meta: ExportMeta, cover: PdfCover | undefined, titles: string[], sections: Array<(doc: PDFKit.PDFDocument) => void>): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'LETTER', layout: 'landscape', margin: PAGE.margin, bufferPages: true, info: { Title: cover?.title ?? meta.title, Author: meta.agencyName, Creator: 'SupportSync' } });
     const chunks: Buffer[] = [];
@@ -323,11 +330,11 @@ export function toPdf(sections: PdfSection[], meta: ExportMeta, cover?: PdfCover
       doc.moveDown(1.2).font('Helvetica').fontSize(10).fillColor(COLORS.muted).text(`Prepared ${formatWhen(meta.asOf, meta.timezone)} by ${meta.preparedBy}`, { align: 'center' });
       for (const line of cover.lines ?? []) doc.moveDown(0.3).text(line, { align: 'center' });
       doc.moveDown(2).fontSize(10).fillColor(COLORS.text).text('Contents', { align: 'center' });
-      sections.forEach((section, i) => doc.fontSize(10).fillColor(COLORS.muted).text(`${i + 1}. ${section.title}`, { align: 'center' }));
+      titles.forEach((title, i) => doc.fontSize(10).fillColor(COLORS.muted).text(`${i + 1}. ${title}`, { align: 'center' }));
     }
     sections.forEach((section, i) => {
       if (cover || i > 0) doc.addPage();
-      drawSection(doc, section, meta.timezone);
+      section(doc);
     });
     // Footer on every page.
     const range = doc.bufferedPageRange();
@@ -342,4 +349,29 @@ export function toPdf(sections: PdfSection[], meta: ExportMeta, cover?: PdfCover
     }
     doc.end();
   });
+}
+
+export interface ListTable { title: string; header: string[]; /** Field types: currency, number, date, datetime or anything else for text. */ types: string[]; rows: unknown[][]; filters?: string[]; phi: boolean; agencyName: string; preparedBy: string; timezone: string }
+/** A list as it stands on a screen, as a file: the same table, notes and footer as a report. */
+export async function listAs(list: ListTable, format: ExportFormat): Promise<Buffer> {
+  const meta: ExportMeta = { title: list.title, agencyName: list.agencyName, preparedBy: list.preparedBy, filters: list.filters ?? [], notes: list.phi ? [PHI_NOTE] : [], asOf: now().toISOString(), timezone: list.timezone, phi: list.phi };
+  const table: FlatTable = {
+    header: list.header,
+    formats: list.types.map((type) => (type === 'currency' ? { format: 'currency', decimals: 2 } : type === 'number' ? { format: 'number', decimals: 2 } : type === 'date' || type === 'datetime' ? { format: type, decimals: 0 } : null)),
+    rows: list.rows.map((row) => ({ kind: 'leaf' as const, cells: row.map((value, i) => {
+      if (value === null || value === undefined || value === '') return null;
+      if (list.types[i] === 'datetime') return localMoment(String(value), list.timezone);
+      return typeof value === 'number' ? value : Array.isArray(value) ? value.join(', ') : String(value);
+    }) })),
+  };
+  if (format === 'csv') return Buffer.from(`\uFEFF${tableCsv(table)}\n`, 'utf8');
+  if (format === 'xlsx') { const book = new ExcelJS.Workbook(); book.creator = 'SupportSync'; book.created = now(); addSheet(book, list.title, table, meta, false); return Buffer.from(await book.xlsx.writeBuffer()); }
+  return paper(meta, undefined, [list.title], [(doc) => {
+    doc.x = PAGE.margin;
+    doc.font('Helvetica-Bold').fontSize(14).fillColor(COLORS.text).text(list.title);
+    doc.font('Helvetica').fontSize(9).fillColor(COLORS.muted).text(count(list.rows.length, 'record'));
+    for (const line of [...meta.filters, ...meta.notes]) doc.text(line);
+    doc.moveDown(0.6);
+    if (list.rows.length) drawTable(doc, table, 10000); else doc.fontSize(10).text('No records in this list.');
+  }]);
 }
