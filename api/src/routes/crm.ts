@@ -189,6 +189,11 @@ export async function crmRoutes(app: FastifyInstance) {
         const rows = await q<{ id: string }>(`update ${side} set ${field} = $1, updated_at = $4 where ${field} = $2 and agency_id = $3 returning id`, [master.id, duplicate.id, ctx.agency.id, at]);
         if (rows.length) moved.push({ table: side, field, ids: rows.map((r) => r.id) });
       }
+      // In a campaign both were in, the kept record's own place stands.
+      const placed = await q<{ id: string }>(`update crm_campaign_person p set record_id = $1, updated_at = $5 where p.object = $2 and p.record_id = $3 and p.agency_id = $4 and not exists (select 1 from crm_campaign_person k where k.campaign_id = p.campaign_id and k.object = $2 and k.record_id = $1) returning p.id`, [master.id, objectKey, duplicate.id, ctx.agency.id, at]);
+      if (placed.length) moved.push({ table: 'crm_campaign_person', field: 'record_id', ids: placed.map((r) => r.id) });
+      const grouped = await q<{ id: string }>(`update member_group_item i set member_id = $1 where i.member_id = $2 and i.agency_id = $3 and not exists (select 1 from member_group_item k where k.group_id = i.group_id and k.member_id = $1) returning i.id`, [master.id, duplicate.id, ctx.agency.id]);
+      if (grouped.length) moved.push({ table: 'member_group_item', field: 'member_id', ids: grouped.map((r) => r.id) });
       await q(`insert into activity_link (activity_id, agency_id, object, record_id) select activity_id, agency_id, object, $1 from activity_link where record_id = $2 and agency_id = $3 on conflict do nothing`, [master.id, duplicate.id, ctx.agency.id]);
       await q(`update ${table} set deleted_at = $2, updated_at = $2, updated_by = $3 where id = $1`, [duplicate.id, at, ctx.user.id]);
       await q(`insert into merge_log (agency_id, object, master_id, duplicate_id, master_before, repointed, merged_by, merged_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [
@@ -209,7 +214,7 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!ctx.can(`${log.object}.edit`) || !ctx.can(`${log.object}.delete`)) throw forbidden();
     const def = getObject(log.object)!;
     const table = tableOf(def);
-    const safeTables = new Set([...allObjects().map((o) => tableOf(o)), 'activity', 'attachment', 'crm_relationship']);
+    const safeTables = new Set([...allObjects().map((o) => tableOf(o)), 'activity', 'attachment', 'crm_relationship', 'crm_campaign_person', 'member_group_item']);
     const restore = async (q: typeof query, id: string, snapshot: Record<string, unknown>, extra = '') => {
       const sets: string[] = [];
       const params: unknown[] = [id];

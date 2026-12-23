@@ -2,6 +2,7 @@ import { cinNote } from '../lib/cin';
 import { phoneNotes } from '../lib/phone-note';
 import { Stars } from './Stars';
 import { ListNames } from './ListInput';
+import { Structure } from './Structure';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
@@ -65,11 +66,11 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       if (field.listOf) return <ListNames listOf={field.listOf} value={value} />;
       // Files or items kept with a name are read as names.
       if (Array.isArray(value) && value.length > 0 && value.every((x) => typeof (x as { name?: unknown } | null)?.name === 'string')) return <>{(value as Array<{ name: string }>).map((x) => x.name).join(', ')}</>;
-      return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
+      return <Structure value={value} compact={compact} />;
     default:
       // A value the software set from a code (for example the author's role) is shown as words.
       if (field.format === 'cin' && cinNote(value)) return <span>{String(value)} <span className="ss-field-note">{cinNote(value)}</span></span>;
-      if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)+$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
+      if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)*$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
   }
 }

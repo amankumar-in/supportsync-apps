@@ -223,36 +223,50 @@ class Sql {
   }
 }
 
-/** A filter on member groups, for members and for every record about a member. Loaded before the SQL is written (withGroups). */
+/** A list filter that is no field of the record: a module adds it, such as the campaigns a contact is in. `sql` answers a condition on t.id for the chosen ids. */
+export interface ListFilter { objects: string[]; sql: (ids: string, agency: string, object: string) => string }
+const listFilters = new Map<string, ListFilter>();
+export const registerListFilter = (key: string, filter: ListFilter) => { listFilters.set(key, filter); };
+
+/** A filter on groups: for the records a group is of, and for every record about a member. Loaded before the SQL is written (withGroups). */
 interface GroupRow { id: string; kind: string; filters: ListOptions['filters'] | null; match: 'and' | 'or' | null }
-type GroupFilter = Filter & { groups?: GroupRow[]; member?: ResolvedObject };
+type GroupFilter = Filter & { groups?: GroupRow[]; of?: ResolvedObject };
 export const GROUP_FIELD = 'member_group';
-export async function withGroups<T extends { filters?: ListOptions['filters'] }>(ctx: Ctx, options: T, system = false): Promise<T> {
+/** What a group can be of. A record of another type is found through its member. */
+export const GROUP_OBJECTS = ['member', 'contact', 'lead', 'organization'];
+export async function withGroups<T extends { filters?: ListOptions['filters'] }>(ctx: Ctx, options: T, system = false, object = 'member'): Promise<T> {
   if (!options.filters?.some((f) => f.field === GROUP_FIELD)) return options;
-  const member = await resolveObject(ctx.agency.id, 'member');
+  const of = await resolveObject(ctx.agency.id, GROUP_OBJECTS.includes(object) ? object : 'member');
   const filters = await Promise.all(options.filters.map(async (f) => {
     if (f.field !== GROUP_FIELD) return f;
     const ids = (Array.isArray(f.value) ? f.value : [f.value]).filter(isUuid);
-    const groups = await query<GroupRow>(`select id, kind, filters, match from o_member_group where agency_id = $1 and deleted_at is null and id = any($2::uuid[]) and ($3 or shared or created_by = $4)`, [ctx.agency.id, ids, system, ctx.user.id]);
-    if (groups.length < new Set(ids).size) throw badRequest('This member group was deleted or is not shared with you.');
-    return { ...f, groups, member };
+    const groups = await query<GroupRow & { of_object: string }>(`select id, kind, filters, match, coalesce(of_object, 'member') as of_object from o_member_group where agency_id = $1 and deleted_at is null and id = any($2::uuid[]) and ($3 or shared or created_by = $4)`, [ctx.agency.id, ids, system, ctx.user.id]);
+    if (groups.length < new Set(ids).size) throw badRequest('This group was deleted or is not shared with you.');
+    if (groups.some((g) => g.of_object !== of.key)) throw badRequest(`This is not a group of ${of.plural.toLowerCase()}.`);
+    return { ...f, groups, of };
   }));
   return { ...options, filters };
 }
 function groupSql(object: ResolvedObject, filter: GroupFilter, sql: Sql, ctx: Ctx): string {
-  const column = object.key === 'member' ? 't.id' : object.fieldMap.get('member_id')?.ref === 'member' ? 't.member_id' : null;
-  if (!column) throw badRequest(`${object.plural} cannot be filtered by member group.`);
+  const column = GROUP_OBJECTS.includes(object.key) ? 't.id' : object.fieldMap.get('member_id')?.ref === 'member' ? 't.member_id' : null;
+  if (!column) throw badRequest(`${object.plural} cannot be filtered by group.`);
   if (!filter.groups?.length) return 'true';
   const parts = filter.groups.map((g) => {
     if (g.kind !== 'rules') return `${column} in (select i.member_id from member_group_item i where i.group_id = ${sql.p(g.id)}::uuid)`;
-    const rules = (g.filters ?? []).filter((f) => f.field !== GROUP_FIELD).map((f) => filterSql(filter.member!, f, sql, ctx));
-    return `${column} in (select t.id from o_member t where t.agency_id = ${sql.p(ctx.agency.id)}::uuid and t.deleted_at is null and (${rules.join(g.match === 'or' ? ' or ' : ' and ') || 'false'}))`;
+    const rules = (g.filters ?? []).filter((f) => f.field !== GROUP_FIELD).map((f) => filterSql(filter.of!, f, sql, ctx));
+    return `${column} in (select t.id from ${tableOf(filter.of!.base)} t where t.agency_id = ${sql.p(ctx.agency.id)}::uuid and t.deleted_at is null and (${rules.join(g.match === 'or' ? ' or ' : ' and ') || 'false'}))`;
   });
   return filter.op === 'not_in' ? `not (${parts.join(' or ')})` : `(${parts.join(' or ')})`;
 }
 
 function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] | 'relative' }, sql: Sql, ctx: Ctx, alias = 't'): string {
   if (filter.field === GROUP_FIELD) return groupSql(object, filter as GroupFilter, sql, ctx);
+  const added = listFilters.get(filter.field);
+  if (added && !object.fieldMap.has(filter.field)) {
+    if (!added.objects.includes(object.key)) throw badRequest(`${object.plural} cannot be filtered this way.`);
+    const ids = [filter.value].flat().filter(isUuid); if (!ids.length) return 'true';
+    const found = added.sql(`${sql.p(ids)}::uuid[]`, `${sql.p(ctx.agency.id)}::uuid`, object.key); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
+  }
   const field = fieldFor(object, filter.field);
   const col = columnExpr(field, alias);
   const isArray = field.type === 'multipicklist' || field.type === 'tags';
@@ -474,7 +488,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
 export async function listRecords(ctx: Ctx, key: string, options: ListOptions = {}) {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
-  options = await withGroups(ctx, askedOf(ctx, whole, options), options.system);
+  options = await withGroups(ctx, askedOf(ctx, whole, options), options.system, key);
   if (options.deleted && !options.system && !ctx.can('data.restore')) throw forbidden();
   const page = Math.max(1, Math.floor(options.page ?? 1));
   const pageSize = Math.min(Math.max(1, Math.floor(options.pageSize ?? 25)), 10000);
@@ -536,7 +550,7 @@ export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20,
   const sql = new Sql();
   // Records out of use are offered only to someone who is looking for them by name, after the others and marked.
   const out = object.base.outOfUse; const chooses = out && !filters?.some((f) => f.field === out.field);
-  const where = whereSql(ctx, object, await withGroups(ctx, { q, filters, system, current: true }, system), sql);
+  const where = whereSql(ctx, object, await withGroups(ctx, { q, filters, system, current: true }, system, key), sql);
   const retired = chooses ? `coalesce(t."${out.field}" = any(${sql.p(out.values)}::text[]), false)` : 'false';
   // A second line that tells similar names apart: record number and date of birth when the record has them.
   const extras = ['number', 'date_of_birth'].filter((k) => object.fieldMap.has(k));
@@ -552,7 +566,7 @@ export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { 
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   const sql = new Sql();
-  const where = whereSql(ctx, object, await withGroups(ctx, askedOf(ctx, whole, options), options.system), sql);
+  const where = whereSql(ctx, object, await withGroups(ctx, askedOf(ctx, whole, options), options.system, key), sql);
   const groups = (options.groupBy ?? []).map((g, i) => {
     const field = fieldFor(object, g);
     let expr = columnExpr(field);

@@ -193,3 +193,8 @@
 /* The chosen answer is read, not only seen: in the dark look the blue of a filled control is too weak for words. */
 .ant-radio-button-wrapper-checked.ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled, .ant-radio-button-wrapper-solid) { color: var(--ant-color-link); }
 .ant-radio-group-solid .ant-radio-button-wrapper-checked.ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled) { color: var(--ant-color-text-light-solid); }
+
+/* What changed in a record, and a field with structured data. */
+.ss-changes, .ss-changes ul, .ss-structure { margin: 0; padding: 0; list-style: none; }
+.ss-changes > li, .ss-structure > li { overflow-wrap: anywhere; }
+.ss-changes ul { padding-left: var(--ss-12); }

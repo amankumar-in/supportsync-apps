@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton, Tabs } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { belongsTo } from '../../lib/belongs';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -159,7 +160,7 @@ export function CasePage() {
   const kind = object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label;
   return (
     <Page>
-      <Head title={`${kind} ${number}`} back={{ to: `/compliance?tab=${slug}`, label: def.plural }}
+      <Head title={`${kind} ${number}`} back={belongsTo(r, can) ?? { to: `/compliance?tab=${slug}`, label: def.plural }}
         status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>}</>}
         about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Send member notices</Button>}</>} />

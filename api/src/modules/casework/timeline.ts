@@ -6,8 +6,9 @@
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
-import { agencyObjects, type ResolvedObject } from '../../platform/engine.js';
+import { agencyObjects } from '../../platform/engine.js';
 import { changesFor } from '../../platform/fields.js';
+import { changeLines, lineWords, type ChangeLine } from '../../platform/readable.js';
 import { getObject } from '../../platform/registry.js';
 
 const LINKED = ['referral', 'eligibility_check', 'coverage', 'episode', 'outreach_attempt', 'calendar_event', 'note', 'form_response', 'care_plan', 'task', 'authorization', 'document', 'consent', 'disclosure',
@@ -38,8 +39,9 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: { befo
     `select id, coalesce(sent_at, created_at) as at, channel, kind, status from outbox_message where agency_id = $1 and member_id = $2 ${options.before ? 'and coalesce(sent_at, created_at) < $3::timestamptz' : ''} order by 2 desc limit 50`,
     options.before ? [ctx.agency.id, memberId, options.before] : [ctx.agency.id, memberId]) : [];
   const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
-  const entries: TimelineEntry[] = rows.slice(0, limit).map((r) => ({
-    id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj), r.obj, r.action, changesFor(ctx, types.get(r.obj), r.changes) as typeof r.changes), reason: r.reason, userName: r.user_name,
+  const top = rows.slice(0, limit); const lines = await changeLines(ctx, top.map((r) => ({ object: r.obj, changes: r.summary || r.action !== 'update' ? null : changesFor(ctx, types.get(r.obj), r.changes) })));
+  const entries: TimelineEntry[] = top.map((r, i) => ({
+    id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj)?.label ?? r.obj, r.action, lines[i]!), reason: r.reason, userName: r.user_name,
   }));
   for (const m of messages) {
     entries.push({ id: `msg-${m.id}`, at: new Date(m.at).toISOString(), object: 'message', objectLabel: m.channel === 'sms' ? 'Text message' : m.channel === 'email' ? 'Email' : 'Message', recordId: m.id, recordLabel: null, action: m.status, summary: `${m.channel === 'sms' ? 'Text' : m.channel === 'email' ? 'Email' : 'Message'} ${m.status === 'sent' || m.status === 'delivered' ? 'sent' : m.status}${m.kind ? ` (${m.kind.replace(/_/g, ' ')})` : ''}`, reason: null, userName: null });
@@ -49,25 +51,10 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: { befo
   return { entries: oldestAudit ? entries.filter((e) => e.at >= oldestAudit) : entries, more: rows.length > limit };
 }
 
-const shown = (v: unknown) => {
-  if (v === null || v === undefined || v === '') return 'empty';
-  if (typeof v === 'boolean') return v ? 'yes' : 'no';
-  if (Array.isArray(v)) return v.length ? `${v.length} item${v.length === 1 ? '' : 's'}` : 'empty';
-  if (typeof v === 'object') return 'updated';
-  const text = String(v);
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(text)) return 'set';
-  if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return text.slice(0, 10);
-  return text.replace(/_/g, ' ').slice(0, 60);
-};
-
-/** "Created", or the changed fields in words: "Stage: referral → outreach; Care manager: set". */
-function describe(def: ResolvedObject | undefined, object: string, action: string, changes: Record<string, { from: unknown; to: unknown }> | null): string {
-  if (action === 'create') return `${def?.label ?? object} created`;
-  if (action === 'delete') return `${def?.label ?? object} deleted`;
-  if (action === 'restore') return `${def?.label ?? object} restored`;
-  const keys = Object.keys(changes ?? {}).filter((k) => !['updated_at', 'updated_by', 'autosaved_at', 'draft_version', 'position', 'content_hash', 'body'].includes(k));
-  if (!keys.length) return `${def?.label ?? object} ${action}`;
-  const label = (k: string) => def?.fieldMap.get(k)?.label ?? k.replace(/_id$/, '').replace(/_/g, ' ');
-  const parts = keys.slice(0, 3).map((k) => `${label(k)}: ${shown(changes![k]!.from)} → ${shown(changes![k]!.to)}`);
-  return parts.join('; ') + (keys.length > 3 ? ` and ${keys.length - 3} more` : '');
+/** "Note created", or the changed fields in words. */
+function describe(label: string, action: string, lines: ChangeLine[]): string {
+  if (action === 'create') return `${label} created`;
+  if (action === 'delete') return `${label} deleted`;
+  if (action === 'restore') return `${label} restored`;
+  const said = lines.filter((l) => l.field !== 'body'); return said.length ? lineWords(said) : `${label} ${action === 'update' ? 'changed' : action}`;
 }

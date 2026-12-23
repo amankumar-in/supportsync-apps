@@ -10,6 +10,7 @@ import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
+import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { fromNow, initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
@@ -21,7 +22,6 @@ import { dateFormats } from '../../lib/dates-input';
 
 interface ChecklistItem { id: string; text: string; done: boolean }
 interface ActivityEntry { id: string; type: string; subject: string | null; body: string | null; user_name: string | null; occurred_at: string }
-interface HistoryEntry { id: string; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }
 
 /** "@[Name](id)" tokens shown as highlighted names. */
 function CommentText({ text }: { text: string }) {
@@ -30,7 +30,7 @@ function CommentText({ text }: { text: string }) {
 }
 
 export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }: { taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
-  const { meta, picklist, can, personName, option, object: getObject } = useMeta();
+  const { meta, picklist, can, personName } = useMeta();
   const { message } = App.useApp();
   const client = useQueryClient();
   const tz = meta.agency.timezone;
@@ -98,26 +98,6 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const comments = (activity.data?.entries ?? []).filter((a) => a.type === 'comment' || a.type === 'note');
   const createdBy = t?.created_by ? meta.people.find((p) => p.id === t.created_by)?.name : null;
   const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
-  // Every change in words: which field, from what, to what (TASK-103).
-  const fieldDefs = getObject('task')?.fields ?? [];
-  const shown = (key: string, v: unknown): string => {
-    if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
-    const f = fieldDefs.find((x) => x.key === key);
-    if (f?.type === 'user') return personName(String(v));
-    if (f?.type === 'picklist' && f.picklist) return option(f.picklist, v)?.label ?? String(v);
-    if (f?.type === 'date' && typeof v === 'string') return dayjs(v.slice(0, 10)).format('MMM D, YYYY');
-    if (f?.type === 'datetime' && typeof v === 'string') return when(v);
-    if (key === 'checklist' && Array.isArray(v)) return `${v.filter((c: { done?: boolean }) => c.done).length} of ${v.length} checked`;
-    if (Array.isArray(v)) return v.map((x) => (f?.key === 'watcher_ids' ? personName(String(x)) : String(x))).join(', ');
-    if (f?.type === 'lookup') return 'a linked record';
-    const text = String(v);
-    return text.length > 80 ? `${text.slice(0, 80)}…` : text;
-  };
-  const describeChanges = (h: HistoryEntry): string | null => {
-    const entries = Object.entries(h.changes ?? {}).filter(([k]) => !['updated_at', 'updated_by', 'owner_id', 'completed_at', 'completed_by', 'reminded_at', 'position'].includes(k));
-    if (!entries.length) return null;
-    return entries.map(([k, c]) => `changed ${(fieldDefs.find((f) => f.key === k)?.label ?? k).toLowerCase()} from ${shown(k, c.from)} to ${shown(k, c.to)}`).join('; ');
-  };
   const links = t ? (['referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id'] as const).filter((k) => t[k]).map((k) => ({ key: k, object: k.replace(/_id$/, ''), id: t[k] as string, label: labels[k] ?? k.replace(/_id$/, '') })) : [];
 
   return (
@@ -212,7 +192,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             { key: 'history', label: 'History', children: (
               <div className="tk-history">
                 {(history.data?.entries ?? []).length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No changes yet" /> : history.data!.entries.map((h) => (
-                  <div key={h.id} className="tk-history-row"><Typography.Text type="secondary">{when(h.at)}</Typography.Text><span><strong>{h.user_name ?? 'System'}</strong> {describeChanges(h) ?? h.summary ?? h.action}{h.reason ? ` (${h.reason})` : ''}</span></div>
+                  <div key={h.id} className="tk-history-row"><Typography.Text type="secondary">{when(h.at)}</Typography.Text><div><strong>{h.user_name ?? 'System'}</strong> {h.summary ?? (h.action === 'create' ? 'created the task' : h.action === 'delete' ? 'deleted the task' : h.action === 'restore' ? 'restored the task' : 'changed the task')}{h.reason ? ` (${h.reason})` : ''}{h.action !== 'create' && h.lines.length > 0 && <Changes lines={h.lines} />}</div></div>
                 ))}
               </div>
             ) },
