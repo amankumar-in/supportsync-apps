@@ -548,7 +548,9 @@ export interface PlanDiff {
 const planFields = ['preferences', 'culture', 'graduation', 'strengths', 'barriers', 'member_words', 'summary', 'domains', 'review_cycle_months', 'start_date', 'participation_method', 'participants'];
 const goalFields = ['domain', 'problem', 'goal', 'member_words', 'specific', 'measurable', 'achievable', 'relevant', 'time_bound', 'target_date', 'status', 'progress_pct', 'priority', 'strengths', 'barriers', 'objectives', 'core_services', 'owner_id', 'need_status', 'barrier_plans'];
 const interventionFields = ['goal_lineage_id', 'description', 'responsible_type', 'responsible_user_id', 'responsible_name', 'service_type', 'frequency', 'duration', 'start_date', 'due_date', 'status'];
-const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a instanceof Date ? toDay(a) : a) ?? null) === JSON.stringify(canonical(b instanceof Date ? toDay(b) : b) ?? null);
+/** Nothing chosen is one thing, however it is stored. */
+const filled = (v: unknown) => (v === '' || (Array.isArray(v) && !v.length) ? null : v);
+const same = (x: unknown, y: unknown, a = filled(x), b = filled(y)) => JSON.stringify(canonical(a instanceof Date ? toDay(a) : a) ?? null) === JSON.stringify(canonical(b instanceof Date ? toDay(b) : b) ?? null);
 
 function diffItems(before: PlanItem[], after: PlanItem[], fields: string[], titleField: string) {
   const old = new Map(before.map((i) => [i.lineage_id, i]));

@@ -211,3 +211,4 @@
   .pl-funds li, .pl-levels { grid-template-columns: minmax(0, 1fr); }
   .pl-reviewers > div { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
 }
+.pl-slide .ant-slider { margin-inline: var(--ss-12); }

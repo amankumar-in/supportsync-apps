@@ -155,27 +155,29 @@ export function ActionDrawer({ open, onClose, onSaved, plan, goals, team, action
   return (
     <EditDrawer open={open} onClose={onClose} title={progressOnly ? 'Update action' : action ? 'Edit action' : 'Add action'} saving={saving} onSave={() => void save()} saveText={action ? 'Save action' : 'Add action'}>
       <Form form={form} layout="vertical" requiredMark="optional">
-        {progressOnly && <Alert className="ss-gap-bottom" type="info" showIcon title="Plan approved: only status, completion date, and notes can change." />}
+        {progressOnly ? <p className="pl-about-it"><b>{action?.description}</b><span>The plan is approved, so only its progress can change.</span></p> : <>
         <Form.Item name="goal_id" label="Goal" rules={[{ required: true, message: 'Goal is required.' }]}>
-          <Select disabled={progressOnly || Boolean(action)} options={goals.map((g) => ({ value: g.id, label: g.goal }))} />
+          <Select disabled={Boolean(action)} options={goals.map((g) => ({ value: g.id, label: g.goal }))} />
         </Form.Item>
-        <Form.Item name="description" label="Action" rules={[{ required: true, whitespace: true, message: 'Action is required.' }]}><Input.TextArea disabled={progressOnly} autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
-        <Form.Item name="responsible_type" label="Responsible party" rules={[{ required: true }]}><PicklistInput picklist="responsible_type" disabled={progressOnly} /></Form.Item>
+        <Form.Item name="description" label="Action" rules={[{ required: true, whitespace: true, message: 'Action is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
+        <Form.Item name="responsible_type" label="Responsible party" rules={[{ required: true }]}><PicklistInput picklist="responsible_type" /></Form.Item>
         {type === 'staff'
-          ? <Form.Item name="responsible_user_id" label="Staff member"><UserInput disabled={progressOnly} /></Form.Item>
+          ? <Form.Item name="responsible_user_id" label="Staff member"><UserInput /></Form.Item>
           : (
             <>
-              <Form.Item name="responsible_name" label={type === 'member' ? 'Name (optional)' : 'Name'}><Input disabled={progressOnly} autoComplete="off" /></Form.Item>
-              {type !== 'member' && outside.length > 0 && <Form.Item name="care_team_member_id" label="Care team member"><Select allowClear disabled={progressOnly} options={outside.map((t) => ({ value: t.id, label: `${t.name} (${t.role})` }))} onChange={(id) => { const found = outside.find((t) => t.id === id); if (found && !form.getFieldValue('responsible_name')) form.setFieldValue('responsible_name', found.name); }} /></Form.Item>}
+              <Form.Item name="responsible_name" label={type === 'member' ? 'Name' : 'Name'}><Input autoComplete="off" /></Form.Item>
+              {type !== 'member' && outside.length > 0 && <Form.Item name="care_team_member_id" label="Care team member"><Select allowClear options={outside.map((t) => ({ value: t.id, label: `${t.name} (${t.role})` }))} onChange={(id) => { const found = outside.find((t) => t.id === id); if (found && !form.getFieldValue('responsible_name')) form.setFieldValue('responsible_name', found.name); }} /></Form.Item>}
             </>
           )}
         <div className="clp-form-grid">
-          <Form.Item name="service_type" label="Service type"><PicklistInput picklist="action_service_type" disabled={progressOnly} /></Form.Item>
-          <Form.Item name="frequency" label="Frequency"><ListWords picklist="action_frequency" disabled={progressOnly} /></Form.Item>
-          <Form.Item name="duration" label="Duration"><ListWords picklist="action_duration" disabled={progressOnly} /></Form.Item>
+          <Form.Item name="service_type" label="Service type"><PicklistInput picklist="action_service_type" /></Form.Item>
+          <Form.Item name="frequency" label="Frequency"><ListWords picklist="action_frequency" /></Form.Item>
+          <Form.Item name="duration" label="Duration"><ListWords picklist="action_duration" /></Form.Item>
+          <Form.Item name="start_date" label="Start"><DateInput /></Form.Item>
+          <Form.Item name="due_date" label="Due"><DateInput /></Form.Item>
+        </div></>}
+        <div className="clp-form-grid">
           <Form.Item name="status" label="Status" rules={[{ required: true }]}><PicklistInput picklist="intervention_status" /></Form.Item>
-          <Form.Item name="start_date" label="Start"><DateInput disabled={progressOnly} /></Form.Item>
-          <Form.Item name="due_date" label="Due"><DateInput disabled={progressOnly} /></Form.Item>
           <Form.Item name="completed_on" label="Completed on"><DateInput /></Form.Item>
         </div>
         <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
@@ -205,7 +207,7 @@ export function TeamDrawer({ open, onClose, onSaved, plan, person }: DrawerProps
     await saveRow('care_team_member', person?.id, { ...values, ...(person ? {} : { member_id: plan.member_id, episode_id: plan.episode_id }) });
   }, person ? 'Care team member saved' : 'Care team member added');
   return (
-    <EditDrawer open={open} onClose={onClose} title={person ? 'Edit care team member' : 'Add care team member'} saving={saving} onSave={() => void save()}>
+    <EditDrawer open={open} onClose={onClose} title={person ? 'Edit care team member' : 'Add care team member'} saving={saving} onSave={() => void save()} saveText={person ? 'Save member' : 'Add to care team'}>
       <Form form={form} layout="vertical" requiredMark="optional">
         <Form.Item name="kind" label="Type" rules={[{ required: true }]}>
           <Radio.Group optionType="button" options={[{ value: 'internal', label: 'Agency staff' }, { value: 'outside', label: 'External provider or support' }]} onChange={(e) => { if (e.target.value === 'internal' && form.getFieldValue('sharing_basis') === 'none') form.setFieldValue('sharing_basis', 'treatment'); }} />
@@ -265,7 +267,7 @@ export function ProgressModal({ goal, onClose, onSaved }: { goal: GoalRow | null
     <Modal open={Boolean(goal)} onCancel={onClose} title="Record progress" okText="Record progress" confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
       <Typography.Paragraph strong>{goal?.goal}</Typography.Paragraph>
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="progress_pct" label="Progress (%)"><Slider min={0} max={100} step={5} marks={{ 0: '0', 25: '25', 50: '50', 75: '75', 100: '100' }} /></Form.Item>
+        <Form.Item name="progress_pct" label="Progress (%)" className="pl-slide"><Slider min={0} max={100} step={5} marks={{ 0: '0', 25: '25', 50: '50', 75: '75', 100: '100' }} /></Form.Item>
         <Form.Item name="status" label="Status"><PicklistInput picklist="goal_status" /></Form.Item>
         <Form.Item name="note" label="Progress note" rules={[{ required: true, whitespace: true, message: 'Progress note is required.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item>
       </Form>

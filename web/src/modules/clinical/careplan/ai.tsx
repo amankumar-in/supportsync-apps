@@ -50,9 +50,9 @@ export function useProposals(view: PlanView, onVersion: (id: string) => void): P
   ) : null;
   const dialog = (
     <Modal open={Boolean(edit)} title="Edit suggestion" okText="Accept with changes" onCancel={() => setEdit(null)} onOk={() => form.submit()} destroyOnHidden>
-      {edit && <Form form={form} layout="vertical" requiredMark={false} initialValues={edit} onFinish={(v: Partial<Change>) => { const label = v.status ? picklist('goal_status')?.options.find((o) => o.value === v.status)?.label : undefined; setEdited({ ...edited, [edit.key]: { ...edited[edit.key], ...v, ...(label ? { status_label: label } : {}) } }); set(edit.key, true); setEdit(null); }}>
+      {edit && <Form form={form} layout="vertical" initialValues={edit} onFinish={(v: Partial<Change>) => { const label = v.status ? picklist('goal_status')?.options.find((o) => o.value === v.status)?.label : undefined; setEdited({ ...edited, [edit.key]: { ...edited[edit.key], ...v, ...(label ? { status_label: label } : {}) } }); set(edit.key, true); setEdit(null); }}>
         <Form.Item name="title" label={edit.type === 'new_goal' ? 'Goal' : edit.type === 'progress' ? 'Progress' : 'Action'} rules={[{ required: true, whitespace: true, message: 'This is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
-        {edit.type === 'new_goal' && <><Form.Item name="domain" label="Care domain"><PicklistInput picklist="care_domain" /></Form.Item><Form.Item name="action" label="First action (optional)"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></>}
+        {edit.type === 'new_goal' && <><Form.Item name="domain" label="Care domain"><PicklistInput picklist="care_domain" /></Form.Item><Form.Item name="action" label="First action"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></>}
         {edit.type === 'progress' && <Form.Item name="status" label="Status"><PicklistInput picklist="goal_status" /></Form.Item>}
       </Form>}
     </Modal>

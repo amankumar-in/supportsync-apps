@@ -9,7 +9,7 @@ import { useMeta } from '../../../lib/meta';
 import { cPost, errorText, useClinical } from '../api';
 import '../../../styles/document.css';
 import { Status } from '../../../ui/Page';
-import { LoadError, PickTag } from '../shared';
+import { LoadError, PickTag, usePickLabel } from '../shared';
 import { queryRows, type DiffChange, type DiffGroup, type DiffItem, type GoalRow, type PlanCompare, type PlanVersion, type TemplateRow } from './data';
 
 const PLAN_LABELS: Record<string, string> = { strengths: 'Strengths', barriers: 'Barriers', member_words: 'Member’s words', summary: 'Summary', domains: 'Domains with no need identified', review_cycle_months: 'Review cycle (months)', start_date: 'Plan start', participation_method: 'Participation method', participants: 'Others present', goal_lineage_id: 'Goal' };
@@ -76,7 +76,7 @@ function Group({ title, object, titleField, group }: { title: string; object: st
 }
 
 export function CompareDrawer({ open, onClose, planId, versions }: { open: boolean; onClose: () => void; planId: string; versions: PlanVersion[] }) {
-  const others = versions.filter((v) => v.id !== planId);
+  const label = usePickLabel(); const others = versions.filter((v) => v.id !== planId);
   const current = versions.find((v) => v.id === planId);
   const [chosen, setChosen] = useState<string | undefined>();
   const fallback = others.find((v) => current && v.version === current.version - 1)?.id ?? others[0]?.id;
@@ -88,11 +88,11 @@ export function CompareDrawer({ open, onClose, planId, versions }: { open: boole
         <div className="cl-stack">
           <div className="cl-row">
             <span>Version {current?.version} compared with</span>
-            <Select aria-label="Compare with version" className="clp-compare-select" value={withId} onChange={setChosen} options={others.map((v) => ({ value: v.id, label: `Version ${v.version} (${v.status.replace(/_/g, ' ')})` }))} />
+            <Select aria-label="Compare with version" className="clp-compare-select" value={withId} onChange={setChosen} options={others.map((v) => ({ value: v.id, label: `Version ${v.version}, ${label('care_plan_status', v.status).toLowerCase()}` }))} />
           </div>
           {compare.isLoading ? <Skeleton active /> : compare.error ? <LoadError error={compare.error} onRetry={() => void compare.refetch()} /> : !compare.data?.diff ? <Alert type="info" showIcon title={compare.data?.message ?? 'Nothing to compare.'} /> : (
             <>
-              <Typography.Text type="secondary">What version {compare.data.to.version} changed in version {compare.data.from?.version}</Typography.Text>
+              <Typography.Text type="secondary">What changed from version {compare.data.from?.version} to version {compare.data.to.version}</Typography.Text>
               {compare.data.diff.unchanged && <Alert type="success" showIcon title="No differences between versions." />}
               {compare.data.diff.plan.length > 0 && <section className="clp-diff-group"><Typography.Title level={5}>Plan summary</Typography.Title><Changes object="care_plan" changes={compare.data.diff.plan} /></section>}
               <Group title="Goals" object="care_plan_goal" titleField="goal" group={compare.data.diff.goals} />
