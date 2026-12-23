@@ -834,7 +834,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
       `insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, recipient_participant_id, to_address, subject, body, outside_body, status, purpose, urgent_reason, reasons,
                                 attachments, template_id, meta, scheduled_at, sent_at, created_at, cc, bcc, doc)
        values ($1,$2,'out',$3,'staff',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) returning *`,
-      [ctx.agency.id, threadId, input.channel, ctx.user.id, ctx.user.name, participant!.id, built.address, made ? subject : built.outside?.subject ?? subject, body, built.outside?.body ?? null, status, purpose,
+      [ctx.agency.id, threadId, input.channel, ctx.user.id, ctx.user.name, participant!.id, built.address, made ? subject : built.outside?.subject ?? subject, body, made ? null : built.outside?.body ?? null, status, purpose,
         built.decision.urgentOverride ? input.urgentReason : null, JSON.stringify(reasons), JSON.stringify(files), templateId,
         JSON.stringify({ ...(made ? { secure: { ends: made.expires, withdrawn: false } } : {}), shared_phone: built.sharedWith > 0, held_for_quiet_hours: built.decision.outcome === 'hold', language_fallback: usedFallbackLanguage, ...(outsideChannel && !blocked ? { before, undo_until: undoUntil } : {}), ...(files.length && input.filesChecked ? { files_checked_by: ctx.user.id } : {}) }), sendAt, status === 'sent' ? at : null, at,
         JSON.stringify(cc.copies), JSON.stringify(bcc.copies), doc ? JSON.stringify(doc) : null]);
@@ -843,7 +843,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
         `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, meta, scheduled_at, next_attempt_at, created_by, created_at, cc, bcc, html)
          values ($1,$2,$3,$3,$4,$5,'queued','conversation',$6,$7,$8,'conversation',$9,$10,$11,$8,$12,$13,$14,$15) returning id`,
         [ctx.agency.id, input.channel, built.address, built.outside!.subject, built.outside!.body, threadId, person?.memberId ?? thread.member_id, ctx.user.id,
-          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, ...(input.channel === 'email' && input.fromQueueId ? { from_queue: input.fromQueueId } : {}), person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: made ? built.outside!.body : body, staff_subject: made ? built.outside!.subject : subject, from_template: fromApprovedTemplate,
+          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, ...(input.channel === 'email' && input.fromQueueId ? { from_queue: input.fromQueueId } : {}), person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: body, staff_subject: subject, from_template: fromApprovedTemplate,
             urgent_reason: built.decision.urgentOverride ? input.urgentReason : undefined, signature, recheck: true, ...(answer ? { answer: true } : {}), ...(doc ? { doc } : {}), ...(signatureDoc ? { signature_doc: signatureDoc } : {}), ...(files.length && !made ? { files: files.map((f) => f.id) } : {}) }), sendAt, sendAt ?? undoUntil, at,
           JSON.stringify(cc.copies), JSON.stringify(bcc.copies), built.outside!.html ?? null]);
       await q(`update msg_message set outbox_id = $2 where id = $1`, [row!.id, outbox!.id]);

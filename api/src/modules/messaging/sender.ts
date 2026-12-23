@@ -53,7 +53,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
     await query(
       `update msg_message set status = $2, sent_at = case when $3 then $4 else sent_at end, delivered_at = case when $2 = 'delivered' then $4 else delivered_at end,
               reasons = case when $5::text is null then reasons else jsonb_build_array($5::text) end, meta = meta || $6::jsonb, outside_body = coalesce($7, outside_body) where id = $1`,
-      [messageId, status, good, at, good ? null : fields.error ?? null, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null]);
+      [messageId, status, good, at, good ? null : fields.error ?? null, JSON.stringify(fields.simulated ? { simulated: true } : {}), row.meta.secret === true ? null : fields.body ?? null]);
     if (!good) {
       const author = row.created_by ?? row.user_id;
       const [owner] = await query<{ id: string | null }>(`select t.assignee_id as id from o_conversation t join msg_message m on m.thread_id = t.id where m.id = $1`, [messageId]);
@@ -174,6 +174,11 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
   // The agency's logo and color, unless the message was written with a layout of its own or gives nothing away. Setup steps come from SupportSync itself.
   if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); html = agency ? emailHtml(agency, body, publicApiUrl()) : null; }
+  // A carrier takes no second copy by number: a text handed over before the server stopped is never sent again by itself (COMM-274).
+  if (channel === 'sms') {
+    if (row.meta.handed_over) return finish(row, 'failed', { error: 'Unknown, check before sending again. The server stopped while this text was being handed to the carrier.' });
+    await query(`update outbox_message set meta = meta || jsonb_build_object('handed_over', $2::text) where id = $1`, [row.id, now().toISOString()]);
+  }
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
@@ -181,7 +186,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     return;
   }
   if (result.retry && row.attempts < MAX_ATTEMPTS) {
-    await query(`update outbox_message set next_attempt_at = $2, error = $3 where id = $1`, [row.id, new Date(now().getTime() + retryDelayMs(row.attempts)), result.error]);
+    await query(`update outbox_message set next_attempt_at = $2, error = $3, meta = meta - 'handed_over' where id = $1`, [row.id, new Date(now().getTime() + retryDelayMs(row.attempts)), result.error]);
     return;
   }
   return finish(row, 'failed', { error: result.error ?? 'The message could not be delivered.' });

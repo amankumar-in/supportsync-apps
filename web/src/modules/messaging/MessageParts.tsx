@@ -94,7 +94,7 @@ export function SecureLine({ m, canEdit, onChanged }: { m: Message; canEdit: boo
     onOk: () => act('withdraw_secure_email', { message_id: m.id }).then(() => { void message.success('Withdrawn'); onChanged(); }).catch((e) => void message.error(errorText(e))) });
   return (
     <p className="msg-secure-line">
-      Secure email. {secure.withdrawn ? 'Withdrawn.' : ended ? 'Ended.' : `Readable until ${zoned(secure.ends).format('MMM D, YYYY')}.`}
+      Sent as secure email, {secure.withdrawn ? 'withdrawn' : ended ? 'ended' : `ends ${zoned(secure.ends).format('MMM D, YYYY')}`}
       {canEdit && !secure.withdrawn && !ended && <Button type="link" size="small" onClick={end}>Withdraw</Button>}
     </p>
   );

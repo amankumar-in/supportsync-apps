@@ -245,4 +245,19 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(t).toMatchObject({ queue_id: queue.id, subject: 'Fax from 805-555-0100' });
     expect(await db.query(`select 1 from msg_message where thread_id = $1 and jsonb_array_length(attachments) = 1`, [threadId])).toHaveLength(1);
   });
+
+  it('does not send a text again by itself when the server stopped while handing it over', async () => {
+    const sender = await import('../../src/modules/messaging/sender.js');
+    const admin = await ctxOf('agency_admin');
+    const [row] = await db.query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, kind, meta, created_at) values ($1,'sms','+18055550199','+18055550199','ZZTEST','queued','message','{"handed_over":"2026-01-01"}', now() - interval '1 hour') returning id`, [admin.agency.id]);
+    for (let i = 0; i < 20; i++) { await sender.deliverDue(50); const [m] = await db.query<{ status: string }>(`select status from outbox_message where id = $1`, [row!.id]); if (m!.status !== 'queued') break; }
+    const [m] = await db.query<{ status: string; error: string }>(`select status, error from outbox_message where id = $1`, [row!.id]);
+    expect(m!.status).toBe('failed'); expect(m!.error).toContain('check before sending again');
+  });
+
+  it('keeps the words of a secure email as the message and never shows its link to staff', async () => {
+    const rows = await db.query<{ body: string; outside_body: string | null; staff: string | null }>(`select m.body, m.outside_body, (select o.meta->>'staff_body' from outbox_message o where o.meta->>'message_id' = m.id::text limit 1) as staff from msg_message m where m.meta ? 'secure'`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(`${r.body} ${r.outside_body ?? ''} ${r.staff ?? ''}`).not.toContain('/secure/');
+  });
 });
