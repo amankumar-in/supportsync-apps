@@ -58,7 +58,7 @@ describe.skipIf(!url)('helper access', () => {
   it('gives nothing until a second person approves it, in the approvals list', async () => {
     const saved = await portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, episodes: [openEpisode] });
     expect(saved.waiting).toBe(true);
-    expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('none');
+    expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('waiting');
     const [request] = await db.query<{ id: string }>(`select id from approval_request where agency_id = $1 and record_id = $2 and status = 'pending'`, [admin.agency.id, helperId]);
     await expect(portal.approveGrant(admin, memberId, saved.id!)).rejects.toThrow(/Another person/);
     await approvals.decide(second, request!.id, 'approve');

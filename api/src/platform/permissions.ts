@@ -30,6 +30,7 @@ export const specialPermissions = [
   { key: 'recordings.download', group: 'Clinical', label: 'Download session recordings' },
   { key: 'recordings.share', group: 'Clinical', label: 'Share a session recording with another staff member' },
   { key: 'transcripts.export', group: 'Clinical', label: 'Export session transcripts' },
+  { key: 'notes.psychotherapy', group: 'Clinical', label: 'Write and keep their own psychotherapy notes (therapists)' },
   { key: 'billing.submit', group: 'Billing', label: 'Submit claims and invoices to payers' },
   { key: 'billing.post', group: 'Billing', label: 'Post payments and adjustments' },
   { key: 'billing.write_off', group: 'Billing', label: 'Write off balances' },

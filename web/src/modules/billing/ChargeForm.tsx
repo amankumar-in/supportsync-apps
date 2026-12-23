@@ -96,7 +96,7 @@ export function useCorrection(charge: Charge, field: string | null | undefined, 
         <Form.Item name="supervising_user_id" label="Supervising provider"><UserInput /></Form.Item>
         <Form.Item name="authorization_id" label="Authorization"><LookupInput object="authorization" initialLabel={label(charge, 'authorization_id', undefined)} filters={[{ field: 'member_id', op: 'eq', value: charge.member_id }]} /></Form.Item>
         <Form.Item name="charge" label="Charge amount"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item>
-        <Form.Item name="revenue_code" label="Revenue code" rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item>
+        <Form.Item name="revenue_code" label="Revenue code" required={field === 'revenue_code'} rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item>
         <Form.Item name="non_covered" label="Not covered"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item>
       </div>
       <Form.Item name="line_note" label="Line note"><Input maxLength={80} /></Form.Item>

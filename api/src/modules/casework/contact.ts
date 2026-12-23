@@ -84,13 +84,12 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   if (member.safety_hold) cautions.push('A safety hold is on this member. Check the safety notes before any contact, and do not leave messages.');
   if (member.interpreter_needed) cautions.push('The member needs an interpreter.');
   if (member.date_of_death) cautions.push('The member is recorded as deceased.');
-  if (member.phone_no_calls && member.phone) cautions.push('Do not call the main phone.');
-  if (member.phone_alt_no_calls && member.phone_alt) cautions.push('Do not call the alternate phone.');
   return {
     member: {
       id: member.id, name: [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' '), phone: member.phone ?? null, phone_alt: member.phone_alt ?? null, email: member.email ?? null,
       language: member.spoken_language ?? null, best_time: member.best_time ?? null, preferred_contact: member.preferred_contact ?? null,
       ok_voicemail: (member.ok_voicemail as boolean | null) ?? null, ok_text: (member.ok_text as boolean | null) ?? null, ok_email: (member.ok_email as boolean | null) ?? null, ok_mail: (member.ok_mail as boolean | null) ?? null,
+      text_gap: (await consentGap(ctx.agency.id, member, 'text', null))?.why ?? null, email_gap: (await consentGap(ctx.agency.id, member, 'email', null))?.why ?? null,
       phone_no_calls: member.phone_no_calls === true, phone_alt_no_calls: member.phone_alt_no_calls === true, phone_alt_ok_voicemail: (member.phone_alt_ok_voicemail as boolean | null) ?? null, quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
     },
     cautions, helpers: await withSharing(ctx, memberId, helpers),
@@ -118,7 +117,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (input.method === 'mass') throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
   if (input.outcome === 'declined' && !input.comment?.trim()) throw badRequest('Write the reason the member gave for declining.');
   // What the Inbox sent has passed the sending rules already. A contact made by hand against the member's answers is recorded with its reason (MEMB-187).
-  const gap = options.system ? null : consentGap(member, input.method, input.outcome);
+  const gap = options.system ? null : await consentGap(ctx.agency.id, member, input.method, input.outcome);
   if (gap && !input.consentException?.trim()) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
   const attempt = await createRecord(ctx, 'outreach_attempt', {
