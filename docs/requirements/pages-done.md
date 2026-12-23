@@ -11,6 +11,7 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/authorizations` | 2026-12-23 | web 2, phone 2 | |
 | `/o/authorization/:id` | 2026-12-23 | web 5, phone 5 | Dark looked at |
 | `/eligibility/changes/:id` | 2026-12-23 | web 1, phone 1 | Dark looked at |
+| `/o/program/:id` (tabs Rules, Services, Capacity) | 2026-12-23 | 2026-12-23 | With the rule panel and its past, the service panel (new and existing), Set capacity for the program and a site |
 | `/care-plans/:id` (draft, approved, returned, reading along) | 2026-12-23 | 29 on web, 30 on phone, and 11 dialogs in both themes | Word selection, comments and accents also on an iPhone in the simulator. A real phone and a screen reader are not tried yet. |
 | `/care-plans/:id/thread` | 2026-12-23 | nothing opens on it | |
 | `/care-plans/library`, both tabs | 2026-12-23 | 14 and 5 on phone | |
