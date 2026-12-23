@@ -1,4 +1,5 @@
 import { installCrashHandlers } from './lib/crash';
+import { keepChoicesOnTab } from './lib/multi-select-tab';
 import { watchTyping } from './lib/typing';
 import '@fontsource-variable/hanken-grotesk';
 import 'antd/dist/reset.css';
@@ -28,6 +29,7 @@ refreshOnChange(queryClient);
 document.documentElement.dataset.release = __RELEASE__;
 installCrashHandlers();
 watchTyping();
+keepChoicesOnTab();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

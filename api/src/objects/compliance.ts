@@ -7,7 +7,7 @@ import { isSystemWrite } from './clinical.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, url, user } from './helpers.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import { now } from '../lib/clock.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import type { Ctx } from '../lib/context.js';
 import type { FieldDef, ObjectHooks, RecordRow } from '../platform/types.js';
 import { protectedInfoIn } from '../modules/compliance/rules.js';
@@ -134,7 +134,7 @@ defineObject({
   description: 'Grievances and appeals', nameTemplate: '{number}',
   fields: [
     pick('kind', 'Type', 'grievance_kind', { required: true, default: 'grievance' }), pick('priority', 'Priority', 'grievance_priority', { required: true, default: 'standard' }),
-    ref('member_id', 'Member', 'member'), text('complainant_name', 'Name', { help: 'When the person is not a member.' }), text('filed_by_name', 'Filed by', { help: 'When someone files for the member.' }), text('filed_by_relationship', 'Relationship'),
+    ref('member_id', 'Member', 'member', { help: 'Or name the person who is not a member.' }), text('complainant_name', 'Person who is not a member'), text('filed_by_name', 'Filed by', { help: 'When someone files for the member.' }), text('filed_by_relationship', 'Relationship'),
     date('received_on', 'Received date', { required: true, default: '$today' }), pick('method', 'Method', 'compliance_method', { required: true }), pick('language', 'Language', 'language'),
     area('own_words', 'Grievance in the member’s words', { required: true }), area('wanted_outcome', 'Outcome requested'),
     pick('category', 'Category', 'grievance_category', { required: true }), ref('program_id', 'Program', 'program'), ref('site_id', 'Site', 'site'), user('subject_user_id', 'Staff member involved'),
@@ -155,10 +155,15 @@ defineObject({
   sections: [
     { key: 'who', label: 'Who', columns: 2, fields: ['member_id', 'complainant_name', 'filed_by_name', 'filed_by_relationship', 'language'] },
     { key: 'what', label: 'Grievance', columns: 2, fields: ['kind', 'priority', 'received_on', 'method', 'category', 'subject_user_id', 'program_id', 'site_id', 'own_words', 'wanted_outcome'] },
-    { key: 'appeal', label: 'Decision appealed', columns: 2, fields: ['decision_type', 'service_appealed', 'authorization_id', 'notice_on', 'effective_on', 'continue_services', 'continue_asked_on', 'work_item_id'] },
+    { key: 'appeal', label: 'Service appealed', columns: 2, fields: ['decision_type', 'service_appealed', 'authorization_id', 'notice_on', 'effective_on', 'continue_services', 'continue_asked_on', 'work_item_id'] },
   ],
-  listColumns: ['number', 'kind', 'received_on', 'category', 'member_id', 'status', 'handled_by', 'assigned_to', 'resolution_due'], defaultSort: { field: 'received_on', dir: 'desc' },
-  ownAccessRule: true, rowFilter: register('assigned_to'), hooks: viaSteps('grievance', (r) => r.status === 'closed'),
+  listColumns: ['number', 'kind', 'received_on', 'category', 'member_id', 'status', 'assigned_to', 'resolution_due'], defaultSort: { field: 'received_on', dir: 'desc' },
+  ownAccessRule: true, rowFilter: register('assigned_to'),
+  hooks: ((base: ObjectHooks): ObjectHooks => ({ ...base, beforeSave: (ctx, next, existing) => {
+    const value = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]);
+    if (!value('member_id') && !String(value('complainant_name') ?? '').trim()) throw fieldError('member_id', 'Choose the member, or name the person who is not a member.');
+    return base.beforeSave?.(ctx, next, existing);
+  } }))(viaSteps('grievance', (r) => r.status === 'closed')),
 });
 
 // ----- Member incident reports -----

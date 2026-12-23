@@ -338,7 +338,7 @@ export function SettingsPage({ me }: { me: Me }) {
       {self && <Card title={t.consents}><Link to="/my/consents" className="pt-link">{t.consentsLink}</Link></Card>}
       <Card><Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link></Card>
       {me.acting?.scopes.includes('documents') && <RecordsCard />}
-      <GrievanceCard />
+      <GrievanceCard helper={!self} />
       <Card>
         <Button danger onClick={() => modal.confirm({ title: t.closeSure, okText: t.closeAccount, cancelText: t.cancel, okButtonProps: { danger: true }, onOk: () => papi('/api/portal/account/close', { json: {} }).then(() => papi('/api/auth/sign-out', { json: {} })).then(() => { void message.success(t.closed); window.location.assign('/my/sign-in'); }).catch((e: unknown) => void message.error(say(e, t))) })}>{t.closeAccount}</Button>
       </Card>

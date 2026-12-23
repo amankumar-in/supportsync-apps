@@ -86,6 +86,19 @@ describe.skipIf(!url)('grievances and appeals', () => {
     expect(await ask()).toMatchObject({ initial: `Recibimos su queja ${(await get('grievance', id)).number}.`, help: 'From the letter “ZZTEST carta”.' });
   });
 
+  it('puts a grievance in a records packet only when the Privacy Officer adds it, without the review behind it', async () => {
+    const g = await create({ category: 'privacy', own_words: 'ZZTEST my letter was opened.' }); await db.query(`update o_grievance set findings = 'ZZTEST internal findings' where id = $1`, [g]);
+    const r = await engine.createRecord(officer, 'records_request', { member_id: member, kind: 'copies', requester: 'member', received_on: '2026-12-22', method: 'phone_call' }, { system: true }); await steps(officer, 'records_request', r.id, 'gather');
+    const { itemsOf } = await import('../../src/modules/compliance/packet.js'); const inside = async () => (await itemsOf(officer, r.id)).filter((i) => i.object === 'grievance').map((i) => i.record_id);
+    expect(await inside()).toEqual([]); await expect(steps(worker, 'records_request', r.id, 'grievances', { grievance_ids: [g], reason: 'x' })).rejects.toThrow();
+    await steps(officer, 'records_request', r.id, 'grievances', { grievance_ids: [g], reason: 'The member asked for it.' }); expect(await inside()).toEqual([g]);
+    await steps(officer, 'records_request', r.id, 'gather'); expect(await inside()).toEqual([g]);
+    const packet = await steps(officer, 'records_request', r.id, 'packet'); expect(packet.status).toBe('ready');
+    const { extractText } = await import('../../src/modules/documents/text.js'); const [d] = await db.query<{ sha256: string }>(`select sha256 from o_document where id = $1`, [packet.packet_id]);
+const { mkdtempSync, writeFileSync } = await import('node:fs'); const file = `${mkdtempSync('/tmp/zz-')}/p.pdf`; writeFileSync(file, await (await import('../../src/modules/documents/storage.js')).readBlob(f.agencyId, d!.sha256));
+    const words = (await extractText(file, 'application/pdf'))!.text; expect(words).toContain('my letter was opened'); expect(words).not.toContain('internal findings');
+  });
+
   it('sends an overdue grievance to the supervisor and the Privacy Officer, once', async () => {
     const id = await create({ subject_user_id: worker.user.id }); await steps(officer, 'grievance', id, 'assign', { assigned_to: backup.user.id });
     f.setNow('2026-12-30T18:00:00Z');

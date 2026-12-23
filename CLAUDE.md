@@ -63,6 +63,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   chosen, and that day's times in joined strips under Morning, Afternoon and Evening. Give it `load(from, to)`, `picked`, `onPick` and the
   buttons that use the time (`action`). It fits the width it is given. Write a chosen time with `slotWords` (`platform/slot-words.ts`)
   and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
+- In a drop-down with several choices, Tab leaves the field and changes nothing (`lib/multi-select-tab.ts`, for the whole app).
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.
@@ -230,6 +231,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Compliance letters** (`modules/compliance/letters.ts`): a step that must tell a person in writing asks for its letter with `letterAsks` and sends it with `sendLetter`, which checks safe contact and the
   mailing address, files the PDF, shares it on the member website when chosen and keeps the line on the item. The text comes from the server by the answer given (`Ask.drafts`), with its legal source beside it; text in square brackets stops the step.
   A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
+- **Grievances**: who decides (`handled_by`) is set from the member's plan requirement when a grievance is filed; on the plan's way staff record the filing, the plan's decision and later levels, and the clocks count from the filing.
+  The last day to appeal, and until when services can continue, come from `appealDates` (`modules/compliance/appeals.ts`): do not count them elsewhere. Letters start from the active letter template with that use (`letter_use`) in the member's written language.
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.

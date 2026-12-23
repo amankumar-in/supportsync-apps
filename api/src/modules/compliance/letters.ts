@@ -88,7 +88,7 @@ const toMember = (r: RecordRow) => (r.requester === undefined ? Boolean(r.member
 /** What each step with a letter asks for: the letter, how it goes and when. */
 export async function letterAsks(ctx: Ctx, r: RecordRow, label: string, draft: string, help?: string | null): Promise<Ask[]> {
   const reach = r.member_id ? memberReach(await getRecord(ctx, 'member', String(r.member_id), { system: true }), 'mail') : null;
-  const mail = !toMember(r) || !reach ? '' : reach.address ? `Mail goes to ${addressLines(reach.address).join(', ')}.` : reach.addressWhy ?? 'No mailing address on file.';
+  const mail = !toMember(r) || !reach ? '' : reach.address ? `Mail goes to ${addressLines(reach.address).join(', ')}.` : `For mail: ${reach.addressWhy ?? 'No mailing address on file.'}`;
   return [
     { ...area('letter', label, { required: true, help: help ?? undefined }), initial: draft, rows: 16 },
     { ...pick('letter_delivery', 'Delivery method', 'records_delivery', { required: true, help: mail || undefined }), choices: [...(toMember(r) ? ['member_app'] : []), 'mail', 'secure_email', 'fax', 'pickup', 'other'], initial: r.portal_account_id && toMember(r) ? 'member_app' : undefined },

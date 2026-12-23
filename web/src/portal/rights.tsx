@@ -69,8 +69,8 @@ export function RecordsCard() {
   );
 }
 
-export function GrievanceCard() {
-  const { t, lang, me } = usePortal(); const { message, modal } = App.useApp();
+export function GrievanceCard({ helper }: { helper?: boolean }) {
+  const { t, lang } = usePortal(); const { message, modal } = App.useApp();
   const q = useQuery({ queryKey: ['portal-grievances'], queryFn: () => papi<{ available: boolean; topics?: string[]; grievances: Grievance[] }>('/api/portal/grievances') });
   const [topic, setTopic] = useState<string>(); const [words, setWords] = useState(''); const [wanted, setWanted] = useState(''); const [urgent, setUrgent] = useState(false);
   const [appealing, setAppealing] = useState<string | null>(null); const [why, setWhy] = useState(''); const [busy, setBusy] = useState(false);
@@ -86,7 +86,7 @@ export function GrievanceCard() {
   const appeal = (g: Grievance) => { if (why.trim().length < 3) return void message.error(t.sayWhat); void send(`/api/portal/grievances/${g.id}/appeal`, { words: why }, () => { setAppealing(null); setWhy(''); }); };
   return (
     <Card title={t.grievances}>
-      <p className="pt-quiet">{t.grievanceIntro}{me.acting && !me.acting.self ? ` ${t.helperGrievance}` : ''}</p>
+      <p className="pt-quiet">{t.grievanceIntro}{helper ? ` ${t.helperGrievance}` : ''}</p>
       <label className="pt-label" htmlFor="pt-topic">{t.topic}</label>
       <Select id="pt-topic" size="large" className="pt-wide" value={topic} onChange={setTopic} options={(q.data?.topics ?? []).map((x) => ({ value: x, label: t.topics[x] ?? x }))} />
       <label className="pt-label" htmlFor="pt-words">{t.whatHappened}</label>

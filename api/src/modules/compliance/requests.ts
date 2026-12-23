@@ -22,7 +22,7 @@ import { agencySetup } from '../workflow/store.js';
 import { count, longDay, phoneText } from '../../lib/words.js';
 import { licenseFor, licenseOf } from './license.js';
 import { endAllTasks, endTask, fileLetter, giveTask, manages, personName, tell, type Ask, type Step } from './flow.js';
-import { buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
+import { addGrievances, grievancesToAdd, buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
 import { complaintText, deliveryProblem, denialDraft, extensionDraft, letterAsks, onWebsite, refusalDraft, REFUSALS, reviewDraft, rightsContact, sendLetter, type LetterSent, FOR_REPRESENTATIVE, GROUNDS } from './letters.js';
 import { amendmentSteps } from './amendments.js';
 import { MINOR_REASON, MINOR_SELF_REASON } from './packet-sources.js';
@@ -54,6 +54,10 @@ export async function requesterProblem(ctx: Ctx, r: RecordRow): Promise<string |
 async function covered(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[]): Promise<boolean[]> {
   const out: boolean[] = []; for (const category of kinds) out.push((await canDisclose(ctx, { memberId: String(r.member_id), category, recipientName: r.requester_name as string | null, recipientOrganizationId: r.requester_organization_id as string | null, purpose: r.requester === 'court' ? 'legal' : 'other', consentId: String(r.consent_id) })).allowed); return out;
 }
+const grievanceOptions = async (ctx: Ctx, r: RecordRow) => {
+  const about = await picklistOptions(ctx.agency.id, 'grievance_category');
+  return (await grievancesToAdd(ctx, r)).map((g) => ({ value: g.id, label: [`${g.kind === 'appeal' ? 'Appeal' : 'Grievance'} ${g.number}`, longDay(g.received_on), about.find((o) => o.value === g.category)?.label].filter(Boolean).join(', ') }));
+};
 const kindLabel = async (ctx: Ctx, k: string) => (await picklistOptions(ctx.agency.id, 'disclosure_category')).find((o) => o.value === k)?.label ?? k;
 /** What the packet holds against what the release names. Another legal basis (law, subpoena, order) is judged by the person who recorded it. */
 async function packetProblem(ctx: Ctx, r: RecordRow, kinds: DisclosureCategory[], keep = false): Promise<string | null> {
@@ -243,6 +247,12 @@ export const requestSteps: Step[] = [
       const { letters } = await sendLetter(ctx, 'records_request', r, 'Your records request', v);
       return { patch: { ...(await finish(ctx, r, String(v.letter_on), {})), status: 'denied', denial_ground: v.denial_ground ?? null, denial_reason: v.denial_reason ?? null, some_withheld: r.some_withheld || (await allWithheld(ctx, r)), letters } };
     },
+  },
+  {
+    // Kept apart from the chart, a grievance is in a packet only when the person who runs compliance puts it there.
+    key: 'grievances', label: 'Add grievance to the records', open: async (r, ctx) => isRecords(r) && ['gathering', 'review'].includes(String(r.status)) && manages(ctx) && (await grievancesToAdd(ctx, r)).length > 0,
+    asks: async (r, ctx) => [{ ...text('grievance_ids', 'Grievances and appeals', { required: true }), type: 'multipicklist' as const, options: await grievanceOptions(ctx, r) }, area('reason', 'Reason', { required: true })],
+    run: async (ctx, r, v) => ({ note: `${(await addGrievances(ctx, r, (v.grievance_ids as string[]).map(String), String(v.reason))).join(', ')} added. ${String(v.reason)}` }),
   },
   {
     key: 'papers', label: 'Add written request or proof', open: (r, ctx) => open(r) && works(r, ctx) && (!r.written_request_id || (r.for_benefits === true && !r.benefits_proof_id)),

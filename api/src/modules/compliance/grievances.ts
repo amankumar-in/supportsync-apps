@@ -77,7 +77,7 @@ async function nextTask(ctx: Ctx, r: RecordRow, to: string | null | undefined): 
 export const grievanceSteps: Step[] = [
   // ----- The health plan decides -----
   {
-    key: 'plan', label: 'Record sent to health plan', primary: true, open: (r, ctx) => r.status === 'received' && byPlan(r) && works(r, ctx),
+    key: 'plan', label: 'Record filing with health plan', primary: true, open: (r, ctx) => r.status === 'received' && byPlan(r) && works(r, ctx),
     warning: 'SupportSync does not send it. File it with the health plan first, then record it here.',
     asks: (r, ctx) => [
       { ...ref('payer_id', 'Health plan', 'payer', { required: true }), initial: r.payer_id },
@@ -86,7 +86,7 @@ export const grievanceSteps: Step[] = [
       { ...date('consent_on', 'Date the member signed the consent', { required: true, max: 0, visibleWhen: { field: 'plan_filer', in: ['agency'] } }) },
       file('consent_file_id', 'Member’s written consent', { required: true, visibleWhen: { field: 'plan_filer', in: ['agency'] } }),
       told('plan_filed_on', 'Date sent', ctx), pick('plan_method', 'Method', 'compliance_method', { required: true }),
-      { ...text('plan_reference', 'Health plan reference'), either: 'plan_proof_id' }, file('plan_proof_id', 'Proof of sending', { either: 'plan_reference' }),
+      { ...text('plan_reference', 'Health plan reference'), either: 'plan_proof_id' }, file('plan_proof_id', 'Proof of sending', { either: 'plan_reference', help: 'The reference or a file is enough.' }),
     ],
     run: async (ctx, r, v) => {
       if (String(v.plan_filed_on) < day(r.received_on)!) throw badRequest('Date sent is before the received date.');
@@ -120,7 +120,7 @@ export const grievanceSteps: Step[] = [
     run: async (ctx, r, v) => {
       const levels = [...levelsOf(r), { level: String(v.level), filed_on: String(v.filed_on), reference: (v.reference as string) ?? null }];
       await endAllTasks(ctx, O, r.id); await nextTask(ctx, { ...r, status: 'next_level' }, r.assigned_to as string);
-      return { patch: { levels, continue_services: v.continue_services, status: 'next_level' } };
+      return { patch: { levels, continue_services: v.continue_services ?? r.continue_services, status: 'next_level' } };
     },
   },
   {
@@ -142,13 +142,13 @@ export const grievanceSteps: Step[] = [
     key: 'acknowledge', label: 'Acknowledge', primary: true, open: (r, ctx) => r.status === 'received' && !byPlan(r) && works(r, ctx),
     asks: async (r, ctx, s) => {
       const asks = await letter(ctx, r, r.kind === 'appeal' ? 'appeal_received' : 'grievance_received', received, s, 'Acknowledgment letter');
-      return [told('acknowledged_on', 'Acknowledged date', ctx), pick('ack_method', 'Told by', 'compliance_method', { required: true }), { ...pick('ack_letter', 'Letter', 'compliance_yes_no', { required: true }), choices: ['yes', 'no'], options: [{ value: 'yes', label: 'Send a letter' }, { value: 'no', label: 'No letter' }], initial: 'yes' },
+      return [told('acknowledged_on', 'Acknowledged date', ctx), { ...text('ack_letter', 'Letter', { required: true }), options: [{ value: 'yes', label: 'Send a letter' }, { value: 'no', label: 'No letter' }], initial: 'yes' }, pick('ack_method', 'Method', 'compliance_method', { required: true, visibleWhen: { field: 'ack_letter', in: ['no'] } }),
         ...asks.map((a) => ({ ...a, visibleWhen: { field: 'ack_letter', in: ['yes'] } }))];
     },
     run: async (ctx, r, v) => {
       if (String(v.acknowledged_on) < day(r.received_on)!) throw badRequest('Acknowledged date is before the received date.');
       const letters = v.letter ? { letters: (await sendLetter(ctx, O, r, `We received your ${word(r)}`, v)).letters } : {};
-      const patch = { ...letters, status: 'acknowledged', acknowledged_on: v.acknowledged_on, ack_method: v.ack_method, ack_by: ctx.user.id };
+      const patch = { ...letters, status: 'acknowledged', acknowledged_on: v.acknowledged_on, ack_method: v.ack_method ?? METHOD[String(v.letter_delivery)] ?? 'other', ack_by: ctx.user.id };
       await endAllTasks(ctx, O, r.id); await nextTask(ctx, { ...r, ...patch }, r.assigned_to as string);
       return { patch };
     },
@@ -251,7 +251,7 @@ export const carried = (r: RecordRow): Record<string, unknown> => ({ kind: 'appe
 /** Every date of the item, from the way it goes, the plan's days and what is on file. A number nobody entered gives no date. */
 async function clocks(ctx: Ctx, r: RecordRow): Promise<Record<string, string | null>> {
   const terms = await termsOf(ctx, r.payer_id); const s = await settingsFor(ctx.agency.id);
-  const days = terms ? { ...s, ack_days: terms.ack_days ?? s.ack_days, resolution_days: terms.resolution_days ?? s.resolution_days, expedited_hours: terms.expedited_hours ?? s.expedited_hours } : s;
+  const days = terms && (byPlan(r) || terms.grievances === 'agency') ? { ...s, ack_days: terms.ack_days ?? s.ack_days, resolution_days: terms.resolution_days ?? s.resolution_days, expedited_hours: terms.expedited_hours ?? s.expedited_hours } : s;
   const got = day(r.received_on)!; const priority = String(r.priority);
   const own = r.kind === 'appeal' && !r.original_id ? datesFrom(terms, day(r.notice_on), day(r.effective_on), r.decision_type as string | null) : { appeal_by: null, continue_by: null };
   const answer = levelsOf(r).find((l) => l.level === 'health_plan')?.decided_on ?? day(r.plan_decided_on);
@@ -293,7 +293,8 @@ export async function grievanceExtras(ctx: Ctx, r: RecordRow) {
   const late = planIsLate(ctx, r) && (await termsType(ctx, r.payer_id)) === 'medi_cal_mcp';
   const problem = late ? 'The health plan did not answer in time. The member may ask for a state hearing now (42 CFR 438.408(f)(1)(i)).'
     : byPlan(r) && live(r) && !t ? `What ${name ?? 'the health plan'} asks for is not on file, so no deadline is shown. Add it under Compliance settings.`
-    : byPlan(r) && r.kind === 'appeal' && r.status === 'received' && r.appeal_by && day(r.appeal_by)! < today ? `The last day to appeal was ${longDay(r.appeal_by)}. The health plan accepts a late appeal only for good cause.` : null;
+    : byPlan(r) && r.kind === 'appeal' && r.status === 'received' && r.appeal_by && day(r.appeal_by)! < today ? `The last day to appeal was ${longDay(r.appeal_by)}. The health plan accepts a late appeal only for good cause.`
+    : byPlan(r) && r.kind === 'appeal' && r.status === 'received' && !r.notice_on ? 'The date on the notice is not on file, so the last day to appeal is not shown. Add it with Edit.' : null;
   return { problem, request: ctx.can('records_request.view') ? await requestFor(ctx, r.id) : null,
     terms: t ? { name, source: sourceOf(t), confirmed: t.confirmed, decides: t.grievances, phone: t.grievance_phone, web: t.grievance_web, address: t.grievance_address } : null };
 }

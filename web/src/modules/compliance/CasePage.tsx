@@ -144,13 +144,13 @@ export function CasePage() {
       {privacy ? <PrivacyFacts detail={d} def={def} step={step} toMembers={() => setTab('affected')} /> : <>
         {object === 'records_request' ? <FactSection title="Request" {...of} fields={['kind', 'received_on', 'requester', ...def.sections.flatMap((s) => s.fields)].filter((k, i, all) => all.indexOf(k) === i && k !== 'member_id' && !(k === 'format' && r.kind !== 'copies'))} /> : def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
         {object === 'records_request' && <RequestPapers record={r} />}
+        {levels.length > 1 && <Section title="Appeal levels"><DataTable rowKey={(l) => `${l.level}${l.filed_on}`} pagination={false} dataSource={levels} opens={null} cards={['Asked for', 'Decided', 'Outcome']} columns={[
+          { title: 'Level', dataIndex: 'level', render: (v: string) => <strong>{option('appeal_level', v)?.label ?? v}</strong> }, { title: 'Asked for', dataIndex: 'filed_on', render: formatDate }, { title: 'Reference', dataIndex: 'reference' },
+          { title: 'Decided', dataIndex: 'decided_on', render: (v: string | null) => (v ? formatDate(v) : 'Not yet') }, { title: 'Outcome', dataIndex: 'outcome', render: (v: string | null) => <StatusOf list="grievance_outcome" value={v} /> },
+        ]} /></Section>}
         {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && r.kind === 'amendment')).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
       </>}
       {addenda.length > 0 && <Section title="Addenda" count={addenda.length}>{addenda.map((a) => <div key={a.at} className="cp-text"><h3>{a.by_name}, {formatDateTime(a.at)}</h3><p>{a.text}</p></div>)}</Section>}
-      {levels.length > 0 && <Section title="Appeal levels"><DataTable rowKey={(l) => `${l.level}${l.filed_on}`} pagination={false} dataSource={levels} opens={null} cards={['Asked for', 'Decided', 'Outcome']} columns={[
-        { title: 'Level', dataIndex: 'level', render: (v: string) => <strong>{option('appeal_level', v)?.label ?? v}</strong> }, { title: 'Asked for', dataIndex: 'filed_on', render: formatDate }, { title: 'Reference', dataIndex: 'reference' },
-        { title: 'Decided', dataIndex: 'decided_on', render: (v: string | null) => (v ? formatDate(v) : 'Not yet') }, { title: 'Outcome', dataIndex: 'outcome', render: (v: string | null) => <StatusOf list="grievance_outcome" value={v} /> },
-      ]} /></Section>}
       {object === 'grievance' && d.linked.appeals.length > 0 && <Section title="Appeals" count={d.linked.appeals.length}><DataTable rowKey="id" pagination={false} dataSource={d.linked.appeals} opens={{ to: (a) => `${PATHS.grievance}/${a.id}` }} columns={[
         { title: 'Appeal', dataIndex: 'number', render: (v: string) => <strong>{v}</strong> }, { title: 'Received', dataIndex: 'received_on', render: formatDate }, { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusOf list="grievance_status" value={v} /> },
       ]} /></Section>}
@@ -182,8 +182,8 @@ export function CasePage() {
           {dates.filter((x) => !x.met).map(({ f, on, met }) => <div key={f.key}><dt>{f.label}</dt><dd><Due on={on} done={met} words={f.type === 'datetime' ? formatDateTime(on) : undefined} />{f.key.startsWith('due') && r.due_basis ? <small>{String(r.due_basis)}</small> : null}</dd></div>)}
           {(d.clocks ?? []).map((c) => <div key={c.key}><dt>{c.label}</dt><dd><Due on={c.due} done={closed || Boolean(r.decision && r.decision !== 'breach')} /><small>{c.basis}</small>{!c.confirmed && <Status tone="warn">Not confirmed</Status>}</dd></div>)}
         </dl></Side>}
-        {d.terms && <Side title={d.terms.name}><Facts items={[
-          d.terms.phone && ['Member services', <a key="p" href={`tel:${d.terms.phone}`}>{formatPhone(d.terms.phone)}</a>], d.terms.web && ['Grievance page', <a key="w" href={d.terms.web} target="_blank" rel="noreferrer">Open</a>], r.handled_by === 'plan' && d.terms.address && ['Mail', <span key="a" className="cp-pre">{d.terms.address}</span>],
+        {d.terms && r.handled_by === 'plan' && <Side title={d.terms.name}><Facts items={[
+          d.terms.phone && ['Member services', <a key="p" href={`tel:${d.terms.phone}`}>{formatPhone(d.terms.phone)}</a>], d.terms.web && ['Grievance page', <a key="w" href={d.terms.web} target="_blank" rel="noreferrer">Open</a>], d.terms.address && ['Mail', <span key="a" className="cp-pre">{d.terms.address}</span>],
           ['Source', <span key="s">{d.terms.source ?? 'None'}{!d.terms.confirmed && <> <Status tone="warn">Not confirmed</Status></>}</span>],
         ]} /></Side>}
         {d.request && <Side title="Records for the appeal"><Link to={`${PATHS.records_request}/${d.request.id}`}>{d.request.number}</Link> <StatusOf list="records_status" value={d.request.status} /></Side>}
