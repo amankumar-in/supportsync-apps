@@ -15,6 +15,7 @@ import { api } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { RecordForm } from '../../platform/RecordForm';
+import { CreateDocument } from '../documents/files/CreateDocument';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../platform/FieldInput';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
@@ -74,7 +75,7 @@ export function ReferralPage() {
   const goStep = (n: number | null) => setParams(n === null ? {} : { step: String(n) }, { replace: true });
   const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept' | 'status' | 'waitlist' | 'unlist'>(null);
-  const [onward, setOnward] = useState(false); const [priority, setPriority] = useState<number | null>(50); const [outcome, setOutcome] = useState('declined');
+  const [onward, setOnward] = useState(false); const [letter, setLetter] = useState(false); const [priority, setPriority] = useState<number | null>(50); const [outcome, setOutcome] = useState('declined');
   const [text, setText] = useState('');
   const [due, setDue] = useState<string | undefined>();
   const [dupeOf, setDupeOf] = useState<string | undefined>();
@@ -141,9 +142,11 @@ export function ReferralPage() {
         actions={<>
           {editable && <MoreActions items={items}><Button onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button></MoreActions>}
           {editable && <Tooltip title={acceptBlocked}><Button type={dirty ? 'default' : 'primary'} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
+          {['declined', 'waitlisted', 'accepted'].includes(String(r.status)) && d.member && can('document.create') && <Button onClick={() => setLetter(true)}>Notice letter</Button>}
           {r.status === 'declined' && d.member && can('referral_out.create') && <Button type="primary" onClick={() => setOnward(true)}>Refer elsewhere</Button>}
           {Boolean(r.episode_id) && <Button type="primary" onClick={() => navigate(`/o/episode/${String(r.episode_id)}`)}>Open episode</Button>}
         </>} />
+      {letter && d.member && <CreateDocument record={{ object: 'member', id: d.member.id }} onClose={() => setLetter(false)} />}
       {onward && d.member && <RecordForm object="referral_out" open defaults={{ member_id: d.member.id }} defaultLabels={{ member_id: d.member.name }} title="Refer elsewhere" onClose={() => setOnward(false)} onSaved={() => setOnward(false)} />}
       <Notice of={[
         editable && d.missing.length > 0 && { tone: 'warn', title: `${d.missing.length} required ${d.missing.length === 1 ? 'item is' : 'items are'} missing`, why: 'Each one is marked on its field.' },
