@@ -11,6 +11,7 @@ import { leaveQuickly } from '../../portal/api';
 import { buildTheme } from '../../theme';
 import '../../styles/visits.css';
 import { Choose } from '../../ui/Choose';
+import { OwnFace } from '../../shell/Brand';
 import { Icon, type IconName } from '../../ui/Icon';
 import { publicInfo, publicJoin, type PublicInfo, type Seat, type TwoLang } from './api';
 import { useLocalMedia, type LocalMedia } from './devices';
@@ -32,7 +33,7 @@ function Shell({ info, t, lang, setLang, wide, children }: ShellProps) {
   const other = lang === 'es' ? 'en' : 'es';
   return (
     <div className={`vv-public${wide ? ' is-wide' : ''}`} lang={lang}>
-      <header>{info?.logoUrl ? <span className="ss-own-logo"><img src={info.logoUrl} alt={info.agency} /></span> : <strong>{info?.agency ?? t.title}</strong>}<div className="vv-row"><Button type="text" icon={<Icon name="translate" />} onClick={() => setLang(other)} lang={other}>{t.language}</Button><Quickly t={t} /></div></header><main>{children}</main>
+      <header><OwnFace logo={info?.logoUrl} name={info?.agency ?? t.title} named={info?.logoNamed} /><div className="vv-row"><Button type="text" icon={<Icon name="translate" />} onClick={() => setLang(other)} lang={other}>{t.language}</Button><Quickly t={t} /></div></header><main>{children}</main>
     </div>
   );
 }

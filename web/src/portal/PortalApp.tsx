@@ -15,6 +15,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from
 import { Icon, type IconName } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
+import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
 import { ConsentsPage } from './consents';
@@ -70,7 +71,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     <div className="pt-app">
       <header className="pt-head">
         <div className="pt-head-in">
-          {me.agency?.logo && <span className="ss-own-logo"><img src={me.agency.logo} alt="" className="pt-logo" /></span>}<div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
+          <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
           <div className="pt-head-actions">
             {!phone && language}{!phone && out}
             <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>

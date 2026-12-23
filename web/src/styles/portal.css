@@ -73,7 +73,7 @@
 .pt-gate > .pt-head { justify-self: stretch; }
 .pt-gate > .pt-gate-card { align-self: start; margin: var(--ss-32) 0; }
 .pt-face { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
-.pt-logo { flex: none; width: auto; height: 32px; object-fit: contain; }
+.pt-face .ss-own-logo img { flex: none; width: auto; height: 32px; object-fit: contain; }
 .pt-gate-card { width: calc(100% - 32px); max-width: 440px; background: var(--ss-surface); border: 1px solid var(--ss-line); border-radius: 14px; padding: 24px; }
 .pt-gate-card h2.ant-typography { margin: 4px 0 8px; }
 .pt-gate-lang { display: flex; justify-content: flex-end; }

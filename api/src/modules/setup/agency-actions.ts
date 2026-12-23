@@ -23,13 +23,13 @@ const address = (what: string) => z.object({ street: text(200, 'Street'), unit: 
 const profile = z.object({
   name: text(120, 'Agency name, as people know it'), legal_name: text(200, 'Legal name, when it differs'), npi: text(10, 'Organization NPI, 10 digits'), tax_id: text(11, 'Tax ID (EIN), 9 digits'), timezone: text(60, 'Time zone, such as America/Los_Angeles'),
   phone: text(30, 'Main phone'), fax: text(30, 'Fax'), website: text(200, 'Website'), address: address('Street address'), mailing: address('Mailing address, when it differs from the street address'),
-  app_name: text(40, 'Name shown in the staff menu'), logo_url: text(500, 'Address of the uploaded logo'), color: text(7, 'Brand color, such as #2a62d6'), print_logo: z.boolean().optional().describe('Whether the logo stands on letters and copies'), print_line: text(200, 'Line under the agency name on paper; empty for the address, phone and fax'), print_footer: text(300, 'Text at the foot of every page'),
+  app_name: text(40, 'Name shown in the staff menu'), logo_url: text(500, 'Address of the uploaded logo'), color: text(7, 'Brand color, such as #2a62d6'), logo_named: z.boolean().optional().describe('Whether the logo already holds the agency’s name, so that the name is not written beside it'), print_logo: z.boolean().optional().describe('Whether the logo stands on letters and copies'), print_line: text(200, 'Line under the agency name on paper; empty for the address, phone and fax'), print_footer: text(300, 'Text at the foot of every page'),
 }).describe('The parts to change; the rest stays');
 type Profile = z.infer<typeof profile>;
 
 const now = (ctx: Ctx) => { const a = ctx.agency; const b = (a.branding ?? {}) as Branding; const c = contactOf(a); return {
   name: a.name, legal_name: a.legal_name, npi: a.npi, tax_id: a.tax_id, timezone: a.timezone, phone: a.phone, fax: c.fax ?? null, website: c.website ?? null, address: (a.address ?? {}) as Address, mailing: c.mailing ?? null,
-  app_name: b.appName || null, logo_url: b.logoUrl || null, color: b.primaryColor ?? DEFAULT_BRAND, print_logo: b.printLogo !== false, print_line: b.printHeader || null, print_footer: b.printFooter || null }; };
+  app_name: b.appName || null, logo_url: b.logoUrl || null, logo_named: b.logoNamed === true, color: b.primaryColor ?? DEFAULT_BRAND, print_logo: b.printLogo !== false, print_line: b.printHeader || null, print_footer: b.printFooter || null }; };
 
 /** What was entered, checked and in the form in which it is kept. Every problem is named at its own field. A preview leaves out what is wrong and shows the rest; it shows any color. */
 async function read(ctx: Ctx, given: Profile, preview = false): Promise<Profile> {
@@ -53,7 +53,7 @@ async function read(ctx: Ctx, given: Profile, preview = false): Promise<Profile>
 }
 const state = (ctx: Ctx, p: Profile) => {
   const has = (k: keyof Profile) => p[k] !== undefined; const b = (ctx.agency.branding ?? {}) as Branding; const c = contactOf(ctx.agency);
-  const look = { ...(has('app_name') ? { appName: p.app_name ?? '' } : {}), ...(has('logo_url') ? { logoUrl: p.logo_url ?? '' } : {}), ...(has('color') ? { primaryColor: p.color ?? DEFAULT_BRAND } : {}), ...(has('print_logo') ? { printLogo: p.print_logo } : {}), ...(has('print_line') ? { printHeader: p.print_line ?? '' } : {}), ...(has('print_footer') ? { printFooter: p.print_footer ?? '' } : {}) };
+  const look = { ...(has('app_name') ? { appName: p.app_name ?? '' } : {}), ...(has('logo_url') ? { logoUrl: p.logo_url ?? '' } : {}), ...(has('color') ? { primaryColor: p.color ?? DEFAULT_BRAND } : {}), ...(has('logo_named') ? { logoNamed: p.logo_named } : {}), ...(has('print_logo') ? { printLogo: p.print_logo } : {}), ...(has('print_line') ? { printHeader: p.print_line ?? '' } : {}), ...(has('print_footer') ? { printFooter: p.print_footer ?? '' } : {}) };
   const reach = { ...(has('fax') ? { fax: p.fax } : {}), ...(has('website') ? { website: p.website } : {}), ...(has('mailing') ? { mailing: p.mailing } : {}) };
   return { ...Object.fromEntries((['name', 'legal_name', 'npi', 'tax_id', 'timezone', 'phone', 'address'] as const).filter(has).map((k) => [k, p[k] || null])), ...(Object.keys(look).length ? { branding: { ...b, ...look } } : {}), ...(Object.keys(reach).length ? { settings: { contact: { ...c, ...reach } } } : {}) } as Record<string, unknown>;
 };

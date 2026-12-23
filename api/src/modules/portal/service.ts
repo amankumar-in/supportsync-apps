@@ -280,7 +280,7 @@ export async function describeMe(request: FastifyRequest) {
   if (!account.last_seen_at || now().getTime() - new Date(account.last_seen_at).getTime() > 5 * 60_000) await query(`update portal_account set last_seen_at = $2 where id = $1`, [account.id, now()]);
   return {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
-    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
+    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
@@ -790,7 +790,7 @@ export async function faceOf(slug: string | null) {
   const rows = await query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]);
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
-const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
+const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
 
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);

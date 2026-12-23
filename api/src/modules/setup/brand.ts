@@ -15,7 +15,7 @@ registerDdl(`create table if not exists agency_image (agency_id uuid not null re
 
 export interface Address { street?: string; unit?: string; city?: string; state?: string; zip?: string }
 export interface Contact { fax?: string | null; website?: string | null; mailing?: Address | null }
-export interface Branding { primaryColor?: string; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }
+export interface Branding { primaryColor?: string; logoUrl?: string; appName?: string; /** The logo already holds the agency's name, so the name is not written beside it. */ logoNamed?: boolean; printLogo?: boolean; printHeader?: string; printFooter?: string }
 export const DEFAULT_BRAND = '#2a62d6';
 export const contactOf = (agency: Pick<AgencyRow, 'settings'>): Contact => ((agency.settings ?? {}).contact ?? {}) as Contact;
 /** "120 Main St, Santa Maria, CA 93454", without the commas of the parts that are missing. */
@@ -59,5 +59,5 @@ type Named = Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 
 export const headLine = (a: Named): string => { const c = contactOf(a); const own = (a.branding as Branding).printHeader?.trim(); return own || [addressLine(c.mailing?.street ? c.mailing : a.address), a.phone && `Phone ${a.phone}`, c.fax && `Fax ${c.fax}`].filter(Boolean).join(' · '); };
 /** What stands at the head and the foot of every letter, statement and copy the agency makes. */
 export async function letterheadOf(a: Named): Promise<Letterhead> {
-  const b = (a.branding ?? {}) as Branding; return { name: a.name, line: headLine(a), footer: b.printFooter?.trim() || null, color: b.primaryColor ?? null, logo: b.printLogo === false ? null : await logoOf(a.id, b.logoUrl) };
+  const b = (a.branding ?? {}) as Branding; return { name: a.name, line: headLine(a), footer: b.printFooter?.trim() || null, color: b.primaryColor ?? null, logo: b.printLogo === false ? null : await logoOf(a.id, b.logoUrl), named: b.logoNamed === true };
 }

@@ -2,7 +2,7 @@
 // Precedent: Salesforce Setup, "Company Information"; the letterhead of Docusign; the contrast check of the Material theme builder.
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, ColorPicker, ConfigProvider, Form, Input, Segmented, Select, Skeleton, Upload } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { act } from '../../lib/act';
 import { api, ApiError } from '../../lib/api';
@@ -14,7 +14,7 @@ import { Columns, Head, Notice, Page, Section, Side, Status } from '../../ui/Pag
 import { PdfPages } from '../documents/PdfPages';
 
 interface Place { street?: string; unit?: string; city?: string; state?: string; zip?: string }
-interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; print_logo: boolean; print_line: string | null; print_footer: string | null }
+interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null }
 interface Data { version: number; profile: Profile; logo_on_paper: boolean; print_line: string; sender: string; sign_in: string; member_site: string }
 interface Check { color: string; ratio: number; passes: boolean; nearest: string; needed: number }
 type Values = Profile & { other_mailing: boolean };
@@ -74,6 +74,7 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           <Form.Item name="logo_url" label="Logo" extra="PNG, JPG or WebP, up to 5 MB. A transparent PNG looks best.">
             <div className="ap-logo">{logo && <span className="ss-own-logo"><img src={logo} alt={values.name} /></span>}<Upload accept=".png,.jpg,.jpeg,.webp" showUploadList={false} disabled={loading} beforeUpload={(f) => { void upload(f as unknown as File); return false; }}><Button loading={loading}>{logo ? 'Replace logo' : 'Upload logo'}</Button></Upload>{logo && <Button type="text" onClick={() => put({ logo_url: null })}>Remove</Button>}</div>
           </Form.Item>
+          <Form.Item name="logo_named" valuePropName="checked" hidden={!logo}><Checkbox>The logo shows our name</Checkbox></Form.Item>
           <Form.Item name="color" label="Brand color" required getValueFromEvent={(c: { toHexString: () => string }) => c.toHexString().slice(0, 7)}><ColorPicker showText disabledAlpha format="hex" disabledFormat presets={[{ label: 'Easy to read', colors: BRAND_CHOICES }]} /></Form.Item>
           {check.data && <div className="ap-check" role="status">{check.data.passes ? <><Status tone="good">Easy to read</Status><span>Contrast {check.data.ratio} to 1</span></> : <><Status tone="bad">Hard to read</Status><span>Contrast {check.data.ratio} to 1, needed {check.data.needed} to 1</span><Button size="small" onClick={() => { put({ color: check.data!.nearest }); form.setFields([{ name: 'color', errors: [] }]); }}>Use {check.data.nearest}</Button></>}</div>}
           {check.data?.passes !== false && <div className="ap-looks">{[false, true].map((dark) => <ConfigProvider key={String(dark)} theme={{ ...buildTheme(color, dark, false), cssVar: { key: dark ? 'ap-dark' : 'ap-light' } }}><div className={dark ? 'ap-dark' : 'ap-light'}><Button type="primary" tabIndex={-1}>Save note</Button><Button type="link" tabIndex={-1}>View member</Button><small>{dark ? 'Dark' : 'Light'}</small></div></ConfigProvider>)}</div>}
@@ -95,12 +96,20 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
 
 const Address = ({ name, url }: { name: string; url: string }) => { const { message } = App.useApp(); return <div className="ap-address"><span>{name}</span><a href={url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\//, '')}</a><Button type="text" icon={<Icon name="copy" />} aria-label={`Copy the ${name.toLowerCase()} address`} onClick={() => void navigator.clipboard.writeText(url).then(() => message.success('Address copied'))} /></div>; };
 
+/** The email at the width of a mail program, made smaller as a whole to fit, like the letter. Nothing in it can run: the frame allows no scripts. */
+const MAIL = 640;
+function EmailSheet({ html }: { html: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = box.current!; const fit = () => el.style.setProperty('--ap-fit', String(Math.min(1, el.clientWidth / MAIL))); const seen = new ResizeObserver(fit); seen.observe(el); fit(); return () => seen.disconnect(); }, []);
+  return <div ref={box} className="ap-mail"><iframe title="Sample email" sandbox="allow-same-origin" srcDoc={html} /></div>;
+}
+
 /** A real letter and a real email made by the server from what is typed now. */
 function Preview({ values, data }: { values: Omit<Values, 'other_mailing'>; data: Data }) {
   const [kind, setKind] = useState<'letter' | 'email'>('letter'); const text = JSON.stringify(values); const [still, setStill] = useState(text); useEffect(() => { const t = setTimeout(() => setStill(text), 600); return () => clearTimeout(t); }, [text]);
   const letter = useQuery({ queryKey: ['agency-letter', still], enabled: kind === 'letter', retry: false, placeholderData: keepPreviousData, queryFn: async () => Uint8Array.from(atob((await act<{ pdf: string }>('preview_agency_letter', { profile: JSON.parse(still) })).pdf), (c) => c.charCodeAt(0)).buffer });
   const email = useQuery({ queryKey: ['agency-email', still], enabled: kind === 'email', retry: false, placeholderData: keepPreviousData, queryFn: () => act<{ from: string; subject: string; html: string }>('preview_agency_email', { profile: JSON.parse(still) }) }); const q = kind === 'letter' ? letter : email;
   return <Side title="Preview" extra={<Segmented size="small" value={kind} onChange={(v) => setKind(v as 'letter' | 'email')} options={[{ value: 'letter', label: 'Letter' }, { value: 'email', label: 'Email' }]} />}>
-    <div className="ap-preview">{q.error ? <p className="ap-note">{failed(q.error)}</p> : kind === 'letter' ? <PdfPages data={letter.data ?? null} pageLabel={() => 'Sample letter'} /> : email.data && <><p className="ap-from"><b>{email.data.from}</b><span>{email.data.subject}</span></p><iframe title="Sample email" sandbox="" srcDoc={email.data.html} />{data.sender !== values.name && data.sender !== data.profile.name && <p className="ap-note">Emails go out as “{data.sender}”, so they carry no logo and no address. <Link to="/setup/messaging">Change the sender name</Link></p>}</>}</div>
+    <div className="ap-preview">{q.error ? <p className="ap-note">{failed(q.error)}</p> : kind === 'letter' ? <PdfPages data={letter.data ?? null} pageLabel={() => 'Sample letter'} /> : email.data && <><p className="ap-from"><b>{email.data.from}</b><span>{email.data.subject}</span></p><EmailSheet html={email.data.html} />{data.sender !== values.name && data.sender !== data.profile.name && <p className="ap-note">Emails go out as “{data.sender}”, so they carry no logo and no address. <Link to="/setup/messaging">Change the sender name</Link></p>}</>}</div>
   </Side>;
 }

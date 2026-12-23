@@ -91,8 +91,8 @@ export function useAsk() {
 
 /** The agency's name and what it chose to print beside it (Admin > Agency profile). */
 export function Letterhead() {
-  const { meta } = useMeta(); const a = meta.agency; const b = a.branding;
-  return <div className="cl-letterhead">{b.printLogo && b.logoUrl && <img src={b.logoUrl} alt="" />}<div><Typography.Text strong>{a.name}</Typography.Text>{b.printHeader && <div className="cl-letterhead-line">{b.printHeader}</div>}</div></div>;
+  const { meta } = useMeta(); const a = meta.agency; const b = a.branding; const logo = b.printLogo !== false ? b.logoUrl : null;
+  return <div className="cl-letterhead">{logo && <img src={logo} alt={b.logoNamed ? a.name : ''} />}<div>{!(logo && b.logoNamed) && <Typography.Text strong>{a.name}</Typography.Text>}{b.printHeader && <div className="cl-letterhead-line">{b.printHeader}</div>}</div></div>;
 }
 
 /** A page laid out for paper: the app's menu and header are hidden when printing (see clinical.css). */

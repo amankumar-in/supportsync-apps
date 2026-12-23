@@ -298,7 +298,7 @@ export async function publicInfo(room: string, guest?: string | null) {
   const found = await byRoom(room);
   if (!found) {
     const own = guest ? null : await personalRoom(room); if (!own) throw neutral();
-    return { state: 'personal' as const, agency: own.agency.name, phone: own.agency.phone, logoUrl: own.agency.branding?.logoUrl ?? null, withName: own.staff, timeZone: own.agency.timezone, open: own.open };
+    return { state: 'personal' as const, agency: own.agency.name, phone: own.agency.phone, logoUrl: own.agency.branding?.logoUrl ?? null, logoNamed: own.agency.branding?.logoNamed === true, withName: own.staff, timeZone: own.agency.timezone, open: own.open };
   }
   const { agency, slot, settings } = found;
   const at = now();
@@ -317,7 +317,7 @@ export async function publicInfo(room: string, guest?: string | null) {
   const consent = !guest && memberId ? await consentInForce(agency.id, memberId, visit?.modality === 'audio_only' ? 'telehealth_audio' : 'telehealth_video', today) : null;
   return {
     state: slot.row.deleted_at || ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(slot.row.status) ? 'expired' as const : visit?.status === 'ended' ? 'ended' as const : window.state,
-    agency: agency.name, phone: agency.phone, logoUrl: agency.branding?.logoUrl ?? null, withName: staff?.name ?? null, opensAt: window.opensAt, start: slot.start, timeZone: slot.row.time_zone || agency.timezone,
+    agency: agency.name, phone: agency.phone, logoUrl: agency.branding?.logoUrl ?? null, logoNamed: agency.branding?.logoNamed === true, withName: staff?.name ?? null, opensAt: window.opensAt, start: slot.start, timeZone: slot.row.time_zone || agency.timezone,
     needsPasscode: Boolean(visit?.passcode_hash), locked: visit?.locked === true, guestRole,
     // The member is asked to accept consent here only when the agency's lawyer-approved wording is on record and no consent is on file.
     consent: !guest && !consent && consentReady ? { text: settings.consentText, kind: visit?.modality === 'audio_only' ? 'audio' : 'video' } : null,

@@ -29,7 +29,7 @@ interface SignField {
 }
 export interface Words { body: string; closing: string | null; questions: Array<{ text: string; answers: string[] }> }
 interface PublicState {
-  agency: { name: string; phone: string | null; color: string | null; logo: string | null };
+  agency: { name: string; phone: string | null; color: string | null; logo: string | null; logo_named?: boolean };
   signer: { name: string; kind: string; language: string };
   in_person: boolean;
   role?: 'signer' | 'in_person' | 'approver' | 'copy' | 'viewer' | 'witness'; questions?: Array<{ id: string; question: string; answer: string | null; answered_name: string | null }>;
@@ -80,8 +80,8 @@ function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicSt
     <div className="ss-sign" lang={lang}>
       <header className="ss-sign-head">
         <div className="ss-sign-agency">
-          {agency?.logo && <img src={agency.logo} alt="" className="ss-sign-logo" />}
-          {agency?.name ? <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
+          {agency?.logo && <img src={agency.logo} alt={agency.logo_named ? agency.name : ''} className="ss-sign-logo" />}
+          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
         {/* Opened from the member website, it keeps that site's Leave quickly. */}
         {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}

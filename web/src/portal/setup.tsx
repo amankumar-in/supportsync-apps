@@ -7,6 +7,7 @@ import { useBrand } from '../lib/brand';
 import { agencyHint, leaveQuickly, papi, PortalError, type Choice, type Face } from './api';
 import { BirthDate } from '../platform/BirthDate';
 import { formatPhone } from '../lib/format';
+import { OwnFace } from '../shell/Brand';
 import { say } from './say';
 import { usePortal } from './context';
 import { LANGUAGE_NAMES, type Lang } from './strings';
@@ -18,7 +19,7 @@ export function Frame({ title, intro, children, agency }: { title: string; intro
   useEffect(() => { document.title = `${title} · ${t.appName}`; }, [title, t.appName]); useEffect(() => { agencyHint.set(face?.slug); }, [face?.slug]);
   return (
     <div className="pt-gate">
-      <header className="pt-head"><div className="pt-head-in"><div className="pt-face">{face?.logo && <span className="ss-own-logo"><img src={face.logo} alt="" className="pt-logo" /></span>}<div className="pt-brand"><strong>{face?.name ?? (asked.isLoading ? '' : t.appName)}</strong></div></div><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></div></header>
+      <header className="pt-head"><div className="pt-head-in"><div className="pt-face"><OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></div></header>
       <div className="pt-gate-card">
         <div className="pt-gate-lang"><Select size="small" value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} /></div>
         <Typography.Title level={2}>{title}</Typography.Title>

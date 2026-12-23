@@ -64,8 +64,8 @@ export async function setupRoutes(app: FastifyInstance) {
   });
   // Whose sign-in page this is. The name alone, and the same answer for a name nobody has.
   app.get<{ Querystring: { agency?: string } }>('/api/public/sign-in-face', async (request) => {
-    limitTries(request, 'sign-in-face', 30); const slug = String(request.query.agency ?? '').toLowerCase(); const [a] = /^[a-z0-9-]{1,80}$/.test(slug) ? await query<{ name: string; branding: { logoUrl?: string; primaryColor?: string } }>(`select name, branding from agency where slug = $1 and status <> 'closed'`, [slug]) : [];
-    return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, color: a.branding?.primaryColor || null } : null };
+    limitTries(request, 'sign-in-face', 30); const slug = String(request.query.agency ?? '').toLowerCase(); const [a] = /^[a-z0-9-]{1,80}$/.test(slug) ? await query<{ name: string; branding: { logoUrl?: string; logoNamed?: boolean; primaryColor?: string } }>(`select name, branding from agency where slug = $1 and status <> 'closed'`, [slug]) : [];
+    return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, logo_named: a.branding?.logoNamed === true, color: a.branding?.primaryColor || null } : null };
   });
 
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".

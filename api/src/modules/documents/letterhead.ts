@@ -1,7 +1,7 @@
 // The head and the foot of the agency's paper, drawn the same way on letters and on copies of records. What stands in them is chosen under Admin > Agency profile (modules/setup/brand.ts).
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from 'pdf-lib';
 
-export interface Letterhead { name: string; /** Address, phone and fax, or the agency's own words. */ line: string; footer: string | null; color: string | null; logo: Buffer | null }
+export interface Letterhead { name: string; /** Address, phone and fax, or the agency's own words. */ line: string; footer: string | null; color: string | null; logo: Buffer | null; /** The logo holds the name, so the name is not printed beside it. */ named?: boolean }
 interface Pen { regular: PDFFont; bold: PDFFont; safe: (text: string) => string; edge: number; width: number }
 const INK = rgb(0.04, 0.12, 0.23); const QUIET = rgb(0.36, 0.42, 0.5); const SMALL = 8.5;
 const fit = (text: string, font: PDFFont, size: number, width: number): string[] => { const out: string[] = []; let line = ''; for (const word of text.split(/\s+/).filter(Boolean)) { const next = line ? `${line} ${word}` : word; if (line && font.widthOfTextAtSize(next, size) > width) { out.push(line); line = word; } else line = next; } return line ? [...out, line] : out; };
@@ -12,7 +12,7 @@ const facts = (text: string, font: PDFFont, width: number): string[] => { const 
 export async function drawHead(doc: PDFDocument, page: PDFPage, head: Letterhead, pen: Pen, top: number, aside?: string | null): Promise<number> {
   const picture = head.logo ? await doc.embedPng(head.logo) : null; const scale = picture ? Math.min(150 / picture.width, 44 / picture.height, 1) : 0; const [w, h] = picture ? [picture.width * scale, picture.height * scale] : [0, 0];
   const x = pen.edge + (picture ? w + 14 : 0); const right = pen.edge + pen.width; const beside = aside ? pen.safe(aside) : ''; const taken = beside ? pen.regular.widthOfTextAtSize(beside, 10) + 16 : 0;
-  const names = fit(pen.safe(head.name), pen.bold, 12, right - x - taken); const lines = facts(pen.safe(head.line), pen.regular, right - x); const words = names.length * 15 + lines.length * 12; const high = Math.max(h, words);
+  const names = picture && head.named ? [] : fit(pen.safe(head.name), pen.bold, 12, right - x - taken); const lines = facts(pen.safe(head.line), pen.regular, right - x); const words = names.length * 15 + lines.length * 12; const high = Math.max(h, words);
   if (picture) page.drawImage(picture, { x: pen.edge, y: top - (high + h) / 2, width: w, height: h });
   let y = top - (high - words) / 2; for (const t of names) { y -= 15; page.drawText(t, { x, y: y + 3.5, size: 12, font: pen.bold, color: INK }); } for (const t of lines) { y -= 12; page.drawText(t, { x, y: y + 3, size: SMALL, font: pen.regular, color: QUIET }); }
   if (beside) page.drawText(beside, { x: right - pen.regular.widthOfTextAtSize(beside, 10), y: top - 11.5, size: 10, font: pen.regular, color: QUIET });

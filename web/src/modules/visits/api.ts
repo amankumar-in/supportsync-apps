@@ -7,7 +7,7 @@ export interface Seat { ticket: string; seatId: string; visitId: string; role: '
 export interface TwoLang { en: string; es: string }
 export interface Features { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard: boolean; breakouts: boolean; recording: boolean; captions: boolean; files: boolean; snapshots: boolean }
 export interface PublicInfo {
-  state: 'early' | 'open' | 'expired' | 'ended' | 'used' | 'personal'; agency: string; phone: string | null; logoUrl?: string | null; withName?: string | null; opensAt?: string; start?: string; timeZone?: string;
+  state: 'early' | 'open' | 'expired' | 'ended' | 'used' | 'personal'; agency: string; phone: string | null; logoUrl?: string | null; logoNamed?: boolean; withName?: string | null; opensAt?: string; start?: string; timeZone?: string;
   needsPasscode?: boolean; locked?: boolean; guestRole?: string | null; consent?: { text: TwoLang; kind: 'video' | 'audio' } | null; waitingMessage?: TwoLang; closingMessage?: TwoLang;
   /** A picture or a video to look at while waiting. */ waitingMedia?: { url: string; kind: 'image' | 'video'; alt: TwoLang | string | null } | null; visitName?: TwoLang | null; saveChat?: boolean;
   features?: Features; iceServers?: IceServer[]; /** A staff member's own link: the visits that are open now. */ open?: Array<{ room: string; start: string }>;

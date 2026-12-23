@@ -277,7 +277,7 @@ async function openLink(token: string) {
 }
 export async function publicLinkState(token: string) {
   const { agency, template } = await openLink(token);
-  return { agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null }, title: template.name, language: /spanish|español/i.test(template.language ?? '') ? 'es' as const : 'en' as const };
+  return { agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true }, title: template.name, language: /spanish|español/i.test(template.language ?? '') ? 'es' as const : 'en' as const };
 }
 /** The person on the link gives their own name and signs at once. Each use is a new request with its own trail. */
 export async function publicLinkStart(token: string, input: { name: string; email?: string | null; language?: 'en' | 'es' }) {
