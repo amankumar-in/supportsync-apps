@@ -15,6 +15,7 @@ import { logRead, manages, openSteps, runStep, type Register, type Step } from '
 import { grievanceSteps } from '../modules/compliance/grievances.js';
 import * as evidence from '../modules/compliance/evidence.js';
 import { incidentSteps } from '../modules/compliance/incidents.js';
+import { licenseOf } from '../modules/compliance/license.js';
 import * as notices from '../modules/compliance/notices.js';
 import * as plans from '../modules/compliance/plans.js';
 import * as privacy from '../modules/compliance/privacy.js';
@@ -50,7 +51,7 @@ async function detail(ctx: Ctx, object: Register, id: string) {
     : object === 'privacy_incident' ? await privacyExtras(ctx, record) : object === 'incident_report' && record.status === 'compliance_review' && record.created_by === ctx.user.id ? { problem: 'You wrote this report, so another person must close it.' } : {};
   // A step that would be refused for this person is not offered; the page shows why instead.
   const blocked = object === 'records_request' && 'problem' in extra && extra.problem ? ['gather', 'packet', 'release', 'inspected', 'accounting'] : [];
-  return { record, steps: (await openSteps(ctx, STEPS[object], record)).filter((x) => !blocked.includes(x.key)), linked, unconfirmed: unconfirmed(s), manages: manages(ctx), can_review: ctx.can('compliance.review_withheld'), ...extra };
+  return { record, steps: (await openSteps(ctx, STEPS[object], record)).filter((x) => !blocked.includes(x.key)), linked, unconfirmed: unconfirmed(s), manages: manages(ctx), can_review: ctx.can('compliance.review_withheld'), ...(object === 'records_request' && ctx.can('compliance.review_withheld') ? { license: await licenseOf(ctx), info_blocking: s.info_blocking_applies } : {}), ...extra };
 }
 
 export async function complianceRoutes(app: FastifyInstance) {
@@ -123,7 +124,7 @@ export async function complianceRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); if (!manages(ctx)) throw forbidden('Your role cannot change compliance settings.');
     const n = z.number().int().min(1).max(1000); const opt = n.nullable();
     const body = z.object({ privacy_officer_id: z.string().max(80).nullable(), backup_officer_id: z.string().max(80).nullable(), ack_days: opt, resolution_days: opt, expedited_hours: opt, inspect_business_days: n, copies_days: n, accounting_business_days: n, accounting_leaves_out_tpo: z.boolean(), amendment_days: n, breach_days: n,
-      triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), safety_review_days: n, vendor_notice_business_days: n, licensed_facility: z.boolean(), tells_data_owner: z.boolean(), secure_methods: z.array(z.enum(['plan_portal', 'secure_email', 'fax', 'mail', 'in_person', 'phone'])), confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
+      triage_hours_critical: n, triage_hours_other: n, review_business_days: n, fee_per_page: z.number().min(0).nullable(), fee_cap: z.number().min(0).nullable(), fee_source: z.string().max(300).nullable(), plan_escalation_text: z.string().max(4000).nullable(), safety_review_days: n, vendor_notice_business_days: n, licensed_facility: z.boolean(), info_blocking_applies: z.boolean(), tells_data_owner: z.boolean(), secure_methods: z.array(z.enum(['plan_portal', 'secure_email', 'fax', 'mail', 'in_person', 'phone'])), confirmed: z.array(z.enum(UNCONFIRMED)) }).partial().strict().parse(request.body);
     return { settings: await saveSettings(ctx, body as Partial<ComplianceSettings>) };
   });
 }

@@ -39,11 +39,11 @@ export function RequestItems({ detail, onDone }: { detail: CaseDetail; onDone: (
       if (r.requester !== 'member' || (r.scope as unknown[] | null)?.length || r.from_date || r.to_date) add('leave_out', 'Leave out', [area('reason', 'Reason')]);
       add('ask', 'Ask reviewer to withhold', [area('reason', 'Reason'), { key: 'reviewer', label: 'Licensed reviewer', type: 'user', required: true }]);
     }
-    if (detail.can_review && i.asked_by !== meta.user.id) {
+    if (detail.can_review && !detail.license?.problem && i.asked_by !== meta.user.id) {
       if (waiting(i) || i.state === 'included') add('withhold', 'Withhold', [
         { key: 'ground', label: 'Legal ground', type: 'picklist', picklist: 'withhold_ground', required: true, choices: GROUNDS.filter((g) => r.requester === 'representative' || !['representative_harm', 'minor_harm'].includes(g)) },
-        area('reason', 'Reason', true, 'For the file. The letter gives the ground in plain words, not this text.'), { key: 'license', label: 'Your license number', type: 'text', required: true },
-        { key: 'exception', label: 'Information-blocking exception', type: 'picklist', picklist: 'sharing_exception', help: 'Whether these rules apply to the agency is not confirmed.' },
+        area('reason', 'Reason', true, 'For the file. The letter gives the ground in plain words, not this text.'), ...(detail.license?.number ? [] : [{ key: 'license', label: 'Your license number', type: 'text', required: true } as Ask]),
+        ...(detail.info_blocking ? [{ key: 'exception', label: 'Information-blocking exception', type: 'picklist', picklist: 'sharing_exception' } as Ask] : []),
       ], forMember ? 'The member gets a letter that some records are not included.' : 'The requester gets a letter that some records are not included.');
       if (waiting(i) || i.state === 'withheld') add('keep', 'Include', [area('reason', 'Reason')]);
     }

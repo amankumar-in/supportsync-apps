@@ -104,7 +104,7 @@ export async function deliveryProblem(ctx: Ctx, r: RecordRow, delivery: string, 
 }
 /** Files the letter, puts it on the member website when that is how it goes, and returns the line for the request. */
 export async function sendLetter(ctx: Ctx, r: RecordRow, title: string, v: Record<string, unknown>): Promise<{ letters: LetterSent[]; id: string }> {
-  const body = String(v.letter); if (/\[[^\]]+\]/.test(body)) throw badRequest('Replace the text in square brackets in the letter.');
+  const body = String(v.letter);
   const delivery = String(v.letter_delivery); const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const at = memberReach(m, 'mail').address;
   const address = (v.letter_to as string | null | undefined) || (at ? addressLines(at).join(', ') : null);
   const problem = await deliveryProblem(ctx, r, delivery, delivery === 'mail' ? address : null); if (problem) throw badRequest(problem);

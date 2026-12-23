@@ -69,7 +69,7 @@ function stagesOf(object: string, r: Record<string, unknown>, all: Array<{ value
 export function CasePage() {
   const { slug, id } = useParams(); const object = SLUG[slug ?? '']; const [params, setParams] = useSearchParams();
   const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp();
-  const { object: getObject, option, picklist } = useMeta();
+  const { object: getObject, option, picklist, meta } = useMeta();
   const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false); const [adding, setAdding] = useState(false); const [allSteps, setAllSteps] = useState(false); const [busy, setBusy] = useState<string | null>(null);
   const key = ['compliance', 'case', object, id];
   const q = useQuery({ queryKey: key, queryFn: () => api<CaseDetail>(`/api/compliance/case/${object}/${id}`), enabled: Boolean(object && id) });
@@ -122,6 +122,7 @@ export function CasePage() {
     ...overdue.map((n): Situation => ({ tone: 'bad', title: `Notice to ${noticeName(n, option('privacy_notice_to', n.to)?.label)} is late`, why: `It was due ${n.at ? formatDateTime(n.at) : formatDate(n.due)}.` })),
     // A records request has our own date and the limit in the law: only the one that matters most is said.
     ...(object === 'records_request' ? late.slice(-1) : late).map((x): Situation => ({ tone: 'bad', title: LATE[x.f.key] ?? `${x.f.label.replace(/ due$| date$/i, '')} is late`, why: `It was due ${x.f.type === 'datetime' ? formatDateTime(x.on) : formatDate(x.on)}.` })),
+    d.license?.problem && (d.items ?? []).some((i) => i.asked_by && !i.decided_at && i.reviewer_id === meta.user.id) ? { tone: 'bad', title: 'You cannot decide on these records now', why: d.license.problem } : null,
     d.problem ? { tone: 'warn', title: d.problem } : null,
     r.status === 'returned' && r.return_reason ? { tone: 'warn', title: 'Returned for changes', why: String(r.return_reason) } : null,
     pausedUntil ? { tone: 'info', title: `Notices are paused until ${formatDate(pausedUntil)}`, why: 'Law enforcement asked for a delay.' } : null,

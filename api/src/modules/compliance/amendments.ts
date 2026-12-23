@@ -66,7 +66,7 @@ export const amendmentSteps: Step[] = [
       const drafts = await letters(ctx, r);
       return [
         { ...text('answer', 'Decision', { required: true }), options: [{ value: 'accepted', label: 'Accept' }, ...Object.keys(AMENDMENT_GROUNDS).map((k) => ({ value: `denied:${k}`, label: GROUND_LABEL[k]! }))] },
-        { ...area('amendment_reason', 'What was found and corrected', { required: true, help: 'Stands with the record, after the letter.' }), rows: 4 },
+        { ...area('amendment_reason', 'What was found', { required: true, help: 'Stands with the record, after the letter.' }), rows: 4 },
         ...(await letterAsks(ctx, r, 'Decision letter', '')).map((a): Ask => (a.key === 'letter' ? { ...a, drafts: { by: 'answer', text: drafts } } : a)),
       ];
     },

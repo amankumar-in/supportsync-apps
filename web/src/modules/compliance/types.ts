@@ -24,7 +24,7 @@ export interface RequestItem {
   second_reviewer_name: string | null; second_decision: string | null; second_reason: string | null; released: boolean;
 }
 export interface CaseDetail {
-  record: RecordRow; steps: OpenStep[]; unconfirmed: string[]; manages: boolean; can_review: boolean;
+  record: RecordRow; steps: OpenStep[]; unconfirmed: string[]; manages: boolean; can_review: boolean; /** For a reviewer of withheld records: the license number on file, and what stops the decision. */ license?: { number: string | null; problem: string | null }; info_blocking?: boolean;
   linked: { actions: Array<{ id: string; number: string; action: string; status: string; due_on: string | null; assignee: string | null }>; appeals: Array<{ id: string; number: string; status: string; received_on: string }> };
   affected?: Affected[]; outside?: OutsideNotice[]; clocks?: Clock[]; evidence?: Evidence[]; /** Names of the health plans involved. */ plans?: string[]; runbook?: { id: string; name: string } | null; threshold?: number; items?: RequestItem[]; problem?: string | null; released_by_name?: string;
 }

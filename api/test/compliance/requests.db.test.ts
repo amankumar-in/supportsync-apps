@@ -97,4 +97,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records requests', () => {
     expect(await step(r.id, 'release', release)).toMatchObject({ status: 'completed' });
     expect((await f.get('document', String(built.packet_id))).member_id).toBe(m); expect(await f.db.query(`select 1 from portal_share where member_id = $1 and ref_id = $2`, [m, built.packet_id])).toHaveLength(1);
   });
+
+  it('signs a decision with the license on file, and stops one with a license that has run out', async () => {
+    const m = await person(); await make('allergy', { member_id: m, allergen: 'Penicillin' }); const r = await ask(m); await step(r.id, 'gather'); const item = (await requests.requestExtras(f.officer, await f.get('records_request', r.id))).items.find((i) => i.object === 'allergy')!;
+    await requests.decideItem(f.officer, r.id, item.id, { action: 'ask', reason: 'ZZTEST', reviewer: f.reviewer.user.id }); const withhold = { action: 'withhold' as const, reason: 'ZZTEST', ground: 'danger', exception: '171.201' };
+    const card = async (identifier: string, until: string) => (await f.db.query<{ id: string }>(`insert into o_staff_credential (agency_id, subject, user_id, type, name, identifier, expiry_date) values ($1, 'staff', $2, 'professional_license', 'ZZTEST license', $3, $4) returning id`, [f.agencyId, f.reviewer.user.id, identifier, until]))[0]!.id;
+    await expect(requests.decideItem(f.reviewer, r.id, item.id, withhold)).rejects.toThrow(/license number is required/);
+    const old = await card('ZZOLD', '2026-12-01'); await expect(requests.decideItem(f.reviewer, r.id, item.id, { ...withhold, license: 'typed' })).rejects.toThrow(/expired on Dec 1, 2026/);
+    const now = await card('ZZNEW', '2027-12-01'); const [done] = (await requests.decideItem(f.reviewer, r.id, item.id, { ...withhold, license: 'typed' })).filter((i) => i.id === item.id);
+    expect(done).toMatchObject({ state: 'withheld', reviewer_license: 'ZZNEW', blocking_exception: null }); await f.db.query(`delete from o_staff_credential where id = any($1::uuid[])`, [[old, now]]);
+  });
 });

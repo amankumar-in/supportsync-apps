@@ -29,8 +29,8 @@ export function RecordsCard() {
   return (
     <Card title={t.records}>
       {q.data && <p className="pt-quiet">{t.recordsClock(q.data.inspect_days, q.data.copies_days)}</p>}
-      <Radio.Group value={want} onChange={(e) => setWant(e.target.value as 'inspect' | 'copies' | 'amendment')} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }, { value: 'amendment', label: t.recordsAmend }]} className="pt-choices" />
-      {want === 'copies' && <Radio.Group value={format} onChange={(e) => setFormat(e.target.value as 'electronic' | 'paper')} options={[{ value: 'electronic', label: t.electronic }, { value: 'paper', label: t.paper }]} className="pt-choices" />}
+      <fieldset className="pt-ask"><legend>{t.wantWhat}</legend><Radio.Group value={want} onChange={(e) => setWant(e.target.value as 'inspect' | 'copies' | 'amendment')} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }, { value: 'amendment', label: t.recordsAmend }]} className="pt-choices" /></fieldset>
+      {want === 'copies' && <fieldset className="pt-ask"><legend>{t.wantHow}</legend><Radio.Group value={format} onChange={(e) => setFormat(e.target.value as 'electronic' | 'paper')} options={[{ value: 'electronic', label: t.electronic }, { value: 'paper', label: t.paper }]} className="pt-choices" /></fieldset>}
       {want !== 'amendment' && <Checkbox checked={claim} onChange={(e) => setClaim(e.target.checked)}>{t.forClaim}</Checkbox>}
       <label className="pt-label" htmlFor="pt-records-note">{want === 'amendment' ? t.amendWhat : t.noteOptional}</label>
       <Input.TextArea id="pt-records-note" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -41,8 +41,8 @@ export function RecordsCard() {
           <ul className="pt-list">{q.data!.requests.map((r) => (
             <li key={r.id}>
               <span className="pt-list-main">
-                <strong>{name(r)}</strong>
-                <span className="pt-meta">{r.number} · {t.asOf(longDate(r.requested_on, lang))}{r.due_on ? ` · ${t.answerBy(longDate(r.due_on, lang))}` : ''}</span>
+                <span className="pt-named"><strong>{name(r)}</strong><Tag variant="filled">{t.stages[r.stage] ?? r.stage}</Tag>{r.due_on && <span className="pt-meta">{t.answerBy(longDate(r.due_on, lang))}</span>}</span>
+                <span className="pt-meta">{r.number} · {t.asOf(longDate(r.requested_on, lang))}</span>
                 {r.some_withheld && <span>{t.someWithheld}</span>}
                 {r.second_review === 'asked' && <span className="pt-meta">{t.secondReviewAsked}</span>}
                 {r.second_review === 'decided' && <span className="pt-meta">{t.secondReviewDone}</span>}
@@ -59,7 +59,6 @@ export function RecordsCard() {
                 ) : <span className="pt-row"><Button onClick={() => { setWhy(''); setDisagreeing(r.id); }}>{t.iDisagree}</Button><Button type="link" onClick={() => along(r)}>{t.sendAlong}</Button></span>)}
                 {r.second_review === 'can_ask' && <span><Button onClick={() => review(r)}>{t.secondReview}</Button></span>}
               </span>
-              <Tag variant="filled">{t.stages[r.stage] ?? r.stage}</Tag>
             </li>
           ))}</ul>
         </>
@@ -100,7 +99,7 @@ export function GrievanceCard() {
           <ul className="pt-list">{q.data!.grievances.map((g) => (
             <li key={g.id}>
               <span className="pt-list-main">
-                <strong>{g.appeal ? `${t.appealWord} ${g.number}` : g.number}</strong>
+                <span className="pt-named"><strong>{g.appeal ? `${t.appealWord} ${g.number}` : g.number}</strong><Tag variant="filled">{t.stages[g.stage] ?? g.stage}</Tag></span>
                 <span className="pt-meta">{t.asOf(longDate(g.filed_on, lang))}</span>
                 <span className="pt-words">{g.words}</span>
                 {g.answer && <><strong>{t.ourAnswer}</strong><span className="pt-words">{g.answer}</span></>}
@@ -113,7 +112,6 @@ export function GrievanceCard() {
                   </>
                 )}
               </span>
-              <Tag variant="filled">{t.stages[g.stage] ?? g.stage}</Tag>
             </li>
           ))}</ul>
         </>
