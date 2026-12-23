@@ -251,7 +251,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   What pays for a service is on the charge (`billing/service-funding.ts`): a charge that is not wholly the plan's gets no claim. Remittances post only after a person
   agrees unless the agency turns on automatic posting. Payer money on no charge is a credit (`billing/payer-credit.ts`); every move is a ledger entry and a refund needs a second person. National coding edits are shared tables loaded by script; each payer says whether they apply.
 - **Stages of a case** (`modules/casework/care-rules.ts`): Outreach needs a care manager and any coverage answer; until then the case stays in Referral, one task asks, and work goes on.
-  The first signed ECM service sets the benefit start, and the care manager confirms the enrollment (`confirm_enrollment`). A decline with its reason, or a death, starts the closing.
+  The first signed ECM service only suggests the benefit start (`benefit_start_suggested`); the care manager confirms the enrollment (`confirm_enrollment`), which sets date and status together and can correct the date. Nothing reported or billed reads the suggestion. A decline with its reason, or a death, starts the closing.
   ECM and Complex Care Management are never both open. An outreach attempt is never deleted.
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error

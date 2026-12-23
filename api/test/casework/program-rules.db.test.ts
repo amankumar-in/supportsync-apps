@@ -23,7 +23,7 @@ describe.skipIf(!url)('rules by program', () => {
   afterAll(async () => { await db?.pool.end(); });
 
   it('asks an ECM case for the agreement, the ASCMI choice, coverage and the first service', async () => {
-    const all = (await gaps(await caseIn('ecm', payers.medi_cal_mcp!))).join(' | '); for (const x of ['agreement to take part in ECM', 'ASCMI', 'coverage has not been checked', 'no ECM service is signed']) expect(all).toContain(x); expect(all).not.toMatch(/authorization|engagement status/);
+    const all = (await gaps(await caseIn('ecm', payers.medi_cal_mcp!))).join(' | '); for (const x of ['agreement to take part in ECM', 'coverage has not been checked', 'no ECM service is signed']) expect(all).toContain(x); expect(all).not.toMatch(/authorization|engagement status/);
   });
   it('asks private counseling for none of them, and enrolls from the day a person chooses', async () => {
     const e = await caseIn('other', payers.self_pay!); expect(await gaps(e)).toEqual([]); expect(await gaps(await caseIn('other', null))).toEqual([]);

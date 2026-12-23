@@ -88,11 +88,11 @@ defineAction({
     const e = await getRecord(ctx, 'episode', i.episode_id); if (!['referral', 'outreach'].includes(String(e.stage ?? 'referral'))) throw conflict('This episode is already past outreach.');
     const { firstEcmService } = await import('./gates.js'); const rules = await rulesFor(query, ctx.agency.id, e.program_id);
     if (!rules.firstService) { const on = i.on ?? agencyToday(ctx); if (on > agencyToday(ctx)) throw fieldError('on', 'The enrollment date can’t be in the future.'); await updateRecord(ctx, 'episode', e.id, { stage: 'enrolled', enrolled_on: on }, { reason: 'Enrollment confirmed' }); return { enrolled_on: on }; }
-    const first = await firstEcmService(query, ctx.agency.id, e.id); const known = first?.service_date ?? day(e.benefit_start);
+    const first = await firstEcmService(query, ctx.agency.id, e.id); const known = day(e.benefit_start_suggested) ?? first?.service_date ?? day(e.benefit_start);
     // Only outreach so far: a person is warned, and what they chose is kept in the history (MEMB-206).
     if (!known && !i.without_service) throw new HttpError(409, 'no_billable_service', 'No billable ECM service is signed yet. Confirm to enroll anyway, or cancel.');
     const on = i.on ?? known ?? agencyToday(ctx);
     if (on > agencyToday(ctx)) throw fieldError('on', 'The enrollment date can’t be in the future.'); const from = [first?.service_date, day(e.benefit_start)].filter(Boolean).sort()[0]; if (first && from && on < from) throw fieldError('on', `The first signed ECM service is ${first.number} on ${first.service_date}. Enrollment can’t be earlier.`);
-    await updateRecord(ctx, 'episode', e.id, { stage: 'enrolled', enrolled_on: on, benefit_start: on }, { reason: first ? `Enrollment confirmed from ${first.number}` : known ? 'Enrollment confirmed' : 'Enrollment confirmed with no billable ECM service signed, after the warning' }); await closeTask(ctx, `episode:${e.id}:enroll`); return { enrolled_on: on };
+    await updateRecord(ctx, 'episode', e.id, { stage: 'enrolled', enrolled_on: on, benefit_start: on, benefit_start_suggested: null }, { reason: first ? `Enrollment confirmed from ${first.number}` : known ? 'Enrollment confirmed' : 'Enrollment confirmed with no billable ECM service signed, after the warning' }); await closeTask(ctx, `episode:${e.id}:enroll`); return { enrolled_on: on };
   },
 });

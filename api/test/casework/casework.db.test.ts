@@ -95,17 +95,11 @@ describe.skipIf(!url)('case engine', () => {
     // the member becomes Active, and a person is asked to confirm the date. The note is linked and records the contact.
     const note = await engine.createRecord(admin, 'note', { member_id: member.id, type: 'care_coordination', service_date: '2027-03-05', status: 'draft' }, { system: true });
     expect((await get('note', note.id)).episode_id).toBe(episodeId);
-    // Without the member's ASCMI choice on file, the enrollment waits and says what is missing (the gate in casework/gates.ts).
+    // The sharing form is optional: nothing waits for it. The first service only suggests the date (MEMB-204, MEMB-205).
     await engine.updateRecord(admin, 'note', note.id, { status: 'signed' }, { system: true });
     expect((await get('episode', episodeId)).stage).toBe('outreach');
-    const [waiting] = await db.query<{ description: string }>(`select description from o_task where episode_id = $1 and subject like 'Enrollment is waiting%'`, [episodeId]);
-    expect(waiting!.description).toMatch(/ASCMI/);
-    await expect(engine.updateRecord(admin, 'episode', episodeId, { stage: 'enrolled' })).rejects.toThrow(/cannot be Enrolled yet: no ASCMI/);
-    // The member declined to sign the sharing form (allowed: the choice is what must be recorded). That was the last missing
-    // piece: the benefit start is the signed service's date, the waiting task closes, and the care manager confirms the enrollment.
+    expect(await get('episode', episodeId)).toMatchObject({ stage: 'outreach', benefit_start: null, benefit_start_suggested: '2027-03-05' });
     await engine.createRecord(admin, 'consent', { member_id: member.id, type: 'ascmi_ab133', declined: true, declined_on: '2027-03-04' }, { system: true });
-    expect((await db.query<{ status: string }>(`select status from o_task where episode_id = $1 and subject like 'Enrollment is waiting%'`, [episodeId]))[0]!.status).toBe('done');
-    expect(await get('episode', episodeId)).toMatchObject({ stage: 'outreach', benefit_start: '2027-03-05' });
     const confirm = () => db.query<{ status: string }>(`select status from o_task where episode_id = $1 and source_key = $2`, [episodeId, `episode:${episodeId}:enroll`]);
     expect((await confirm()).map((t) => t.status)).toEqual(['open']);
     const { runAction } = await import('../../src/platform/actions.js');
@@ -115,6 +109,7 @@ describe.skipIf(!url)('case engine', () => {
     await runAction(admin, 'confirm_enrollment', { episode_id: episodeId });
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     expect((await confirm()).map((t) => t.status)).toEqual(['done']);
+    expect(await db.query(`select 1 from o_task where episode_id = $1 and source_key = $2`, [episodeId, `episode:${episodeId}:ascmi`])).toHaveLength(0);
     expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-05', benefit_start: '2027-03-05', last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
     await expect.poll(async () => (await get('member', member.id)).status).toBe('active'); // a listener, after the save
     // The member page's case overview (CM-S06) shows the stage, the consent choice and the authorization.
