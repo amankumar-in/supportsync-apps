@@ -298,7 +298,7 @@ export async function playbookFor(ctx: Ctx, payerId: string | null, codes: strin
   if (!tokens.length) return [];
   const found = await query<{ id: string; reason_code: string; payer_id: string | null; category: string | null; action: string }>(
     `select id, upper(reason_code) as reason_code, payer_id, category, action from o_denial_playbook where agency_id = $1 and deleted_at is null and coalesce(active, true) and upper(reason_code) = any($2::text[]) and (payer_id is null or payer_id = $3::uuid)`,
-    [ctx.agency.id, tokens, payerId]).catch(() => []);
+    [ctx.agency.id, tokens, payerId]);
   return tokens.flatMap((code) => {
     const mine = found.filter((f) => f.reason_code === code);
     const best = mine.find((f) => f.payer_id) ?? mine[0];
@@ -308,7 +308,7 @@ export async function playbookFor(ctx: Ctx, payerId: string | null, codes: strin
 
 // ----- Alerts -----
 async function holders(agencyId: string, permission: string): Promise<string[]> {
-  const found = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (r.permissions @> array[$2]::text[] or r.permissions @> array['*']::text[])`, [agencyId, permission]).catch(() => []);
+  const found = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (r.permissions @> array[$2]::text[] or r.permissions @> array['*']::text[])`, [agencyId, permission]);
   return found.map((f) => f.user_id);
 }
 

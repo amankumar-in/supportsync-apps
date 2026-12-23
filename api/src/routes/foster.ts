@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query } from '../db/client.js';
 import { addDays, agencyToday } from '../lib/agency-date.js';
 import { requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, forbidden } from '../lib/errors.js';
+import { badRequest, forbidden, ifMissing } from '../lib/errors.js';
 import { getRecord } from '../platform/engine.js';
 import type { RecordRow } from '../platform/types.js';
 import { listSteps } from '../modules/compliance/flow.js';
@@ -71,7 +71,7 @@ export async function fosterRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); await on(ctx); const object = kind.parse(request.params.object);
     if (!ctx.can(`${object}.edit`) && !homes.manages(ctx) && !ctx.can('foster.pay')) throw forbidden();
     const { go } = await homes.runFosterStep(ctx, object, STEPS[object], id(request), z.string().max(40).parse(request.params.step), z.record(z.string(), z.unknown()).parse(request.body ?? {}));
-    return { go: go ?? null, detail: await detail(ctx, object, id(request)).catch(() => null) };
+    return { go: go ?? null, detail: await detail(ctx, object, id(request)).catch(ifMissing(null)) };
   });
   app.post<{ Params: { id: string } }>('/api/foster/requirements/:id', async (request) => {
     const ctx = await requireMember(request); await on(ctx);

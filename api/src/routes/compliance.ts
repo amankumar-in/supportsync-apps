@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { agencyToday } from '../lib/agency-date.js';
 import { requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, forbidden } from '../lib/errors.js';
+import { badRequest, forbidden, ifMissing } from '../lib/errors.js';
 import { getRecord } from '../platform/engine.js';
 import { query } from '../db/client.js';
 import type { RecordRow } from '../platform/types.js';
@@ -54,7 +54,7 @@ export async function complianceRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); const object = register.parse(request.params.object); const id = uuid.parse(request.params.id);
     const { go } = await runStep(ctx, object, STEPS[object], id, z.string().max(40).parse(request.params.step), z.record(z.string(), z.unknown()).parse(request.body ?? {}));
     // A step can hand the item to someone else, after which this person may no longer open it.
-    return { go: go ?? null, detail: await detail(ctx, object, id).catch(() => null) };
+    return { go: go ?? null, detail: await detail(ctx, object, id).catch(ifMissing(null)) };
   });
 
   // ----- Report a concern: everyone who can sign in, whatever their role -----

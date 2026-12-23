@@ -56,6 +56,14 @@ describe.skipIf(!url)('secure messages, one store', () => {
     expect(await db.query(`select 1 from o_conversation where id = $1 and status = 'open' and waiting_since is not null`, [threadId])).toHaveLength(1);
   });
 
+  it('shows both sides the same messages, two identical ones included, in the Inbox and on the member’s record', async () => {
+    await store.fromApp(agencyId, member, 'Can I bring my son?'); await store.fromApp(agencyId, member, 'Can I bring my son?'); await call('POST', `/api/messaging/threads/${threadId}/messages`, { channel: 'secure', body: 'Yes.' });
+    const phone = (await store.appMessages(agencyId, member)).map((m) => [m.id, m.body]); expect(phone.filter(([, b]) => b === 'Can I bring my son?')).toHaveLength(2);
+    const inbox = (await call('GET', `/api/messaging/threads/${threadId}`)).json().messages.filter((m: { channel: string }) => m.channel === 'secure').map((m: { id: string; body: string }) => [m.id, m.body]);
+    const record = (await call('GET', `/api/members/${memberId}/portal/messages?thread=member`)).json().messages.map((m: { id: string; body: string }) => [m.id, m.body]);
+    expect(inbox).toEqual(phone); expect(record).toEqual(phone);
+  });
+
   it('never shows an internal note, a text or a stopped message in the app', async () => {
     await call('POST', `/api/messaging/threads/${threadId}/messages`, { channel: 'note', body: 'Call the landlord first.' });
     await db.query(`insert into msg_message (agency_id, thread_id, direction, channel, author_name, recipient_participant_id, body, status, created_at) select $1, $2, 'out', 'secure', 'Avery', id, 'Stopped one', 'blocked', now() from msg_participant where thread_id = $2 and ref_id = $3`, [agencyId, threadId, memberId]);

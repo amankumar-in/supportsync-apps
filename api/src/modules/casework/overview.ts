@@ -2,6 +2,7 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { ifMissing } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -15,7 +16,7 @@ const STAGES = [
   { key: 'referral', label: 'Referral' }, { key: 'outreach', label: 'Outreach' }, { key: 'enrolled', label: 'Enrolled' }, { key: 'closing', label: 'Closing' }, { key: 'closed', label: 'Closed' },
 ];
 
-const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => { try { return await fn(); } catch { return fallback; } };
+const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().catch(ifMissing(fallback)); /* what the role may not see is left out; a fault is said, not shown as nothing */
 
 export async function caseOverview(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);

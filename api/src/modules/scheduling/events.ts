@@ -1,5 +1,6 @@
 // Reading the calendar: events in a range with repeating entries expanded on the server,
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { ifMissing } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
@@ -512,7 +513,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     // an agency that has not entered anyone's credentials yet is not warned on every booking.
     const all = await query<{ user_id: string; type: string | null; name: string | null; ok: boolean }>(
       `select user_id, type, name, (verification_status = 'verified' and (issue_date is null or issue_date <= $3::date) and (expiry_date is null or expiry_date >= $3::date)) as ok
-         from o_staff_credential where agency_id = $1 and deleted_at is null and user_id = any($2::text[])`, [agencyId, first.staff_ids, day]).catch(() => null);
+         from o_staff_credential where agency_id = $1 and deleted_at is null and user_id = any($2::text[])`, [agencyId, first.staff_ids, day]).catch(ifMissing(null));
     if (all) {
       const wanted = (type?.required_credentials ?? []).map((w) => w.toLowerCase());
       for (const staff of first.staff_ids) {
@@ -530,7 +531,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     const { credentialGate } = await import('../workforce/checks.js');
     const day = localDate(first.start, tz);
     for (const staff of first.staff_ids) {
-      const gate = await credentialGate(agencyId, staff, 'schedule', day).catch(() => null);
+      const gate = await credentialGate(agencyId, staff, 'schedule', day).catch(ifMissing(null));
       if (!gate) continue;
       for (const issue of gate.blocks) out.push({ code: 'credential', message: `${names[staff] ?? 'This person'} cannot be scheduled on ${readableDay(day)}: ${issue.name} expired on ${readableDay(issue.expiredOn)}.`, subject_id: staff, subject_name: names[staff], blocking: true });
       for (const issue of gate.warnings) out.push({ code: 'credential', message: `${names[staff] ?? 'This person'}: ${issue.name} expired on ${readableDay(issue.expiredOn)}.`, subject_id: staff, subject_name: names[staff] });

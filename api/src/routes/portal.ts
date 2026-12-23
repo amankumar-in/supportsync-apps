@@ -11,7 +11,7 @@ import { sendUpload } from '../modules/messaging/files.js';
 import { now } from '../lib/clock.js';
 import { requireMember, type Ctx } from '../lib/context.js';
 import { query } from '../db/client.js';
-import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, forbidden, notFound, ifMissing } from '../lib/errors.js';
 import { discard, receive } from '../modules/documents/storage.js';
 import * as rights from '../modules/compliance/member-app.js';
 import { askRefill, health, newResults } from '../modules/portal/health.js';
@@ -33,7 +33,7 @@ const note = z.object({ note: z.string().max(1000).nullable().optional() });
 /** Everything the member app's first screen shows, in one answer. Each part is empty rather than an error when the
  *  person may not see it or the agency does not use it. */
 async function home(view: portal.View) {
-  const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => { try { return await work(); } catch { return empty; } };
+  const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
   const [todos, toSign, forms, appointments, unread, fresh] = await Promise.all([
     quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
     quiet(() => wired.listToSign(view), [] as Awaited<ReturnType<typeof wired.listToSign>>),
@@ -230,7 +230,7 @@ export async function portalRoutes(app: FastifyInstance) {
     const ctx = await staff(request, member(request), 'view');
     const grantId = z.object({ grant: uuid.optional() }).parse(request.query).grant ?? null;
     const view = await portal.previewView(ctx, member(request), grantId);
-    const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => { try { return await work(); } catch { return empty; } };
+    const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
     return {
       as: view.actorName, self: view.self, scopes: view.scopes, ...(await home(view)),
       documents: await quiet(() => wired.listDocuments(view), { available: false, documents: [] }),

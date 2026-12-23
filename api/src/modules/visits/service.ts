@@ -161,7 +161,7 @@ export async function visitView(ctx: Ctx, id: string) {
   const [member] = visit.member_id ? await query<Record<string, unknown>>(`select id, number, first_name, last_name, preferred_name, phone, phone_alt, safety_hold, confidential_address, spoken_language, interpreter_needed, city, state from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [visit.member_id, ctx.agency.id]) : [];
   // The member's own record is opened through the engine, so a person who may not see this member gets nothing of theirs.
   const mayMember = member ? await getRecord(ctx, 'member', String(member.id)).then(() => true, () => false) : false;
-  const contacts = member && mayMember ? await query<Record<string, unknown>>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and is_emergency = true order by created_at limit 3`, [ctx.agency.id, member.id]).catch(() => []) : [];
+  const contacts = member && mayMember ? await query<Record<string, unknown>>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and is_emergency = true order by created_at limit 3`, [ctx.agency.id, member.id]) : [];
   const consentType = visit.modality === 'audio_only' ? 'telehealth_audio' : 'telehealth_video';
   const consent = member ? await consentInForce(ctx.agency.id, String(member.id), consentType, today) : null;
   const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[visit.host_id, visit.outcome_by, visit.ended_by, slot.row.staff_id].filter(Boolean)])).map((u) => [u.id, u.name]));

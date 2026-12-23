@@ -92,9 +92,9 @@ async function openWork(ctx: Ctx, episode: RecordRow) {
       where t.agency_id = $1 and t.deleted_at is null and t.episode_id = $2 and t.status not in ('done', 'cancelled') order by t.due_date nulls last, t.created_at`, [ctx.agency.id, episode.id]);
   const referrals = await query<{ id: string; number: string; service: string | null; organization: string | null; loop_status: string | null }>(
     `select r.id, r.number, r.service, coalesce(o.name, r.organization_name) as organization, r.loop_status from o_referral_out r left join o_organization o on o.id = r.organization_id
-      where r.agency_id = $1 and r.deleted_at is null and r.member_id = $2 and coalesce(r.loop_status, 'pending') <> 'loop_closed' order by r.created_at`, [ctx.agency.id, episode.member_id]).catch(() => []);
+      where r.agency_id = $1 and r.deleted_at is null and r.member_id = $2 and coalesce(r.loop_status, 'pending') <> 'loop_closed' order by r.created_at`, [ctx.agency.id, episode.member_id]);
   const [referral] = episode.referral_id ? await query<{ id: string; number: string; loop_status: string | null }>(`select id, number, loop_status from o_referral where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, episode.referral_id]) : [];
-  const [todos] = await query<{ n: number }>(`select count(*)::int as n from portal_todo where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, episode.member_id]).catch(() => [{ n: 0 }]);
+  const [todos] = await query<{ n: number }>(`select count(*)::int as n from portal_todo where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, episode.member_id]);
   return { tasks, referrals, loopOpen: Boolean(referral && referral.loop_status !== 'loop_closed'), referral: referral ?? null, memberTodos: todos?.n ?? 0 };
 }
 
@@ -104,7 +104,7 @@ async function formState(ctx: Ctx, row: ClosingRow | null, episode: RecordRow) {
     [ctx.agency.id, episode.id]);
   const [payer] = episode.payer_id ? await query<{ form_set: string | null; name: string }>(`select form_set, name from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, episode.payer_id]) : [];
   const { options } = await import('../planforms/forms.js');
-  const offered = await options(ctx, { episodeId: String(episode.id), kind: 'discontinuation' }).then((o) => o.forms.length > 0).catch(() => false);
+  const offered = (await options({ ...ctx, can: () => true } as Ctx, { episodeId: String(episode.id), kind: 'discontinuation' })).forms.length > 0; // a rule of the case, whoever looks at it
   const form = forms[0] ?? null;
   const tz = ctx.agency.timezone || 'America/Los_Angeles';
   const sentOn = form?.sent_at ? dayIn(tz, new Date(form.sent_at)) : null;
@@ -377,7 +377,7 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
   if (work.loopOpen && work.referral) {
     const { closeWithCase } = await import('../intake/loop.js'); await closeWithCase(ctx, work.referral.id, String(row.end_date), row.loop_reason);
   }
-  await query(`update portal_todo set status = 'cancelled', cancel_reason = 'The case was closed', updated_at = $3 where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, row.member_id, now()]).catch(() => undefined);
+  await query(`update portal_todo set status = 'cancelled', cancel_reason = 'The case was closed', updated_at = $3 where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, row.member_id, now()]);
   if (row.dhcs_reason === '14') {
     const { stopMessagesFor } = await import('../clinical/transitions.js');
     await stopMessagesFor(ctx, row.member_id, row.end_date);

@@ -2,6 +2,7 @@
 // family and helpers and coverage), an episode (with its program and authorizations) and the record
 // the document is being made from. Values are read with the person's own access, so a template can
 // never show someone a fact their role hides.
+import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, listRecords, resolveObject, type ResolvedObject } from '../../platform/engine.js';
@@ -43,14 +44,14 @@ function friendly(object: ResolvedObject, record: RecordRow, lists: Lists): Reco
 
 async function load(ctx: Ctx, object: string, id: string, lists: Lists): Promise<Record<string, unknown> | null> {
   if (!isUuid(id) || !getObject(object) || !ctx.can(`${object}.view`)) return null;
-  const record = await getRecord(ctx, object, id).catch(() => null);
+  const record = await getRecord(ctx, object, id).catch(ifMissing(null));
   return record ? friendly(await resolveObject(ctx.agency.id, object), record, lists) : null;
 }
 
 async function loadList(ctx: Ctx, object: string, field: string, id: string, lists: Lists, sort?: { field: string; dir: 'asc' | 'desc' }): Promise<Array<Record<string, unknown>>> {
   if (!getObject(object) || !ctx.can(`${object}.view`)) return [];
   const resolved = await resolveObject(ctx.agency.id, object);
-  const { records } = await listRecords(ctx, object, { filters: [{ field, op: 'eq', value: id }], pageSize: 50, sort: sort ? [sort] : undefined }).catch(() => ({ records: [] as RecordRow[] }));
+  const { records } = await listRecords(ctx, object, { filters: [{ field, op: 'eq', value: id }], pageSize: 50, sort: sort ? [sort] : undefined }).catch(ifMissing({ records: [] as RecordRow[] }));
   return records.map((record) => friendly(resolved, record, lists));
 }
 

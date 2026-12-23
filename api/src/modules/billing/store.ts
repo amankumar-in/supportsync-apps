@@ -6,7 +6,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
-import { notFound } from '../../lib/errors.js';
+import { ifMissing, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -111,7 +111,7 @@ export const twoPeopleRequired = (ctx: Ctx): boolean => billingSettings(ctx).sin
 export const get = (ctx: Ctx, object: string, id: string) => getRecord(ctx, object, id, sys);
 export const find = async (ctx: Ctx, object: string, id: unknown): Promise<RecordRow | null> => {
   if (!isUuid(id)) return null;
-  try { return await getRecord(ctx, object, id, sys); } catch { return null; }
+  return getRecord(ctx, object, id, sys).catch(ifMissing(null));
 };
 export const create = (ctx: Ctx, object: string, data: Row) => createRecord(ctx, object, { ...data, [SYSTEM_WRITE]: true }, sys);
 /** Saves a change the billing engine makes itself (status, totals, links); passes the locks meant for hand edits. */

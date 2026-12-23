@@ -11,7 +11,7 @@ import { query, transaction } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -117,7 +117,7 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
   const out: Array<Record<string, unknown>> = [];
   let safetyHold = false;
   if (memberId && ctx.can('member.view')) {
-    const member = await getRecord(ctx, 'member', memberId).catch(() => null);
+    const member = await getRecord(ctx, 'member', memberId).catch(ifMissing(null));
     if (member) {
       safetyHold = Boolean(member.safety_hold);
       out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', note: 'The member' });
@@ -317,7 +317,7 @@ export async function requestDetail(ctx: Ctx, id: string) {
   const [signers, fields, events] = await Promise.all([loadSigners(ctx.agency.id, id), loadFields(ctx.agency.id, id), requestEvents(query, ctx.agency.id, id)]);
   const active = new Set(request.status === 'draft' ? [] : activeSigners(turns(signers), request.order_mode));
   const names = new Map(signers.map((s) => [s.id, s.name]));
-  const document = await getDocument(ctx, request.document_id, { viaRecord: true, deleted: true }).catch(() => null);
+  const document = await getDocument(ctx, request.document_id, { viaRecord: true, deleted: true }).catch(ifMissing(null));
   let pages: Array<{ width: number; height: number }> = [];
   if (document) pages = await pageSizes(await readBlob(ctx.agency.id, document.sha256)).catch(() => []);
   const { answer: _answer, reading: _reading, words: _words, ...explanation } = request.explanation ?? {};
@@ -388,7 +388,7 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   const document = await getDocument(ctx, request.document_id, { viaRecord: true });
   const today = todayIn(ctx.agency.timezone);
   let member: RecordRow | null = null;
-  if (request.member_id) member = await getRecord(ctx, 'member', request.member_id, { system: true }).catch(() => null);
+  if (request.member_id) member = await getRecord(ctx, 'member', request.member_id, { system: true }).catch(ifMissing(null));
   const agreement = request.member_id && signers.some((s) => s.kind === 'member') ? await agreementOf(ctx.agency, request.member_id) : null;
   if (agreement?.state === 'withdrawn' && !how.inPerson) throw badRequest('This member took back their agreement to electronic documents. Print the document and record the paper signature.');
   for (const signer of signers) {

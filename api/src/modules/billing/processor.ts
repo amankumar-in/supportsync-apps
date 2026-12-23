@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound, ifMissing } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
 import { ctxForUser } from '../reports/store.js';
 import { publicBaseUrl } from '../scheduling/access.js';
@@ -289,7 +289,7 @@ export async function runDuePlans(ctx: Ctx): Promise<{ taken: number; failed: nu
   const out = { taken: 0, failed: 0, completed: 0 };
   for (const plan of due) {
     const memberId = String(plan.member_id);
-    const account = await memberAccount(ctx, memberId).catch(() => null);
+    const account = await memberAccount(ctx, memberId).catch(ifMissing(null));
     const left = round2(n(plan.total) - n(plan.paid));
     const amount = round2(Math.min(n(plan.installment), left, Math.max(0, account?.balance ?? 0)));
     if (amount <= 0.005) { await update(ctx, 'payment_plan', plan.id, { status: 'completed', next_due: null, retry_on: null, end_reason: left <= 0.005 ? 'Paid in full.' : 'Nothing is owed any more.' }, 'Plan completed'); out.completed += 1; continue; }

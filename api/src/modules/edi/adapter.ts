@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, ifMissing } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { pullFiles, pushFile } from '../exchange/sftp.js';
@@ -34,7 +34,7 @@ export async function partnerFor(ctx: Ctx, payerId: string, transaction: EdiTran
   const chosen = rows.find((r) => list(r.transactions).includes(transaction)) ?? (rows.length === 1 && !list(rows[0]!.transactions).length ? rows[0] : null);
   if (!chosen) return null;
   const connection = await getRecord(ctx, 'exchange_connection', chosen.id, { system: true });
-  const payer = await getRecord(ctx, 'payer', payerId, { system: true }).catch(() => null);
+  const payer = await getRecord(ctx, 'payer', payerId, { system: true }).catch(ifMissing(null));
   const settings = (ctx.agency.settings as { billing?: { edi?: { senderId?: string } } } | null)?.billing?.edi ?? {};
   const usage = connection.usage === 'P' && list(connection.certified).includes(transaction) ? 'P' : 'T';
   return {

@@ -15,7 +15,7 @@ import { query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, logFailure } from '../../lib/errors.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode } from './checks.js';
@@ -806,7 +806,7 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`);
   // With no program or episode chosen, the member's one open episode on the date supplies them, and its payer (BILL-074).
   if (!input.episode_id || !input.program_id) {
-    const open = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('closed', 'discharged', 'declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3)`, [input.member_id, input.service_date], 'order by t.created_at desc limit 2').catch(() => [] as Row[]);
+    const open = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('closed', 'discharged', 'declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3)`, [input.member_id, input.service_date], 'order by t.created_at desc limit 2');
     const only = open.length === 1 ? open[0]! : null;
     if (only) input = { ...input, episode_id: input.episode_id ?? only.id, program_id: input.program_id ?? only.program_id ?? null, payer_id: input.payer_id ?? only.payer_id ?? null };
   }
@@ -870,7 +870,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
     case 'note': {
       const signed = ['signed', 'amended'].includes(String(record.status));
       if (signed && record.billable && !record.service_line_id && (type === 'created' || changes.status || changes.billable)) await captureFromNote(ctx, record.id);
-      else if (record.service_line_id && changes.status) await recheckLine(ctx, String(record.service_line_id)).catch(() => undefined);
+      else if (record.service_line_id && changes.status) await recheckLine(ctx, String(record.service_line_id)).catch(logFailure('Checking the charge of a changed note'));
       break;
     }
     case 'outreach_attempt':

@@ -8,7 +8,7 @@ import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
@@ -44,7 +44,7 @@ async function duplicateMap(ctx: Ctx, rows: RecordRow[]): Promise<Map<string, Ar
     query<{ id: string; number: string; first: string | null; last: string | null; cin: string | null; dob: string | null }>(
       `select id, number, first_name as first, last_name as last, upper(cin) as cin, to_char(date_of_birth, 'YYYY-MM-DD') as dob from o_member
         where agency_id = $1 and deleted_at is null and (upper(cin) = any($2::text[]) or lower(last_name) || '|' || to_char(date_of_birth, 'YYYY-MM-DD') = any($3::text[]))`,
-      [ctx.agency.id, cins, keys]).catch(() => []),
+      [ctx.agency.id, cins, keys]),
   ]);
   for (const r of open) {
     const cin = String(r.person_cin ?? '').toUpperCase();
@@ -229,14 +229,14 @@ export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): P
   const [street, city, zip] = String(r.person_address ?? '').split(',').map((x) => x.trim());
   const pairs: Array<[string, unknown]> = [['phone', r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', street], ['city', city], ['zip', /^\d{5}/.test(zip ?? '') ? zip!.slice(0, 5) : null]];
   for (const [field, value] of pairs) if (value && !member[field]) fill[field] = value;
-  if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(() => undefined);
+  if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   // The documents that came with the referral now also belong to the member.
   await query(
     `update o_document d set member_id = $3 where d.agency_id = $1 and d.member_id is null and d.deleted_at is null
         and exists (select 1 from doc_link l where l.document_id = d.id and l.object = 'referral' and l.record_id = $2)`, [ctx.agency.id, r.id, memberId]);
   if (r.payer_id) {
     const has = await query(`select 1 from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null limit 1`, [ctx.agency.id, memberId, r.payer_id]);
-    if (!has.length) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: r.payer_id, rank: 1, member_number_text: r.person_cin ?? member.cin ?? null }, { system: true, reason: `From referral ${String(r.number)}` }).catch(() => undefined);
+    if (!has.length) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: r.payer_id, rank: 1, member_number_text: r.person_cin ?? member.cin ?? null }, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   }
 }
 
@@ -299,12 +299,12 @@ export async function detail(ctx: Ctx, id: string) {
   const r = await referralFor(ctx, id, 'view');
   await markOpened(ctx, r);
   const dupes = (await duplicateMap(ctx, [r])).get(id) ?? [];
-  const member = r.member_id ? await getRecord(ctx, 'member', String(r.member_id)).catch(() => null) : null;
+  const member = r.member_id ? await getRecord(ctx, 'member', String(r.member_id)).catch(ifMissing(null)) : null;
   const source = await query<{ file_id: string; number: string; created_at: string; row_index: number; raw: Record<string, string> }>(
     `select f.id as file_id, f.number, f.created_at, fr.row_index, fr.raw from exchange_record_link l join o_exchange_file f on f.id = l.file_id
        left join exchange_file_row fr on fr.file_id = f.id and fr.member_id = $3
-      where l.agency_id = $1 and l.object = 'referral' and l.record_id = $2 order by fr.row_index limit 1`, [ctx.agency.id, id, r.member_id ?? null]).catch(() => []);
-  const planValues = r.member_id ? await query<{ field: string; value: string }>(`select field, value from exchange_plan_value where agency_id = $1 and member_id = $2`, [ctx.agency.id, r.member_id]).catch(() => []) : [];
+      where l.agency_id = $1 and l.object = 'referral' and l.record_id = $2 order by fr.row_index limit 1`, [ctx.agency.id, id, r.member_id ?? null]);
+  const planValues = r.member_id ? await query<{ field: string; value: string }>(`select field, value from exchange_plan_value where agency_id = $1 and member_id = $2`, [ctx.agency.id, r.member_id]) : [];
   // Values that disagree between the referral and the member record, shown side by side for a person to resolve.
   const pairs: Array<[string, string, string]> = [['person_first_name', 'first_name', 'First name'], ['person_last_name', 'last_name', 'Last name'], ['person_dob', 'date_of_birth', 'Date of birth'], ['person_cin', 'cin', 'Medi-Cal ID'], ['person_phone', 'phone', 'Phone'], ['person_language', 'spoken_language', 'Language']];
   const norm = (v: unknown) => { const t = String(v ?? '').trim().toLowerCase(); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : t.replace(/[^a-z0-9]/g, ''); };

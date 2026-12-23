@@ -6,7 +6,7 @@ import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, ifMissing } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { agencyPicklists, getRecord, resolveObject } from '../../platform/engine.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
@@ -55,7 +55,7 @@ export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; d
   const sections = new Set((r.scope as string[] | null) ?? []);
   let found = 0;
   for (const s of SOURCES) {
-    const def = await resolveObject(ctx.agency.id, s.object).catch(() => null);
+    const def = await resolveObject(ctx.agency.id, s.object).catch(ifMissing(null));
     if (!def) continue;
     const own = s.object === 'member' ? 't.id = $2' : 't.member_id = $2';
     const rows = await query<{ id: string; number: string | null; day: string | null; until: string | null; own_messages: boolean; at: Date; sensitive: boolean; title: string | null }>(

@@ -89,6 +89,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - "Own" and "team" record access is about members and a person's work. The agency's shared lists (programs, plans, templates, partners) are named in `platform/agency-wide.ts`;
   every record type without a member link is in one of its two lists, or a test fails.
 - A failed question to the database is never read as "nothing found" where something depends on the answer (sending, billing, collecting files, consent): no `.catch(() => [])` there.
+  Use `ifMissing` (gone or closed to this person), `ifRefused` (the rules say no) or `logFailure` (a side step) from `lib/errors.ts`; a test refuses the rest.
 - A record about one member links only to that member's records: the engine checks it on every save (`sameMember`). Code that takes a member and another record as separate inputs checks that they belong together.
   `test/assistant/one-member.db.test.ts` sends two full records past every AI place and form; a new place that reads a member's record is added there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.

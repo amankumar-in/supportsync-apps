@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, logFailure } from '../../lib/errors.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
 import { ensurePersonalCalendar, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
@@ -642,7 +642,7 @@ export async function publicAcceptOffer(token: string, ip: string) {
     const others = await query<OfferRow>(`update calendar_slot_offer set status = 'filled', answered_at = $3 where agency_id = $1 and slot_key = $2 and status = 'offered' returning *`, [agency.id, offer.slot_key, now()]);
     const row = (await loadEventRow(agency.id, outcome))!;
     for (const other of others) {
-      await updateRecord(ctx, 'waitlist_entry', other.waitlist_entry_id, { status: 'waiting' }, { system: true }).catch(() => undefined);
+      await updateRecord(ctx, 'waitlist_entry', other.waitlist_entry_id, { status: 'waiting' }, { system: true }).catch(logFailure('Returning a member to the waitlist'));
       await messageMember(agency, row, other.member_id, 'slot_filled', { start: other.start_at, notAfter: other.start_at });
     }
     await notifyUsers(agency.id, [offer.staff_id], { kind: 'booking', title: 'A waitlist member took the open time', body: formatWhen(offer.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });

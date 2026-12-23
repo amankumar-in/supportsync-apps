@@ -7,7 +7,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, listRecords, relativeRange } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
@@ -94,7 +94,7 @@ async function buildScope(ctx: Ctx, object: string, record: Record<string, unkno
     const alias = field.key.slice(0, -3);
     if (!text.includes(`${alias}.`) && !text.includes(`"${alias}"`)) continue;
     const value = record[field.key];
-    related[alias] = isUuid(value) ? await getRecord(ctx, field.ref, value, { system: true }).catch(() => null) : null;
+    related[alias] = isUuid(value) ? await getRecord(ctx, field.ref, value, { system: true }).catch(ifMissing(null)) : null;
     if (related[alias]) relatedObjects[alias] = { object: field.ref, id: value as string };
   }
   if (text.includes('owner.') && typeof record.owner_id === 'string') {
@@ -411,7 +411,7 @@ async function resumeWaiting(agencyId?: string): Promise<number> {
       // The run continues on the version of the rule it started with.
       const pinned: RuleRow = { ...rule, body: version?.body ?? rule.body, version: run.rule_version };
       const ctx = systemCtxFor(agency);
-      const record = await getRecord(ctx, rule.object, run.record_id, { system: true }).catch(() => null);
+      const record = await getRecord(ctx, rule.object, run.record_id, { system: true }).catch(ifMissing(null));
       if (!record) { await query(`update auto_run set status = 'cancelled', finished_at = $2, error = $3 where id = $1`, [id, now(), 'The record no longer exists.']); continue; }
       const { scope, relatedObjects } = await buildScope(ctx, rule.object, record, pinned.body);
       await finishRun(pinned, id, record, ctx, scope, relatedObjects, evalOptions(ctx, run.triggered_by), { triggerType: 'resume', triggeredBy: run.triggered_by }, run.chain ?? [], run.next_index, run.steps ?? []);

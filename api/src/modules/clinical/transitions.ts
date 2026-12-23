@@ -9,7 +9,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, forbidden, logFailure } from '../../lib/errors.js';
 import { getRecord, onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { notify, systemCtx } from '../workflow/store.js';
@@ -104,7 +104,7 @@ onRecordEvent(async (event) => {
     const task = await createTask(ctx, { ...base, subject: 'Review the care plan after the transition', due_date: addDays(today, settingsOf(ctx).transitionFollowUpDays), priority: 'normal', type: 'follow_up', description: `Transition ${String(record.number)}. A transition is a reason to review the care plan with the member. Start a new version if goals or services change; signed versions stay as they are.`, source_key: `transition:${String(record.id)}:care_plan` });
     made.push(String(task.id));
   }
-  if (backup && made.length) await query(`update o_task set watcher_ids = coalesce(watcher_ids, '[]'::jsonb) || $3::jsonb where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, made, JSON.stringify([backup])]).catch(() => undefined);
+  if (backup && made.length) await query(`update o_task set watcher_ids = coalesce(watcher_ids, '[]'::jsonb) || $3::jsonb where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, made, JSON.stringify([backup])]).catch(logFailure('Adding the backup care manager to transition tasks'));
   // The alert: the owner must acknowledge it within the agency's own time, or it goes to the backup and the supervisors.
   const due = new Date(now().getTime() + ackHours(ctx) * 3_600_000);
   const patch: Record<string, unknown> = { ack_due_at: due.toISOString(), ends_service: ENDING_TYPES.includes(type) };

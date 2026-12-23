@@ -34,7 +34,7 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: { befo
   // Messages sent to the member (texts and emails), without their content.
   const messages = ctx.can('conversation.view') ? await query<{ id: string; at: Date; channel: string; kind: string | null; status: string }>(
     `select id, coalesce(sent_at, created_at) as at, channel, kind, status from outbox_message where agency_id = $1 and member_id = $2 ${options.before ? 'and coalesce(sent_at, created_at) < $3::timestamptz' : ''} order by 2 desc limit 50`,
-    options.before ? [ctx.agency.id, memberId, options.before] : [ctx.agency.id, memberId]).catch(() => []) : [];
+    options.before ? [ctx.agency.id, memberId, options.before] : [ctx.agency.id, memberId]) : [];
   const entries: TimelineEntry[] = rows.slice(0, limit).map((r) => ({
     id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(r.obj, r.action, r.changes), reason: r.reason, userName: r.user_name,
   }));

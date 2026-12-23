@@ -15,6 +15,7 @@
 //   approved, the episode is Enrolled (enrolled on the authorization start) and the member becomes Active.
 // - An active eligibility answer updates the coverage dates and county, and the member's county when blank.
 // - A closed episode records its closing date; a member with no other open episode becomes Inactive.
+import { ifMissing, logFailure } from '../../lib/errors.js';
 import { addDays, agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -47,10 +48,10 @@ async function openEpisodes(ctx: Ctx, memberId: string, programId?: string | nul
 
 /** The episode a record belongs to: its own episode_id, else the member's only open episode. */
 async function episodeFor(ctx: Ctx, record: RecordRow): Promise<RecordRow | null> {
-  if (typeof record.episode_id === 'string') return getRecord(ctx, 'episode', record.episode_id, SYS).catch(() => null);
+  if (typeof record.episode_id === 'string') return getRecord(ctx, 'episode', record.episode_id, SYS).catch(ifMissing(null));
   if (typeof record.member_id !== 'string') return null;
   const open = await openEpisodes(ctx, record.member_id);
-  return open.length === 1 ? getRecord(ctx, 'episode', open[0]!.id, SYS).catch(() => null) : null;
+  return open.length === 1 ? getRecord(ctx, 'episode', open[0]!.id, SYS).catch(ifMissing(null)) : null;
 }
 
 /** Outreach is a stage of a case with a lead and a coverage answer. Until both are there the case stays in Referral and somebody is asked; the work done meanwhile counts. */
@@ -162,7 +163,7 @@ async function adoptIntakeWork(ctx: Ctx, episode: RecordRow, patch: Record<strin
 /** The care managers on the member's case are the member's care managers. A member with a second open case led by someone else keeps the first lead. */
 async function carryCareTeam(ctx: Ctx, episode: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
   if (typeof episode.member_id !== 'string' || episode.stage === 'closed') return;
-  const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
+  const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(ifMissing(null));
   if (!member) return;
   const others = (await openEpisodes(ctx, episode.member_id)).filter((e) => e.id !== episode.id);
   const patch: Record<string, unknown> = {};
@@ -189,7 +190,7 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   if (changes.stage?.to === 'closed' && !episode.closed_on) patch.closed_on = todayIn(ctx);
   // Referral back-link: the referral knows which episode it opened.
   if ((created || changes.referral_id) && typeof episode.referral_id === 'string') {
-    const referral = await getRecord(ctx, 'referral', episode.referral_id, SYS).catch(() => null);
+    const referral = await getRecord(ctx, 'referral', episode.referral_id, SYS).catch(ifMissing(null));
     if (referral && !referral.episode_id) await updateRecord(ctx, 'referral', episode.referral_id, { episode_id: episode.id }, { ...SYS, reason: 'Episode opened from this referral' });
   }
   if (created && typeof episode.member_id === 'string') await adoptIntakeWork(ctx, episode, patch);
@@ -201,12 +202,12 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
   if (changes.stage?.to === 'enrolled' && typeof episode.member_id === 'string') {
-    const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
+    const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(ifMissing(null));
     if (member?.status === 'prospect') await updateRecord(ctx, 'member', episode.member_id, { status: 'active' }, { ...SYS, reason: 'Enrolled in an episode' });
   }
   if (changes.stage?.to === 'closed' && typeof episode.member_id === 'string') await closeTasks(ctx, `member_id = $2 and source_key like 'MIF-termed:%'`, [episode.member_id], 'Done: the episode was closed');
   if (changes.stage?.to === 'closed' && typeof episode.member_id === 'string' && (await openEpisodes(ctx, episode.member_id)).length === 0) {
-    const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
+    const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(ifMissing(null));
     if (member?.status === 'active') await updateRecord(ctx, 'member', episode.member_id, { status: 'inactive' }, { ...SYS, reason: 'No open episodes' });
   }
 }
@@ -236,7 +237,7 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   const signedNow = ['signed', 'amended'].includes(String(changes.status?.to ?? '')) && !['signed', 'amended'].includes(String(changes.status?.from ?? ''));
   const episode = await episodeFor(ctx, note);
   if (!episode) return;
-  if (!note.episode_id) await updateRecord(ctx, 'note', String(note.id), { episode_id: episode.id }, { ...SYS, reason: 'Linked to the member’s open episode' }).catch(() => undefined);
+  if (!note.episode_id) await updateRecord(ctx, 'note', String(note.id), { episode_id: episode.id }, { ...SYS, reason: 'Linked to the member’s open episode' }).catch(logFailure('Linking a note to the open case'));
   if (!signedNow) return;
   const served = day(note.service_date) ?? todayIn(ctx);
   const last = maxDay(day(episode.last_contact_on), served)!;
@@ -268,7 +269,7 @@ export async function onEligibility(ctx: Ctx, check: RecordRow) {
   if (typeof check.active === 'boolean' && typeof check.member_id === 'string') for (const { id } of await openEpisodes(ctx, check.member_id)) { const e = await getRecord(ctx, 'episode', id, SYS); if (String(e.stage ?? 'referral') === 'referral') await patchEpisode(ctx, e, await leaveReferral(ctx, e), 'Coverage was checked'); }
   if (check.active !== true || typeof check.member_id !== 'string') return;
   if (typeof check.coverage_id === 'string') {
-    const coverage = await getRecord(ctx, 'coverage', check.coverage_id, SYS).catch(() => null);
+    const coverage = await getRecord(ctx, 'coverage', check.coverage_id, SYS).catch(ifMissing(null));
     if (coverage) {
       const patch: Record<string, unknown> = {};
       // Only what is empty is filled. A date that differs is a coverage change, which a person decides (eligibility/apply.ts).
@@ -280,7 +281,7 @@ export async function onEligibility(ctx: Ctx, check: RecordRow) {
     }
   }
   const county = COUNTY_BY_CODE[String(check.county_code ?? '').padStart(2, '0')];
-  const member = await getRecord(ctx, 'member', check.member_id, SYS).catch(() => null);
+  const member = await getRecord(ctx, 'member', check.member_id, SYS).catch(ifMissing(null));
   if (member && county && !member.county) await updateRecord(ctx, 'member', check.member_id, { county }, { ...SYS, reason: 'County from the eligibility answer' });
   for (const { id } of await openEpisodes(ctx, check.member_id)) {
     const episode = await getRecord(ctx, 'episode', id, SYS);

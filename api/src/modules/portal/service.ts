@@ -686,7 +686,7 @@ export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
   // End the sign-in sessions of a person who has no other use for them (not staff, no other member-app account).
   for (const row of rows) {
     const [other] = await query(`select 1 from membership where user_id = $1 union all select 1 from portal_account where user_id = $1 and status = 'active' limit 1`, [row.user_id]);
-    if (!other) await query(`delete from session where user_id = $1`, [row.user_id]).catch(() => undefined);
+    if (!other) await query(`delete from session where user_id = $1`, [row.user_id]);
   }
   await setPortalFlag(ctx.agency, memberId, false, ctx.ip);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Closed member app access', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
