@@ -17,7 +17,7 @@ import { createRecord, normalizePhone, picklistOptions, updateRecord, visibleIds
 import { closeTask, createTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
-  decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_FACTS, TODO_KINDS, type TodoFact, type UploadCategory,
+  decide, effectiveScopes, GRANT_BASES, inviteUsable, MAX_INVITE_ATTEMPTS, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_FACTS, TODO_KINDS, type TodoFact, type UploadCategory,
   DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer,
 } from './access.js';
 import { sendToPerson } from '../messaging/send.js';
@@ -638,9 +638,11 @@ export async function acceptInvite(token: string, input: { password?: string; em
   if (input.accept_terms !== true) throw badRequest('Please tick the box to agree before you continue.');
   if (invite.kind === 'link' && !invite.contact_id) {
     // A second check that was not in the link itself (PORT-017). Wrong answers lock the invitation.
-    if (!input.date_of_birth || input.date_of_birth !== member.date_of_birth) {
-      const [row] = await query<{ attempts: number }>(`update portal_invite set attempts = attempts + 1 where id = $1 returning attempts`, [invite.id]);
-      if (!inviteUsable({ ...invite, attempts: row!.attempts }, now())) {
+    // The try is counted before the answer is known, so that many guesses sent at the same moment are many tries.
+    const [row] = await query<{ attempts: number }>(`update portal_invite set attempts = attempts + 1 where id = $1 and attempts < $2 returning attempts`, [invite.id, MAX_INVITE_ATTEMPTS]); if (!row) throw expiredLink();
+    if (input.date_of_birth && input.date_of_birth === member.date_of_birth) await query(`update portal_invite set attempts = greatest(attempts - 1, 0) where id = $1`, [invite.id]);
+    else {
+      if (!inviteUsable({ ...invite, attempts: row.attempts }, now())) {
         await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The date of birth was entered wrongly too many times. The invitation no longer works. Check with the member before making a new one.');
         throw expiredLink();
       }
@@ -656,25 +658,29 @@ export async function acceptInvite(token: string, input: { password?: string; em
   if (invite.contact_id && !contact) throw expiredLink();
   const name = contact ? `${contact.first_name} ${contact.last_name}`.trim() : displayName(member);
 
+  // One invitation, one account: it is used up before the account is made, and given back when that fails.
+  const claim = async () => { if (!(await query(`update portal_invite set used_at = $2 where id = $1 and used_at is null and revoked_at is null returning id`, [invite.id, now()])).length) throw expiredLink(); };
+  const giveBack = (e: unknown): never => { void query(`update portal_invite set used_at = null where id = $1 and used_account_id is null`, [invite.id]).catch(logFailure('Invitation could not be given back')); throw e; };
   let [user] = await query<{ id: string }>(`select id from "user" where lower(email) = $1`, [email]);
   if (user) {
     // An existing sign-in is linked only by the person who holds it: they must be signed in with it right now.
     const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
     if (session?.user.id !== user.id) throw conflict('This email already has a sign-in. Sign in with it first, then open this link again.');
+    await claim();
   } else {
     const password = String(input.password ?? '');
     if (password.length < 12) throw badRequest('Use at least 12 characters for your password.');
     if (password.length > 128) throw badRequest('Use 128 characters or fewer for your password.');
     const problem = await passwordProblem(password, { name, email });
     if (problem) throw badRequest(problem);
-    const created = await auth.api.signUpEmail({ body: { name, email, password } });
+    await claim(); const created = await auth.api.signUpEmail({ body: { name, email, password } }).catch(giveBack);
     user = { id: created.user.id };
   }
   const at = now();
   const lang = input.lang === 'es' ? 'es' : 'en';
   const kind = contact ? 'helper' : 'member';
   const [existing] = await query<{ id: string; kind: string; member_id: string | null }>(`select id, kind, member_id from portal_account where agency_id = $1 and user_id = $2`, [agency.id, user.id]);
-  if (existing && kind === 'member' && existing.member_id && existing.member_id !== member.id) throw conflict('This sign-in already belongs to another person. Each person needs their own sign-in.');
+  if (existing && kind === 'member' && existing.member_id && existing.member_id !== member.id) giveBack(conflict('This sign-in already belongs to another person. Each person needs their own sign-in.'));
   let accountId: string;
   if (existing) {
     accountId = existing.id;

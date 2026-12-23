@@ -857,6 +857,9 @@ export async function publicSendCode(token: string, ip: string) {
 
 export async function publicIdentity(token: string, input: { date_of_birth?: string; phone_last4?: string; code?: string; password?: string }, ip: string) {
   const { signer, agency, request } = await openSession(token);
+  // The try is counted before the answer is known: many guesses sent at the same moment are many tries.
+  const [tried] = await query<{ identity_attempts: number }>(`update sig_signer set identity_attempts = identity_attempts + 1 where id = $1 and identity_attempts < $2 returning identity_attempts`, [signer.id, MAX_IDENTITY_ATTEMPTS]);
+  if (!tried) throw badRequest(PROBLEM_TEXT.locked);
   let ok = false;
   if (signer.identity_check === 'dob_phone') {
     const [member] = await query<{ date_of_birth: string | null; phone: string | null; phone_alt: string | null }>(`select date_of_birth, phone, phone_alt from o_member where id = $1 and agency_id = $2`, [signer.member_id, agency.id]);
@@ -867,16 +870,15 @@ export async function publicIdentity(token: string, input: { date_of_birth?: str
     const [row] = await query<{ code_hash: string; expires_at: Date; attempts: number }>(`select code_hash, expires_at, attempts from sig_code where signer_id = $1`, [signer.id]);
     ok = Boolean(row) && new Date(row!.expires_at).getTime() > now().getTime() && row!.attempts < 5 && row!.code_hash === hashCode(signer.id, String(input.code ?? '').replace(/\D/g, ''));
     if (row && !ok) await query(`update sig_code set attempts = attempts + 1 where signer_id = $1`, [signer.id]);
-    if (ok) await query(`delete from sig_code where signer_id = $1`, [signer.id]);
+    if (ok) ok = (await query(`delete from sig_code where signer_id = $1 returning signer_id`, [signer.id])).length > 0;
   } else if (signer.identity_check === 'password') {
     // Opened from the member website: the signed-in person enters their password again for this document (FORM-202).
     const [account] = await query<{ password: string | null }>(`select password from account where user_id = $1 and password is not null limit 1`, [signer.stepup_user]);
     ok = Boolean(account?.password) && await verifyPassword({ hash: account!.password!, password: String(input.password ?? '') });
   } else ok = true;
   if (!ok) {
-    await query(`update sig_signer set identity_attempts = identity_attempts + 1 where id = $1`, [signer.id]);
     await record(agency.id, request.id, signer.id, 'identity_failed', { method: signer.identity_check, ip });
-    const left = MAX_IDENTITY_ATTEMPTS - signer.identity_attempts - 1;
+    const left = MAX_IDENTITY_ATTEMPTS - tried.identity_attempts;
     throw badRequest(left > 0 ? `That does not match our records. You have ${left} ${left === 1 ? 'try' : 'tries'} left.` : PROBLEM_TEXT.locked);
   }
   await query(`update sig_signer set identity_verified_at = $2, identity_attempts = 0 where id = $1`, [signer.id, now()]);
