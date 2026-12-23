@@ -254,6 +254,16 @@ export async function requireView(request: FastifyRequest): Promise<View> {
   return { ...base, member: first.member, viewer: { kind: 'helper', accountId: account.id, grant: first.grant, contact: first.contact }, self: false, scopes: shownOf(agency, first.scopes) };
 }
 
+/** A helper whose access a second person has not approved yet. Said plainly, and only when approval is the one thing missing. */
+async function awaitingApproval(userId: string): Promise<boolean> {
+  const rows = await query(`select 1 from portal_account pa
+    join portal_grant g on g.agency_id = pa.agency_id and g.account_id = pa.id and g.revoked_at is null and g.approved_at is null
+    join o_member m on m.agency_id = g.agency_id and m.id = g.member_id and m.deleted_at is null
+   where pa.user_id = $1 and pa.status = 'active' and g.expires_on > agency_day(pa.agency_id, $2::timestamptz)
+     and coalesce(m.safety_hold, false) = false and coalesce(m.is_minor_consent, false) = false limit 1`, [userId, now()]);
+  return rows.length > 0;
+}
+
 /** A helper with an account but nobody to help right now still gets a calm screen, not an error page. */
 export async function describeMe(request: FastifyRequest) {
   let view: View;
@@ -261,7 +271,7 @@ export async function describeMe(request: FastifyRequest) {
   catch (error) {
     if (error instanceof HttpError && error.code === 'nothing_to_show' && !isUuid(request.headers['x-portal-member'])) {
       const user = await requireUser(request);
-      return { signed_in: true, name: user.name, nothing: true, message: NEUTRAL, people: [], acting: null };
+      return { signed_in: true, name: user.name, nothing: true, message: NEUTRAL, waiting: await awaitingApproval(user.id), people: [], acting: null };
     }
     throw error;
   }
@@ -287,6 +297,18 @@ export async function assertAllowed(view: View, item: Item, what: string): Promi
   if (decision.allow) return;
   if (!view.preview) await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'refused', detail: { what, reason: decision.reason } });
   throw neutral();
+}
+/** What a helper's access covers by Episode (modules/members/episode-privacy.ts). Every item that belongs to one is asked through decide(). */
+export async function episodeRules(view: View) {
+  const sensitive = view.self ? null : await sensitiveEpisodes(view.agency.id, view.member.id);
+  const see = (scope: Scope, ...ids: Array<string | null | undefined>) => allowed(view, { scope }).allow
+    && ids.every((id) => !id || allowed(view, { scope, episodeId: id, episodeSensitive: Boolean(sensitive?.has(id)) }).allow);
+  return { see };
+}
+/** The two facts decide() asks about the Episode of one item, so a refusal is logged with its true reason. */
+export async function episodeItem(view: View, episodeId: string | null | undefined): Promise<Pick<Item, 'episodeId' | 'episodeSensitive'>> {
+  if (!episodeId || view.self) return {};
+  return { episodeId, episodeSensitive: (await sensitiveEpisodes(view.agency.id, view.member.id)).has(episodeId) };
 }
 const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : 'helper');
 export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
@@ -374,7 +396,8 @@ const presentTodo = (lang: 'en' | 'es') => (todo: TodoRow) => ({
 });
 
 export async function listTodos(view: View) {
-  const todos = visibleTodos(view.viewer, view.member, await memberTodos(view.agency.id, view.member.id), view.today);
+  const rules = await episodeRules(view);
+  const todos = visibleTodos(view.viewer, view.member, await memberTodos(view.agency.id, view.member.id), view.today).filter((t) => rules.see('todos', t.episode_id));
   const recent = now().getTime() - 30 * 86_400_000;
   return {
     open: todos.filter(todoIsOpen).map(presentTodo(view.lang)),
@@ -400,7 +423,8 @@ async function todoFor(view: View, id: string): Promise<TodoRow> {
   const [todo] = await query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and id = $2`, [view.agency.id, id]);
   // A to-do the viewer may not see answers exactly like one that does not exist.
   if (!todo || todo.status === 'cancelled') throw neutral();
-  const decision = todoDecision(view.viewer, view.member, todo, view.today);
+  const own = todoDecision(view.viewer, view.member, todo, view.today);
+  const decision = own.allow && !(await episodeRules(view)).see('todos', todo.episode_id) ? { allow: false as const, reason: 'outside_episode' as const } : own;
   if (!decision.allow) {
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'refused', detail: { what: 'todo', id, reason: decision.reason } });
     throw neutral();
@@ -470,6 +494,15 @@ const personOf = (view: View): AppPerson => {
 
 /** What a member may write about, when the agency turns topics on. The team that takes each one is set on the team inbox. */
 export const MESSAGE_TOPICS = ['Care question', 'Appointment', 'Billing', 'Documents'] as const;
+/** The conversations this person has here. A helper's own conversation that staff linked to an Episode outside the helper's access is left out. */
+async function myMessages(view: View) {
+  const rows = await appMessages(view.agency.id, personOf(view));
+  if (view.self) return rows;
+  const linked = await query<{ thread_id: string; episode_id: string }>(`select thread_id, record_id as episode_id from msg_thread_link where agency_id = $1 and object = 'episode' and thread_id = any($2::uuid[])`, [view.agency.id, [...new Set(rows.map((m) => m.thread_id))]]);
+  const rules = await episodeRules(view);
+  const closed = new Set(linked.filter((l) => !rules.see('messages', l.episode_id)).map((l) => l.thread_id));
+  return rows.filter((m) => !closed.has(m.thread_id));
+}
 export const assertCanMessage = async (view: View) => { noPreview(view); await assertAllowed(view, { scope: 'messages' }, 'messages'); };
 
 /** Who is away among those who answer, and until when, so that the member does not wait on an empty chair (PORT-165). */
@@ -487,7 +520,7 @@ async function away(agencyId: string, userIds: string[]) {
 
 export async function listMessages(view: View) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const rows = await appMessages(view.agency.id, personOf(view));
+  const rows = await myMessages(view);
   const marks = new Map((view.account ? await query<{ thread_id: string; saved: boolean; hidden_at: Date | null }>(`select thread_id, saved, hidden_at from portal_thread_mark where account_id = $1 and agency_id = $2`, [view.account.id, view.agency.id]) : []).map((m) => [m.thread_id, m]));
   const gone = await away(view.agency.id, [...new Set(rows.flatMap((m) => (m.assignee_id ? [m.assignee_id] : [])))]);
   const threads = [...new Set(rows.map((m) => m.thread_id))].map((id) => {
@@ -509,7 +542,7 @@ export async function listMessages(view: View) {
 
 export async function markThread(view: View, threadId: string, patch: { saved?: boolean; hidden?: boolean }) {
   await assertCanMessage(view);
-  if (!view.account || !(await appMessages(view.agency.id, personOf(view))).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
+  if (!view.account || !(await myMessages(view)).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
   await query(
     `insert into portal_thread_mark (agency_id, account_id, thread_id, saved, hidden_at) values ($1,$2,$3,coalesce($4, false),$5)
      on conflict (account_id, thread_id) do update set saved = coalesce($4, portal_thread_mark.saved), hidden_at = case when $6 then $5 else portal_thread_mark.hidden_at end`,
@@ -520,7 +553,7 @@ export async function markThread(view: View, threadId: string, patch: { saved?: 
 /** A file is opened only from a message this person can see. */
 export async function messageFile(view: View, fileId: string): Promise<{ name: string; mime: string; storage_key: string }> {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const mine = (await appMessages(view.agency.id, personOf(view))).some((m) => m.attachments.some((a) => a.id === fileId));
+  const mine = (await myMessages(view)).some((m) => m.attachments.some((a) => a.id === fileId));
   const [row] = mine ? await query<{ name: string; mime: string; storage_key: string }>(`select name, mime, storage_key from attachment where id = $1 and agency_id = $2 and deleted_at is null`, [fileId, view.agency.id]) : [];
   if (!row || !row.storage_key.startsWith('messaging')) throw notFound('File');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_file_opened', detail: { id: fileId } });
@@ -528,7 +561,8 @@ export async function messageFile(view: View, fileId: string): Promise<{ name: s
 }
 
 export async function unreadMessages(view: View): Promise<number> {
-  return allowed(view, { scope: 'messages' }).allow ? appUnread(view.agency.id, personOf(view)) : 0;
+  if (!allowed(view, { scope: 'messages' }).allow) return 0;
+  return view.self ? appUnread(view.agency.id, personOf(view)) : (await myMessages(view)).filter((m) => m.direction === 'out' && !m.read_at).length;
 }
 
 export interface NewMessage { body: string; thread_id?: string | null; topic?: (typeof MESSAGE_TOPICS)[number] | null; uploads?: string[]; key?: string | null }
@@ -886,7 +920,7 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
       };
     }),
     todos, threads, todo_templates: [...STANDARD_TODOS.map((s) => ({ id: `std:${s.key}`, name: s.en.title, todo_kind: s.kind, title: s.en.title, body: s.en.question ?? s.en.detail ?? '', detail: s.en.question ? null : s.en.detail, spanish: true, es: s.es })), ...templates], todo_templates_only: settings.todo_templates_only,
-        episodes: (await query<{ id: string; number: string; program: string | null; stage: string | null }>(`select e.id, e.number, p.name as program, e.stage from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null order by e.created_at`, [ctx.agency.id, memberId]))
+    episodes: (await query<{ id: string; number: string; program: string | null; stage: string | null }>(`select e.id, e.number, p.name as program, e.stage from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null order by e.created_at`, [ctx.agency.id, memberId]))
       .map((e) => ({ ...e, label: [e.number, e.program].filter(Boolean).join(' · '), open: e.stage !== 'closed', sensitive: sensitive.has(e.id), never: sensitive.get(e.id)?.never === true })),
     facts: (await Promise.all(TODO_FACTS.map(async (fact) => ({ fact, value: await verifiedFact(ctx.agency.id, memberId, fact) })))).filter((f) => f.value),
     change: await pendingChange(ctx.agency.id, memberId),
@@ -1041,10 +1075,15 @@ async function helpersFor(agency: AgencyRow, member: MemberRow, todo: TodoRow): 
   const grants = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g join portal_account pa on pa.id = g.account_id and pa.status = 'active' where g.agency_id = $1 and g.member_id = $2 and g.revoked_at is null`, [agency.id, member.id]);
   const contacts = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [agency.id, member.id]);
   const today = todayIn(agency.timezone);
-  return grants.flatMap((grant) => {
+  const episodeSensitive = Boolean(todo.episode_id && (await sensitiveEpisodes(agency.id, member.id)).has(todo.episode_id));
+  const out: ContactRow[] = [];
+  for (const grant of grants) {
     const contact = contacts.find((c) => c.id === grant.contact_id);
-    return contact && todoDecision({ kind: 'helper', accountId: grant.account_id!, grant, contact }, member, todo, today).allow ? [contact] : [];
-  });
+    if (!contact) continue;
+    const viewer = { kind: 'helper' as const, accountId: grant.account_id!, grant: { ...grant, sensitive_ok: await sensitiveAllowed(agency, grant, contact) }, contact };
+    if (todoDecision(viewer, member, todo, today).allow && decide(viewer, member, { scope: 'todos', episodeId: todo.episode_id, episodeSensitive }, today).allow) out.push(contact);
+  }
+  return out;
 }
 const NO_ACCOUNT = 'The member has no account on the member website yet, so no text or email was sent.';
 const hasAccount = async (agencyId: string, memberId: string) => (await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active' limit 1`, [agencyId, memberId])).length > 0;
@@ -1125,7 +1164,7 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : input.in_spanish ? { title: input.in_spanish.title, question, detail } : standardSpanish(input.kind, { title, question, detail });
   const at = now();
   const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish, episode_id, fact, source_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15) returning id`,
-    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? Boolean(input.episode_id)), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null]);
+    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? false), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null]);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {
