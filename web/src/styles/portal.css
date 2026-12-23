@@ -218,3 +218,4 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-app .ant-form-vertical .ant-form-item-label > label, .pt-gate .ant-form-vertical .ant-form-item-label > label { min-height: 0; height: auto; }
 .pt-label { margin-top: var(--ss-24); }
 .pt-app .ant-switch::after { content: ""; position: absolute; inset: calc(var(--ss-8) * -1) 0; }
+.pt-history summary { min-height: var(--ss-48); display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--ant-color-link); }
