@@ -1,6 +1,8 @@
 // Referrals out: what was sent, by which confirmed route and on what basis; where the referral stands; its outcome and follow-ups.
 // Two paths. A referral that a health plan tracks takes the state's five statuses, after the plan's decision where one is needed. Any other takes the agency's own list, from draft to closed
 // (EXCH-158). `closed_on` says for both that nothing is open any more. Precedents: findhelp and Unite Us (status history, one next step), Salesforce Health Cloud (referral with its route and owner).
+import { z } from 'zod';
+import { defineAction } from '../../platform/actions.js';
 import { keepRefusal, needPart2Notice } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -12,7 +14,7 @@ import { createRecord, getRecord, onRecordEvent, openSql, picklistOptions, updat
 import type { PicklistOption, RecordRow } from '../../platform/types.js';
 import { ELECTRONIC, electronicProblem, ROUTE_OF, routesOf } from '../partners/agreements.js';
 import { systemCtx } from '../workflow/store.js';
-import { closeTask, createTask, settingsOf, supervisorOf, sysUpdate, todayOf } from './common.js';
+import { closeTask, createTask, settingsOf, supervisorOf, sys, sysUpdate, todayOf } from './common.js';
 import { canDiscloseMany, logDisclosure } from './consents.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { planCalendar, planDuties, planLines, remindDuties, type PlanDuty, type PlanLine } from './plan-contact.js';
@@ -35,7 +37,7 @@ async function followUpTask(ctx: Ctx, referral: Row, due: string) {
 
 /** The need a service belongs to, with the fields the agency asks for on such a referral (EXCH-165). */
 async function needOf(ctx: Ctx, fields: Row): Promise<{ id: string; name: string; required: string[] } | null> {
-  const [n] = await query<{ id: string; name: string; required: unknown }>(`select id, name, required_fields as required from o_need_category where agency_id = $1 and deleted_at is null and status = 'active' and (id = $2 or ($2::uuid is null and services @> to_jsonb($3::text))) order by position nulls last limit 1`, [ctx.agency.id, fields.need_id ?? null, String(fields.service ?? '')]);
+  const [n] = await query<{ id: string; name: string; required: unknown }>(`select id, name, required_fields as required from o_need_category where agency_id = $1 and deleted_at is null and status = 'active' and (id = $2 or ($2::uuid is null and $3::text = any(services))) order by position nulls last limit 1`, [ctx.agency.id, fields.need_id ?? null, String(fields.service ?? '')]);
   return n ? { id: n.id, name: n.name, required: Array.isArray(n.required) ? n.required as string[] : [] } : null;
 }
 
@@ -74,7 +76,7 @@ async function readyToSend(ctx: Ctx, r: Row, how: Sending): Promise<{ patch: Row
 }
 /** What follows from sending: the disclosure in the log, the first status, the follow-up task. */
 async function afterSending(ctx: Ctx, referral: RecordRow, how: Sending): Promise<RecordRow> {
-  const categories = how.shared_categories ?? []; const patch: Row = {}; const on = toDay(referral.sent_on) ?? todayOf(ctx);
+  const categories = how.shared_categories ?? []; const patch: Row = { shared_kinds: categories }; const on = toDay(referral.sent_on) ?? todayOf(ctx);
   if (categories.length && ctx.can('disclosure.create')) {
     const logged = await logDisclosure(ctx, { memberId: String(referral.member_id), episodeId: referral.episode_id as string | null, recipientName: String(referral.organization_name ?? 'Receiving organization'), recipientOrganizationId: referral.organization_id as string | null, purpose: 'care_coordination', purposeDetail: `Referral ${referral.number}`, categories, description: String(referral.what_was_sent ?? `Referral for ${referral.service}`), route: referral.route as string | null, referralOutId: referral.id, part2Notice: how.part2_notice === true, place: 'Outgoing referral' });
     patch.disclosure_id = logged.disclosure.id;
@@ -91,17 +93,27 @@ async function afterSending(ctx: Ctx, referral: RecordRow, how: Sending): Promis
 /** Creates a referral out, sent today or on the day given, or as a draft (`sent_on: null`). A referral that may not be sent as described is refused before anything is saved. */
 export async function createReferralOut(ctx: Ctx, input: Row & Sending) {
   assertCan(ctx, 'referral_out.create');
-  const { shared_categories, part2_notice, ...fields } = input; const how = { shared_categories, part2_notice };
-  if (fields.sent_on === null) return { referral: await sysUpdate(ctx, 'referral_out', (await createRecord(ctx, 'referral_out', { ...fields, need_id: (await needOf(ctx, fields))?.id ?? null, sent_by: null })).id, { shared_kinds: shared_categories ?? [] }), sharingCheck: [] };
+  const { shared_categories, part2_notice, screening_response_id, ...fields } = input; const how = { shared_categories, part2_notice };
+  const screened = async (r: RecordRow) => (typeof screening_response_id === 'string' ? (await import('./forms.js')).attachToReferral(ctx, screening_response_id, r.id) : r);
+  if (fields.sent_on === null) return { referral: await screened(await sysUpdate(ctx, 'referral_out', (await createRecord(ctx, 'referral_out', { ...fields, need_id: (await needOf(ctx, fields))?.id ?? null, sent_by: null })).id, { shared_kinds: shared_categories ?? [] })), sharingCheck: [] };
   const { patch, decisions } = await readyToSend(ctx, fields, how);
-  return { referral: await afterSending(ctx, await createRecord(ctx, 'referral_out', { ...fields, ...patch }), how), sharingCheck: decisions };
+  return { referral: await screened(await afterSending(ctx, await createRecord(ctx, 'referral_out', sys({ ...fields, sent_on: fields.sent_on ?? todayOf(ctx), sent_by: ctx.user.id, ...patch })), how)), sharingCheck: decisions };
 }
+/** Changes a draft, with what is meant to be shared. Nothing is checked for sending yet. */
+defineAction({
+  name: 'save_referral_draft', title: 'Save an outgoing referral draft', effect: 'draft', permission: ['referral_out.edit'], description: 'Changes an outgoing referral that was not sent yet.',
+  input: z.object({ referral_id: z.uuid().describe('The draft referral.'), fields: z.record(z.string().max(60), z.unknown()).describe('Fields to change, by key.'), shared_categories: z.array(z.string().max(60)).max(30).describe('Kinds of information meant to be shared.') }),
+  run: async (ctx, i) => {
+    const draft = await getRecord(ctx, 'referral_out', i.referral_id); if (draft.sent_on || !open(draft)) throw badRequest('This referral was sent already.'); const { sent_on: _, ...fields } = i.fields;
+    const saved = await updateRecord(ctx, 'referral_out', i.referral_id, fields); return { referral: await sysUpdate(ctx, 'referral_out', i.referral_id, { shared_kinds: i.shared_categories, need_id: (await needOf(ctx, { service: saved.service }))?.id ?? null }) };
+  },
+});
 /** Sends a draft: the same checks, the same traces. */
 export async function sendDraft(ctx: Ctx, id: string, input: Row & Sending) {
   assertCan(ctx, 'referral_out.edit'); const draft = await getRecord(ctx, 'referral_out', id); if (draft.sent_on) throw badRequest('This referral was sent already.'); if (!open(draft)) throw badRequest('This referral is closed.');
   const { shared_categories, part2_notice, ...fields } = input; const how = { shared_categories, part2_notice }; const next = { ...draft, ...fields, sent_on: fields.sent_on ?? todayOf(ctx) } as Row;
   const { patch, decisions } = await readyToSend(ctx, next, how); const follow = next.follow_up_date ?? addDays(String(next.sent_on), settingsOf(ctx).referralFollowUpDays);
-  return { referral: await afterSending(ctx, await updateRecord(ctx, 'referral_out', id, { ...fields, ...patch, sent_on: next.sent_on, sent_by: ctx.user.id, follow_up_date: follow }), how), sharingCheck: decisions };
+  return { referral: await afterSending(ctx, await updateRecord(ctx, 'referral_out', id, sys({ ...fields, ...patch, sent_on: next.sent_on, sent_by: ctx.user.id, follow_up_date: follow })), how), sharingCheck: decisions };
 }
 
 /** Adds a dated status entry by a named person. Earlier entries are never changed. */

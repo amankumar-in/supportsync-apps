@@ -64,6 +64,7 @@ registerModule({
     { path: '/care-plans/:id/thread', element: page(() => import('./careplan/ThreadPage'), 'CarePlanThreadPage') },
     { path: '/care-plans/:id/print', element: page(() => import('./careplan/CarePlanPrintPage'), 'CarePlanPrintPage') },
     { path: '/referrals-out', element: page(() => import('./referrals/ReferralsOutPage'), 'ReferralsOutPage') },
+    { path: '/referrals-out/:id', element: page(() => import('./referrals/ReferralPage'), 'ReferralOutPage') },
     { path: '/supervision', element: page(() => import('./supervision/SupervisionPage'), 'SupervisionPage') },
     { path: '/clinical/hospital-follow-ups', element: page(() => import('./health/TransitionsPage'), 'TransitionsPage') },
     { path: '/clinical/hospital-follow-ups/:id', element: page(() => import('./health/CarePage'), 'TransitionPage') },

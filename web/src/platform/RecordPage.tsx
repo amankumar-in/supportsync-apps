@@ -66,6 +66,7 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   // Incoming referrals open on the referral page (research CM-S04).
   if ((props.object ?? params.object) === 'county_authorization' && params.id) return <Navigate to={`/county-referrals/${params.id}`} replace />;
   if ((props.object ?? params.object) === 'referral' && params.id) return <Navigate to={`/referrals/${params.id}`} replace />;
+  if ((props.object ?? params.object) === 'referral_out' && params.id) return <Navigate to={`/referrals-out/${params.id}`} replace />;
   // A document opens in the Documents workspace, on its details.
   if ((props.object ?? params.object) === 'document' && params.id) return <Navigate to={`/documents?view=all&doc=${params.id}`} replace />;
   // A plan form opens on the form itself.

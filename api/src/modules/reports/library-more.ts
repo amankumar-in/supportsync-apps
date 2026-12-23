@@ -56,8 +56,8 @@ export const MORE_REPORTS: LibraryReport[] = [
     rows: [g('care_manager_id')], measures: [count('Members'), measure('tries', 'sum', 'rel:tries', 'Attempts')], chart: chart('bar', 'count'), columns: cols('number', 'member_id', 'care_manager_id', 'outreach_started_on', 'rel:tries', 'rel:last_try'), detailSort: [{ field: 'outreach_started_on', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
   }),
   report('leads_and_referrals_sent', 'Referrals sent to other services', 'Referrals and outreach', 'Outgoing referrals by service: sent, connected and still open.', {
-    object: 'referral_out', rows: [g('service')], measures: [count('Sent', undefined, 'sent'), count('Service received', [f('first_service_on', 'is_not_empty')], 'served'), rate('rate', 'Service received, share', 'served', 'sent'), count('Still open', [f('closed_on', 'is_empty')], 'open')],
-    sort: { by: 'sent', dir: 'desc' }, chart: chart('bar', 'sent'), columns: cols('number', 'member_id', 'service', 'organization_name', 'sent_on', 'loop_status', 'first_service_on', 'closed_on'), showDetails: true, dashboardFields: { date: 'sent_on' },
+    object: 'referral_out', filters: [f('sent_on', 'is_not_empty')], rows: [g('service')], measures: [count('Sent', undefined, 'sent'), count('Service received', [f('first_service_on', 'is_not_empty')], 'served'), rate('rate', 'Service received, share', 'served', 'sent'), count('Still open', [f('closed_on', 'is_empty')], 'open')],
+    sort: { by: 'sent', dir: 'desc' }, chart: chart('bar', 'sent'), columns: cols('number', 'member_id', 'service', 'organization_name', 'sent_on', 'status', 'loop_status', 'first_service_on', 'closed_on'), showDetails: true, dashboardFields: { date: 'sent_on' },
   }),
   // ----- Care management -----
   report('service_intensity', 'Contacts per member this month', 'Care management', 'Contacts with each enrolled member this month and last month. DHCS expects an average of three or more contacts a month across members; that is not a rule for one member.', {

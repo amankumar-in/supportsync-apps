@@ -103,8 +103,8 @@ async function openWork(ctx: Ctx, episode: RecordRow) {
       where t.agency_id = $1 and t.deleted_at is null and t.episode_id = $2 and t.status not in ('done', 'cancelled')
         and not exists (select 1 from o_plan_form f where f.agency_id = t.agency_id and f.episode_id = t.episode_id and f.form_kind = 'discontinuation' and (t.source_key like 'plan_form:' || f.id || ':%' or t.source_key like 'form_hold:' || f.id || ':%')) -- the closing asks for these steps itself
       order by t.due_date nulls last, t.created_at`, [ctx.agency.id, episode.id]);
-  const referrals = await query<{ id: string; number: string; service: string | null; organization: string | null; loop_status: string | null }>(
-    `select r.id, r.number, r.service, coalesce(o.name, r.organization_name) as organization, coalesce(r.loop_status, r.status) as loop_status from o_referral_out r left join o_organization o on o.id = r.organization_id
+  const referrals = await query<{ id: string; number: string; service: string | null; organization: string | null; plan_tracked: boolean; loop_status: string | null }>(
+    `select r.id, r.number, r.service, coalesce(o.name, r.organization_name) as organization, r.plan_tracked is true as plan_tracked, coalesce(r.loop_status, r.status) as loop_status from o_referral_out r left join o_organization o on o.id = r.organization_id
       where r.agency_id = $1 and r.deleted_at is null and r.member_id = $2 and r.closed_on is null order by r.created_at`, [ctx.agency.id, episode.member_id]);
   const [referral] = episode.referral_id ? await query<{ id: string; number: string; loop_status: string | null }>(`select id, number, loop_status from o_referral where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, episode.referral_id]) : [];
   const [todos] = await query<{ n: number }>(`select count(*)::int as n from portal_todo where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, episode.member_id]);
@@ -340,8 +340,10 @@ export async function resolveReferral(ctx: Ctx, id: string, referralId: string, 
   const row = await load(ctx, id); editable(row);
   if (input.action === 'close') {
     if (!input.reason) throw badRequest('Choose the reason the referral’s loop closes.');
-    const { addReferralStatus } = await import('../clinical/referrals.js');
-    await addReferralStatus(ctx, referralId, { status: 'loop_closed', on: todayOf(ctx), closureReason: input.reason, note: (input.note ?? 'Closed while closing the case').trim() });
+    const { addReferralStatus, recordReferralOutcome } = await import('../clinical/referrals.js'); const note = (input.note ?? 'Closed while closing the case').trim();
+    // One the plan tracks closes with the state's reason, any other with the agency's own outcome.
+    if ((await getRecord(ctx, 'referral_out', referralId)).plan_tracked === true) await addReferralStatus(ctx, referralId, { status: 'loop_closed', on: todayOf(ctx), closureReason: input.reason, note });
+    else await recordReferralOutcome(ctx, referralId, { outcome: input.reason, date: todayOf(ctx), notes: note });
   } else if ((input.note ?? '').trim().length < 10) throw badRequest('Say who follows this referral after the case closes.');
   return set(ctx, id, { referral_outcomes: { ...row.referral_outcomes, [referralId]: { action: input.action, reason: input.reason ?? input.note?.trim() ?? null, by: ctx.user.name, at: now().toISOString() } } });
 }

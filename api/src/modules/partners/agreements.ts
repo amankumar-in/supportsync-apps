@@ -1,10 +1,13 @@
 // Whether member information may be sent to an organization electronically: an agreement on file that covers today, or, where the agency's counsel said so in writing, the member's consent alone.
 // Referrals made by phone, in person or by mail stay possible without one (EXCH-195). The organization's own four agreement fields are a copy of the newest BAA and MOU here.
+import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { logFailure } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
-import { createRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { defineAction } from '../../platform/actions.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { systemCtx } from '../workflow/store.js';
 
 /** Ways of sending that leave through a wire. The keys are those of the lists `share_route` and `partner_route_kind`. */
@@ -51,3 +54,10 @@ export async function adoptAgreements(): Promise<number> {
   }
   return n;
 }
+
+/** What a person needs to choose how to send a referral: whether anything may go electronically today, and the confirmed addresses and numbers. */
+defineAction({
+  name: 'get_referral_routes', title: 'Get referral routes of an organization', effect: 'read', permission: ['organization.view'], description: 'Whether member information may be sent to an organization electronically today, and the confirmed routes for referrals to it.',
+  input: z.object({ organization_id: z.uuid().describe('The organization.') }),
+  run: async (ctx, i) => { await getRecord(ctx, 'organization', i.organization_id); const today = agencyToday(ctx); return { agreement: await agreementOf(ctx.agency.id, i.organization_id, today), problem: await electronicProblem(ctx, i.organization_id, today), electronic: [...ELECTRONIC], kinds: ROUTE_OF, routes: await routesOf(ctx.agency.id, i.organization_id) }; },
+});

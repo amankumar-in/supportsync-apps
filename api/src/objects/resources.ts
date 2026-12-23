@@ -55,7 +55,7 @@ defineObject({
   related: [{ object: 'referral_out', field: 'resource_id', label: 'Referrals to this program' }],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
-      const value = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]); delete next[SYSTEM_WRITE];
+      const value = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]); delete (next as Record<symbol, unknown>)[SYSTEM_WRITE];
       if (!Array.isArray(value('needs')) || !(value('needs') as unknown[]).length) throw fieldError('needs', 'Needs is required.');
       const { hoursProblem } = await import('../modules/resources/hours.js'); const bad = hoursProblem(value('hours')); if (bad) throw fieldError('hours', bad);
       if (next.zip !== undefined || (!existing && !next.latitude)) { const { placeOf } = await import('../modules/resources/places.js'); const at = placeOf(value('zip') as string | null); next.latitude = at?.lat ?? null; next.longitude = at?.lon ?? null; }

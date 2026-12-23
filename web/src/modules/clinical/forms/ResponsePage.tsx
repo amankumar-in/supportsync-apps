@@ -3,8 +3,9 @@
 // corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
 // addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
 // page on 2026-12-23.
+import { ReferralFromForm } from '../referrals/FromForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -14,8 +15,8 @@ import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { api, ApiError, download } from '../../../lib/api';
 import { useSize } from '../../../ui/size';
+import { useRecord } from '../../../lib/records';
 import { useWayBack } from '../../../lib/way-back';
-import { listRecords, useRecord } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { FieldValue } from '../../../platform/FieldValue';
 import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
@@ -359,7 +360,8 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       {mild.length > 0 && <Side title="Alerts"><ul className="rs-alerts">{mild.map((a, i) => <li key={i}><SeverityTag severity={a.severity} /><span>{a.message}</span>{follow(a) && <small>{follow(a)}</small>}</li>)}</ul></Side>}
       {sud && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={patched} />}
       {level && r.status !== 'draft' && <LevelBlock responseId={r.id} held={level} levels={(def.scoring?.[0]?.bands ?? []).map((b) => tr(b.label, lang))} onDone={() => { void act('level', () => cGet<ResponseView>(`/responses/${r.id}`), 'Level of care recorded'); }} />}
-      {screening && <ScreeningOverride open={overriding} onClose={() => setOverriding(false)} responseId={r.id} memberId={r.member_id} override={r.override} onDone={patched} />}
+      {r.status !== 'draft' && !practice && r.member_id && (can('referral_out.create') || can('referral_out.edit')) && <Side title="Referral"><ReferralFromForm responseId={r.id} episodeId={(r.episode_id as string | null) ?? null} member={{ id: r.member_id, name: r._labels?.member_id ?? 'Member' }} /></Side>}
+      {screening && <ScreeningOverride open={overriding} onClose={() => setOverriding(false)} responseId={r.id} override={r.override} onDone={patched} />}
     </>
   );
 
@@ -457,21 +459,17 @@ function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (
 }
 
 /** DHCS adult and youth screening: a practitioner of a license type the state lists may override the result, with a reason. */
-function ScreeningOverride({ open, onClose, responseId, memberId, override, onDone }: { open: boolean; onClose: () => void; responseId: string; memberId: string; override: Record<string, unknown> | null; onDone: (patch: Record<string, unknown>) => void }) {
+function ScreeningOverride({ open, onClose, responseId, override, onDone }: { open: boolean; onClose: () => void; responseId: string; override: Record<string, unknown> | null; onDone: (patch: Record<string, unknown>) => void }) {
   const ref = useClinicalReference();
   const { can } = useMeta();
   const { message } = App.useApp();
-  const [attach, setAttach] = useState(false);
   const [reason, setReason] = useState<'HIGHER' | 'LOWER'>();
   const [rationale, setRationale] = useState('');
-  const [referralId, setReferralId] = useState<string>();
   const license = useClinical<{ license: { type: string; standing: string } | null }>(['override-license'], can('notes.sign') ? '/override-license' : null);
-  const referrals = useQuery({ queryKey: ['records', 'referral_out', 'member', memberId], queryFn: () => listRecords('referral_out', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 }), enabled: attach });
   const o = ref.data?.screeningOverride;
   return (
     <>
       {override && <Side title="Clinical override"><p><b>{override.outcome === 'refer_mhp' ? 'Refer to the county mental health plan' : 'Refer to the health plan'}</b></p><p>{String(override.rationale ?? '')}</p><p className="rs-quiet">{[override.by_name, override.practitioner_type].filter(Boolean).map(String).join(', ')}</p></Side>}
-      {can('referral_out.edit') && <Side title="Referral"><Button onClick={() => setAttach(true)}>Attach to referral</Button></Side>}
       <Modal open={open} title="Override screening result" okText="Save override" footer={license.data && !license.data.license ? <Button type="primary" onClick={onClose}>Close</Button> : undefined} okButtonProps={{ disabled: !reason || rationale.trim().length < 10 }} onCancel={onClose} destroyOnHidden
         onOk={async () => { try { const r = await cPost<{ response: Record<string, unknown> }>(`/responses/${responseId}/override`, { reason, rationale }); onDone(r.response); onClose(); } catch (e) { void message.error(errorText(e)); } }}>
         {license.data && !license.data.license ? <p>An override needs a verified license of a type the state lists. Your staff record has none. An administrator adds it to your staff profile.</p> : <Space orientation="vertical" className="ss-full">
@@ -481,11 +479,6 @@ function ScreeningOverride({ open, onClose, responseId, memberId, override, onDo
           </Radio.Group>
           <Input.TextArea placeholder="Rationale" value={rationale} onChange={(e) => setRationale(e.target.value)} autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} aria-label="Rationale" />
         </Space>}
-      </Modal>
-      <Modal open={attach} title="Attach to referral" okText="Attach to referral" okButtonProps={{ disabled: !referralId }} onCancel={() => setAttach(false)} destroyOnHidden
-        onOk={async () => { try { await cPost(`/responses/${responseId}/attach-referral`, { referralId }); setAttach(false); void message.success('Attached'); } catch (e) { void message.error(errorText(e)); } }}>
-        <Select className="ss-full" placeholder="Select referral" aria-label="Outgoing referral" value={referralId} onChange={setReferralId} loading={referrals.isLoading} notFoundContent="No outgoing referrals"
-          options={(referrals.data?.records ?? []).map((x) => ({ value: String(x.id), label: `${String(x.number)} · ${String(x.organization_name ?? (x._labels as Record<string, string> | undefined)?.organization_id ?? 'Referral')}` }))} />
       </Modal>
     </>
   );

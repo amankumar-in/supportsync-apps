@@ -1,12 +1,13 @@
 // Open referrals the health plan tracks, with the status the work on file suggests, so that all are up to date before the monthly
 // return file. Precedent: the suggested matches of a bank reconciliation screen (QuickBooks): tick the right ones, record together.
-import { App, Button, Select, Tag, Typography } from 'antd';
+import { App, Button, Select, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { StatusDialog, useLoopLabels, type Suggested } from './StatusHistory';
 
@@ -26,13 +27,13 @@ export function StatusWork() {
         {picked.length > 0 && <Button type="primary" loading={busy} onClick={() => void record()}>Record {picked.length} suggested {picked.length === 1 ? 'status' : 'statuses'}</Button>}
       </div>
       <DataTable<Row> opens={{ to: (r) => `/referrals/${r.id}` }} rowKey="id" size="middle" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 980 }} locale={{ emptyText: show === 'record' ? 'No statuses to record' : 'No referrals' }}
-        rowSelection={q.data?.may_edit && show !== 'waiting' ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), getCheckboxProps: (r) => ({ disabled: !r.suggestion || Boolean(r.suggestion.choose) }) } : undefined}
+        rowSelection={q.data?.may_edit && show !== 'waiting' ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), getCheckboxProps: (r) => ({ disabled: !r.suggestion || Boolean(r.suggestion.choose || r.suggestion.statuses) }) } : undefined}
         columns={[
           { title: 'Name', key: 'name', width: 230, render: (_: unknown, r) => <div><Link className="ss-row-link" to={`/referrals/${r.id}`}>{r.person || r.number}</Link><div className="ri-small ri-muted">{r.number}</div></div> },
-          { title: 'Last status', key: 'last', width: 200, render: (_: unknown, r) => (r.status ? <><Tag color={label.color(r.status)}>{label.status(r.status)}</Tag><div className="ri-small ri-muted">{formatDate(r.on!)}</div>{r.tell > 0 && <Tag color="orange">Plan not told</Tag>}</> : <Typography.Text type="secondary">None</Typography.Text>) },
-          { title: 'Suggested', key: 'next', width: 300, render: (_: unknown, r) => (r.suggestion ? <><strong>{label.status(r.suggestion.status)}</strong>, {formatDate(r.suggestion.on)}<div className="ri-small ri-muted">{r.suggestion.closure_reason ? `${label.reason(r.suggestion.closure_reason)}. ` : ''}{r.suggestion.why}</div></> : r.waiting ? <Typography.Text type="secondary">After the plan decides the authorization</Typography.Text> : null) },
+          { title: 'Last status', key: 'last', width: 200, render: (_: unknown, r) => (r.status ? <><b>{label.status(r.status)}</b><div className="ri-small ri-muted">{formatDate(r.on!)}</div>{r.tell > 0 && <Status tone="warn">Plan not told</Status>}</> : <Typography.Text type="secondary">None</Typography.Text>) },
+          { title: 'Suggested', key: 'next', width: 300, render: (_: unknown, r) => (r.suggestion ? <><strong>{r.suggestion.statuses ? r.suggestion.statuses.map(label.status).join(' or ') : label.status(r.suggestion.status)}</strong>, {formatDate(r.suggestion.on)}<div className="ri-small ri-muted">{r.suggestion.closure_reason ? `${label.reason(r.suggestion.closure_reason)}. ` : ''}{r.suggestion.why}</div></> : r.waiting ? <Typography.Text type="secondary">After the plan decides the authorization</Typography.Text> : null) },
           { title: 'Owner', dataIndex: 'owner_id', width: 160, render: (v: string | null) => (v ? personName(v) : '') },
-          { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 150, align: 'right', render: (_: unknown, r) => (q.data?.may_edit && !r.waiting && r.status !== 'loop_closed' ? <Button size="small" onClick={() => setOne(r)}>{r.suggestion?.choose ? 'Choose a reason' : 'Record status'}</Button> : null) },
+          { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 150, align: 'right', render: (_: unknown, r) => (q.data?.may_edit && !r.waiting && r.status !== 'loop_closed' ? <Button size="small" onClick={() => setOne(r)}>{r.suggestion?.choose ? 'Choose reason' : r.suggestion?.statuses ? 'Choose status' : 'Record status'}</Button> : null) },
         ]} />
       {one && <StatusDialog referralId={one.id} preset={one.suggestion} onClose={() => setOne(null)} onSaved={refresh} />}
     </>

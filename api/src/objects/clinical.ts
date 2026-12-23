@@ -1027,7 +1027,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('service', 'Service', 'referral_out_service', { required: true }), text('service_detail', 'Service details', { searchable: true }), ref('need_id', 'Need', 'need_category'), ref('resource_id', 'Directory listing', 'resource'),
     ref('organization_id', 'Receiving organization', 'organization'), text('organization_name', 'Organization name', { searchable: true }), ref('contact_id', 'Contact', 'contact'), text('contact_name', 'Contact name'), phone('contact_phone', 'Contact phone'),
-    area('reason', 'Referral reason'), area('what_was_sent', 'Information sent'), pick('route', 'Submission method', 'share_route'), ref('route_id', 'Referral route', 'partner_route'), pick('external_network', 'External referral network', 'referral_network'), text('external_reference', 'Network reference number', { maxLength: 100, visibleWhen: { field: 'external_network', in: ['unite_us', 'findhelp', '211', 'other'] } }), date('sent_on', 'Date sent', { default: '$today' }), user('sent_by', 'Sent by', { default: '$me' }),
+    area('reason', 'Referral reason'), area('what_was_sent', 'Information sent'), multi('shared_kinds', 'Information disclosed', 'disclosure_category', { readOnly: true }), pick('route', 'Submission method', 'share_route'), ref('route_id', 'Referral route', 'partner_route'), pick('external_network', 'External referral network', 'referral_network'), text('external_reference', 'Network reference number', { maxLength: 100, visibleWhen: { field: 'external_network', in: ['unite_us', 'findhelp', '211', 'other'] } }), date('sent_on', 'Date sent'), user('sent_by', 'Sent by'),
     pick('consent_basis', 'Sharing basis', 'sharing_basis', { required: true, default: 'none' }), ref('consent_id', 'Consent', 'consent'), ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }),
     bool('plan_tracked', 'Tracked by the health plan'), ref('payer_id', 'Health plan', 'payer', { requiredWhen: [{ field: 'plan_tracked', in: [true] }] }), pick('referral_type', 'Referral type', 'referral_type', { visibleWhen: { field: 'plan_tracked', in: [true] } }), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind', { visibleWhen: { field: 'plan_tracked', in: [true] } }),
     pick('authorization_status', 'Authorization status', 'plan_auth_status', { readOnly: true }), date('authorization_decision_on', 'Authorization decision date', { readOnly: true }), bool('plan_denied', 'Authorization denied', { readOnly: true }),
@@ -1040,7 +1040,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'need_id', 'resource_id', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'referral_id', 'prior_referral_id', 'screening_response_id', 'screening_summary'] },
-    { key: 'sent', label: 'Information sent', columns: 3, fields: ['what_was_sent', 'route', 'route_id', 'external_network', 'external_reference', 'sent_on', 'sent_by', 'consent_basis', 'consent_id', 'disclosure_id'] },
+    { key: 'sent', label: 'Information sent', columns: 3, fields: ['what_was_sent', 'shared_kinds', 'route', 'route_id', 'external_network', 'external_reference', 'sent_on', 'sent_by', 'consent_basis', 'consent_id', 'disclosure_id'] },
     { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['status', 'decline_reason', 'plan_tracked', 'payer_id', 'referral_type', 'referrer_kind', 'authorization_status', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'outcome_source', 'outcome_by', 'first_service_on', 'outcome_notes'] },
     { key: 'follow', label: 'Follow-up', columns: 3, fields: ['follow_up_date', 'follow_up_owner_id', 'follow_up_task_id', 'follow_up_count'] },
   ],
@@ -1049,6 +1049,11 @@ defineObject({
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       const value = (key: string) => (next[key] !== undefined ? next[key] : existing?.[key]);
+      // How and when it was sent is written only by the step that checks the route, the agreement and what may be shared (modules/clinical/referrals.ts). Any other way of making one leaves a draft.
+      if (!ctx.system && !isSystemWrite(next)) for (const key of ['sent_on', 'sent_by', 'route', 'route_id', 'external_network', 'external_reference', 'consent_basis', 'consent_id'] as const) {
+        const [was, will] = [existing?.[key] ?? (key === 'consent_basis' ? 'none' : null), next[key]]; const same = key === 'sent_on' ? toDay(was) === toDay(will) : (will ?? null) === was; if (will === undefined || same) continue;
+        if (existing?.sent_on || key === 'sent_on') throw fieldError(key, existing?.sent_on ? 'How a referral was sent cannot be changed afterwards.' : 'Send the draft from the referral, so that the route and the member’s consent are checked.');
+      }
       if (!existing && !next.organization_name && next.organization_id) {
         const rows = await ctx.query<{ name: string }>(`select name from o_organization where id = $1 and agency_id = $2`, [next.organization_id, ctx.agencyId]);
         if (rows[0]) next.organization_name = rows[0].name;
@@ -1061,6 +1066,7 @@ defineObject({
       if (!existing && sent && !ctx.system && !String(value('reason') ?? '').trim()) throw badRequest('Referral reason is required.');
       // A referral follows one of two paths: the state's statuses when a health plan tracks it, the agency's own when none does.
       const tracked = value('plan_tracked') === true;
+      if (tracked && value('service') === 'sobering_center') throw fieldError('plan_tracked', 'The state leaves Sobering Centers out of closed-loop tracking. Record this referral without the plan.');
       if (tracked && !value('payer_id')) next.payer_id = (await ctx.query<{ id: string }>(`select c.payer_id as id from o_coverage c join o_payer p on p.id = c.payer_id and p.type = 'medi_cal_mcp' where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and c.status = 'active' order by c.rank nulls last, c.effective_date desc nulls last limit 1`, [ctx.agencyId, value('member_id')]))[0]?.id ?? null;
       if (tracked) { if (value('status')) next.status = null; } else { if (value('loop_status')) next.loop_status = null; if (!value('status')) next.status = sent ? 'sent' : 'draft'; }
       if (next.outcome && !value('closed_on')) next.closed_on = toDay(value('outcome_date')) ?? today;

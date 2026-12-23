@@ -23,6 +23,8 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
   // An answered form needs one with questions, as every agency has.
   await (await import('../../src/modules/clinical/forms.js')).seedStandardForms({ ...sys, user: { ...sys.user, id: by } });
   const [form] = await (await import('../../src/db/client.js')).query<{ id: string; version: string }>(`select form_id as id, id as version from o_form_version where agency_id = $1 and deleted_at is null order by created_at limit 1`, [sys.agency.id]); if (!form) throw new Error('This agency has no published form'); Object.assign(known, { form_definition: form.id, form_version: form.version });
+  // A directory listing belongs to at least one need.
+  known.need_category ??= await make('need_category', {}, 0); known.resource ??= await make('resource', { needs: [known.need_category] }, 0);
   for (const { key } of allObjects()) {
     if (key === 'member' || !ofMember(key)) continue; const status = (getObject(key).fields as FieldDef[]).find((f) => ['status', 'stage'].includes(f.key) && f.type === 'picklist'); all[key] = known[key] ? [known[key]!] : [];
     for (const s of status ? picklistFor(status.picklist!)!.map((o: { value: string }) => ({ [status.key]: o.value })) : [{}]) await make(key, s, 0).then((id) => { all[key]!.push(id); known[key] ??= id; }).catch((e: Error & { fields?: unknown }) => { failed.push(`${key} ${JSON.stringify(s)}: ${e.message} ${JSON.stringify(e.fields ?? '')}`); });
