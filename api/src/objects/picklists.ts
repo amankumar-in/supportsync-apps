@@ -7,6 +7,8 @@ import { PLAN_SERVICES } from '../modules/programs/services-list.js';
 import { definePicklist as list } from '../platform/registry.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
+/** A sales stage: its chance of winning and where it counts in the forecast. */
+const stage = (value: string, label: string, color: string, probability: number, forecast: 'pipeline' | 'best_case' | 'commit') => ({ value, label, color, probability, forecast });
 
 // ----- Shared -----
 list('us_state', 'State', ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'].map((s) => ({ value: s, label: s })), true);
@@ -18,14 +20,30 @@ list('yes_no_unsure', 'Yes / No / Unsure', [c('yes', 'Yes'), c('no', 'No'), c('u
 list('county_ca', 'County', ['Santa Barbara', 'San Luis Obispo', 'Ventura', 'Kern', 'Los Angeles', 'Riverside', 'San Bernardino', 'Orange', 'San Diego', 'Monterey', 'Fresno', 'Other']);
 
 // ----- CRM -----
-list('org_type', 'Organization type', ['Managed care plan', 'Hospital', 'Clinic or medical group', 'Behavioral health provider', 'County agency', 'Community-based organization', 'Housing provider', 'School or district', 'Skilled nursing facility', 'Correctional facility', 'Probation or courts', 'Shelter', 'Food provider', 'Funder or foundation', 'Vendor', 'Other']);
+list('org_type', 'Organization type', ['Managed care plan', 'Hospital', 'Clinic or medical group', 'Behavioral health provider', 'County agency', 'Community-based organization', 'Housing provider', 'School or district', 'Skilled nursing facility', 'Employer', 'Correctional facility', 'Probation or courts', 'Shelter', 'Food provider', 'Funder or foundation', 'Vendor', 'Other']);
 list('org_relationship', 'Relationship', [c('prospect', 'Prospect'), c('referral_source', 'Referral source', 'green'), c('referral_partner', 'Referral partner', 'cyan'), c('payer', 'Payer', 'gold'), c('funder', 'Funder', 'blue'), c('vendor', 'Vendor'), c('former', 'Former partner', 'default')]);
+// Locked: worked out by the software. A small count is never shown as a number to people without care access.
+list('referral_volume', 'Referral volume', [c('none', 'None', 'default'), c('under_11', 'Fewer than 11', 'blue'), c('11_25', '11 to 25', 'cyan'), c('26_50', '26 to 50', 'green'), c('over_50', 'More than 50', 'green')], true);
 list('org_tier', 'Tier', ['A (top partner)', 'B (active)', 'C (occasional)', 'D (dormant)']);
+list('contact_type', 'Contact type', [c('professional', 'Professional contact'), c('referral_partner', 'Referral partner', 'cyan'), c('family', 'Family or helper', 'purple'), c('other', 'Other')]);
 list('contact_role', 'Role at organization', ['Discharge planner', 'Social worker', 'Case manager', 'Care coordinator', 'Physician', 'Nurse', 'Program manager', 'Director or executive', 'Provider relations', 'Claims or billing', 'Eligibility worker', 'Probation officer', 'Housing navigator', 'Front desk', 'Other']);
 list('lead_source', 'Source', ['Website form', 'Demo request', 'Phone call', 'Walk-in', 'Plan assignment file', 'Hospital referral', 'Provider referral', 'Community partner', 'Self-referral', 'Family or friend', 'Outreach event', 'Street outreach', 'Email', 'Fax', 'Social media', 'Other']);
-list('lead_status', 'Lead status', [c('new', 'New', 'blue'), c('attempting', 'Attempting contact', 'gold'), c('contacted', 'Contacted', 'cyan'), c('qualified', 'Qualified', 'green'), c('converted', 'Converted', 'green', true), c('unqualified', 'Not eligible', 'default', true), c('lost', 'Could not reach', 'default', true)]);
+list('lead_status', 'Lead status', [c('new', 'New', 'blue'), c('attempting', 'Attempting contact', 'gold'), c('contacted', 'Contacted', 'cyan'), c('qualified', 'Qualified', 'green'), { ...c('converted', 'Converted', 'green', true), outcome: 'won' }, { ...c('unqualified', 'Not eligible', 'default', true), outcome: 'lost' }, { ...c('lost', 'Could not reach', 'default', true), outcome: 'lost' }]);
+// Locked: who may open a lead and what it becomes depend on the type.
+list('lead_type', 'Lead type', [c('member', 'Prospective member', 'blue'), c('partner', 'Partner inquiry', 'purple')], true);
+list('other_ecm', 'Other ECM provider', [c('reported', 'Reported, not reviewed', 'orange'), c('reviewed', 'Reviewed, may be contacted', 'green')], true);
 list('lead_interest', 'Interests', ['Enhanced Care Management', 'Community Supports', 'Housing help', 'Behavioral health', 'Community health worker', 'Doula', 'Parenting class', 'Partnership', 'Other']);
-list('opportunity_stage', 'Opportunity stage', [c('identified', 'Identified', 'default'), c('outreach', 'Outreach', 'blue'), c('meeting', 'Meeting held', 'cyan'), c('proposal', 'Proposal or application', 'gold'), c('negotiation', 'Contracting', 'orange'), c('won', 'Won', 'green', true), c('lost', 'Lost', 'red', true)]);
+list('opportunity_stage', 'Opportunity stage', [stage('identified', 'Identified', 'default', 10, 'pipeline'), stage('outreach', 'Outreach', 'blue', 20, 'pipeline'), stage('meeting', 'Meeting held', 'cyan', 40, 'pipeline'), stage('proposal', 'Proposal or application', 'gold', 60, 'best_case'), stage('negotiation', 'Contracting', 'orange', 80, 'commit'),
+  { ...c('won', 'Won', 'green', true), outcome: 'won', probability: 100 }, { ...c('lost', 'Lost', 'red', true), outcome: 'lost', probability: 0 }]);
+list('crm_request_type', 'Request type', [c('question', 'Question'), c('referral_status', 'Referral status'), c('problem', 'Problem', 'orange'), c('complaint', 'Complaint', 'red'), c('change', 'Change to agreement or package', 'purple'), c('other', 'Other')]);
+list('crm_request_status', 'Request status', [c('open', 'Open', 'blue'), c('waiting', 'Waiting for the partner', 'gold'), { ...c('answered', 'Answered', 'green', true), outcome: 'won' }, c('closed', 'Closed', 'default', true)]);
+list('gift_direction', 'Direction', [c('given', 'Given'), c('received', 'Received')], true);
+list('gift_status', 'Review', [c('to_review', 'To review', 'orange'), c('reviewed', 'Reviewed', 'green', true)], true);
+// Each value reads from the side of the record that has the role; "reverse" is what the other record shows.
+const link = (label: string, reverse: string) => ({ value: label.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label, reverse });
+list('crm_relationship_role', 'Relationship', [link('Works at', 'Staff'), link('Discharge planner at', 'Discharge planner'), link('Billing contact for', 'Billing contact'), link('Board member of', 'Board member'), link('Guardian of', 'Has guardian'), link('Spouse or partner of', 'Spouse or partner of'), link('Parent of', 'Child of'), link('Sibling of', 'Sibling of'), link('Case worker of', 'Case worker'), link('Physician of', 'Physician'), link('Reports to', 'Manages'), link('Referred by', 'Referred'), link('Other', 'Other')]);
+list('stage_result', 'Result', [c('open', 'Open', 'blue'), c('won', 'Won', 'green'), c('lost', 'Lost', 'default')], true);
+list('forecast_category', 'Forecast category', [c('pipeline', 'Pipeline', 'default'), c('best_case', 'Best case', 'blue'), c('commit', 'Commit', 'green'), c('omitted', 'Omitted', 'default')], true);
 list('opportunity_pipeline', 'Opportunity pipeline', [c('partnerships', 'Partnerships')]);
 list('opportunity_type', 'Opportunity type', ['Plan contract', 'Referral partnership', 'Grant', 'County contract', 'Program expansion', 'Renewal', 'Other']);
 list('lost_reason', 'Lost reason', ['No response', 'Chose another provider', 'Not eligible', 'Funding not available', 'Timing', 'Capacity', 'Other']);

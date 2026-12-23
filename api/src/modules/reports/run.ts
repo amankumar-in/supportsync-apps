@@ -14,7 +14,8 @@ import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
-import { GROUP_FIELD, listRecords, agencyObjects, agencyPicklists, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
+import { columnExpr as fieldSql } from '../../platform/fields.js';
+import { GROUP_FIELD, listRecords, agencyObjects, agencyPicklists, nameExpr, objectsFor, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
 import { careTeamClause } from '../../platform/care-access.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
 import { compileSql, evaluate, formulaRefs, parseFormula, type Node, type Scalar, type ValueType } from './formula.js';
@@ -106,17 +107,7 @@ function kindOf(field: FieldDef): Kind {
 
 function columnExpr(field: FieldDef, alias: string): string {
   if (!KEY.test(field.key)) throw badRequest('Unknown field.');
-  if (!field.custom) return `${alias}."${field.key}"`;
-  const raw = `${alias}.custom->>'${field.key}'`;
-  switch (field.type) {
-    case 'number': case 'currency': case 'percent': return `(${raw})::numeric`;
-    case 'date': return `(${raw})::date`;
-    case 'datetime': return `(${raw})::timestamptz`;
-    case 'boolean': return `(${raw})::boolean`;
-    case 'lookup': return `(${raw})::uuid`;
-    case 'multipicklist': case 'tags': return `array(select jsonb_array_elements_text(coalesce(${alias}.custom->'${field.key}', '[]'::jsonb)))`;
-    default: return raw;
-  }
+  return fieldSql(field, alias);
 }
 
 async function groupsIn(ctx: Ctx, filters: ReportFilter[]): Promise<Map<string, string[]>> {
@@ -671,8 +662,9 @@ function pgFriendly(error: unknown): never {
   throw error;
 }
 
-export async function loadObjects(agencyId: string): Promise<Map<string, ResolvedObject>> {
-  return new Map((await agencyObjects(agencyId)).map((o) => [o.key, o]));
+/** The record types a report may read: for a person, with the fields that the role sees. The system's own work names the agency. */
+export async function loadObjects(of: Ctx | string): Promise<Map<string, ResolvedObject>> {
+  return new Map((await (typeof of === 'string' ? agencyObjects(of) : objectsFor(of))).map((o) => [o.key, o]));
 }
 
 function emptyResult(def: ReportDefinition, fiscalStart: number): ReportResult {
@@ -683,7 +675,7 @@ function emptyResult(def: ReportDefinition, fiscalStart: number): ReportResult {
 }
 
 export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOptions = {}): Promise<ReportResult> {
-  const objects = await loadObjects(ctx.agency.id);
+  const objects = await loadObjects(options.system ? ctx.agency.id : ctx);
   const root = objects.get(def.object);
   const fiscalStart = fiscalStartMonth(options.fiscalStart);
   if (!root) {

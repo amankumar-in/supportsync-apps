@@ -72,6 +72,7 @@ export function permissionsFor(template: RoleTemplate): string[] {
   return [...out];
 }
 
+const NEW_CRM = ['crm_request', 'crm_gift'];
 /** Access added to standard roles after agencies were created. Each grant is applied once to every agency's
  *  standard role of that key (custom roles and anything an agency removed later are left alone). */
 export const roleGrants: Array<{ version: number; role: string; permissions: string[]; why: string }> = [
@@ -82,5 +83,6 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   { version: 3, role: 'agency_admin', permissions: ['workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage'], why: 'The agency admin manages staff records, credentialing and training.' },
   { version: 3, role: 'supervisor', permissions: ['training.manage'], why: 'Supervisors verify the training of the people they supervise.' },
   ...STAFF_ROLES.map((role) => ({ version: 4, role, permissions: OWN_TIME, why: 'Every staff member sees their own time cards, staff time and expenses.' })),
-  { version: 5, role: 'privacy_officer', permissions: ['report_release.view', 'report_release.create', 'report_release.edit'], why: 'The privacy officer decides on totals that leave the agency, as the second person.' },
+  ...roleTemplates.map((t) => ({ version: 5, role: t.key, permissions: NEW_CRM.flatMap((o) => actionsFor[t.groups.crm ?? 'none'].map((a) => `${o}.${a}`)), why: 'Requests, gifts, products, quotes, lists and sequences came to the CRM. Each role has them as it has the rest of the CRM.' })).filter((g) => g.permissions.length),
+  { version: 6, role: 'privacy_officer', permissions: ['report_release.view', 'report_release.create', 'report_release.edit'], why: 'The privacy officer decides on totals that leave the agency, as the second person.' },
 ];

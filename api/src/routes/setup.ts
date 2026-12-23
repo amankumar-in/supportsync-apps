@@ -21,9 +21,12 @@ import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js
 import { badRequest, conflict, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { tableOf } from '../platform/ddl.js';
-import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
+import { agencyObjects, getRecord, invalidateAgencySetup, picklistOptions, resolveObject } from '../platform/engine.js';
+import { changesFor } from '../platform/fields.js';
 import { allPermissionKeys } from '../platform/permissions.js';
-import { getObject, getPicklist, slug } from '../platform/registry.js';
+import { refreshResults, stageListProblem } from '../platform/stages.js';
+import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
+import '../modules/setup/history.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
 
@@ -318,18 +321,24 @@ export async function setupRoutes(app: FastifyInstance) {
     const isCustom = key.startsWith('custom.');
     if (!base && !isCustom) throw notFound('Dropdown list');
     if (base?.locked) throw forbidden('This list follows an outside standard or drives the software’s own steps, so its values are fixed.');
-    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional() })).min(1).max(300) }).parse(request.body);
+    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
+      outcome: z.enum(['won', 'lost']).nullable().optional(), probability: z.number().min(0).max(100).nullable().optional(), forecast: z.enum(['pipeline', 'best_case', 'commit', 'omitted']).nullable().optional(), required: z.array(z.string().max(80)).max(20).optional(), roles: z.array(z.string().max(80)).max(20).optional(),
+      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), reverse: z.string().max(120).optional() })).min(1).max(300) }).parse(request.body);
     const seen = new Set<string>();
     const options = body.options.map((o) => {
       const value = o.value || slug(o.label);
       if (seen.has(value)) throw badRequest(`"${o.label}" is listed twice.`);
       seen.add(value);
-      return { ...o, value };
+      return { ...o, value, ...(o.outcome ? { closed: true } : {}) };
     });
+    // A stage can only ask for fields the record has. One the server never lets a person fill would stop everybody.
+    const staged = options.some((o) => o.required?.length) ? (await Promise.all(allObjects().filter((o) => o.stageField && o.fields.some((f) => f.key === o.stageField && f.picklist === key)).map((o) => resolveObject(ctx.agency.id, o.key)))) : [];
+    for (const o of options) for (const need of o.required ?? []) if (!staged.some((s) => s.fields.some((f) => f.key === need && !f.readOnly))) throw badRequest(`${o.label}: a required field is no longer on the record. Remove it from the stage.`);
     // Values already used on records can be retired (hidden from new entries) but not removed.
     for (const original of base?.options ?? []) if (!seen.has(original.value)) options.push({ ...original, active: false });
+    const wrong = stageListProblem(key, options); if (wrong) throw badRequest(wrong);
     await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do update set options = excluded.options, updated_at = excluded.updated_at`, [ctx.agency.id, key, JSON.stringify(options), now()]);
-    invalidateAgencySetup(ctx.agency.id);
+    invalidateAgencySetup(ctx.agency.id); await refreshResults(ctx.agency.id, key, options);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed dropdown list ${base?.label ?? key}`, ip: ctx.ip });
     return { ok: true };
   });
@@ -337,9 +346,13 @@ export async function setupRoutes(app: FastifyInstance) {
   app.delete<{ Params: { key: string } }>('/api/setup/picklists/:key', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    if (!getPicklist(request.params.key)) throw badRequest('Only standard lists can be reset.');
-    await query(`delete from picklist_override where agency_id = $1 and key = $2`, [ctx.agency.id, request.params.key]);
-    invalidateAgencySetup(ctx.agency.id);
+    const key = request.params.key; const base = getPicklist(key); if (!base) throw badRequest('Only standard lists can be reset.');
+    // Options the agency added stay on the records that have them, so they are kept and no longer offered.
+    const added = (await picklistOptions(ctx.agency.id, key)).filter((o) => !base.options.some((b) => b.value === o.value)).map((o) => ({ ...o, active: false }));
+    if (added.length) await query(`update picklist_override set options = $3, updated_at = $4 where agency_id = $1 and key = $2`, [ctx.agency.id, key, JSON.stringify([...base.options, ...added]), now()]);
+    else await query(`delete from picklist_override where agency_id = $1 and key = $2`, [ctx.agency.id, key]);
+    invalidateAgencySetup(ctx.agency.id); await refreshResults(ctx.agency.id, key, [...base.options, ...added]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Reset dropdown list ${base.label}`, ip: ctx.ip });
     return reply.code(204).send();
   });
 
@@ -361,10 +374,11 @@ export async function setupRoutes(app: FastifyInstance) {
     const pageSize = body.pageSize ?? 50;
     const page = body.page ?? 1;
     const [entries, count] = await Promise.all([
-      query(`select id, at, user_id, user_name, action, object, record_id, record_label, summary, changes, reason, ip from audit_log where ${where.join(' and ')} order by at desc, id desc limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
+      query<{ object: string | null; changes: Record<string, unknown> | null }>(`select id, at, user_id, user_name, action, object, record_id, record_label, summary, changes, reason, ip from audit_log where ${where.join(' and ')} order by at desc, id desc limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
       query<{ count: number }>(`select count(*)::int as count from audit_log where ${where.join(' and ')}`, params),
     ]);
-    return { entries, total: count[0]?.count ?? 0, page, pageSize };
+    const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
+    return { entries: entries.map((e) => ({ ...e, changes: changesFor(ctx, types.get(e.object ?? ''), e.changes) })), total: count[0]?.count ?? 0, page, pageSize };
   });
 
   // ----- Notifications -----

@@ -78,6 +78,12 @@ export async function resolveCoverage(ctx: Ctx, memberId: string, date: string, 
   return list[0] ?? null;
 }
 
+/** The coverage a new check or referral belongs to: the one in force, or one on file that has not ended and still waits for its dates. An ended one never counts. */
+export async function openCoverage(ctx: Ctx, memberId: string, payerId: string, date: string): Promise<Row | null> {
+  return (await resolveCoverage(ctx, memberId, date, payerId))
+    ?? (await rows(ctx, 'coverage', `t.member_id = $2 and t.payer_id = $3 and coalesce(t.status, 'active') = 'active' and (t.end_date is null or t.end_date >= $4)`, [memberId, payerId, date], 'order by coalesce(t.rank, 1) asc, t.created_at limit 1'))[0] ?? null;
+}
+
 const unitRuleFor = (contract: Row | null, rate: RateFacts | null, codeRow: CodeRow | null): { rule: UnitRule | null; from: string } => {
   if (rate?.payment_basis === 'per_encounter') return { rule: 'encounter', from: 'rate' };
   if (rate?.payment_basis === 'per_diem') return { rule: 'per_day', from: 'rate' };

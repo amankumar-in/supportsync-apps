@@ -49,6 +49,30 @@ export interface FieldDef {
   visibleWhen?: { field: string; in: unknown[] };
   /** Agency-added field (stored in the record's custom column). */
   custom?: boolean;
+  /** How many decimals a number may have. */
+  decimals?: number;
+  /** The form a text must have: 9 is a digit, A a letter, * either, any other sign itself. */
+  pattern?: string;
+  /** A date that cannot lie ahead, or not behind, today. */
+  dates?: 'not_future' | 'not_past';
+  /** A date that must not be before this other date of the record. */
+  after?: string;
+  /** Only some of the choices go with an answer to another field. An answer that is not listed allows every choice. */
+  dependsOn?: { field: string; map: Record<string, string[]> };
+  /** Roles (by key) that do not see this field, or only read it. Asked in one place: `fieldsFor` in platform/fields.ts. */
+  access?: Record<string, 'hidden' | 'read'>;
+  /** A number shown as stars, or as hours and minutes. */
+  display?: 'rating' | 'duration';
+  /** Numbers given one after the other when a record is added. */
+  numbering?: { prefix?: string; digits?: number };
+  /** Worked out from other fields when it is read (platform/formula.ts), so it is never out of date. */
+  formula?: string;
+  /** Worked out over the records that link here: how many, or the sum, average, smallest or largest of one of their fields. */
+  rollup?: { object: string; field: string; op: 'count' | 'sum' | 'avg' | 'min' | 'max'; of?: string; filters?: Filter[]; match?: 'and' | 'or' };
+  /** Set by `linkComputed`: the SQL of a worked-out field, the record types and custom fields it reads, and why it cannot work. */
+  sql?: (alias: string) => string;
+  needs?: () => { types: Set<string>; fields: FieldDef[] };
+  problem?: string;
 }
 
 export interface SectionDef {
@@ -117,6 +141,8 @@ export interface ObjectDef {
   related?: RelatedDef[];
   /** Picklist field shown as a progress path on the record and used for board (kanban) columns. */
   stageField?: string;
+  /** The picklist field that says which of the stages apply: the pipeline of an opportunity, the type of a lead. */
+  processField?: string;
   /** Date or datetime field used by the calendar view of the list. */
   dateField?: string;
   /** Prefix for the automatic record number (field "number"), e.g. REF gives REF-000123. */
@@ -158,6 +184,22 @@ export interface PicklistOption {
   closed?: boolean;
   /** For opportunity stages: the pipelines that use this stage. Every pipeline uses it when left out. */
   pipelines?: string[];
+  /** For stage lists: a closed value that was won or lost. */
+  outcome?: 'won' | 'lost' | null;
+  /** Chance of winning in this stage, 0 to 100, and where it counts in the forecast. */
+  probability?: number | null;
+  forecast?: 'pipeline' | 'best_case' | 'commit' | 'omitted' | null;
+  /** Fields that must be filled before a record enters this stage, and the roles (by key) that may move one here. Nobody is left out when empty. */
+  required?: string[];
+  roles?: string[];
+  /** What to do in this stage, shown under the stages on the record. */
+  guidance?: string;
+  /** Days without any activity after which the record is marked. */
+  stale_days?: number | null;
+  /** For relationships: how the other record reads the same link. */
+  reverse?: string;
+  /** For pipelines: records only move to a later stage. */
+  forward_only?: boolean;
 }
 
 export interface Filter {

@@ -6,10 +6,12 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
-import { checkRecord, createRecord, getRecord, resolveObject, updateRecord } from '../../platform/engine.js';
+import { checkRecord, createRecord, getRecord, objectFor, updateRecord } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
 
 export interface ImportOptions {
+  /** Fields the file has no column for, with the one value every row gets. */
+  same?: Record<string, unknown>;
   /** Tasks, workflows and automation rules react to the imported records, as if a person had entered them. */
   automations: boolean;
   /** Appointments only: tell members and guests about future ones. */
@@ -88,7 +90,7 @@ async function staffInput(ctx: Ctx, d: Data) {
 
 export async function importType(ctx: Ctx, key: string): Promise<ImportType> {
   if (key === 'staff') return { ...staff, permissions: ['setup.users'] };
-  const o = await resolveObject(ctx.agency.id, key);
+  const o = await objectFor(ctx, key);
   if (NOT_IMPORTED.has(key)) throw badRequest(`${o.plural} cannot be imported from a spreadsheet.`);
   const fields = [...o.fields.filter((x) => PLAIN.has(x.type) && !x.readOnly && !/(hash|secret|token|password)/.test(x.key)), OWNER];
   const own = key === 'calendar_event' ? appointments : key === 'service_line' ? charges(o.fields) : null;

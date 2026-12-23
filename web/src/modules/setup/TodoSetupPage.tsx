@@ -9,6 +9,7 @@ import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { ObjectListPage } from '../../platform/ObjectListPage';
+import { searchBox } from '../../ui/Choose';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/tasks.css';
 
@@ -146,7 +147,7 @@ function SubjectsTab() {
   );
 }
 
-interface QueueRow { id: string; name: string; description: string | null; member_ids: string[] | null; active: boolean | null }
+interface QueueRow { id: string; name: string; description: string | null; member_ids: string[] | null; active: boolean | null; owner_id: string | null; backup_user_id: string | null; accept_hours: number | null }
 
 /** Team queues: a name, who works from it, and whether it is in use. Members see the queue's tasks and can take them. */
 function QueuesTab() {
@@ -160,7 +161,7 @@ function QueuesTab() {
   const save = async () => {
     if (!editing?.name?.trim()) { void message.error('Name is required.'); return; }
     setSaving(true);
-    const body = { name: editing.name.trim(), description: editing.description?.trim() || null, member_ids: editing.member_ids ?? [], active: editing.active !== false };
+    const body = { name: editing.name.trim(), description: editing.description?.trim() || null, member_ids: editing.member_ids ?? [], active: editing.active !== false, owner_id: editing.owner_id ?? null, backup_user_id: editing.backup_user_id ?? null, accept_hours: editing.accept_hours ?? null };
     try {
       if (editing.id) await api(`/api/o/task_queue/${editing.id}`, { method: 'PATCH', json: body }); else await api('/api/o/task_queue', { json: body });
       setEditing(null); await queues.refetch(); void counts.refetch(); void message.success('Queue saved');
@@ -173,6 +174,7 @@ function QueuesTab() {
         columns={[
           { title: 'Queue', key: 'n', render: (_, r) => <span>{r.name}{r.description ? <Typography.Text type="secondary"> · {r.description}</Typography.Text> : null}</span> },
           { title: 'Members', key: 'm', render: (_, r) => ((r.member_ids ?? []).length ? (r.member_ids ?? []).map((id) => personName(id)).join(', ') : <Typography.Text type="warning">No members</Typography.Text>) },
+          { title: 'Owner', key: 'o', render: (_, r) => (r.owner_id ? personName(r.owner_id) : 'None') },
           { title: 'Open tasks', key: 'w', width: 90, render: (_, r) => counts.data?.queues.find((q) => q.id === r.id)?.open ?? 0 },
           { title: 'Active', key: 'a', width: 80, render: (_, r) => (r.active === false ? 'No' : 'Yes') },
           { title: '', key: 'e', width: 70, render: (_, r) => <Button size="small" onClick={() => setEditing({ ...r })}>Edit</Button> },
@@ -181,6 +183,9 @@ function QueuesTab() {
         <Form layout="vertical">
           <Form.Item label="Name" required><Input autoFocus value={editing?.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} maxLength={80} /></Form.Item>
           <Form.Item label="Members"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} value={editing?.member_ids ?? []} onChange={(v) => setEditing({ ...editing, member_ids: v })} options={people} placeholder="Select members" aria-label="Members" /></Form.Item>
+          <Form.Item label="Owner"><Select allowClear aria-label="Owner" placeholder="None" showSearch={searchBox(people.length)} value={editing?.owner_id ?? undefined} onChange={(v) => setEditing({ ...editing, owner_id: v ?? null })} options={people} /></Form.Item>
+          <Form.Item label="Backup owner"><Select allowClear aria-label="Backup owner" placeholder="None" showSearch={searchBox(people.length)} value={editing?.backup_user_id ?? undefined} onChange={(v) => setEditing({ ...editing, backup_user_id: v ?? null })} options={people} /></Form.Item>
+          <Form.Item label="Accept leads within" htmlFor="accept-hours"><InputNumber id="accept-hours" min={0} max={720} value={editing?.accept_hours ?? null} suffix="hours" onChange={(v) => setEditing({ ...editing, accept_hours: v })} /></Form.Item>
           <Form.Item label="Description"><Input.TextArea value={editing?.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>
           <Form.Item label="Active"><Switch checked={editing?.active !== false} onChange={(v) => setEditing({ ...editing, active: v })} aria-label="Active" /></Form.Item>
         </Form>

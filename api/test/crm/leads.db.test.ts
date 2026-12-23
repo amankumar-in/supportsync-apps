@@ -63,7 +63,7 @@ describe.skipIf(!url)('leads and follow-ups', () => {
   });
 
   it('says everything that is missing at once, and keeps a converted lead as it was', async () => {
-    const bare = await make('lead', { first_name: 'ZZTEST Solo' });
+    const bare = await make('lead', { first_name: 'ZZTEST Solo', source: 'phone_call' }); await db.query(`update o_lead set source = null where id = $1`, [bare.id]); // as one from before the source was required
     await expect(convert.convertLead(admin, bare.id, { mode: 'member' })).rejects.toThrow('add the program, the lead source, the last name and the date of birth');
     const l = await lead({ date_of_birth: '1990-01-01' }); await convert.convertLead(admin, l.id, { mode: 'member', programId });
     await expect(engine.updateRecord(admin, 'lead', l.id, { need: 'Changed' })).rejects.toThrow('was converted'); await expect(engine.deleteRecord(admin, 'lead', l.id)).rejects.toThrow('kept as the source');
@@ -91,7 +91,7 @@ describe.skipIf(!url)('leads and follow-ups', () => {
   });
 
   it('takes a public form the same way and names nobody in the notification', async () => {
-    const token = `zztest-${Date.now()}`; await db.query(`insert into lead_form (agency_id, name, token, config, created_by, created_at) values ($1,'ZZTEST Ask us',$2,'{"consentText":"You may contact me."}',$3,now())`, [admin.agency.id, token, admin.user.id]);
+    const token = `zztest-${Date.now()}`; await db.query(`insert into lead_form (agency_id, name, token, config, created_by, created_at) values ($1,'ZZTEST Ask us',$2,'{"consentText":"You may contact me.","fields":["last_name","email"]}',$3,now())`, [admin.agency.id, token, admin.user.id]);
     const send = () => app.inject({ method: 'POST', url: `/api/public/lead-forms/${token}`, payload: { first_name: 'ZZTEST Fern', last_name: 'Formley', email: 'fern@zztest.example', consent: true } });
     expect((await send()).statusCode).toBe(200); expect((await send()).statusCode).toBe(200);
     const leads = await db.query<{ id: string }>(`select id from o_lead where agency_id = $1 and email = 'fern@zztest.example'`, [admin.agency.id]); expect(leads.length).toBe(1);
@@ -119,6 +119,35 @@ describe.skipIf(!url)('leads and follow-ups', () => {
     const o = await make('opportunity', { name: 'ZZTEST Plan contract', next_step: 'Send the application', next_step_date: '2027-03-12' }); const key = `crm_follow_up:opportunity:${o.id}`;
     await expect.poll(async () => (await tasks(key)).map((t) => t.subject)).toEqual(['Send the application: ZZTEST Plan contract']);
     await expect(engine.updateRecord(admin, 'opportunity', o.id, { stage: 'lost' })).rejects.toThrow('Lost reason is required');
+  });
+
+  it('keeps who, when and how on a contact, its former employer, and matches the ID on a plan card', async () => {
+    const one = await make('organization', { name: 'ZZTEST Old Clinic' }); const two = await make('organization', { name: 'ZZTEST New Clinic' });
+    const person = await make('contact', { first_name: 'ZZTEST Lena', last_name: 'Moved', organization_id: one.id, organization_since: '2025-02-01', sms_ok: true, consent_method: 'verbal' });
+    expect(person).toMatchObject({ type: 'professional', consent_by: admin.user.id }); expect(person.consent_on).toBeTruthy();
+    const moved = await engine.updateRecord(admin, 'contact', person.id, { organization_id: two.id }); expect(moved.organization_since).toBeTruthy();
+    const { relationshipsOf } = await import('../../src/modules/crm/partners.js');
+    await expect.poll(async () => (await relationshipsOf(admin, 'contact', person.id)).map((r) => [r.name, r.starts_on, Boolean(r.ends_on)])).toEqual([['ZZTEST Old Clinic', '2025-02-01', true]]);
+    const m = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST Olga', last_name: 'Card', date_of_birth: '1961-01-02' }, { system: true }); const [payer] = await db.query<{ id: string }>(`select id from o_payer where agency_id = $1 limit 1`, [admin.agency.id]);
+    await engine.createRecord(admin, 'coverage', { member_id: m.id, payer_id: payer?.id ?? (await make('payer', { name: 'ZZTEST Card Plan', type: 'medi_cal_mcp', payer_id: 'ZZ9' })).id, member_number_text: 'zz-77001', status: 'active' }, { system: true });
+    const { findDuplicates } = await import('../../src/routes/crm.js'); expect((await findDuplicates(admin, 'member', { first_name: 'Other', last_name: 'Name', plan_member_id: 'ZZ-77001' })).map((c) => [c.id, c.reasons])).toEqual([[m.id, ['Same Health plan member ID']]]);
+  });
+
+  it('takes the fields an admin mapped along, and refuses a pair that does not fit', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const none = { member: [], organization: [], contact: [], opportunity: [] };
+    const save = (map: object) => runAction(admin, 'save_lead_field_map', { ...none, ...map });
+    await expect(save({ contact: [{ from: 'need', to: 'department' }] })).rejects.toThrow(/does not fit|holds only/); await expect(save({ contact: [{ from: 'source', to: 'role' }] })).rejects.toThrow('different lists');
+    await expect(save({ contact: [{ from: 'source_detail', to: 'first_name' }] })).rejects.toThrow('no longer exists');
+    await save({ contact: [{ from: 'source_detail', to: 'department' }] }); const [agency] = await db.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [admin.agency.id]);
+    const ctx = { ...admin, can: admin.can, agency: { ...admin.agency, settings: agency!.settings } } as typeof admin; const l = await lead({ company: 'ZZTEST Mapped Clinic', email: 'mapped@zztest.example', phone: null, source_detail: 'Discharge office' });
+    const r = await convert.convertLead(ctx, l.id, { mode: 'partner' }); expect((await engine.getRecord(admin, 'contact', r.contactId!)).department).toBe('Discharge office');
+  });
+
+  it('finds the leads nobody answered in time', async () => {
+    const lead = await make('lead', { first_name: 'ZZTEST Slow', last_name: 'Answer', source: 'phone_call' }); const { boardFacts } = await import('../../src/modules/crm/stage-facts.js');
+    const overdue = async () => (await engine.listRecords(admin, 'lead', { filters: [{ field: 'response_due_at', op: 'relative', value: 'before_now' }, { field: 'first_response_at', op: 'is_empty' }] })).records.some((r) => r.id === lead.id);
+    expect(await overdue()).toBe(false); expect((await boardFacts(admin, 'lead', [lead.id]))[lead.id]!.late).toBeUndefined(); const was = clock.now().getTime();
+    clock.setClockOffset(was + 30 * 3_600_000 - Date.now()); expect(await overdue()).toBe(true); expect((await boardFacts(admin, 'lead', [lead.id]))[lead.id]!.late).toBe(true); clock.setClockOffset(was - Date.now());
   });
 
   it('asks the compliance person to renew a BAA or MOU when its end is near, once per end date', async () => {

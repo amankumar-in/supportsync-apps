@@ -97,7 +97,7 @@ const ratio = (node: Node): { top: string; bottom: string } | null => {
 
 /** How the numbers of a report come about, read from its definition, so that the words and the numbers can't drift apart. */
 export async function howCounted(ctx: Ctx, def: ReportDefinition, period?: string | null, audience = 'internal'): Promise<HowCounted> {
-  const objects = await loadObjects(ctx.agency.id); const root = objects.get(def.object); if (!root) throw badRequest('This report reads records that are not available.');
+  const objects = await loadObjects(ctx); const root = objects.get(def.object); if (!root) throw badRequest('This report reads records that are not available.');
   const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options])); const people = new Map((await query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1`, [ctx.agency.id])).map((u) => [u.id, u.name]));
   const words = filterWords(def, objects, lists, people); const metrics = new Map((await allMetrics(ctx.agency.id)).map((m) => [m.key, m])); const byId = new Map(def.measures.map((m) => [m.id, m]));
   const fieldName = (ref: string | undefined): string => {
@@ -150,7 +150,7 @@ defineAction({
 defineAction({
   name: 'list_metrics', title: 'List metric definitions', effect: 'read', permission: ['reports.view'], description: 'The metric definitions: what each one counts, what it is out of, where its rule comes from and its version; and what cannot be counted, with the reason.', input: z.object({}),
   run: async (ctx) => {
-    const objects = await loadObjects(ctx.agency.id); const out = [];
+    const objects = await loadObjects(ctx); const out = [];
     for (const m of await allMetrics(ctx.agency.id)) { if (!objects.has(m.object)) continue; const def = metricReport(m); const how = await howCounted(ctx, def, m.date); out.push({ key: m.key, name: m.name, area: m.area, object: m.object, means: m.means, version: m.version, basis: m.basis, basis_label: BASIS_LABEL[m.basis], source: m.source ?? null, how, definition: def, may_open: ctx.can(`${m.object}.view`), sees_all: seesAll(ctx, def, objects) }); }
     return { metrics: out, uncounted: UNCOUNTED };
   },

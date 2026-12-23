@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Row, Space, Typography } from 'antd';
 import { Link } from 'react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { agencyToday } from '../lib/format';
 import { useSaveRecord } from '../lib/records';
+import { resultOf } from '../lib/pipeline';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { FieldInput } from './FieldInput';
 
@@ -20,6 +21,8 @@ interface Props {
   defaultLabels?: Record<string, string>;
   onSaved?: (record: RecordRow) => void;
   title?: string;
+  /** Said above the fields, such as what still has to be checked. */
+  notice?: ReactNode;
   /** The field a link asked for: shown and focused when the form opens. */
   focus?: string | null;
 }
@@ -36,8 +39,8 @@ function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef
   return map;
 }
 
-export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title, focus }: Props) {
-  const { object: getObject, meta } = useMeta();
+export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title, notice, focus }: Props) {
+  const { object: getObject, meta, option } = useMeta();
   const def = getObject(object)!;
   const { message, modal } = App.useApp();
   const [form] = Form.useForm();
@@ -129,7 +132,22 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const dupEnabled = open && creating && ['member', 'lead', 'contact', 'organization', 'payer'].includes(object) && dupKey.length > 2;
   const duplicates = useQuery({ queryKey: ['dup-check', object, dupKey], enabled: dupEnabled, queryFn: () => api<{ candidates: Array<{ id: string; name: string; reasons: string[] }>; hidden: number }>('/api/duplicates/check', { json: { object, values: JSON.parse(dupKey) } }) });
 
-  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field] ?? null);
+  // The result follows from the stage chosen here, before the server keeps it.
+  const stage = def.stageField ? fields.get(def.stageField) : undefined;
+  const valueOf = (key: string) => (key === 'result' && stage?.picklist ? resultOf(option(stage.picklist, values?.[stage.key])) : values?.[key] ?? null);
+  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field));
+  // A list whose choices go with another answer: it waits for that answer, and a choice that no longer fits is taken out.
+  const goesWith = (field: FieldDef): { among?: string[] | null; first?: string } => {
+    const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) return {};
+    const at = values?.[parent.key]; return at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
+  };
+  const tidy = (changed: Record<string, unknown>) => {
+    for (const field of fields.values()) {
+      if (!field.dependsOn || !(field.dependsOn.field in changed)) continue;
+      const at = changed[field.dependsOn.field]; const fits = at === undefined || at === null ? [] : field.dependsOn.map[String(at)]; const had = form.getFieldValue(field.key) as string | string[] | undefined; if (!fits || !had) continue;
+      const left = Array.isArray(had) ? had.filter((v) => fits.includes(v)) : fits.includes(had) ? had : undefined; if (JSON.stringify(left) !== JSON.stringify(had)) form.setFieldValue(field.key, left);
+    }
+  };
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))
@@ -147,7 +165,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             rules={field.required ? [{ required: true, message: `${field.label} is required.` }] : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : undefined}
           >
-            <FieldInput field={field} pipeline={field.key === def.stageField ? (values?.pipeline as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
+            <FieldInput field={field} {...goesWith(field)} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
           </Form.Item>
         </Col>
       ))}
@@ -165,14 +183,14 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
       mask={{ closable: !dirty }}
       footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></div>}
     >
+      {notice}
       {dupEnabled && duplicates.data?.candidates.length ? (
         <Alert
           type="warning" showIcon className="ss-gap-bottom" title={`Possible duplicate: ${duplicates.data.candidates.length === 1 ? '1 matching record' : `${duplicates.data.candidates.length} matching records`}`}
           description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}</Space>}
         />
       ) : null}
-      {dupEnabled && duplicates.data?.hidden ? <Alert type="warning" showIcon className="ss-gap-bottom" title={`${duplicates.data.hidden === 1 ? '1 possible duplicate' : `${duplicates.data.hidden} possible duplicates`} you don’t have access to. Ask your supervisor to check before you save.`} /> : null}
-      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError onFinish={() => void submit()}
+      <Form form={form} layout="vertical" onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); }} scrollToFirstError onFinish={() => void submit()}
         // Enter in a date, time or dropdown field picks the value; it never saves the whole form half-filled.
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).closest('.ant-picker, .ant-select')) e.preventDefault(); }}>
         {sections.length > 1 ? (

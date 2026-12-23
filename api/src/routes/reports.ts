@@ -194,7 +194,7 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get('/api/reports/library', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const objects = await loadObjects(ctx.agency.id);
+    const objects = await loadObjects(ctx);
     const installed = new Set((await query<{ library_key: string }>(`select library_key from report where agency_id = $1 and deleted_at is null and library_key is not null union select library_key from dashboard where agency_id = $1 and deleted_at is null and library_key is not null`, [ctx.agency.id])).map((r) => r.library_key));
     const catalog = libraryCatalog();
     return {
@@ -250,7 +250,7 @@ export async function reportRoutes(app: FastifyInstance) {
       query(`select 1 from report_favorite where agency_id = $1 and user_id = $2 and kind = 'report' and item_id = $3`, [ctx.agency.id, ctx.user.id, report.id]),
       report.audience === 'outside' ? releasesOf(ctx, report.id) : Promise.resolve([]),
       getSettings(ctx.agency.id),
-      loadObjects(ctx.agency.id),
+      loadObjects(ctx),
     ]);
     const root = objects.get(report.definition.object);
     return {
@@ -264,7 +264,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); assertCan(ctx, 'reports.view');
     const body = z.object({ reportId: z.string().uuid().optional(), definition: z.unknown().optional() }).parse(request.body ?? {});
     const report = body.reportId ? await getReport(ctx, body.reportId) : null; if (report?.kind === 'pack') throw badRequest('A report pack holds several reports. Open one of them.');
-    const definition = report ? report.definition : parseDefinition(body.definition); const objects = await loadObjects(ctx.agency.id); const root = objects.get(definition.object);
+    const definition = report ? report.definition : parseDefinition(body.definition); const objects = await loadObjects(ctx); const root = objects.get(definition.object);
     return howCounted(ctx, definition, root ? dashboardField(objects, root, definition, 'date') : null, report?.audience);
   });
 

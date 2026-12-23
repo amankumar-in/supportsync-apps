@@ -2,9 +2,9 @@ import { cinNote } from '../lib/cin';
 import { phoneNotes } from '../lib/phone-note';
 import { ListNames } from './ListInput';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
-import { Avatar, Tag, Tooltip, Typography } from 'antd';
+import { Avatar, Rate, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
-import { formatDate, formatDateTime, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
+import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import type { FieldDef, RecordRow } from '../lib/types';
 
@@ -14,7 +14,7 @@ const STANDS = /status|stage|state$|outcome|decision|result/;
 
 /** Shows one field of a record the way a person would read it. `compact` is for table cells. */
 export function FieldValue({ field, record, compact }: { field: FieldDef; record: RecordRow; compact?: boolean }) {
-  const { option, personName } = useMeta();
+  const { option, personName, can } = useMeta();
   const value = record[field.key];
   if (record._masked?.includes(field.key)) {
     return <Tooltip title="Hidden for your role"><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
@@ -34,7 +34,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v}>{v}</Tag>)}</span>;
     case 'lookup': {
       const label = record._labels?.[field.key] ?? 'Record';
-      return field.ref ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
+      return field.ref && can(`${field.ref}.view`) ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
     }
     case 'user': {
       const name = record._labels?.[field.key] ?? personName(value);
@@ -44,8 +44,11 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'datetime': return <span className="ss-keep">{formatDateTime(value)}</span>;
     case 'time': return <>{formatTime(value)}</>;
     case 'currency': return <span className="ss-num">{formatMoney(value)}</span>;
-    case 'number': return <span className="ss-num">{formatNumber(value)}</span>;
-    case 'percent': return <span className="ss-num">{formatNumber(value)}%</span>;
+    case 'number':
+      if (field.display === 'rating') return <Rate disabled count={field.max ?? 5} value={Number(value)} className="ss-rating" />;
+      if (field.display === 'duration') return <span className="ss-num">{formatMinutes(value)}</span>;
+      return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}</span>;
+    case 'percent': return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}%</span>;
     case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
     case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
     case 'phone': {

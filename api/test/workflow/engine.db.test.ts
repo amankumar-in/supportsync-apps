@@ -451,7 +451,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     const tasks = await engine.listRecords(admin, 'task', { filters: [{ field: 'lead_id', op: 'eq', value: leads[0]!.id }], system: true });
     const setup = await store.agencySetup(agencyId);
     expect(tasks.records).toHaveLength(1);
-    expect(tasks.records[0]).toMatchObject({ subject: 'Call ZZTEST Lead0 Example', assignee_id: owners[0], type: 'call', priority: 'high', due_date: calendar.addBusinessDays(calendar.dateInZone(new Date(), 'America/Los_Angeles'), 1, setup.calendar) });
+    expect(tasks.records[0]).toMatchObject({ subject: 'Call lead LD-000001', assignee_id: owners[0], type: 'call', priority: 'high', due_date: calendar.addBusinessDays(calendar.dateInZone(new Date(), 'America/Los_Angeles'), 1, setup.calendar) });
     // A lead from somewhere else is left alone.
     const walkIn = await make('lead', { first_name: 'ZZTEST Walkin', source: 'walk_in', owner_id: null });
     expect((await engine.getRecord(admin, 'lead', walkIn.id, { system: true })).owner_id).toBeNull();

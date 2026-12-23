@@ -63,7 +63,7 @@ async function earlierCopies(agencyId: string, object: string, from: string | nu
 
 export async function buildCopy(ctx: Ctx, report: ReportRow, period: { from: string | null; to: string | null; text: string | null }) {
   if (report.audience !== 'outside') throw badRequest('Only reports for readers outside the agency need an approval.');
-  const settings = await getSettings(ctx.agency.id); const objects = await loadObjects(ctx.agency.id); const def = report.definition; assertTotals(def, objects);
+  const settings = await getSettings(ctx.agency.id); const objects = await loadObjects(ctx); const def = report.definition; assertTotals(def, objects);
   const words = await identifiersIn(ctx.agency.id, [report.name, report.description, ...def.measures.map((m) => m.label), ...def.rows.map((g) => g.label), ...def.cols.map((g) => g.label), ...def.calcs.map((c) => c.label), ...def.buckets.flatMap((b) => [b.label, ...b.ranges.map((r) => r.label)])].filter(Boolean).join(' \n '));
   if (words.length) throw badRequest(`The words of this report hold ${words.join(' and ')}. Take that out first.`);
   const date = period.from || period.to ? ([period.from, period.to] as [string | null, string | null]) : null; const earlier = await earlierCopies(ctx.agency.id, def.object, period.from, period.to);

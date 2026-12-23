@@ -52,7 +52,7 @@ export async function readAs(ctx: Ctx, report: ReportRow, options: RunOptions = 
 /** Only somebody who sees all the records decides that others may see their totals, and the report has to be fit for it: it is tried once before it is saved. */
 export async function checkAudience(ctx: Ctx, definition: ReportDefinition, audience: Audience): Promise<void> {
   if (audience === 'internal') return;
-  const objects = await loadObjects(ctx.agency.id);
+  const objects = await loadObjects(ctx);
   if (!seesAll(ctx, definition, objects)) throw forbidden('Only people who can open all of the records in this report can share its totals with others.');
   assertTotals(definition, objects); await runReport(totalsCtx(ctx), definition, { suppress: (await getSettings(ctx.agency.id)).suppressThreshold, details: false });
 }
@@ -90,7 +90,7 @@ async function peopleMap(agencyId: string) {
 async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, extraNotes: string[] = []): Promise<ExportMeta> {
   const filters: string[] = [];
   if (def && def.object !== 'pack') {
-    const [objects, picklists, people] = await Promise.all([loadObjects(ctx.agency.id), agencyPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);
+    const [objects, picklists, people] = await Promise.all([loadObjects(ctx), agencyPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);
     filters.push(...describeFilters(def, objects, new Map(picklists.map((p) => [p.key, p.options])), people));
   }
   if (period) filters.push(`Period: ${period}`);

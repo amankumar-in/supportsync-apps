@@ -75,9 +75,10 @@ describe.skipIf(!url)('AI in the screens and required reports', () => {
     expect(JSON.stringify((await request('sam', 'GET', `/api/o/form_response/${plain.id}`)).b)).not.toContain('MARKER'); expect(JSON.stringify((await request('sam', 'POST', '/api/o/form_response/export', {})).b)).not.toContain('MARKER'); expect((await request('sam', 'GET', `/api/o/form_response/${closed.id}`)).s).toBe(404);
   });
 
-  it('counts a duplicate the person may not open and does not name it; partners’ staff see no referrals', async () => {
+  it('says nothing of a duplicate the person may not open, and asks a supervisor; partners’ staff see no referrals', async () => {
     const m = await member('Hiddenmatch', { care_manager_id: people.sam!.id, phone: '8055550188', email: 'zz.hidden@example.test' }); const values = { first_name: 'ZZTEST', last_name: 'Hiddenmatch', date_of_birth: '1980-01-01', phone: '8055550188' };
-    const seen = (await request('admin', 'POST', '/api/duplicates/check', { object: 'member', values })).b; expect(seen.candidates.map((c: any) => c.id)).toContain(m.id); expect(seen.hidden).toBe(0); const mine = (await request('ana', 'POST', '/api/duplicates/check', { object: 'member', values })).b; expect(mine.candidates).toHaveLength(0); expect(mine.hidden).toBe(1);
+    const seen = (await request('admin', 'POST', '/api/duplicates/check', { object: 'member', values })).b; expect(seen.candidates.map((c: any) => c.id)).toContain(m.id); const mine = (await request('ana', 'POST', '/api/duplicates/check', { object: 'member', values })).b; expect(mine.candidates).toHaveLength(0); expect(mine.hidden).toBeUndefined();
+    const made = await request('ana', 'POST', '/api/o/member', { ...values, phone: '8055550188' }); expect(made.s).toBeLessThan(300); expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2`, [agencyId, `crm_duplicate:member:${made.b.id ?? made.b.record?.id}`])).toHaveLength(1);
     expect((await request('rel', 'POST', '/api/o/referral/query', {})).s).toBe(403);
   });
 
