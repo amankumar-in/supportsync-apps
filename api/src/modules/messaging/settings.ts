@@ -24,7 +24,7 @@ export interface MessagingSettings {
   maxSmsLength: number | null;
   /** Default first-reply target in minutes when a team inbox has none. No value is assumed. */
   responseTargetMinutes: number | null;
-  helpPhone: string | null;
+  helpPhone: string | null; /** A name that says nothing about the agency's work, for members with discreet notifications. */ discreetName: string | null;
   /** Where "You have a new secure message" links to: the agency's member website, unless the agency names another page. */
   secureLink: string | null;
   smsNumber: string | null;
@@ -46,7 +46,7 @@ export interface MessagingSettings {
 
 export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
   quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, givenTopics: ['appointments', 'care_notices', 'conversation'], freeTextSms: false, requireVerified: true, maxSmsLength: 320,
-  responseTargetMinutes: null, helpPhone: null, secureLink: null, smsNumber: null, inboundEmail: null, emailNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false,
+  responseTargetMinutes: null, helpPhone: null, discreetName: null, secureLink: null, smsNumber: null, inboundEmail: null, emailNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false,
 };
 
 export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {

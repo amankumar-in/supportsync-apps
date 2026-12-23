@@ -12,13 +12,15 @@ import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
 import { askApprovals } from './template-versions.js';
 import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
+import { askedFor, discreetWords } from './discreet.js';
+import { readsMessages } from '../portal/reads-messages.js';
 import { copyProblems, senderOf, type Copy } from './email.js';
 import { fileBytes, filesById } from './files.js';
 import type { RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
-import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
+import { langOf, MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
 import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
 import { loadAgency, messagingSettings } from './settings.js';
 import { supervisorFor } from '../workforce/supervisor.js';
@@ -80,7 +82,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const off = urgent ? null : await switchedOff(channel === 'sms' ? 'texting' : 'email', row.agency_id) ?? await switchedOff('read_only', row.agency_id);
   if (off) { await query(`update outbox_message set next_attempt_at = $2, error = $3, attempts = greatest(attempts - 1, 0) where id = $1`, [row.id, new Date(now().getTime() + 5 * 60_000), off.message]); return; }
   const system = row.kind === 'optout_confirmation' || row.kind === 'help_reply' || row.meta.staff === true;
-  let body = row.body; let subject = row.subject; let html = row.html ?? null; let copies = { cc: row.cc ?? [], bcc: row.bcc ?? [] };
+  let body = row.body; let subject = row.subject; let html = row.html ?? null; let copies = { cc: row.cc ?? [], bcc: row.bcc ?? [] }; let discreet = false;
 
   if (!system) {
     // An opt-out covers every message to the number or address, whichever part of the product queued it.
@@ -113,7 +115,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       return;
     }
     if (built.address && built.address !== address) return finish(row, 'blocked', { error: `The person’s ${channel === 'sms' ? 'phone number' : 'email address'} changed after this message was written. Send it again.` });
-    if (built.outside) { body = built.outside.body; subject = built.outside.subject; html = built.outside.html ?? null; }
+    if (built.outside) { body = built.outside.body; subject = built.outside.subject; html = built.outside.html ?? null; } discreet = built.discreet;
     // A copy whose permission ended while the message waited is left out; the others still get it, and the conversation says so.
     const all = [...copies.cc, ...copies.bcc];
     if (all.length) {
@@ -124,6 +126,19 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
         const stays = (c: Copy) => !problems.has(c.address); copies = { cc: copies.cc.filter(stays), bcc: copies.bcc.filter(stays) };
         await query(`update msg_message set cc = $2, bcc = $3 where id = $1`, [row.meta.message_id, JSON.stringify(copies.cc), JSON.stringify(copies.bcc)]);
         if (typeof row.meta.thread_id === 'string') await addEvent(row.agency_id, row.meta.thread_id, `A copy was left out when the email went. ${[...problems.values()].join(' ')}`, null);
+      }
+    }
+  }
+  // Everything else (an online booking, a code, the answer to STOP) is not written for a person on file. The number or address may still be a member's, who asked not to be texted or to get notices that say nothing.
+  else if (row.meta.staff !== true) {
+    const asked = await askedFor(row.agency_id, row.member_id, channel, address); const answer = row.kind === 'optout_confirmation' || row.kind === 'help_reply'; const agency = asked.discreet || asked.unsafeToText ? await loadAgency(row.agency_id) : null;
+    if (channel === 'sms' && asked.unsafeToText && !answer) return finish(row, 'blocked', { error: 'The number belongs to a member who is marked “Unsafe to text”. No text is sent, whatever it says.' });
+    if (asked.discreet && agency) {
+      const settings = messagingSettings(agency); const name = settings.discreetName?.trim(); discreet = true; html = null;
+      if (answer) body = body.replace(`${settings.displayName}: `, name ? `${name}: ` : '');
+      else {
+        const words = discreetWords(channel, row.kind === 'booking_code' ? 'code' : 'link', { text: body, name: settings.discreetName, phone: settings.helpPhone, onSite: asked.memberId ? await readsMessages(row.agency_id, { object: 'member', id: asked.memberId }) : false, lang: langOf(asked.lang), unsubscribeUrl: channel === 'email' ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}` : null });
+        if (!words) return finish(row, 'blocked', { error: 'The member has discreet notifications, and nothing in this message can go without its words.' }); body = words.body; subject = words.subject;
       }
     }
   }
@@ -142,7 +157,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file of this message could not be read. Attach it again and send.' }); }
   if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file of this message is no longer there. Attach it again and send.' });
   const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : undefined;
-  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
     for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated, outboxId: row.id }).catch(() => undefined);

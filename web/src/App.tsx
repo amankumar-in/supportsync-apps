@@ -1,4 +1,5 @@
 import { RouteBoundary } from './shell/ErrorBoundary';
+import { OpenLink } from './platform/OpenLink';
 import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
 import { Icon } from './ui/Icon';
@@ -127,6 +128,7 @@ export function App() {
             <Route path="/access-hours" element={<AfterHoursPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
+            <Route path="/n/:to" element={<OpenLink />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
             <Route path="/shared/:token" element={<SharedFilePage />} />
             <Route path="/upload/:token" element={<UploadRequestPage />} />

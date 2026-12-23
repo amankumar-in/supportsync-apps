@@ -2,6 +2,7 @@
 // messages (the outbox) for members and outside guests. Nothing is delivered here; another
 // module sends what is queued. Member messages respect each member's contact permissions and
 // quiet hours and carry the minimum necessary (no diagnosis, program or note content).
+import { discreetFor } from '../messaging/discreet.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
@@ -98,10 +99,10 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   return sent;
 }
 
-export interface MemberContact { id: string; first_name: string; last_name?: string | null; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null; safety_flags?: string[] | null; confidential_address?: boolean | null; is_minor_consent?: boolean | null }
+export interface MemberContact { id: string; first_name: string; last_name?: string | null; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; unsafe_to_text?: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null; safety_flags?: string[] | null; confidential_address?: boolean | null; is_minor_consent?: boolean | null }
 
 export async function loadMemberContact(agencyId: string, memberId: string): Promise<MemberContact | null> {
-  const rows = await query<MemberContact>(`select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, written_language, reminder_channel, reminders_exempt, quiet_start, quiet_end, safety_hold, safety_flags, confidential_address, is_minor_consent from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
+  const rows = await query<MemberContact>(`select id, first_name, last_name, preferred_name, phone, email, ok_text, unsafe_to_text, ok_email, written_language, reminder_channel, reminders_exempt, quiet_start, quiet_end, safety_hold, safety_flags, confidential_address, is_minor_consent from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
   return rows[0] ?? null;
 }
 
@@ -148,7 +149,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   if (await safeContactProblem(agency.id, member.id, dayIn(agency.timezone, now()))) return { ok: false, reason: 'safe_contact' };
   // A member who asked for no reminders gets none, from the automatic run or a staff-run one.
   if ((purpose === 'reminder' || purpose === 'confirm') && member.reminders_exempt === true) return { ok: false, reason: 'exempt' };
-  const canText = member.ok_text === true && Boolean(member.phone);
+  const canText = member.ok_text === true && member.unsafe_to_text !== true && Boolean(member.phone);
   const canEmail = member.ok_email === true && Boolean(member.email);
   // The member's own choice of channel wins where they allow that kind of contact; otherwise the reminder's own channel is used.
   const preferred = member.reminder_channel === 'text_message' ? 'sms' : member.reminder_channel === 'email' ? 'email' : null;
@@ -156,7 +157,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const channel = (purpose === 'reminder' || purpose === 'confirm') && preferred && can(preferred) && (!allowed || allowed.includes(preferred)) ? preferred
     : allowed ? allowed.find(can) ?? allowed[0]! : options.channel ?? (canText ? 'sms' : 'email');
   if (channel === 'sms' ? !canText : !canEmail) {
-    const agreed = channel === 'sms' ? member.ok_text === true : member.ok_email === true;
+    const agreed = channel === 'sms' ? member.ok_text === true && member.unsafe_to_text !== true : member.ok_email === true;
     return { ok: false, reason: agreed ? 'no_contact_details' : 'no_permission' };
   }
   if (await safeContactProblem(agency.id, member.id, dayIn(agency.timezone, now()), channel === 'sms' ? member.phone : member.email)) return { ok: false, reason: 'safe_contact' };
@@ -193,7 +194,8 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   // The member's own link into a video visit stands in every message that tells its time.
   const withVideo = !video || body.text.includes(join!) ? body.text : channel === 'sms' ? `${body.text} ${video}` : /\n\n[^\n]*$/.test(body.text) ? body.text.replace(/\n\n([^\n]*)$/, (_m, last: string) => `\n\n${video}\n\n${last}`) : `${body.text}\n\n${video}`;
   const words = chosen.templateId ? composeOutside(channel, 'operational', withVideo, { agencyName: agency.name, subject: subject.text || null, lang: chosen.lang }) : { subject: channel === 'email' ? subject.text : null, body: withVideo };
-  return { ok: true, channel, to, language: chosen.lang, send_after: sendAfter, ...words };
+  const quiet = await discreetFor(agency, memberId, channel, withVideo, chosen.lang); if (quiet === null) return { ok: false, reason: 'call_only' };
+  return { ok: true, channel, to, language: chosen.lang, send_after: sendAfter, ...(quiet ?? words) };
 }
 interface MessageTemplateRow { id: string; language: string | null; variant_of_id: string | null; active: boolean | null; approved: boolean; subject: string | null; body: string }
 

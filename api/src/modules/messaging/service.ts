@@ -5,6 +5,7 @@ import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from
 import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
 import { agreementFacts, agreementsOf } from './agreements.js';
+import { discreetWords } from './discreet.js';
 import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
@@ -527,7 +528,7 @@ export interface DecideInput {
   /** What a message of the product is for (send.ts): it says whether it may go out after the case closed, and whether the number must be confirmed first. */ use?: SendUse; episodeId?: string | null; /** What the text is about, when neither the use nor the purpose says it. */ topic?: Topic; /** An answer to what the person just did or asked for (see uses.ts). */ answer?: boolean;
   /** The words with their formatting, and the signature with its own (email). */ doc?: RichDoc | null; signatureDoc?: RichDoc | null; /** Others get this email too: the link that stops email belongs to one person, so it stays out. */ copies?: boolean;
 }
-export interface Decided { decision: SendDecision; outside: { subject: string | null; body: string; html?: string | null } | null; address: string | null; connectionReason: string | null; settings: MessagingSettings; sharedWith: number }
+export interface Decided { decision: SendDecision; outside: { subject: string | null; body: string; html?: string | null } | null; address: string | null; connectionReason: string | null; settings: MessagingSettings; sharedWith: number; /** The words were replaced: no file, formatting, staff or agency name goes along. */ discreet: boolean }
 
 /** The person wrote in this conversation in the last 24 hours, so what staff write back is an answer. */
 const isAnswer = async (agencyId: string, threadId: string, at: Date) => (await query(`select 1 from msg_message where agency_id = $1 and thread_id = $2 and direction = 'in' and created_at > $3 and deleted_at is null limit 1`, [agencyId, threadId, new Date(at.getTime() - 86400_000)])).length > 0;
@@ -545,10 +546,14 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const counts = channel === 'sms' && !(input.answer ?? (input.use ? 'answers' in SEND_USES[input.use] : false)) ? await recentCount(agency.id, channel, address, at, input.excludeOutboxId) : { day: 0, week: 0 };
   const use: SendUseRule | null = input.use ? SEND_USES[input.use] : null; const caseClosed = use && !use.afterClose && person?.memberId ? await caseIsClosed(agency.id, person.memberId, input.episodeId ?? null) : false;
   const lang = langOf(person?.language); const unsubscribeUrl = channel === 'email' && address && !input.copies ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null; const notice = settings.emailNotice;
-  const outside: Decided['outside'] = outsideChannel ? composeOutside(channel, purpose, input.body, {
+  // Discreet notifications: only the product's own words leave. Words that somebody typed, or an announcement, would be lost, so they do not go at all.
+  const discreet = outsideChannel && person?.object === 'member' && person.discreet === true;
+  const quiet = discreet ? discreetWords(channel, purpose === 'sensitive' ? 'call' : use ? use.discreet : purpose === 'secure_prompt' ? 'site' : 'none', { text: input.body, name: settings.discreetName, phone: settings.helpPhone, onSite: person!.appAccess, lang, unsubscribeUrl }) : null;
+  const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? 'The member has discreet notifications, so a message with its own words does not go by text or email. Send a secure message, or call.' : 'The member has discreet notifications, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.';
+  const outside: Decided['outside'] = discreet ? quiet ?? { subject: null, body: '' } : outsideChannel ? composeOutside(channel, purpose, input.body, {
     agencyName: settings.displayName, link: settings.secureLink, subject: input.subject, signature: input.signature, notice, lang, unsubscribeUrl,
   }) : null;
-  if (outside && channel === 'email' && (purpose === 'operational' || purpose === 'action_prompt') && ((input.doc && isFormatted(input.doc)) || (input.signatureDoc && isFormatted(input.signatureDoc))))
+  if (outside && !discreet && channel === 'email' && (purpose === 'operational' || purpose === 'action_prompt') && ((input.doc && isFormatted(input.doc)) || (input.signatureDoc && isFormatted(input.signatureDoc))))
     outside.html = emailHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null), emailFoot(settings.displayName, lang, unsubscribeUrl, notice));
   // Members and helpers agree to texts per number and topic. Business contacts and leads have one yes or no on their record.
   const agreement = channel === 'sms' && address && (person?.kind === 'member' || person?.kind === 'helper')
@@ -558,7 +563,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
     urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason },
     agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
     recipient: {
-      kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, unsafeToText: person?.unsafeToText === true, noSafePhone: toSafe && !address,
+      kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, unsafeToText: person?.unsafeToText === true, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
     },
     member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now()), address) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
@@ -573,7 +578,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
     if (check) { check.message = input.wordingNote; decision.reasons = reasonsOf(decision.checks); }
   }
   const connectionReason = outsideChannel && !adapterFor(channel) ? `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet. Ask your administrator to connect it in Setup.` : null;
-  return { decision, outside, address, connectionReason, settings, sharedWith: state.sharedWith };
+  return { decision, outside, address, connectionReason, settings, sharedWith: state.sharedWith, discreet };
 }
 
 export async function logBlocked(entry: { agencyId: string; channel: string; address: string | null; person: Person | null; threadId?: string | null; messageId?: string | null; broadcastId?: string | null; purpose: string; outcome: 'blocked' | 'held'; reasons: string[]; checks: unknown[]; userId: string | null; about?: { object: string; id: string } | null; templateId?: string | null }): Promise<void> {

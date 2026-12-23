@@ -42,7 +42,7 @@ export interface Queue { id: string; name: string; description: string | null; m
 export interface Connection { channel: 'sms' | 'email'; connected: boolean; mode: 'live' | 'simulator' | 'off'; provider: string | null; from: string | null; message: string; missing: string[] }
 export interface Settings {
   displayName: string; quietStart: string | null; quietEnd: string | null; capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean; givenTopics: string[]; freeTextSms: boolean; requireVerified: boolean; maxSmsLength: number | null;
-  responseTargetMinutes: number | null; helpPhone: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; emailNotice: string | null; officeHours: OfficeHours | null; defaultLanguage: string;
+  responseTargetMinutes: number | null; helpPhone: string | null; discreetName: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; emailNotice: string | null; officeHours: OfficeHours | null; defaultLanguage: string;
   broadcastTo: Array<'member' | 'lead'>; textDetails: 'agreed' | 'all'; startRestores: boolean;
 }
 export interface MergeField { key: string; label: string; group: 'person' | 'sender' | 'agency' | 'appointment' }

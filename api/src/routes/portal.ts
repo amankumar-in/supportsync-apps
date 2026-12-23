@@ -1,6 +1,7 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { discreetFor } from '../modules/messaging/discreet.js';
 import { sharedRecords } from '../modules/portal/shared.js';
 import { limitTries } from '../lib/tries.js';
 import '../modules/portal/settings.js';
@@ -245,9 +246,10 @@ export async function portalRoutes(app: FastifyInstance) {
     // A link invitation can be emailed from here. The email says nothing about care: only that an account is ready to set up.
     let emailed = false;
     if (body.kind === 'link' && body.send === true && body.email) {
+      const quiet = await discreetFor(ctx.agency, member(request), 'email', url, 'en');
       await queueOutbox({
-        agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
-        body: `Hello,\n\n${ctx.agency.name} has made an online account ready for you. To set it up, open this link and choose a password:\n\n${url}\n\nThe link works once and stops working on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
+        agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: quiet ? quiet.subject : `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
+        body: quiet ? quiet.body : `Hello,\n\n${ctx.agency.name} has made an online account ready for you. To set it up, open this link and choose a password:\n\n${url}\n\nThe link works once and stops working on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
       });
       emailed = true;
     }
