@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { addEvent } from '../messaging/service.js';
 import { addDays } from '../../lib/agency-date.js';
 import { callFacts } from '../messaging/call-instead.js';
 import { noticeRows, withChoices, type NoticeChoices } from '../messaging/notices.js';
@@ -623,7 +624,7 @@ export async function listMessages(view: View) {
       id, topic: last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.body.slice(0, 120),
       from: { team: last.direction === 'out', name: last.direction === 'out' ? last.author_name.split(' ')[0] : last.author_name, user_id: last.direction === 'out' ? last.author_user_id : null }, unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
       // Put away until something new is written in it.
-      hidden: Boolean(mark?.hidden_at && mark.hidden_at >= last.created_at), away: last.assignee_id ? gone.get(last.assignee_id) ?? null : null,
+      replies_off: Boolean(last.replies_off), hidden: Boolean(mark?.hidden_at && mark.hidden_at >= last.created_at), away: last.assignee_id ? gone.get(last.assignee_id) ?? null : null,
     };
   }).sort((a, b) => b.last_at.getTime() - a.last_at.getTime());
   // Staff appear by first name and what they are to the member.
@@ -659,6 +660,17 @@ export async function messageFile(view: View, fileId: string): Promise<{ name: s
 export async function unreadMessages(view: View): Promise<number> {
   if (!allowed(view, { scope: 'messages' }).allow) return 0;
   return view.self ? appUnread(view.agency.id, personOf(view)) : (await myMessages(view)).filter((m) => m.direction === 'out' && !m.read_at).length;
+}
+
+/** "Call me instead" (COMM-101, 121): one call task while one is open, however often it is tapped. */
+export async function callInstead(view: View, threadId?: string | null) {
+  await assertCanMessage(view);
+  if (threadId && !(await myMessages(view)).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
+  const made = await followUp(view, 'Call the member instead of writing', 'Reason: asked on the Messages page for a call.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
+  if (!made) throw badRequest(view.lang === 'es' ? 'No pudimos pedir la llamada. Llame a su equipo de cuidado.' : 'We could not ask for the call. Please call your care team.');
+  if (threadId) await addEvent(view.agency.id, threadId, `${view.self ? 'The member' : view.actorName} asked for a call instead.`, null);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'call_asked', detail: { thread_id: threadId ?? null } });
+  return { ok: true };
 }
 
 export interface NewMessage { body: string; thread_id?: string | null; topic?: (typeof MESSAGE_TOPICS)[number] | null; uploads?: string[]; key?: string | null }

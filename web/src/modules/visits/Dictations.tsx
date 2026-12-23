@@ -106,9 +106,9 @@ export function NewDictation({ templates, visit, onClose, onSaved }: { templates
     <Ask form={form} title={visit ? 'Dictate note' : 'New dictation'} ok="Save dictation" okOff={!taken} onClose={onClose} onOk={save as never}>
       <p>Dictate after the session, without the member present.</p>
       <Form.Item name="sound" label="Audio"><SoundInput /></Form.Item>
-      {!visit && <Form.Item name="member" label="Member (optional)"><LookupInput object="member" /></Form.Item>}
-      {templates.length > 0 && <Form.Item name="template" label="Template (optional)"><Choose label="Template" options={templates.map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>}
-      {!visit && <Form.Item name="name" label="Name (optional)"><Input maxLength={160} /></Form.Item>}
+      {!visit && <Form.Item name="member" label="Member"><LookupInput object="member" /></Form.Item>}
+      {templates.length > 0 && <Form.Item name="template" label="Template"><Choose label="Template" options={templates.map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>}
+      {!visit && <Form.Item name="name" label="Name"><Input maxLength={160} /></Form.Item>}
     </Ask>
   );
 }
@@ -140,7 +140,7 @@ function MemberFor({ d, onClose, onDone }: { d: OneDictation; onClose: () => voi
   return (
     <Ask title={d.member ? 'Change member' : 'Select member'} ok="Draft note" onClose={onClose} onOk={async (v: { member?: string; template?: string }) => onDone(await act<OneDictation>('match_dictation', { dictation_id: d.id, member_id: v.member, template_form_id: v.template ?? null }))}>
       <Form.Item name="member" label="Member" rules={needed('Member')}><LookupInput object="member" /></Form.Item>
-      {d.templates.length > 0 && <Form.Item name="template" label="Template (optional)"><Choose label="Template" options={d.templates.map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>}
+      {d.templates.length > 0 && <Form.Item name="template" label="Template"><Choose label="Template" options={d.templates.map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>}
     </Ask>
   );
 }

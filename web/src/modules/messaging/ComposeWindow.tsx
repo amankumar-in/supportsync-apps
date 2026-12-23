@@ -18,7 +18,7 @@ import { docOf, wordsOf } from './rich';
 import { AttachButton, CopyField, type Draft, DraftState, FileChips, forgotFile, useAfterSend, useDraft, useFiles, type Words } from './writing';
 
 interface Rendered { templateId: string; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[]; language: string | null }
-interface Options { options: ChannelOption[]; person: { name: string; language: string | null; safetyHold: boolean } | null }
+interface Options { options: ChannelOption[]; care_warning?: string | null; person: { name: string; language: string | null; safetyHold: boolean } | null }
 
 interface Props { open: boolean; onClose: () => void; onSent: (threadId: string) => void; boot?: Bootstrap; preset?: PersonChoice | null; /** A new message somebody began earlier. */ draft?: Draft | null }
 /** Each message has a window of its own: what the last one held is gone with it. */
@@ -165,6 +165,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
                   placeholder={!recipient ? 'Select a recipient first' : !channel ? (optionsQuery.isFetching ? 'Checking channels…' : 'No channel available') : lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Write a text'} />}
           </div>
           {channel !== 'sms' && <FileChips files={files} ask={channel === 'email' && aboutMember} />}
+          {optionsQuery.data?.care_warning ? <Alert type="warning" showIcon title="Do not write care details" description={optionsQuery.data.care_warning} /> : null}
           {refused.length > 0 && <Alert type="error" showIcon title="Not sent" description={<ul className="msg-reasons">{refused.map((x) => <li key={x}>{x}</li>)}</ul>} />}
           {more && (
             <div className="msg-compose-more">

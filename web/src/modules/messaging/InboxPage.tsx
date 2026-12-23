@@ -16,7 +16,7 @@ import { ComposeWindow } from './ComposeWindow';
 import { act } from '../cards/data';
 import { type Draft } from './writing';
 import dayjs from 'dayjs';
-import { ShortcutsDialog, SnoozeDialog } from './Dialogs';
+import { DiscussDialog, ShortcutsDialog, SnoozeDialog } from './Dialogs';
 import { CHANNEL_LABELS, errorText, shortWhen, type Thread, useBootstrap, useRefreshMessaging, type View, VIEW_LABELS } from './data';
 import { setPageTitle } from '../../lib/title';
 import { Icon } from '../../ui/Icon';
@@ -39,13 +39,13 @@ const EMPTY_TEXT: Record<View, string> = {
 };
 
 function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }: { t: Thread; active: boolean; cursor: boolean; selected: boolean; onOpen: () => void; onSelect: (checked: boolean, shift: boolean) => void; selectable: boolean }) {
-  const who = t.person_name ?? t.external_address ?? 'No contact';
+  const who = t.person_name ?? t.external_address ?? (t.member_name ? 'Staff discussion' : 'No contact');
   return (
     <li className={`msg-row ${active ? 'msg-row-active' : ''} ${cursor ? 'msg-row-cursor' : ''} ${t.unread ? 'msg-row-unread' : ''}`} data-thread={t.id}>
       {selectable && <Checkbox className="msg-row-check" checked={selected} onClick={(e) => e.stopPropagation()} onChange={(e) => onSelect(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select ${t.subject}`} />}
       <button type="button" className="msg-row-button" onClick={onOpen} aria-current={active ? 'true' : undefined}>
         <span className="msg-row-top">
-          <span className="msg-row-who">{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{who}{t.member_name ? <span className="msg-quiet"> for {t.member_name}</span> : null}</span>
+          <span className="msg-row-who">{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{who}{t.member_name ? <span className="msg-quiet"> {t.person_name ? 'for' : 'about'} {t.member_name}</span> : null}</span>
           <time className="msg-row-time" dateTime={t.last_message_at ?? t.created_at}>{shortWhen(t.last_message_at ?? t.created_at)}</time>
         </span>
         <span className="msg-row-subject">{t.subject}</span>
@@ -102,7 +102,7 @@ export function InboxPage() {
   const [tag, setTag] = useState<string | undefined>();
   const [selected, setSelected] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
-  const [dialog, setDialog] = useState<null | 'new' | 'help' | 'snooze'>(null);
+  const [dialog, setDialog] = useState<null | 'new' | 'help' | 'snooze' | 'discuss'>(null);
   const searchRef = useRef<InputRef>(null);
   const conversation = useRef<ConversationHandle>(null);
   const [draft, setDraft] = useState<DraftRow | null>(null); const lastClicked = useRef<string | null>(null);
@@ -225,7 +225,7 @@ export function InboxPage() {
 
   return (
     <div className={`msg-inbox ${wide ? 'msg-inbox-wide' : ''} ${phone ? 'msg-inbox-phone' : ''}`}>
-      {wide && <Head title="Messages" about={counts?.unread ? `${counts.unread} unread` : undefined} actions={can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button>} />}
+      {wide && <Head title="Messages" about={counts?.unread ? `${counts.unread} unread` : undefined} actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
       {wide && views}
       {showList && (
         <section className="msg-list-pane" aria-label="Conversations">
@@ -271,6 +271,7 @@ export function InboxPage() {
       {showConversation && boot ? <Conversation ref={conversation} key={openId} id={openId!} boot={boot} onBack={phone || !wide ? () => open(null) : undefined} onChanged={() => void list.refetch()} />
         : !phone && <section className="msg-conversation msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversation selected" /></section>}
 
+      <DiscussDialog open={dialog === 'discuss'} onClose={() => setDialog(null)} onDone={(id) => { void refresh(); go({ c: id }); }} />
       <ComposeWindow open={dialog === 'new' || Boolean(draft)} draft={draft} onClose={() => { setDialog(null); setDraft(null); void drafts.refetch(); }} boot={boot} onSent={(id) => { void refresh(); go({ c: id, ...(view === 'drafts' ? { view: 'sent' } : {}) }); }} />
       <ShortcutsDialog open={dialog === 'help'} onClose={() => setDialog(null)} />
       <SnoozeDialog open={dialog === 'snooze'} onClose={() => setDialog(null)} onPick={(iso) => bulk({ snoozedUntil: iso }, 'Snoozed')} />

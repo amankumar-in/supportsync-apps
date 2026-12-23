@@ -1,8 +1,12 @@
 // The words of an email: bold, lists, links and quotes, with the toolbar under the text as in Gmail and Front. What it gives back is the editor's own tree and the same
 // words as plain text; the server keeps only what an email may hold. Files dropped or pasted on the words are attached.
 import type { JSONContent } from '@tiptap/core';
+import Heading from '@tiptap/extension-heading';
+import { TableKit } from '@tiptap/extension-table';
+import TextAlign from '@tiptap/extension-text-align';
+import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
-import { Button, Input, Popover } from 'antd';
+import { Button, Dropdown, Input, Popover } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Tool } from '../../ui/document/Editor';
 import { messageExtensions } from '../../ui/document/schema';
@@ -38,7 +42,10 @@ function LinkTool({ editor, on }: { editor: Editor; on: boolean }) {
 export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEditor({ doc, onChange, label, placeholder = '', onSend, onFiles, onFocus, onBlur, autoFocus, readOnly, id }, ref) {
   const told = useRef({ onChange, onSend, onFiles, onFocus, onBlur }); useEffect(() => { told.current = { onChange, onSend, onFiles, onFocus, onBlur }; });
   const last = useRef(doc);
-  const [extensions] = useState(() => messageExtensions(placeholder));
+  const [extensions] = useState(() => {
+    const base = messageExtensions(placeholder); const has = new Set(base.map((x) => x.name));
+    return [...base, Heading.configure({ levels: [2, 3] }), TextStyle, Color, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }), ...(has.has('tableKit') ? [] : [TableKit])];
+  });
   const editor = useEditor({
     extensions, content: doc ?? docOf(''), editable: !readOnly, autofocus: autoFocus ? 'end' : false, immediatelyRender: true,
     editorProps: {
@@ -56,13 +63,43 @@ export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEd
   useImperativeHandle(ref, () => ({ focus: () => { editor.commands.focus('end'); } }), [editor]);
   const s = useEditorState({ editor, selector: ({ editor: e }) => ({ bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), bullet: e.isActive('bulletList'), number: e.isActive('orderedList'), quote: e.isActive('blockquote'), link: e.isActive('link') }) });
   const c = () => editor.chain().focus();
+  const pick = (key: string) => {
+    const [what, value] = key.split(':') as [string, string?];
+    if (what === 'text') c().setParagraph().run();
+    else if (what === 'heading') c().setHeading({ level: 2 }).run();
+    else if (what === 'font') { if (value) c().setFontFamily(value).run(); else c().unsetFontFamily().run(); }
+    else if (what === 'size') { if (value) c().setFontSize(value).run(); else c().unsetFontSize().run(); }
+    else if (what === 'color') { if (value) c().setColor(value).run(); else c().unsetColor().run(); }
+    else if (what === 'align') c().setTextAlign(value!).run();
+    else if (what === 'indent') c().sinkListItem('listItem').run();
+    else if (what === 'outdent') c().liftListItem('listItem').run();
+    else if (what === 'table') c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+    else if (what === 'row') c().addRowAfter().run();
+    else if (what === 'column') c().addColumnAfter().run();
+    else if (what === 'notable') c().deleteTable().run();
+  };
+  const group = (key: string, label: string, choices: Array<[string, string]>) => ({ key, label, children: choices.map(([k, l]) => ({ key: k, label: l })) });
+  const more = [
+    { key: 'text', label: 'Normal text' }, { key: 'heading', label: 'Heading' },
+    group('font', 'Font', [['font:', 'Default'], ['font:serif', 'Serif'], ['font:monospace', 'Fixed width']]),
+    group('size', 'Size', [['size:small', 'Small'], ['size:', 'Normal'], ['size:large', 'Large'], ['size:x-large', 'Huge']]),
+    group('color', 'Color', [['color:', 'Default'], ['color:crimson', 'Red'], ['color:navy', 'Blue'], ['color:darkgreen', 'Green'], ['color:dimgray', 'Gray']]),
+    group('align', 'Align', [['align:left', 'Left'], ['align:center', 'Center'], ['align:right', 'Right']]),
+    { key: 'indent', label: 'Indent list' }, { key: 'outdent', label: 'Outdent list' },
+    ...(editor.isActive('table') ? [{ key: 'row', label: 'Add row' }, { key: 'column', label: 'Add column' }, { key: 'notable', label: 'Remove table' }] : [{ key: 'table', label: 'Insert table' }]),
+  ];
+  /** Plain text: the words stay, all formatting goes. */
+  const plain = () => { c().setContent(docOf(wordsOf(editor.getJSON())), { emitUpdate: true }).run(); };
   return (
     <div className="msg-email">
       <EditorContent editor={editor} />
       {!readOnly && (
         <div className="msg-email-bar" role="toolbar" aria-label="Formatting">
           <Tool label="Bold" on={s.bold} run={() => c().toggleBold().run()} /><Tool label="Italic" on={s.italic} run={() => c().toggleItalic().run()} /><Tool label="Underline" on={s.underline} run={() => c().toggleUnderline().run()} />
-          <Tool icon="list" label="Bullets" on={s.bullet} run={() => c().toggleBulletList().run()} /><Tool icon="numbers" label="Numbered list" on={s.number} run={() => c().toggleOrderedList().run()} /><Tool icon="quote" label="Quote" on={s.quote} run={() => c().toggleBlockquote().run()} /><LinkTool editor={editor} on={s.link} />
+          <Tool label="Strikethrough" on={editor.isActive('strike')} run={() => c().toggleStrike().run()} /><Tool icon="list" label="Bullets" on={s.bullet} run={() => c().toggleBulletList().run()} /><Tool icon="numbers" label="Numbered list" on={s.number} run={() => c().toggleOrderedList().run()} /><Tool icon="quote" label="Quote" on={s.quote} run={() => c().toggleBlockquote().run()} /><LinkTool editor={editor} on={s.link} />
+          <Button size="small" type="text" onClick={() => c().unsetAllMarks().clearNodes().unsetTextAlign().run()}>Clear</Button>
+          <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => pick(key) }}><Button size="small" type="text">More</Button></Dropdown>
+          <Button size="small" type="text" onClick={plain}>Plain text</Button>
         </div>
       )}
     </div>

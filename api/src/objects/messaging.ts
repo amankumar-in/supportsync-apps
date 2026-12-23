@@ -1,6 +1,7 @@
 // Communications: conversations (the shared inbox), team queues, message templates and broadcasts.
 // The messages themselves, staff chat and the delivery queue live in tables owned by
 // modules/messaging (they are not edited as ordinary records).
+import { memberContentSql } from '../modules/messaging/member-content.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { checkedHours } from '../modules/messaging/hours.js';
@@ -54,7 +55,7 @@ function multiCategories() {
 }
 
 defineObject({
-  key: 'conversation', taggable: true, label: 'Conversation', plural: 'Conversations', group: 'messaging', icon: 'message', hidden: true, phi: true, nameField: 'subject', dateField: 'last_message_at',
+  key: 'conversation', taggable: true, rowFilter: memberContentSql, label: 'Conversation', plural: 'Conversations', group: 'messaging', icon: 'message', hidden: true, phi: true, nameField: 'subject', dateField: 'last_message_at',
   description: 'Conversation',
   fields: [
     text('subject', 'Subject', { required: true, searchable: true, maxLength: 200 }),

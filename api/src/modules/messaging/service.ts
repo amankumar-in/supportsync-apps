@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { memberContentSql } from './member-content.js';
 import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from './rich-text.js';
 import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
@@ -17,7 +18,7 @@ import { openTags } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, fieldError, forbidden, notFound, ifRefused, logFailure } from '../../lib/errors.js';
+import { badRequest, fieldError, forbidden, notFound, ifRefused, ifMissing, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
@@ -63,19 +64,20 @@ const preview = (text: string) => plainMentions(text).replace(/\s+/g, ' ').trim(
 
 /** SQL condition (alias t) for the conversations this person may see. Adds its values to `params`. */
 export function visibleSql(ctx: Ctx, params: unknown[]): string {
-  if (ctx.role.record_access === 'all' && ctx.can('member.view')) return 'true';
+  const kept = memberContentSql(ctx, (value) => { params.push(value); return `$${params.length}`; });
+  if (ctx.role.record_access === 'all' && ctx.can('member.view')) return kept ?? 'true';
   params.push(ctx.user.id);
   const me = `$${params.length}`;
   // A role without members sees partners' conversations and its own, never a member's.
-  if (ctx.role.record_access === 'all') return `(t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
+  if (ctx.role.record_access === 'all') return `${kept ? `${kept} and ` : ''}(t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
   const mine = `(t.assignee_id = ${me} or t.created_by = ${me} or (t.assignee_id is null and t.queue_id is null)
     or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me})
     or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and vq.member_ids ? ${me}))`;
   if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
     params.push(ctx.membership.team_id);
-    return `(${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
+    return `${kept ? `${kept} and ` : ''}(${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
   }
-  return mine;
+  return kept ? `${kept} and ${mine}` : mine;
 }
 
 export async function threadFor(ctx: Ctx, id: string, action: 'view' | 'edit' = 'view'): Promise<ThreadRow> {
@@ -84,6 +86,28 @@ export async function threadFor(ctx: Ctx, id: string, action: 'view' | 'edit' = 
   const rows = await query<ThreadRow>(`select t.* from ${T} t where t.agency_id = $1 and t.id = $2 and t.deleted_at is null and ${visibleSql(ctx, params)}`, params);
   if (!rows[0]) throw notFound('Conversation');
   return rows[0];
+}
+
+const NO_RECORD = 'This person cannot open this member\u2019s record.';
+
+/** Whether a colleague may be brought into a conversation: they open conversations, and the member it is about. */
+export async function mayJoin(agencyId: string, userId: string, memberId: string | null): Promise<boolean> {
+  const { ctxForUser } = await import('../reports/store.js');
+  const them = await ctxForUser(agencyId, userId);
+  if (!them?.can('conversation.view')) return false;
+  if (!memberId) return true;
+  return Boolean(await getRecord(them, 'member', memberId, { audit: false }).catch(ifMissing(null)));
+}
+
+export async function assertMayJoin(agencyId: string, userId: string, memberId: string | null): Promise<void> {
+  if (!(await mayJoin(agencyId, userId, memberId))) throw badRequest(NO_RECORD);
+}
+
+/** A team inbox with named people is theirs; someone who sees every record may move to and from any of them. */
+async function assertInboxes(ctx: Ctx, ids: Array<string | null>): Promise<void> {
+  if (ctx.role.record_access === 'all') return;
+  const closed = await query<{ name: string }>(`select name from o_message_queue where agency_id = $1 and id = any($2::uuid[]) and jsonb_array_length(coalesce(member_ids, '[]'::jsonb)) > 0 and not member_ids ? $3`, [ctx.agency.id, ids.filter(Boolean), ctx.user.id]);
+  if (closed[0]) throw forbidden(`You are not in the team inbox ${closed[0].name}. Ask someone in it to move the conversation.`);
 }
 
 // ---------- First-time content for an agency ----------
@@ -229,7 +253,7 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
   const from = `${T} t left join lateral (select max(last_read_at) as last_read_at, max(mentioned_at) as mentioned_at from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2) me on true`;
   const [rows, total] = await Promise.all([
     query<ThreadRow & { unread: boolean; assignee_name: string | null; queue_name: string | null; person_name: string | null; person_kind: string | null; member_name: string | null; has_attachments: boolean }>(
-      `select t.*, ${unreadExpr} as unread, au.name as assignee_name, q.name as queue_name, pp.name as person_name, pp.kind as person_kind, case when pp.kind = 'helper' then nullif(trim(concat_ws(' ', mm.first_name, mm.last_name)), '') end as member_name,
+      `select t.*, ${unreadExpr} as unread, au.name as assignee_name, q.name as queue_name, pp.name as person_name, pp.kind as person_kind, case when pp.kind = 'helper' or pp.kind is null then nullif(trim(concat_ws(' ', mm.first_name, mm.last_name)), '') end as member_name,
               exists (select 1 from msg_message am where am.thread_id = t.id and jsonb_array_length(am.attachments) > 0) as has_attachments
          from ${from} left join "user" au on au.id = t.assignee_id left join o_message_queue q on q.id = t.queue_id left join o_member mm on mm.id = t.member_id
          left join lateral (select name, kind from msg_participant x where x.thread_id = t.id and x.kind <> 'staff' order by x.is_primary desc, x.created_at asc limit 1) pp on true
@@ -304,7 +328,7 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const [participants, messages, links, presence, queue] = await Promise.all([
     participantsOf(id),
     query<MessageRow>(`select * from msg_message where thread_id = $1 and deleted_at is null order by created_at asc limit 1000`, [id]),
-    query<{ object: string; record_id: string; name: string | null }>(`select object, record_id, name from msg_thread_link where thread_id = $1 order by created_at`, [id]),
+    query<{ object: string; record_id: string; name: string | null; keeps_sensitive: boolean }>(`select object, record_id, name, keeps_sensitive from msg_thread_link where thread_id = $1 order by created_at`, [id]),
     query<{ user_id: string; user_name: string | null; state: string; at: Date }>(`select user_id, user_name, state, at from msg_presence where thread_id = $1 and user_id <> $2 and at > $3`, [id, ctx.user.id, new Date(at.getTime() - 30_000)]),
     thread.queue_id ? query<{ id: string; name: string; first_response_minutes: number | null }>(`select id, name, first_response_minutes from o_message_queue where id = $1`, [thread.queue_id]) : Promise.resolve([]),
   ]);
@@ -313,12 +337,15 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const lastEmail = messages.findLast((m) => m.channel === 'email' && m.direction === 'in');
   const others = lastEmail ? await othersOn(ctx.agency, lastEmail.cc, lastEmail.from_address) : [];
   const drafts = await query<{ id: string; user_id: string; user_name: string; shared: boolean; content: unknown; version: number; updated_at: Date }>(`select d.id, d.user_id, u.name as user_name, d.shared, d.content, d.version, d.updated_at from msg_draft d join "user" u on u.id = d.user_id where d.thread_id = $1 and (d.user_id = $2 or d.shared) order by d.updated_at desc`, [id, ctx.user.id]);
-  return { others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
+  const [about] = !primary && thread.member_id ? await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where id = $1`, [thread.member_id]) : [];
+  const helper = primary?.kind === 'helper' && primary.ref_id ? await loadPerson(ctx.agency.id, 'member_contact', primary.ref_id) : null;
+  return { care_warning: await careWarning(ctx, helper), about_member: about?.name ?? null, sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
 }
 
 export async function markRead(ctx: Ctx, threadId: string, read = true): Promise<void> {
   await threadFor(ctx, threadId);
   const at = now();
+  if (read) await query(`update msg_message set staff_opened_at = $3 where thread_id = $1 and agency_id = $2 and direction = 'in' and staff_opened_at is null`, [threadId, ctx.agency.id, at]);
   const existing = await query<{ id: string }>(`select id from msg_participant where thread_id = $1 and user_id = $2 limit 1`, [threadId, ctx.user.id]);
   if (existing[0]) await query(`update msg_participant set last_read_at = $2, mentioned_at = case when $3 then null else mentioned_at end where thread_id = $1 and user_id = $4`, [threadId, read ? at : null, false, ctx.user.id]);
   else await query(`insert into msg_participant (agency_id, thread_id, kind, user_id, name, follower, last_read_at, created_at) values ($1,$2,'staff',$3,$4,false,$5,$6)`, [ctx.agency.id, threadId, ctx.user.id, ctx.user.name, read ? at : null, at]);
@@ -338,7 +365,11 @@ export async function addEvent(agencyId: string, threadId: string, text: string,
 }
 
 async function touchThread(threadId: string, m: { direction: 'in' | 'out' | 'internal'; channel: string; body: string; at: Date; counts?: boolean }, q: typeof query = query): Promise<void> {
-  if (m.direction === 'internal') { await q(`update ${T} set updated_at = $2, message_count = coalesce(message_count, 0) + 1 where id = $1`, [threadId, m.at]); return; }
+  if (m.direction === 'internal') {
+    const onlyNotes = `coalesce(channel, 'note') = 'note'`;
+    await q(`update ${T} set updated_at = $2, message_count = coalesce(message_count, 0) + 1, last_message_at = case when ${onlyNotes} then $2 else last_message_at end, last_preview = case when ${onlyNotes} then $3 else last_preview end, channel = case when ${onlyNotes} then 'note' else channel end where id = $1`, [threadId, m.at, preview(m.body)]);
+    return;
+  }
   await q(`update ${T} set last_message_at = $2, last_preview = $3, channel = $4, message_count = coalesce(message_count, 0) + 1, updated_at = $2 where id = $1`, [threadId, m.at, preview(m.body), m.channel]);
 }
 
@@ -346,7 +377,7 @@ const personName = async (agencyId: string, userId: string | null | undefined) =
 
 // ---------- Assignment ----------
 
-async function pickFromQueue(agencyId: string, queueId: string): Promise<string | null> {
+async function pickFromQueue(agencyId: string, queueId: string, memberId: string | null = null): Promise<string | null> {
   const [queue] = await query<{ member_ids: string[] | null; assignment_method: string | null; rr_last_user_id: string | null; max_open_per_person: number | null }>(`select member_ids, assignment_method, rr_last_user_id, max_open_per_person from o_message_queue where agency_id = $1 and id = $2`, [agencyId, queueId]);
   const members = Array.isArray(queue?.member_ids) ? queue.member_ids : [];
   if (!queue || !members.length || !queue.assignment_method || queue.assignment_method === 'manual') return null;
@@ -355,7 +386,7 @@ async function pickFromQueue(agencyId: string, queueId: string): Promise<string 
   const active = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and user_id = any($2::text[]) and status = 'active'`, [agencyId, members])).map((r) => r.user_id));
   const available: string[] = [];
   for (const id of members) {
-    if (!active.has(id)) continue;
+    if (!active.has(id) || (memberId && !(await mayJoin(agencyId, id, memberId)))) continue;
     if (queue.max_open_per_person && (load.get(id) ?? 0) >= Number(queue.max_open_per_person)) continue;
     if (isAway((await userSetting(agencyId, id)).out_of_office, at)) continue;
     available.push(id);
@@ -369,7 +400,7 @@ async function pickFromQueue(agencyId: string, queueId: string): Promise<string 
 }
 
 /** Applies an assignment, sending work for someone who is away to their cover person or back to the team inbox. */
-export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id' | 'subject' | 'assignee_id' | 'queue_id'>, to: { assigneeId?: string | null; queueId?: string | null }, actor: { id: string | null; name: string } | null, why?: string): Promise<{ assigneeId: string | null; queueId: string | null }> {
+export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id' | 'subject' | 'assignee_id' | 'queue_id'> & { member_id?: string | null }, to: { assigneeId?: string | null; queueId?: string | null }, actor: { id: string | null; name: string } | null, why?: string): Promise<{ assigneeId: string | null; queueId: string | null }> {
   let assigneeId = to.assigneeId === undefined ? thread.assignee_id : to.assigneeId;
   let queueId = to.queueId === undefined ? thread.queue_id : to.queueId;
   const at = now();
@@ -383,13 +414,14 @@ export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id
       else { awayNote = `${awayName ?? 'The assignee'} is away, so this went back to the team inbox.`; assigneeId = null; queueId = setting.out_of_office.coverQueueId ?? queueId; }
     }
   }
-  if (!assigneeId && queueId && to.assigneeId === undefined) assigneeId = await pickFromQueue(agencyId, queueId);
+  if (!assigneeId && queueId && to.assigneeId === undefined) assigneeId = await pickFromQueue(agencyId, queueId, thread.member_id ?? null);
   if (assigneeId === thread.assignee_id && queueId === thread.queue_id) return { assigneeId, queueId };
   await query(`update ${T} set assignee_id = $2, queue_id = $3, owner_id = $2, updated_at = $4 where id = $1`, [thread.id, assigneeId, queueId, at]);
   const name = await personName(agencyId, assigneeId);
+  const previous = thread.assignee_id ? await personName(agencyId, thread.assignee_id) : null;
   const queueName = queueId && queueId !== thread.queue_id ? (await query<{ name: string }>(`select name from o_message_queue where id = $1`, [queueId]))[0]?.name : null;
   const text = assigneeId !== thread.assignee_id
-    ? (assigneeId ? `${actor?.name ?? 'A rule'} assigned this to ${assigneeId === actor?.id ? 'themself' : name ?? 'someone'}` : `${actor?.name ?? 'A rule'} removed the assignee`) + (queueName ? ` and moved it to ${queueName}` : '')
+    ? (assigneeId ? `${actor?.name ?? 'A rule'} assigned this ${previous ? `from ${previous} ` : ''}to ${assigneeId === actor?.id ? 'themself' : name ?? 'someone'}` : `${actor?.name ?? 'A rule'} removed ${previous ?? 'the assignee'} as assignee`) + (queueName ? ` and moved it to ${queueName}` : '')
     : `${actor?.name ?? 'A rule'} moved this to ${queueName ?? 'no team inbox'}`;
   await addEvent(agencyId, thread.id, `${text}.${awayNote ? ` ${awayNote}` : ''}${why ? ` (${why})` : ''}`, actor);
   if (assigneeId && assigneeId !== thread.assignee_id && assigneeId !== actor?.id) {
@@ -483,7 +515,7 @@ export async function composeOptions(ctx: Ctx, input: { object?: string; id?: st
     if (!person) throw notFound('Person');
     await getRecord(ctx, person.object, person.id);
     const participant = { ref_object: person.object, ref_id: person.id } as unknown as ParticipantRow;
-    return channelOptions(ctx.agency, null as unknown as ThreadRow, participant);
+    return { ...await channelOptions(ctx.agency, null as unknown as ThreadRow, participant), care_warning: await careWarning(ctx, person) };
   }
   const address = String(input.address ?? '').trim();
   if (!address) throw badRequest('Choose who the message is for.');
@@ -499,6 +531,7 @@ export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRo
   // Opening the person's record through the engine applies the usual access rules to it.
   if (person) await getRecord(ctx, person.object, person.id);
   const memberId = input.memberId ?? person?.memberId ?? (input.linked?.object === 'member' ? input.linked.id : null);
+  if (!person && memberId) await getRecord(ctx, 'member', memberId);
   const linked = input.linked ?? (person && person.object !== 'member' ? { object: person.object, id: person.id } : null);
   const linkedName = linked ? await linkName(ctx, linked.object, linked.id) : null;
   const subject = input.subject?.trim() || (person ? `Conversation with ${person.name}` : input.person?.address ? `Conversation with ${input.person.address}` : 'New conversation');
@@ -511,6 +544,7 @@ export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRo
   if (input.person) await addParticipant(ctx.agency.id, record.id, input.person, { primary: true });
   await addParticipant(ctx.agency.id, record.id, { userId: ctx.user.id });
   if (linked) await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing`, [ctx.agency.id, record.id, linked.object, linked.id, linkedName, ctx.user.id, now()]);
+  if (linked && await restrictedEpisode(ctx, linked.object, linked.id)) await keepSensitive(ctx, record.id, linked.id, input.sensitive === true);
   return threadFor(ctx, record.id);
 }
 
@@ -630,11 +664,21 @@ export async function renderFor(agency: AgencyRow, templates: TemplateRow[], tem
 const NO_COPIES = { copies: [] as Copy[], problems: [] as string[] };
 
 /** The files of a message, read from the store and never from what the screen says about them: each belongs to this conversation or was just attached by this person. */
+/** What staff are told before they write to a family member or helper about care, or null when care may be discussed. */
+async function careWarning(ctx: Ctx, person: Pick<Person, 'object' | 'id' | 'memberId'> | null): Promise<string | null> {
+  if (person?.object !== 'member_contact' || !person.memberId) return null;
+  const { mayBeTold } = await import('../portal/service.js');
+  const told = (await mayBeTold(ctx, person.memberId)).get(person.id);
+  return told && (told.basis === 'consent' || told.basis === 'authority') ? null : told?.words ?? 'May discuss care: no.';
+}
+
 async function filesFor(ctx: Ctx, threadId: string, input: SendInputBody, person: Person | null, about: string | null, purpose: Purpose): Promise<MessageRow['attachments']> {
   const ids = [...new Set((input.attachments ?? []).map((a) => a.id))]; if (!ids.length) return [];
   const rows = await filesById(ctx.agency.id, ids);
   if (rows.length !== ids.length || rows.some((r) => r.object !== 'conversation' || (r.record_id ? r.record_id !== threadId : r.uploaded_by !== ctx.user.id))) throw badRequest('A file is no longer there. Attach it again.');
   if (input.channel === 'sms') throw badRequest('A text cannot carry files. Send them by secure message.');
+  const warning = input.channel === 'note' ? null : await careWarning(ctx, person);
+  if (warning) throw badRequest(`Files cannot go to this person. ${warning}`);
   if (input.channel === 'email' || input.channel === 'secure') {
     // A document from a member's record goes to that member, inside the member website.
     const own = rows.filter((r) => r.description?.startsWith('member:'));
@@ -700,7 +744,8 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (!input.purpose) purpose = rendered.template.purpose;
     if (missing.length && !input.dryRun && (locked || body === rendered.body)) throw badRequest(missingText(missing));
   }
-  if (thread.sensitive && input.channel !== 'note' && input.channel !== 'secure') purpose = 'sensitive';
+  // What a helper would read about a sensitive matter is refused on every channel (COMM-115).
+  if (thread.sensitive && input.channel !== 'note' && (input.channel !== 'secure' || person?.kind === 'helper')) purpose = 'sensitive';
 
   const files = await filesFor(ctx, threadId, input, person, aboutMember(thread, person), purpose);
 
@@ -709,6 +754,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (!body) throw badRequest('The note is empty.');
     if (input.dryRun) return { outcome: 'preview', message: null, reasons: [], checks: [], outside: null, sendAt: null, simulated: false, missing, usedFallbackLanguage };
     const mentions = mentionIds(body);
+    for (const userId of mentions) if (userId !== ctx.user.id) await assertMayJoin(ctx.agency.id, userId, thread.member_id);
     const [message] = await query<MessageRow>(
       `insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, body, status, attachments, mentions, template_id, created_at, sent_at)
        values ($1,$2,'internal','note','staff',$3,$4,$5,'sent',$6,$7,$8,$9,$9) returning *`, [ctx.agency.id, threadId, ctx.user.id, ctx.user.name, body, JSON.stringify(files), mentions, templateId, at]);
@@ -868,9 +914,10 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
     if (patch.status === 'closed') { set('waiting_since', null); set('snoozed_until', null); set('escalated_at', null); }
     await addEvent(ctx.agency.id, id, `${ctx.user.name} ${patch.status === 'closed' ? 'closed this conversation' : patch.status === 'pending' ? 'marked this as waiting for a reply' : 'reopened this conversation'}.`, actor);
   }
-  if (patch.priority && patch.priority !== thread.priority) { set('priority', patch.priority); await addEvent(ctx.agency.id, id, `${ctx.user.name} set the priority to ${patch.priority}.`, actor); }
+  if (patch.priority && patch.priority !== thread.priority) { set('priority', patch.priority); await addEvent(ctx.agency.id, id, `${ctx.user.name} set the priority to ${patch.priority}.`, actor); if (patch.priority === 'urgent' && thread.assignee_id && thread.assignee_id !== ctx.user.id) await notify(ctx.agency.id, thread.assignee_id, { event: 'message.urgent', kind: 'message', urgent: true, title: 'A conversation of yours is marked urgent', link: `/inbox?c=${id}` }); }
   if (patch.subject !== undefined && patch.subject.trim() && patch.subject.trim() !== thread.subject) set('subject', patch.subject.trim().slice(0, 200));
   if (patch.category !== undefined) set('category', patch.category);
+  if (patch.sensitive === false && (await query(`select 1 from msg_thread_link where thread_id = $1 and keeps_sensitive`, [id]))[0]) throw badRequest(`This conversation stays sensitive. ${KEPT_SENSITIVE}`);
   if (patch.sensitive !== undefined && patch.sensitive !== Boolean(thread.sensitive)) { set('sensitive', patch.sensitive); await addEvent(ctx.agency.id, id, `${ctx.user.name} ${patch.sensitive ? 'marked this conversation as sensitive' : 'removed the sensitive mark'}.`, actor); }
   if (patch.repliesOff !== undefined) set('replies_off', patch.repliesOff);
   if (patch.tags || patch.addTags || patch.removeTags) {
@@ -888,8 +935,9 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
   if (patch.custom) { params.push(JSON.stringify(patch.custom)); sets.push(`custom = coalesce(custom, '{}'::jsonb) || $${params.length}::jsonb`); }
   if (sets.length) { set('updated_at', at); set('updated_by', ctx.user.id); await query(`update ${T} set ${sets.join(', ')} where id = $1`, params); }
   if (patch.assigneeId !== undefined || patch.queueId !== undefined) {
-    if (patch.assigneeId) { const ok = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, patch.assigneeId]); if (!ok.length) throw badRequest('Choose someone on your team.'); }
+    if (patch.assigneeId) { const ok = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, patch.assigneeId]); if (!ok.length) throw badRequest('Choose someone on your team.'); if (patch.assigneeId !== thread.assignee_id) await assertMayJoin(ctx.agency.id, patch.assigneeId, thread.member_id); }
     if (patch.queueId) { const ok = await query(`select 1 from o_message_queue where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, patch.queueId]); if (!ok.length) throw badRequest('Choose a team inbox.'); }
+    if (patch.queueId !== undefined && patch.queueId !== thread.queue_id) await assertInboxes(ctx, [thread.queue_id, patch.queueId]);
     await assignThread(ctx.agency.id, thread, { ...(patch.assigneeId !== undefined ? { assigneeId: patch.assigneeId } : {}), ...(patch.queueId !== undefined ? { queueId: patch.queueId } : {}) }, actor);
     await refreshDue(ctx.agency.id, id);
   }
@@ -908,10 +956,29 @@ export async function bulkUpdate(ctx: Ctx, ids: string[], patch: ThreadPatch & {
   return { changed, failed };
 }
 
+const KEPT_SENSITIVE = 'It is linked to a restricted episode (sensitive, substance use treatment or minor consent).';
+
+async function keepSensitive(ctx: Ctx, threadId: string, episodeId: string, already: boolean | null): Promise<void> {
+  await query(`update msg_thread_link set keeps_sensitive = true where thread_id = $1 and object = 'episode' and record_id = $2`, [threadId, episodeId]);
+  if (already) return;
+  await query(`update ${T} set sensitive = true where id = $1`, [threadId]);
+  await addEvent(ctx.agency.id, threadId, `This conversation is now sensitive. ${KEPT_SENSITIVE}`, null);
+}
+
+/** An episode tagged sensitive, or in a substance use treatment program, makes every conversation about it sensitive. */
+async function restrictedEpisode(ctx: Ctx, object: string, recordId: string): Promise<boolean> {
+  if (object !== 'episode') return false;
+  const episode = await getRecord(ctx, 'episode', recordId, { audit: false });
+  if (Array.isArray(episode.sensitive_tags) && episode.sensitive_tags.length) return true;
+  return Boolean((await query(`select 1 from o_program where id = $1 and agency_id = $2 and part2_program`, [episode.program_id ?? null, ctx.agency.id]))[0]);
+}
+
 export async function linkThread(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
   const thread = await threadFor(ctx, id, 'edit');
   const name = await linkName(ctx, object, recordId);
+  const restricted = await restrictedEpisode(ctx, object, recordId);
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (thread_id, object, record_id) do update set name = excluded.name`, [ctx.agency.id, id, object, recordId, name, ctx.user.id, now()]);
+  if (restricted) await keepSensitive(ctx, id, recordId, thread.sensitive);
   if (object === 'member' && !thread.member_id) await query(`update ${T} set member_id = $2 where id = $1`, [id, recordId]);
   if (!thread.linked_id) await query(`update ${T} set linked_object = $2, linked_id = $3, linked_name = $4 where id = $1`, [id, object, recordId, name]);
   // Linking an unmatched number or address to a person makes them the person the conversation is with.
@@ -966,19 +1033,34 @@ export async function mergeThreads(ctx: Ctx, targetId: string, sourceIds: string
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'merge', object: 'conversation', recordId: targetId, recordLabel: target.subject, summary: `Merged ${sources.length} conversation${sources.length === 1 ? '' : 's'} into this one`, ip: ctx.ip });
 }
 
-export async function convertToTask(ctx: Ctx, threadId: string, input: { messageId?: string | null; subject?: string; dueDate?: string | null; assigneeId?: string | null; priority?: string | null }) {
+export async function convertToTask(ctx: Ctx, threadId: string, input: { messageId?: string | null; subject?: string; type?: string | null; dueDate?: string | null; assigneeId?: string | null; priority?: string | null }) {
   const thread = await threadFor(ctx, threadId, 'edit');
   const message = input.messageId ? (await query<MessageRow>(`select * from msg_message where id = $1 and thread_id = $2`, [input.messageId, threadId]))[0] : null;
   const links = await query<{ object: string; record_id: string }>(`select object, record_id from msg_thread_link where thread_id = $1`, [threadId]);
   const linkOf = (object: string) => links.find((l) => l.object === object)?.record_id ?? (thread.linked_object === object ? thread.linked_id : null);
+  // A task is read more widely than a tagged conversation, so none of its words go with it.
+  const tagged = Boolean((thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length);
+  const named = input.subject?.trim();
   const task = await createRecord(ctx, 'task', {
-    subject: (input.subject?.trim() || `Follow up: ${thread.subject}`).slice(0, 200), type: 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
+    subject: (tagged && (!named || named.includes(thread.subject)) ? 'Follow up on a restricted conversation' : named || `Follow up: ${thread.subject}`).slice(0, 200), type: input.type ?? 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
     assignee_id: input.assigneeId ?? ctx.user.id, member_id: thread.member_id, lead_id: linkOf('lead'), organization_id: linkOf('organization'), contact_id: linkOf('contact'), referral_id: linkOf('referral'),
-    description: `${message ? `From a message${message.author_name ? ` by ${message.author_name}` : ''}:\n${plainMentions(message.body).slice(0, 2000)}\n\n` : ''}Conversation: /inbox?c=${threadId}`,
+    description: `${message && !tagged ? `From a message${message.author_name ? ` by ${message.author_name}` : ''}:\n${plainMentions(message.body).slice(0, 2000)}\n\n` : ''}Conversation: /inbox?c=${threadId}`,
   });
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, threadId, task.id, String(task.subject), ctx.user.id, now()]);
   await addEvent(ctx.agency.id, threadId, `${ctx.user.name} created a task: ${String(task.subject)}.`, { id: ctx.user.id, name: ctx.user.name });
   return task;
+}
+
+/** A to-do for the member, made from what they wrote. It shows on the member website; the conversation says who asked for what. */
+export async function todoFromThread(ctx: Ctx, threadId: string, input: { kind: string; title: string; question?: string | null; detail?: string | null; due_on?: string | null }) {
+  const thread = await threadFor(ctx, threadId, 'edit');
+  if (!thread.member_id) throw badRequest('Link this conversation to a member first.');
+  await getRecord(ctx, 'member', thread.member_id);
+  if (!ctx.can('member.edit')) throw forbidden('Your role cannot ask a member for something.');
+  const { createTodo } = await import('../portal/service.js');
+  const made = await createTodo(ctx, thread.member_id, input);
+  await addEvent(ctx.agency.id, threadId, `${ctx.user.name} asked the member on the member website: ${input.title.trim()}.`, { id: ctx.user.id, name: ctx.user.name });
+  return made;
 }
 
 /** A text or email that did not arrive becomes a call: one task for each message, with what to know before dialing. */
@@ -1027,6 +1109,10 @@ export async function applyKeyword(agency: AgencyRow, address: string, kind: 'st
       if (cancelled.length) await query(`update msg_message set status = 'blocked', reasons = $2 where outbox_id = any($1::uuid[])`, [cancelled.map((c) => c.id), JSON.stringify(['This phone number opted out of texts.'])]);
     });
     if (fresh.length) await say(reply, 'optout_confirmation');
+    if (fresh.length) for (const p of people.filter((x) => x.object === 'member')) {
+      const [m] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [p.id, agency.id]);
+      await notify(agency.id, m?.care_manager_id, { event: 'message.optout', kind: 'message', title: 'A person on your caseload stopped texts', link: `/o/member/${p.id}` });
+    }
   } else if (kind === 'start' && by === null && !settings.startRestores) {
     // Staff ask what the person agrees to and record it: that ends the opt-out (agreements.ts). Nothing is texted to a number that opted out.
     reply = '';
@@ -1180,7 +1266,10 @@ export async function communicationLog(ctx: Ctx, object: string, id: string) {
       addresses.push({ channel, address, permission: channel === 'sms' ? person.okText : person.okEmail, ...state, ...(channel === 'sms' && address && (person.kind === 'member' || person.kind === 'helper') ? { agreement: await agreementFacts(ctx.agency.id, person, 'sms', address) } : {}) });
     }
   }
-  return { blocked, other, consent, calls, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, topics: Object.entries(TOPICS).map(([value, t]) => ({ value, label: t.label, always_written: 'never' in t })),
+  // What to know before reaching a member, in one place (COMM-171).
+  const [rules] = memberOnly ? await query(`select m.safe_phone, m.ok_voicemail, m.quiet_start::text as quiet_start, m.quiet_end::text as quiet_end, m.spoken_language, m.written_language, m.discreet_notices, m.unsafe_to_text,
+      (select a.status from portal_account a where a.agency_id = m.agency_id and a.member_id = m.id order by a.status = 'active' desc limit 1) as website from o_member m where m.agency_id = $1 and m.id = $2`, [ctx.agency.id, id]) : [];
+  return { rules: rules ?? null, blocked, other, consent, calls, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, topics: Object.entries(TOPICS).map(([value, t]) => ({ value, label: t.label, always_written: 'never' in t })),
     numbers: person ? await numbersOf(ctx.agency.id, person) : [], person: person ? { name: person.name, safetyHold: person.safetyHold, language: person.language, kind: person.kind, memberId: person.memberId, unsafeToText: person.unsafeToText === true } : null };
 }
 
