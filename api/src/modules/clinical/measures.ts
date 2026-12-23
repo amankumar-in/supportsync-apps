@@ -105,7 +105,7 @@ export async function measureTrends(ctx: Ctx, memberId: string): Promise<{ measu
   assertCan(ctx, 'form_response.view');
   await getRecord(ctx, 'member', memberId);
   const rows = await query<{ id: string; form_key: string; form_name: string; on: string; total_score: number | string; score_band: string | null; sensitive: boolean | null; fill_source: string; verified: boolean | null }>(
-    `select id, form_key, form_name, to_char(coalesce(administered_on, completed_at::date), 'YYYY-MM-DD') as on, total_score, score_band, sensitive, fill_source, verified from o_form_response
+    `select id, form_key, form_name, to_char(coalesce(administered_on, agency_day(agency_id, completed_at)), 'YYYY-MM-DD') as on, total_score, score_band, sensitive, fill_source, verified from o_form_response
       where agency_id = $1 and member_id = $2 and deleted_at is null and status <> 'draft' and total_score is not null and practice_mode is not true order by 4, created_at`, [ctx.agency.id, memberId]);
   const measures = new Map<string, Trend>();
   for (const r of rows.filter((x) => ctx.can('phi.sensitive') || x.sensitive !== true)) {

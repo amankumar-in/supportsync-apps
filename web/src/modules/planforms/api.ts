@@ -18,7 +18,7 @@ export interface PlanFormView {
   plan: { name: string; accepted: boolean; acceptanceNote: string; retrieved: string; ackDays: number | null };
   member: { id: string; name: string; number: string } | null; referral: { id: string; number: string } | null; episode: { id: string; number: string } | null;
   identity: { ok: boolean; why: string; fix?: Fix }; refusal: string | null;
-  controls: ControlState[]; progress: Array<{ page: number; questions: number; answered: number; first: string | null }>; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
+  /** Who the form names beside the member, or why nobody. */ named: { name: string | null; why: string | null } | null; controls: ControlState[]; progress: Array<{ page: number; questions: number; answered: number; first: string | null }>; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
   final: { documentId: string; sha256: string; at: string; by: string | null; signedHow: string | null; statement: string | null; kind: 'signed' | 'attested' | null; signer: string | null; credential: string | null; signedAt: string | null } | null;
   sent: { at: string; by: string | null; via: string; reference: string | null; acknowledgeBy: string | null; late: boolean } | null;
   acknowledged: { at: string; by: string | null; reference: string | null } | null;
