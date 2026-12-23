@@ -13,6 +13,7 @@ import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from 
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { closeTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos,
@@ -227,14 +228,14 @@ async function callFacts(member: MemberRow): Promise<string> {
   return [`Phone: ${prefs?.safe_number || member.phone || 'Not on file'}`, `Spoken language: ${spoken}`, `Hours: ${quiet}`, `Voicemail: ${member.ok_voicemail === true ? 'Allowed' : 'Do not leave one'}`].join('\n');
 }
 
-export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string): Promise<string | null> {
+export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null): Promise<string | null> {
   try {
     const who = view.self ? 'the member' : `${view.actorName} (helper), for the member`;
     if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
     const facts = type === 'call' ? `\n\n${await callFacts(view.member)}` : '';
     const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
-      subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null,
+      subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null,
       due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member website by ${who}. Member reported - not verified.`, source: 'Member app', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
@@ -243,11 +244,20 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 
 // ---------- To-dos ----------
 
+/** The staff work a to-do can ask for: check what was sent, call the member, act on a change they reported, reach them
+ *  because it is overdue. Each has one open task, and it closes when the to-do moves past it. */
+type TodoWork = 'check' | 'call' | 'change' | 'overdue';
+const todoKey = (id: string, work: TodoWork) => (work === 'overdue' ? `todo_overdue:${id}` : `todo:${id}:${work}`);
+async function closeTodoWork(ctx: Ctx, todoId: string, work: readonly TodoWork[]): Promise<void> {
+  for (const one of work) await closeTask(ctx, todoKey(todoId, one));
+}
+const ALL_TODO_WORK = ['check', 'call', 'change', 'overdue'] as const;
+
 /** An open or returned to-do that has passed its due date gets exactly one staff follow-up with the reason "overdue", however
  *  often this runs. To-dos in any other state get none. No reply is never recorded as a decline. */
 export async function flagOverdueTodos(): Promise<number> {
-  const due = await query<{ id: string; agency_id: string; member_id: string; title: string; due_on: string }>(
-    `select t.id, t.agency_id, t.member_id, t.title, t.due_on::text as due_on from portal_todo t join agency a on a.id = t.agency_id
+  const due = await query<{ id: string; agency_id: string; member_id: string; title: string; due_on: string; created_by: string }>(
+    `select t.id, t.agency_id, t.member_id, t.title, t.due_on::text as due_on, t.created_by from portal_todo t join agency a on a.id = t.agency_id
       where t.status in ('open', 'returned') and t.due_on is not null and t.overdue_task_id is null and t.due_on < agency_day(t.agency_id, $1::timestamptz) limit 500`, [now()]);
   let made = 0;
   for (const todo of due) {
@@ -256,8 +266,8 @@ export async function flagOverdueTodos(): Promise<number> {
     if (!agency || !member) continue;
     const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
-      subject: `Member website to-do is overdue: ${todo.title}`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? null,
-      due_date: todayIn(agency.timezone), description: `Reason: overdue. It was due ${todo.due_on} and has no response. No reply is not a decline: reach the member another way.`, source: 'Member app', source_key: `todo_overdue:${todo.id}`,
+      subject: `Reach the member about the overdue to-do “${todo.title}”`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
+      due_date: todayIn(agency.timezone), description: `Reason: overdue. It was due ${todo.due_on} and has no response. No reply is not a decline: reach the member another way.`, source: 'Member app', source_key: todoKey(todo.id, 'overdue'),
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
     if (claimed.length) made += 1;
@@ -270,9 +280,9 @@ export interface TodoRow {
   /** The approved Spanish of the template it was made from. Empty for wording staff typed. */ spanish: { title: string; question: string | null; detail: string | null } | null;
   response: { text?: string; choice?: string; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null } } | null;
   responded_at: Date | null; responded_as: string | null; responded_name: string | null; verified_by_name: string | null; verified_at: Date | null; return_reason: string | null; cancel_reason: string | null;
-  call_requested_at: Date | null; task_id: string | null; created_by_name: string; created_at: Date; updated_at: Date;
+  call_requested_at: Date | null; task_id: string | null; created_by: string; created_by_name: string; created_at: Date; updated_at: Date;
 }
-const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by_name, created_at, updated_at`;
+const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by, created_by_name, created_at, updated_at`;
 
 export const memberTodos = (agencyId: string, memberId: string) => query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and member_id = $2 order by created_at desc`, [agencyId, memberId]);
 
@@ -316,8 +326,12 @@ export async function respondTodo(view: View, id: string, input: { text?: string
   const at = now();
   await query(`update portal_todo set status = 'reported', response = $3, responded_at = $4, responded_account_id = $5, responded_as = $6, responded_name = $7, return_reason = null, updated_at = $4 where id = $1 and agency_id = $2`,
     [todo.id, view.agency.id, JSON.stringify(response), at, view.account?.id ?? null, actorKind(view), view.actorName]);
-  // "Needs change" goes to a person at once (PORT-077).
-  if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, `Member website: a change was reported for “${todo.title}”`, `Reported: ${response.text ?? ''}`);
+  // Answering settles the call and the chase. What was sent then reaches a person: "needs change" at once (PORT-077),
+  // an answer or a file to be checked. Ticking "I have read this" leaves nothing to check.
+  const staffSide = portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id);
+  await closeTodoWork(staffSide, todo.id, ['call', 'overdue']);
+  if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, `Update what the member says changed: “${todo.title}”`, `Reported: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
+  else if (todo.kind !== 'review') await followUp(view, `Check what the member sent for “${todo.title}”`, 'Verify it on the member’s record, or return it with the reason.', 'follow_up', todoKey(todo.id, 'check'), todo.created_by);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_responded', detail: { id: todo.id, kind: todo.kind } });
   return { ok: true, message: 'Sent. Your care team will check it.' };
 }
@@ -327,7 +341,7 @@ export async function callMeTodo(view: View, id: string) {
   const todo = await todoFor(view, id);
   if (!todoCanRespond(todo)) throw conflict('This was already sent. Your care team will check it.');
   if (todo.status === 'call_requested') return { ok: true };
-  const taskId = await followUp(view, `Call the member about “${todo.title}”`, 'Reason: the member asked for a call instead.', 'call');
+  const taskId = await followUp(view, `Call the member about “${todo.title}”`, 'Reason: the member asked for a call instead.', 'call', todoKey(todo.id, 'call'), todo.created_by);
   await query(`update portal_todo set status = 'call_requested', call_requested_at = $3, task_id = coalesce($4, task_id), updated_at = $3 where id = $1 and agency_id = $2`, [todo.id, view.agency.id, now(), taskId]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_call_requested', detail: { id: todo.id } });
   return { ok: true };
@@ -809,6 +823,8 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
     if (todo.status !== 'call_requested') throw badRequest('Only a to-do waiting for a call can be reopened.');
     await query(`update portal_todo set status = 'open', call_requested_at = null, updated_at = $3 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, at]);
   }
+  // The to-do has moved on, so the work it asked of staff is done. A returned one is the member's turn again.
+  await closeTodoWork(ctx, todo.id, action === 'reopen' ? ['call'] : action === 'return' ? ['check', 'change'] : ALL_TODO_WORK);
   await logEvent({ agencyId: ctx.agency.id, memberId: todo.member_id, actorKind: 'staff', actorName: ctx.user.name, action: `todo_${action}`, detail: { id: todo.id, reason: why || null } });
   return { ok: true };
 }
@@ -824,6 +840,8 @@ export async function staffAnswerTodo(ctx: Ctx, todoId: string, input: { text?: 
   const at = now();
   await query(`update portal_todo set status = 'reported', response = $3, responded_at = $4, responded_as = 'staff', responded_name = $5, updated_at = $4 where id = $1 and agency_id = $2`,
     [todo.id, ctx.agency.id, JSON.stringify({ text: clip(input.text, 4000) || undefined, choice: input.choice || undefined }), at, ctx.user.name]);
+  // The call was made: that task is done. What was written down still waits to be verified.
+  await closeTodoWork(ctx, todo.id, ['call', 'overdue']);
   await logEvent({ agencyId: ctx.agency.id, memberId: todo.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_answered_by_staff', detail: { id: todo.id } });
   return { ok: true };
 }

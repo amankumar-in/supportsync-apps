@@ -427,11 +427,35 @@ describe.skipIf(!url)('member app journey', () => {
     await portal.flagOverdueTodos(); await portal.flagOverdueTodos();
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where source_key = $1`, [`todo_overdue:${late}`]);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]!.subject).toBe('Member website to-do is overdue: Your new phone number');
+    expect(tasks[0]!.subject).toBe('Reach the member about the overdue to-do “Your new phone number”');
     expect(tasks[0]!.description).toMatch(/Reason: overdue.*not a decline/s);
     expect(await db.query(`select 1 from o_task where source_key = $1`, [`todo_overdue:${future}`])).toHaveLength(0);
     // The to-do itself stays open: no reply is never turned into a decline.
     expect((await db.query<{ status: string }>(`select status from portal_todo where id = $1`, [late]))[0]!.status).toBe('open');
+  });
+
+  it('asks staff to act on a to-do, and closes what it asked when the to-do moves on', async () => {
+    const make = async (title: string) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title, question: 'What should we know?' })).json().id as string;
+    const tasks = async (id: string) => (await db.query<{ source_key: string; status: string }>(`select source_key, status from o_task where source_key like $1 or source_key = $2 order by created_at, source_key`, [`todo:${id}:%`, `todo_overdue:${id}`])).map((t) => `${t.source_key.startsWith('todo_overdue') ? 'overdue' : t.source_key.split(':')[2]} ${t.status}`);
+    const act = async (id: string, action: string, reason?: string) => expect((await call('POST', `/api/members/${memberId}/portal/todos/${id}/action`, staff, { action, reason })).statusCode).toBe(200);
+
+    const one = await make('Your ride for Tuesday');
+    await call('POST', `/api/portal/todos/${one}/call-me`, member, {});
+    expect(await tasks(one)).toEqual(['call open']);
+    await act(one, 'reopen');
+    expect(await tasks(one)).toEqual(['call done']);
+    await call('POST', `/api/portal/todos/${one}/respond`, member, { text: 'My sister drives me.' });
+    expect(await tasks(one)).toEqual(['call done', 'check open']);
+    await act(one, 'return', 'Which day?');
+    expect(await tasks(one)).toEqual(['call done', 'check done']);
+    await call('POST', `/api/portal/todos/${one}/respond`, member, { text: 'Tuesday.' });
+    await act(one, 'verify');
+    expect(await tasks(one)).toEqual(['call done', 'check done', 'check done']);
+
+    const two = await make('Your pharmacy');
+    await call('POST', `/api/portal/todos/${two}/call-me`, member, {});
+    await act(two, 'cancel', 'Asked at the visit');
+    expect(await tasks(two)).toEqual(['call done']);
   });
 
   it('shows medications and shared results, and turns a refill request into one task', async () => {
