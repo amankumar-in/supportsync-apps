@@ -15,6 +15,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { openReview } from '../clinical/common.js';
+import { assertKeepsWaitlist } from '../casework/care-rules.js';
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import { chosenMember } from '../../platform/lookup-purposes.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -431,6 +432,7 @@ defineAction({
     if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
     const on = i.priority !== null;
     if (!on && r.status !== 'waitlisted') throw badRequest('This referral is not on the waitlist.');
+    if (on) await assertKeepsWaitlist(ctx, r.program_id);
     await updateRecord(ctx, 'referral', i.referral_id, { status: on ? 'waitlisted' : 'in_review', waitlist_priority: i.priority, waitlisted_on: on ? r.waitlisted_on ?? agencyToday(ctx) : null }, { system: true, reason: i.reason });
     return { waitlisted: on };
   },

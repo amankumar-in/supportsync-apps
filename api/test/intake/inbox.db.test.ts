@@ -196,6 +196,8 @@ describe.skipIf(!url)('referral inbox', () => {
   it('keeps a full program’s referrals in line by priority, and records why one is not taken on', async () => {
     const one = await hospitalReferral({ person_first_name: 'Uma', person_last_name: 'Zztestone' });
     const two = await hospitalReferral({ person_first_name: 'Vic', person_last_name: 'Zztesttwo' });
+    await expect(act('set_referral_waitlist', { referral_id: one.id, priority: 10, reason: 'No place yet' })).rejects.toThrow(/keeps no waitlist/);
+    await db.query(`update o_program set keeps_waitlist = true where id = $1`, [program.id]);
     await act('set_referral_waitlist', { referral_id: one.id, priority: 10, reason: 'No place yet' });
     await act('set_referral_waitlist', { referral_id: two.id, priority: 90, reason: 'No place yet' });
     const places = await intake.waitlistPositions(intakeUser.agency.id);
