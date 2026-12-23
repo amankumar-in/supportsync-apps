@@ -18,10 +18,10 @@ export interface AscmiPanel {
 }
 export interface ConsentPanel {
   /** Whether a recorded verbal consent can be used for this member, and if not, why. */ verbal?: { ok: boolean; why: string | null };
-  member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null };
+  member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null; under_own_age: boolean; adult_age: number; own_age: number };
   ascmi: AscmiPanel;
   checklist: Array<{ type: string; status: string; consentId: string | null; signedOn: string | null; expiresOn: string | null }>;
-  consents: ConsentRow[];
+  consents: ConsentRow[]; /** Where a signed permission for substance use information is not in force, and why. */ sud_notes: Record<string, string>;
 }
 export const useConsentPanel = (memberId: string | undefined) => useClinical<ConsentPanel>(['consents', memberId], memberId ? `/members/${memberId}/consents` : null);
 

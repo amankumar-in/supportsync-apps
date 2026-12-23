@@ -13,10 +13,10 @@ export function ConsentBasisPanel({ memberId }: { memberId: string | null | unde
   const people = data.member_only ? data.signers.filter((s) => s.kind === 'member') : data.signers;
   return (
     <Card className="cl-card cl-no-print" title="Consent basis">
-      <ul className="cn-basis">
+      {data.nobody ? <p className="cn-basis-no">{data.nobody}</p> : <ul className="cn-basis">
         {people.map((s) => <li key={s.contact_id ?? 'member'}>{s.basis ?? <span className="cn-basis-no">{s.kind === 'helper' ? `${s.name}: cannot sign. ` : ''}{s.blocked}</span>}</li>)}
         {data.member_only && <li className="cn-basis-no">{data.member_only}</li>}
-      </ul>
+      </ul>}
     </Card>
   );
 }

@@ -23,6 +23,7 @@ import { checkIdentity } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
 import { findText, joinPdfs, onlyPages, ownBoxes, pagesSeen, type Part } from './sign-pages.js';
 import { authorityFor, basisOf, helperProblem, type Authority } from './who-signs.js';
+import { childSignsToo, underOwnAge } from './minor-rules.js';
 import { basisFor, emancipatedOf, givesConsent, NOT_RECORDED, NOT_RECORDED_ES, requestKey, type KeptBasis } from './basis.js';
 import { ageOn } from '../portal/access.js';
 import { ascmiForms, isAscmi } from '../clinical/rules.js';
@@ -187,7 +188,7 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
       const own = basisOf(member, null, today, emancipatedOf(member));
       // A minor signs alone only for a service they may consent to, or once emancipated.
       const childOnly = own.key === 'none';
-      out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', blocked: childOnly ? (authority.memberOnly ? own.words : authority.why) : null, basis: own.words, note: 'The member', /* Signs beside the parent when the state’s form releases Part 2 records (PORT-116). */ signs_too: childOnly && !authority.memberOnly && (ageOn(day(member.date_of_birth), today) ?? 99) < 12 });
+      out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', blocked: childOnly ? (authority.memberOnly || authority.held ? own.words : authority.why) : null, basis: own.words, note: 'The member', /* Signs beside the parent when the state’s form releases Part 2 records (PORT-116). */ signs_too: childOnly && !authority.memberOnly && !authority.held && underOwnAge(ageOn(day(member.date_of_birth), today)) });
       if (ctx.can('member_contact.view')) {
         const helpers = await query<{ id: string; first_name: string; last_name: string; email: string | null; phone: string | null; relationship: string | null; language: string | null; may_sign: boolean | null; authority_basis: string | null; authority_covers: string | null; valid_from: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }>(
           `select id, first_name, last_name, email, phone, relationship, language, may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
@@ -205,11 +206,12 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
 }
 
 const day = (value: unknown): string | null => (value ? (value instanceof Date ? value.toISOString() : String(value)).slice(0, 10) : null);
-/** The state's form that releases Part 2 records of a child under 12 is signed by the child and the parent (PORT-116). */
+/** The state's sharing form of a young child who gets substance use treatment is signed by the child and the parent (PORT-116, minor-rules.ts). */
 export function needsBoth(request: { payload?: unknown }, member: Record<string, unknown> | null | undefined, today: string): boolean {
   const form = String((request.payload as { form_key?: string } | null)?.form_key ?? '');
   const age = ageOn(day(member?.date_of_birth), today);
-  return isAscmi(form) && (ascmiForms[form].permissions as readonly string[]).includes('SUD_PART2') && age !== null && age < 12 && !member?.is_minor_consent && !member?.safety_hold;
+  const treatment = (request.payload as { child_treatment?: { answer?: boolean } | null } | null)?.child_treatment?.answer === true;
+  return isAscmi(form) && (ascmiForms[form].permissions as readonly string[]).includes('SUD_PART2') && childSignsToo({ age, treatment, minorConsent: Boolean(member?.is_minor_consent), safetyHold: Boolean(member?.safety_hold), emancipated: Boolean(member && emancipatedOf(member)) });
 }
 
 
@@ -222,9 +224,10 @@ export async function signerProblem(ctx: Ctx, memberId: string | null, signer: {
   // `both`: a child under 12 signs beside a parent when the state’s form releases Part 2 records (PORT-116).
   if (signer.kind === 'member') {
     const own = basisOf(member, null, today, emancipatedOf(member));
-    return !both && own.key === 'none' && signer.role !== 'copy' && signer.role !== 'viewer' ? (authority.memberOnly ? own.words : authority.why) : null;
+    return !both && own.key === 'none' && signer.role !== 'copy' && signer.role !== 'viewer' ? (authority.memberOnly || authority.held ? own.words : authority.why) : null;
   }
-  if (member.safety_hold) return 'This member has a safety hold. Only the member may sign.';
+  // Under a hold, only the child's court or county person can get past this, and helperProblem decides.
+  if (member.safety_hold && !(authority.held && signer.kind === 'helper' && signer.role !== 'copy')) return 'This member has a safety hold. Only the member may sign.';
   if (authority.memberOnly) return authority.why;
   if (signer.kind !== 'helper' || signer.role === 'copy') return null;
   const [helper] = await query<Parameters<typeof helperProblem>[0]>(`select may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where id = $1 and agency_id = $2 and member_id = $3 and deleted_at is null`, [signer.contact_id, ctx.agency.id, memberId]);

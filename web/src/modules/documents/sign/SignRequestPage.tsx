@@ -64,6 +64,7 @@ type Asking = { kind: 'void' } | { kind: 'transfer' } | { kind: 'explain' | 'ver
 
 function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail; onChanged: () => void; onCorrectFields: () => void }) {
   const { request, signers } = detail;
+  const treatment = (request as { payload?: { child_treatment?: { answer: boolean; from: string; name: string } | null } | null }).payload?.child_treatment;
   const { can, option, personName, meta } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -152,6 +153,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             request.completed_at && ['Completed', formatDateTime(request.completed_at)],
             ['Signing order', request.order_mode === 'parallel' ? 'All at once' : 'In order'],
             checked.length > 0 && ['Identity check', checked.map((v) => option('signer_identity_check', v)?.label ?? 'Password').join(', ')],
+            treatment && ['Substance use treatment', `${treatment.answer ? 'Yes' : 'No'}, ${treatment.from === 'records' ? 'from the records' : `answered by ${treatment.name}`}`],
             detail.basis.length > 0 && ['Consent basis', <>{detail.basis.map((x) => <div key={x.signer_id}>{detail.basis.length > 1 ? `${x.name}: ` : ''}{x.words}{x.signed ? '' : ' (not signed yet)'}</div>)}</>],
           ]} />
         </Side>

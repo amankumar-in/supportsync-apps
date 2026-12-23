@@ -475,11 +475,12 @@ describe.skipIf(!url)('signature requests', () => {
   describe('a child under 12 and Part 2 records (PORT-116)', () => {
     it('asks the child and the parent, each at once, when the state’s form releases them', async () => {
       const child = await person({ date_of_birth: `${new Date().getFullYear() - 8}-01-01` });
-      const request = { payload: { form_key: 'ascmi_ab133' } };
+      const request = { payload: { form_key: 'ascmi_ab133', child_treatment: { answer: true } } };
       const today = '2026-12-23';
       expect(esign.needsBoth(request, child, today)).toBe(true);
       expect(esign.needsBoth(request, { ...child, date_of_birth: '2012-01-01' }, today)).toBe(false);
       expect(esign.needsBoth({ payload: { form_key: 'other' } }, child, today)).toBe(false);
+      expect(esign.needsBoth({ payload: { form_key: 'ascmi_ab133', child_treatment: { answer: false } } }, child, today)).toBe(false);
       expect(await esign.signerProblem(ana, child.id, { kind: 'member', role: 'signer', contact_id: null }, true)).toBeNull();
       expect(await esign.signerProblem(ana, child.id, { kind: 'member', role: 'signer', contact_id: null })).toMatch(/under 18/);
     });

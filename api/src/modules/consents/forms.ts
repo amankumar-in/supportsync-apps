@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
@@ -211,4 +211,23 @@ export async function approveWording(ctx: Ctx, input: ApproveInput) {
   [ctx.agency.id, form.key, input.language, input.approved_by, input.approved_on, approved, ctx.user.id, now()]);
   await log(ctx, form, 'approve', `${input.language === 'english' ? 'Wording' : 'Spanish translation'} approved by ${input.approved_by} on ${input.approved_on}`);
   return viewForm(ctx, form.key);
+}
+
+/** The member website was called an app in the starter wording of the electronic records agreement. It is a name, not a new
+ *  term: agencies that have the old words get the new name, what was approved stays approved and earlier agreements stand. */
+const OLD_NAMES: Array<[string, string]> = [['in the member app under Consents', 'in the member website under Consents'], ['en la aplicación para miembros, en Consentimientos', 'en el sitio web para miembros, en Consentimientos']];
+export async function renameMemberWebsite(): Promise<void> {
+  const renamed = (text: string) => OLD_NAMES.reduce((out, [from, to]) => out.replaceAll(from, to), text);
+  const rows = await query<{ agency_id: string; id: string }>(`select t.agency_id, t.id from o_document_template t where t.consent_type = 'electronic_records' and (position($1 in t.body) > 0 or exists (select 1 from consent_text c where c.agency_id = t.agency_id and c.form_key = t.id::text and position($2 in c.texts::text) > 0))`, [OLD_NAMES[0]![0], OLD_NAMES[1]![0]]);
+  for (const row of rows) {
+    const before = await getForm(row.agency_id, row.id).catch(ifMissing(null));
+    await query(`update o_document_template set body = replace(body, $3, $4) where agency_id = $1 and id = $2`, [row.agency_id, row.id, OLD_NAMES[0]![0], OLD_NAMES[0]![1]]);
+    const [spanish] = await query<{ texts: Texts; approved_hash: string | null }>(`select texts, approved_hash from consent_text where agency_id = $1 and form_key = $2 and language = 'spanish'`, [row.agency_id, row.id]);
+    if (spanish) await query(`update consent_text set texts = $3 where agency_id = $1 and form_key = $2 and language = 'spanish'`, [row.agency_id, row.id, JSON.stringify(Object.fromEntries(Object.entries(spanish.texts).map(([k, v]) => [k, renamed(v)])))]);
+    const after = await getForm(row.agency_id, row.id).catch(ifMissing(null));
+    for (const language of FORM_LANGUAGES) {
+      if (before?.wording[language].status !== 'approved' || !after) continue;
+      await query(`update consent_text set approved_hash = $4 where agency_id = $1 and form_key = $2 and language = $3`, [row.agency_id, row.id, language, approvalHash(textsOf(after.entries), language === 'english' ? null : after.wording[language].texts)]);
+    }
+  }
 }

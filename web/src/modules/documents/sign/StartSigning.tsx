@@ -17,6 +17,12 @@ import '../../../styles/documents-sign.css';
 export interface StartSigningProps { documentId?: string; memberId?: string | null; object?: string; recordId?: string; type?: 'primary' | 'default' | 'text' | 'link'; size?: 'small' | 'middle'; block?: boolean; children?: ReactNode }
 
 const keyOf = (s: Suggestion) => `${s.kind}:${s.contact_id ?? s.user_id ?? s.member_id ?? s.name}`;
+/** One person signs for the member: ticking the member or a helper unticks the other. Staff and others are not touched. */
+const oneForMember = (next: string[], before: string[], options: Suggestion[]) => {
+  const forMember = new Set(options.filter((s) => s.kind === 'member' || s.kind === 'helper').map(keyOf));
+  const added = next.find((k) => forMember.has(k) && !before.includes(k));
+  return added ? next.filter((k) => k === added || !forMember.has(k)) : next;
+};
 
 export function StartSigningButton({ documentId, memberId, object, recordId, type = 'default', size = 'middle', block, children }: StartSigningProps) {
   const { can } = useMeta();
@@ -83,7 +89,7 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
           <Form.Item label="Signers">
             {suggestions.isLoading ? <Spin size="small" /> : (
               <>
-                <Checkbox.Group className="ss-sig-suggest" value={chosen} onChange={(v) => setPicked(v as string[])}>
+                <Checkbox.Group className="ss-sig-suggest" value={chosen} onChange={(v) => setPicked(oneForMember(v as string[], chosen, options))}>
                   {options.map((s) => (
                     <Checkbox key={keyOf(s)} value={keyOf(s)} disabled={Boolean(s.blocked)}>
                       <span>{s.name} <Tag variant="filled">{KIND_LABEL[s.kind]}</Tag></span>

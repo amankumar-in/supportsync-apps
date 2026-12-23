@@ -56,7 +56,7 @@ describe.skipIf(!url)('release of information', () => {
   it('has a child under 12 sign the sharing form beside the parent, the child first (PORT-116)', async () => {
     const child = await engine.createRecord(ctx, 'member', { first_name: 'ZZTEST', last_name: 'Small', date_of_birth: dates.addMonths(today, -100), status: 'active', phone: '8055550143' }, { system: true });
     const parent = await engine.createRecord(ctx, 'member_contact', { member_id: child.id, first_name: 'ZZTEST', last_name: 'Mum', relationship: 'parent', may_sign: true, authority_basis: 'Parent of a minor', authority_verified_on: today }, { system: true });
-    const r = await send.sendConsents(ana, { member_id: child.id, forms: ['ascmi_ab133'], delivery: 'paper', criteria: { managed_care: true, bh_services: false, ji_prerelease: false }, signers: [{ kind: 'member' }, { kind: 'helper', contact_id: parent.id }] });
+    const r = await send.sendConsents(ana, { member_id: child.id, forms: ['ascmi_ab133'], delivery: 'paper', child_treatment: true, criteria: { managed_care: true, bh_services: false, ji_prerelease: false }, signers: [{ kind: 'member' }, { kind: 'helper', contact_id: parent.id }] });
     expect(await db.query(`select kind, position::int as position from sig_signer where request_id = $1 order by position`, [r.requests[0].id])).toEqual([{ kind: 'member', position: 1 }, { kind: 'helper', position: 2 }]);
     await expect(send.sendConsents(ana, { member_id: child.id, forms: [key.release], delivery: 'paper', signers: [{ kind: 'member' }], release: release() })).rejects.toThrow(/cannot sign/);
   });

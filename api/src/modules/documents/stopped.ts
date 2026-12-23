@@ -25,7 +25,8 @@ export async function stoppedWhy(agency: Pick<AgencyRow, 'id' | 'timezone'>, req
     const basis = basisOf(member, null, todayIn(agency.timezone), emancipatedOf(member));
     return member.safety_hold && basis.key === 'none' && signer.role !== 'copy' && signer.role !== 'viewer' ? basis.words : null;
   }
-  if (member.safety_hold) return 'This member has a safety hold. Only the member may sign.';
+  const held = authorityFor(member, todayIn(agency.timezone)).held && signer.kind === 'helper' && signer.role !== 'copy' && signer.role !== 'viewer';
+  if (member.safety_hold && !held) return 'This member has a safety hold. Only the member may sign.';
   if (signer.kind !== 'helper' || signer.role === 'witness') return null;
   const today = todayIn(agency.timezone);
   const [row] = await query<Record<string, unknown>>(`select * from o_member_contact where id = $1 and agency_id = $2 and member_id = $3 and deleted_at is null`, [signer.contact_id, agency.id, memberId]);

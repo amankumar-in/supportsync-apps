@@ -146,6 +146,7 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
             { label: 'Signed by', value: (ascmi.signers ?? []).map((s) => label('consent_signer', s)).join(', ') },
             { label: 'Text or phone contact', value: ascmi.contactChoice ? `${ascmi.contactChoice}${record?.contact_phone && ascmi.contactChoice !== 'No' ? ` · ${formatPhone(record.contact_phone)}` : ''}` : null },
           ]} />
+          {panel.sud_notes[String(record?.id)] && <Alert type="warning" showIcon title={panel.sud_notes[String(record?.id)]} />}
           <div>
             <Typography.Text type="secondary" className="cl-small">Permissions</Typography.Text>
             <ul className="clc-perm-list">
@@ -158,7 +159,7 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
   );
 }
 
-function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit }: { consent: ConsentRow; today: string; onRevoke: () => void; onEnd: () => void; canEdit: boolean }) {
+function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit, note }: { note?: string; consent: ConsentRow; today: string; onRevoke: () => void; onEnd: () => void; canEdit: boolean }) {
   const { personName } = useMeta();
   const label = usePickLabel();
   const live = consent.status === 'active' || consent.status === 'expiring';
@@ -170,6 +171,7 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit }: { consent: 
         {canEdit && live && <span className="cl-row"><Button onClick={onEnd}>End consent</Button><Button danger onClick={onRevoke}>Record revocation</Button></span>}
       </div>
       {consent.revocation_effective_on && <Alert type="error" showIcon title={`Revoked. Ended ${formatDate(consent.revocation_effective_on)}.`} description={`Signed ${formatDate(consent.revocation_signed_on)} · Received ${formatDate(consent.revocation_received_on)} · ${label('consent_method', consent.revocation_method)}${consent.revocation_form ? ` · Form ${consent.revocation_form}` : ''}`} />}
+      {note && <Alert type="warning" showIcon title={note} />}
       {consent.ended_on && <Alert type="warning" showIcon title={`Ended ${formatDate(consent.ended_on)}`} description={consent.ended_reason} />}
       {consent.superseded_on && <Alert type="info" showIcon title={`Superseded ${formatDate(consent.superseded_on)}`} />}
       <Facts columns={2} items={[
@@ -288,7 +290,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                   columns={[
                     { title: 'Consent', key: 'type', render: (_, c) => <span><strong>{label('consent_type', c.type)}</strong>{c.title ? <div className="cl-muted cl-small">{c.title}</div> : null}</span> },
                     { title: 'Form', key: 'form', render: (_, c) => (c.form_number ? <span>{c.form_number}<div className="cl-muted cl-small">{c.form_edition}</div></span> : <span className="ss-empty">—</span>) },
-                    { title: 'Choices', key: 'choices', render: (_, c) => choiceSummary(c) },
+                    { title: 'Choices', key: 'choices', render: (_, c) => <>{choiceSummary(c)}{panel.sud_notes[c.id] && <div className="cl-muted cl-small">{panel.sud_notes[c.id]}</div>}</> },
                     { title: 'Signer', key: 'signer', width: 240, render: (_, c) => <>{c.signer_name ? <span>{c.signer_name}<div className="cl-muted cl-small">{c.signer_relationship ? label('relationship', c.signer_relationship) : (c.signers ?? []).map((s) => label('consent_signer', s)).join(', ')}</div></span> : <span className="ss-empty">—</span>}{(c.consent_basis || (c.signed_on && c.signature_request_id && c.type !== 'electronic_records')) && <div className="cl-muted cl-small">{c.consent_basis ?? 'Not recorded at the time'}</div>}</> },
                     { title: 'Signature method', dataIndex: 'method', render: (v: string | null) => label('consent_method', v) || <span className="ss-empty">—</span> },
                     { title: 'Date signed', dataIndex: 'signed_on', width: 120, render: (v: string | null, c) => (v ? <span className="ss-num">{formatDate(v)}</span> : c.declined_on ? <span className="cl-muted">Declined {formatDate(c.declined_on)}</span> : <span className="ss-empty">—</span>) },
@@ -303,7 +305,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
             <DisclosureLog memberId={panel.member.id} memberName={panel.member.name} onNew={() => setDisclosure(null)} />
 
             <Drawer title={open ? `${open.number ?? 'Consent'}: ${label('consent_type', open.type)}` : ''} open={Boolean(open)} onClose={() => setOpenId(null)} size="large" rootClassName="clc-drawer">
-              {open && <ConsentDetail consent={open} today={today} canEdit={canEdit} onRevoke={() => setRevoking(open)} onEnd={() => setEnding(open)} />}
+              {open && <ConsentDetail note={panel.sud_notes[open.id]} consent={open} today={today} canEdit={canEdit} onRevoke={() => setRevoking(open)} onEnd={() => setEnding(open)} />}
             </Drawer>
             {withdrawing && <WithdrawElectronic memberId={panel.member.id} name={panel.member.name} onClose={() => setWithdrawing(false)} />}
             {sending && <SendConsents memberId={panel.member.id} preset={sending.type} onClose={() => setSending(null)} />}
