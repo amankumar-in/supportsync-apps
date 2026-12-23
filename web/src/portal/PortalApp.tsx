@@ -26,6 +26,7 @@ import { ProveGate } from './prove';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
 import { BookPage } from './booking';
+import { forgetPlan } from './offline';
 import { DocumentPage, DocumentsPage, PrivacyPage, ReleasePage, SendFilePage } from './documents';
 import { MessagesPage } from './messages';
 import { AppointmentsPage, BillsPage, CarePlanPage, ContactCheck, SettingsPage } from './pages';
@@ -61,7 +62,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // The agency's own name for a part stands in place of ours.
   const named: Record<string, string> = { '/my/messages': 'messages', '/my/care-plan': 'care_plan', '/my/health': 'health', '/my/insurance': 'coverage', '/my/bills': 'billing' };
   const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label }));
-  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   useBrand(me.agency?.color); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);

@@ -1,6 +1,9 @@
 // Running workflows: one instance per record (usually an episode), a row per step, and the rules
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
+import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
+import { createTask } from '../clinical/common.js';
+import { UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { count, usDay } from '../../lib/words.js';
@@ -41,7 +44,7 @@ export interface InstanceRow {
 export interface StoredDeadline {
   clock: string | null; name: string | null; label: string; text: string; confirmed: boolean; amount: number | null; unit: string; direction: string; party: string;
   /** The date the rule gives. For an unconfirmed deadline this is a suggestion only. */
-  date: string | null; at: string | null; from?: string | null; reminders: number[]; escalateAfterDays: number; escalateTo: string | null; weekendsOnly?: boolean;
+  date: string | null; at: string | null; from?: string | null; edition?: string; warnDays?: number; atRiskTold?: boolean; reminders: number[]; escalateAfterDays: number; escalateTo: string | null; weekendsOnly?: boolean;
   overridden?: { by: string; byName: string; at: string; reason: string; previous: string | null };
 }
 
@@ -226,7 +229,7 @@ export class Run {
     const escalateTo = def.escalation?.to ?? (this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null);
     const next: StoredDeadline = {
       clock: clock.clockKey, name: clock.name, label: clock.label, text: clock.text ?? '', confirmed: clock.confirmed, amount: clock.amount, unit: clock.unit, direction: clock.direction, party: clock.party,
-      date: due?.date ?? null, at: due?.at ? due.at.toISOString() : null, from, reminders: def.reminders ?? (clock.leadTimes.length ? clock.leadTimes : settings.defaultReminderDays),
+      date: due?.date ?? null, at: due?.at ? due.at.toISOString() : null, from, ...(clock.edition ? { edition: clock.edition } : {}), ...(clock.warnDays !== undefined ? { warnDays: clock.warnDays } : {}), ...(previous?.atRiskTold && previous.date === due?.date ? { atRiskTold: true } : {}), reminders: def.reminders ?? (clock.leadTimes.length ? clock.leadTimes : settings.defaultReminderDays),
       escalateAfterDays: def.escalation?.afterDays ?? settings.escalateAfterDays, escalateTo,
       ...(['business_days', 'working_days'].includes(clock.unit) && !this.setup.hasHolidayList ? { weekendsOnly: true } : {}), ...(previous?.overridden ? { overridden: previous.overridden } : {}),
     };
@@ -440,17 +443,21 @@ export class Run {
     const deadline = row.deadline;
     const lines = [def.description];
     if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
-    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
-    else if (deadline && !deadline.confirmed) lines.push(`Deadline not confirmed.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
+    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
+    else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
     if (row.owner_note) lines.push(row.owner_note);
     if (def.evidence?.some((e) => e.required)) lines.push(`Needed to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);
     const type = def.task?.taskType ?? (def.source.humanSignature ? 'signature_needed' : def.kind === 'decision' ? 'review' : def.kind === 'document' ? 'document_needed' : deadline?.confirmed && deadline.date ? 'deadline' : 'to_do');
     const remindAt = deadline && !deadline.confirmed && deadline.date ? new Date(startOfDayInZone(deadline.date, this.ctx.agency.timezone).getTime() + 9 * 3600_000).toISOString() : null;
+    // The case's backup is the task's backup too (TASK-075).
+    const [backup] = this.inst.subject_object === 'episode' ? await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [this.inst.subject_id, this.inst.agency_id]) : [];
     try {
       const task = await createRecord(this.ctx, 'task', {
         subject: (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255), description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
-        status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, due_date: row.due_date, remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: this.versionName(), ...taskLinks(this.inst.subject_object, subject),
+        status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
+        // Task views list, filter and group by what a deadline rests on (TASK-054).
+        ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: this.versionName(), ...taskLinks(this.inst.subject_object, subject),
       }, { system: true });
       row.task_id = task.id;
       await this.save(row);
@@ -1252,8 +1259,11 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
     role: def.role ?? null, roleLabel: def.roleLabel ?? role?.label ?? null, status: row.status, iteration: row.iteration, outcome: row.outcome,
     outcomes: def.kind === 'decision' || def.exclusive ? def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label!) : [],
     owner: person(row.owner_id), ownerNote: row.owner_note === 'manual' ? null : row.owner_note, dueDate: row.due_date, dueAt: row.due_at,
-    overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
-    deadline: deadline ? { clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
+    // A plan's or the state's own deadline passing is not a staff member running late (TASK-141).
+    overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today && (row.deadline?.party ?? 'agency') === 'agency'), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
+    deadline: deadline ? { sourceWords: clockLabelWords(deadline.label, deadline.confirmed), edition: deadline.edition ?? null,
+      state: clockState({ status: row.status, dueDate: row.due_date ?? deadline.date, confirmed: deadline.confirmed, warnDays: deadline.warnDays, doneOn: row.completed_at ? dateInZone(new Date(row.completed_at), run.ctx.agency.timezone) : null }, today),
+      clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),
     bestPractice: def.source.bestPractice ?? null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, allowManual: canTick(def), open: openLink(run, def), completionMode: def.completion.mode, waitingFor: waitingFor(def, openLink(run, def)?.label ?? null, canTick(def)),
     availableAt: row.available_at, startedAt: row.started_at, completedAt: row.completed_at, completedBy: person(row.completed_by), completedVia: row.completed_via, skipReason: row.skip_reason, blockedReason: row.blocked_reason, note: row.note,
@@ -1299,7 +1309,7 @@ export async function progress(run: Run, definition: { name: string; published_v
       startedAt: run.inst.started_at, completedAt: run.inst.completed_at, cancelledReason: run.inst.cancelled_reason, startedAtStep: run.inst.data.startedAtStep ?? null,
     },
     phases, current, overdue: current.filter((s) => s.overdue), upcoming: dated.filter((d) => d.confirmed), notConfirmed: dated.filter((d) => !d.confirmed),
-    clocks: run.body.clocks.map((c) => ({ key: c.key, name: c.name, label: c.label, text: c.text, confirmed: c.confirmed, amount: c.amount, unit: c.unit, direction: c.direction, party: c.party ?? 'agency', step: c.step ?? null, date: c.confirmed ? clockDates[c.key] ?? null : null, display: c.confirmed ? 'rule' : 'not_confirmed' })),
+    clocks: run.body.clocks.map((c) => ({ from: countedFrom(c.anchor, run.body), sourceWords: clockLabelWords(c.label, c.confirmed), key: c.key, name: c.name, label: c.label, text: c.text, confirmed: c.confirmed, amount: c.amount, unit: c.unit, direction: c.direction, party: c.party ?? 'agency', step: c.step ?? null, date: c.confirmed ? clockDates[c.key] ?? null : null, display: c.confirmed ? 'rule' : 'not_confirmed' })),
     lanes: run.body.lanes, responsibilities: run.body.responsibilities.map((r) => ({ key: r.key, label: r.label, needsSetup: Boolean(r.needsSetup && r.resolve.every((x) => x.type !== 'users' || !x.userIds.length)) })),
     labelDefinitions: run.body.labelDefinitions ?? {}, notes: run.body.notes ?? [], holidayListSetUp: run.setup.hasHolidayList,
   };
@@ -1363,7 +1373,22 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
           result.reminders += 1;
         }
       }
-      if (!row.escalated_at && today > addCalendarDays(row.due_date, row.deadline.escalateAfterDays ?? 0)) {
+      const theirs = (row.deadline.party ?? 'agency') !== 'agency';
+      // At risk tells the same people as overdue, in the same order, once (TASK-136, 183).
+      if (!theirs && row.deadline.confirmed && !row.deadline.atRiskTold && !row.escalated_at && clockState({ status: row.status, dueDate: row.due_date, confirmed: true, warnDays: row.deadline.warnDays }, today) === 'at_risk') {
+        const marked = await query(`update wf_step set deadline = deadline || '{"atRiskTold": true}'::jsonb, updated_at = $2 where id = $1 and coalesce(deadline->>'atRiskTold', '') <> 'true' returning id`, [row.id, now()]);
+        if (marked.length) await withInstance(row.instance_id, systemActor, async (run) => {
+          for (const to of await passedUp(run, row)) await notify(row.agency_id, to, { title: `At risk, due ${usDay(row.due_date!)}: ${row.title}${about}`, body: row.deadline!.text || null, link, kind: 'reminder' });
+        });
+      }
+      if (!row.escalated_at && theirs && today > row.due_date) {
+        const marked = await query(`update wf_step set escalated_at = $2, updated_at = $2 where id = $1 and escalated_at is null returning id`, [row.id, now()]);
+        if (!marked.length) return;
+        const whose = row.deadline.party === 'plan' ? 'health plan' : 'state';
+        await createTask(await systemCtx(row.agency_id), { subject: `Follow up with the ${whose}: ${row.title}`.slice(0, 255), description: `The ${whose}’s deadline was ${usDay(row.due_date)} and no answer is recorded.`, assignee_id: row.owner_id, due_date: today, source: 'workflow', source_key: `wfplan:${row.instance_id}:${row.step_key}`, ...(row.subject_object === 'episode' ? { episode_id: row.subject_id } : row.subject_object === 'referral' ? { referral_id: row.subject_id } : {}) });
+        return;
+      }
+      if (!theirs && !row.escalated_at && today > addCalendarDays(row.due_date, row.deadline.escalateAfterDays ?? 0)) {
         const marked = await query(`update wf_step set escalated_at = $2, updated_at = $2 where id = $1 and escalated_at is null returning id`, [row.id, now()]);
         if (!marked.length) return;
         await withInstance(row.instance_id, systemActor, async (run) => {
@@ -1404,6 +1429,13 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
 
 /** For tests: forget when instances were last checked for date-based phases. */
 export const resetDateChecks = () => lastDateCheck.clear();
+
+/** Who hears about a step that is late or about to be: the backup on the case, then the supervisor. */
+async function passedUp(run: Run, row: StepRow): Promise<string[]> {
+  const to = row.deadline?.escalateTo ? await run.resolveRole(row.deadline.escalateTo) : { userId: null };
+  const backup = run.inst.subject_object === 'episode' ? (await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [run.inst.subject_id, row.agency_id]))[0]?.id ?? null : null;
+  return [...new Set([backup, to.userId].filter((id): id is string => Boolean(id) && id !== row.owner_id))];
+}
 
 /** After the holiday list or the working week changes, running business-day deadlines are counted again (TASK-177).
  *  Each date that moves is kept on the case's history and on the task, with both dates, and the owner is told. */

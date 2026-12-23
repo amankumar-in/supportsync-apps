@@ -35,7 +35,7 @@ export async function shareDocument(ctx: Ctx, memberId: string, documentId: stri
   if (!account && !assisted) reasons = ['The member has no account on the member website yet.'];
   else {
     try {
-      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', event: 'document', tell: 'a new document', about: { object: 'member', id: memberId }, key: `document:${documentId}` });
+      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', event: 'document', tell: 'a new document', about: { object: 'member', id: memberId }, key: `document:${documentId}`, page: { item: `/documents/${documentId}`, section: '/documents' } });
       told = answer.sent; if (!answer.sent) reasons = answer.reasons;
     } catch (error) { logFailure('Member website: the document notice was not sent')(error); reasons = ['The notice could not be sent. Tell the member another way.']; }
   }

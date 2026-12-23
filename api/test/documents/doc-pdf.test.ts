@@ -14,5 +14,9 @@ describe('the PDF of a document', () => {
   it('writes the head of a table again on the next page and loses no row', async () => {
     const { text, pages } = await words({ blocks: [{ kind: 'table', head: ['Action', 'Who'], share: [3, 1], rows: Array.from({ length: 60 }, (_, i) => [`Row ${i + 1} of the plan`, 'ZZTEST Ana']) }] }); expect(pages).toBeGreaterThan(2); expect(text.match(/^Action$/gm)).toHaveLength(pages); for (let i = 1; i <= 60; i += 1) expect(text).toContain(`Row ${i} of`);
   });
+  it('starts a new line where a fact or a cell has one', async () => {
+    const { text } = await words({ facts: [['To', 'ZZTEST Ana\n5 Sample Road\nSanta Maria, CA']], blocks: [{ kind: 'table', head: ['Service'], share: [1], rows: [['H0004\nCounseling']] }] });
+    for (const x of ['ZZTEST Ana', '5 Sample Road', 'Santa Maria, CA', 'H0004', 'Counseling']) expect(text).toMatch(new RegExp(`^${x}$`, 'm')); expect(text).not.toContain('?');
+  });
   it('holds a word longer than the page and letters the font lacks', async () => { const { text } = await words({ blocks: [{ kind: 'words', blocks: plainBlocks(`${'x'.repeat(400)} 中`) }] }); expect((text.match(/x/g) ?? []).length).toBeGreaterThanOrEqual(400); expect(text).toContain('?'); });
 });

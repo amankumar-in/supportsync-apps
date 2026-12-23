@@ -1,102 +1,58 @@
 // The agency's own fee schedule: its standard charge for each code and modifiers, by date of service (BILL-013).
-// Follows Tebra's practice fee schedule: the billed charge comes from here when the agency's charge policy says so,
+// Follows the practice fee schedule of the leading billing products: the billed charge comes from here when the agency's charge policy says so,
 // while what each payer is expected to pay stays on the payer contract. Every change waits for a second person.
-import { EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Typography } from 'antd';
+import { Button, Form, Input, InputNumber, Tabs } from 'antd';
 import { useMemo, useState } from 'react';
-import { formatDate, agencyToday } from '../../lib/format';
+import { Link, useSearchParams } from 'react-router';
+import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
-import { DateInput } from '../../platform/FieldInput';
-import { useAll, useBillingRefresh, useSettings } from './data';
-import { errorText, LoadError, Money, NothingHere } from './shared';
-import { createRecord, patchRecord, pendingOf } from './setupData';
 import { DataTable } from '../../platform/DataTable';
+import { DateInput } from '../../platform/FieldInput';
+import { Count, Nothing, Notice } from '../../ui/Page';
+import { useAll, useSettings } from './data';
+import { count, LoadError, Money, paths, required } from './shared';
+import { periodOf, type Period } from './setupData';
+import { None, PanelForm, SetupPage, SourceField, useSetupSave } from './setupShared';
 
 interface FeeRow extends RecordRow { id: string; service_code: string; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; description: string | null; amount: number; effective_from: string; effective_to: string | null }
-const mods = (r: Pick<FeeRow, 'modifier_1' | 'modifier_2' | 'modifier_3' | 'modifier_4'>) => [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' ');
-const today = () => agencyToday();
-const inForce = (r: FeeRow, day: string) => r.effective_from <= day && (!r.effective_to || r.effective_to >= day);
-const code = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().toUpperCase() : null);
+type FeeForm = Omit<Partial<FeeRow>, 'modifiers'> & { modifiers?: string; _source?: string };
+export const mods = (r: { modifier_1?: unknown; modifier_2?: unknown; modifier_3?: unknown; modifier_4?: unknown }) => [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' ');
+/** Modifiers typed in one field, such as "U1 GQ", as the four fields of a record. */
+export const modifierFields = (typed: unknown) => { const list = String(typed ?? '').toUpperCase().split(/[\s,]+/).filter(Boolean); return Object.fromEntries([1, 2, 3, 4].map((n) => [`modifier_${n}`, list[n - 1] ?? null])); };
+export const MODIFIERS_RULE = { pattern: /^\s*([A-Za-z0-9]{2}[\s,]*){0,4}$/, message: 'Enter up to 4 modifiers of 2 characters, such as U1 GQ.' };
+export const CODE_RULE = { pattern: /^[A-Za-z0-9]{4,7}$/, message: 'Enter letters and digits, such as H0004.' };
+const TABS: Array<[Period, string]> = [['current', 'In effect'], ['future', 'Starting later'], ['ended', 'Ended']];
 
-export function SetupFeeSchedule({ readOnly }: { readOnly: boolean }) {
-  const { can } = useMeta();
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const settings = useSettings(true);
-  const params = useMemo(() => ({ sort: [{ field: 'service_code', dir: 'asc' as const }] }), []);
-  const query = useAll<FeeRow>('fee_schedule_item', params);
-  const [show, setShow] = useState<'current' | 'all'>('current');
-  const [editing, setEditing] = useState<FeeRow | 'new' | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [form] = Form.useForm<Record<string, unknown>>();
-  const canEdit = can('fee_schedule_item.edit') && !readOnly;
-  const policy = settings.data?.settings.chargePolicy ?? 'contract';
-  const rows = (query.data ?? []).filter((r) => show === 'all' || inForce(r, today()) || r.effective_from > today()).sort((a, b) => `${a.service_code} ${mods(a)}`.localeCompare(`${b.service_code} ${mods(b)}`) || b.effective_from.localeCompare(a.effective_from));
-
-  const open = (row: FeeRow | null) => {
-    form.resetFields();
-    form.setFieldsValue(row ? { ...row, _source: '' } : { effective_from: today() });
-    setEditing(row ?? 'new');
-  };
-  const save = async () => {
-    let v: Record<string, unknown>;
-    try { v = await form.validateFields(); } catch { return; }
-    const values = { service_code: code(v.service_code), modifier_1: code(v.modifier_1), modifier_2: code(v.modifier_2), modifier_3: code(v.modifier_3), modifier_4: code(v.modifier_4), description: typeof v.description === 'string' && v.description.trim() ? v.description.trim() : null, amount: v.amount, effective_from: v.effective_from, effective_to: v.effective_to ?? null, _source: String(v._source ?? '').trim() };
-    setBusy(true);
-    try {
-      const saved = editing === 'new' ? await createRecord('fee_schedule_item', values) : await patchRecord('fee_schedule_item', (editing as FeeRow).id, values);
-      const pending = pendingOf(saved);
-      if (pending) message.info(pending, 8); else message.success('Fee schedule saved');
-      setEditing(null); refresh();
-    } catch (e) { message.error(errorText(e)); }
-    finally { setBusy(false); }
-  };
-
+export function SetupFeeSchedule() {
+  const { can } = useMeta(); const save = useSetupSave(); const settings = useSettings(can('claim.view') || can('setup.agency')); const [params, setParams] = useSearchParams(); const [form, setForm] = useState<FeeRow | 'new' | null>(null);
+  const order = useMemo(() => ({ sort: [{ field: 'service_code', dir: 'asc' as const }] }), []); const query = useAll<FeeRow>('fee_schedule_item', order); const canEdit = can('fee_schedule_item.edit'); const canAdd = can('fee_schedule_item.create');
+  const all = query.data ?? []; const show = (TABS.some(([k]) => k === params.get('show')) ? params.get('show') : 'current') as Period; const of = (p: Period) => all.filter((r) => periodOf(r) === p);
+  const rows = of(show).sort((a, b) => `${a.service_code} ${mods(a)}`.localeCompare(`${b.service_code} ${mods(b)}`)); const unused = settings.data && (settings.data.settings.chargePolicy ?? 'contract') !== 'fee_schedule';
   return (
-    <div className="bl-stack">
-      <Alert
-        type={policy === 'fee_schedule' ? 'info' : 'warning'} showIcon
-        title={policy === 'fee_schedule' ? 'Claims use this fee schedule' : 'Claims use the payer contract charge'}
-        description={policy === 'fee_schedule' ? 'A code with no row here uses the contract charge and shows a warning.' : 'To use this fee schedule, change “Claim line charge source” in Claim settings.'}
-      />
-      <div className="bl-row-spread">
-        <Segmented value={show} onChange={(v) => setShow(v as 'current' | 'all')} options={[{ value: 'current', label: 'Current and future' }, { value: 'all', label: 'All' }]} aria-label="Effective dates" />
-        {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => open(null)}>Add fee</Button>}
-      </div>
-      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
-        <DataTable<FeeRow> opens={{ run: (r) => open(r), when: () => canEdit }}
-          className="bl-table" size="middle" rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <NothingHere text="No fee schedule items" /> }}
+    <SetupPage title="Fee schedule" actions={canAdd && <Button type="primary" onClick={() => setForm('new')}>Add fee</Button>}>
+      <Notice of={[unused && all.length > 0 && { tone: 'info', title: 'Claims do not use this fee schedule now', why: 'They carry the charge of the payer contract.', action: <Link to={paths.setupAt('claims')}>Claim settings</Link> }]} />
+      <Tabs className="ss-view-tabs" activeKey={show} onChange={(k) => setParams(k === 'current' ? {} : { show: k }, { replace: true })} items={TABS.map(([key, label]) => ({ key, label: <>{label}{of(key).length ? <Count n={of(key).length} /> : null}</> }))} />
+      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load the fee schedule" /> : (
+        <DataTable<FeeRow> opens={{ run: (r) => setForm(r), when: () => canEdit }} rowKey="id" loading={query.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Service', 'Charge', 'From', 'To']}
+          pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'fee') }} locale={{ emptyText: <Nothing title={show === 'current' ? 'No fees in effect' : show === 'future' ? 'No fees that start later' : 'No ended fees'} /> }}
           columns={[
-            { title: 'Code', render: (_, r) => <span className="bl-code">{[r.service_code, mods(r)].filter(Boolean).join(' ')}</span> },
-            { title: 'Description', render: (_, r) => r.description ?? <span className="ss-empty">—</span> },
-            { title: 'Charge', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
-            { title: 'Effective from', render: (_, r) => formatDate(r.effective_from) },
-            { title: 'Effective to', render: (_, r) => (r.effective_to ? formatDate(r.effective_to) : <span className="bl-muted">None</span>) },
-            ...(canEdit ? [{ title: '', key: 'edit', render: (_: unknown, r: FeeRow) => <Button size="small" type="text" icon={<EditOutlined />} aria-label={`Edit fee for ${r.service_code} ${mods(r)}`} onClick={() => open(r)} /> }] : []),
-          ]}
-        />
+            { title: 'Code', key: 'c', render: (_, r) => <b className="bl-code">{[r.service_code, mods(r)].filter(Boolean).join(' ')}</b> },
+            { title: 'Service', key: 's', render: (_, r) => (r.description ? <span className="bl-needs">{r.description}</span> : <None />) },
+            { title: 'Charge', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
+            { title: 'From', key: 'f', render: (_, r) => formatDate(r.effective_from) },
+            { title: 'To', key: 't', render: (_, r) => (r.effective_to ? formatDate(r.effective_to) : <None>No end</None>) },
+          ]} />
       )}
-      <Typography.Text type="secondary" className="bl-hint">A second person must approve every change under Changes.</Typography.Text>
-      <Modal open={editing !== null} title={editing === 'new' ? 'Add fee' : 'Edit fee'} okText="Submit for approval" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={() => setEditing(null)} destroyOnHidden width={640}>
-        <Form form={form} layout="vertical">
-          <div className="bl-fee-codes">
-            <Form.Item name="service_code" label="Code" rules={[{ required: true, message: 'Code is required.' }]}><Input maxLength={5} /></Form.Item>
-            <Form.Item name="modifier_1" label="Mod 1"><Input maxLength={2} aria-label="Modifier 1" /></Form.Item>
-            <Form.Item name="modifier_2" label="Mod 2"><Input maxLength={2} aria-label="Modifier 2" /></Form.Item>
-            <Form.Item name="modifier_3" label="Mod 3"><Input maxLength={2} aria-label="Modifier 3" /></Form.Item>
-            <Form.Item name="modifier_4" label="Mod 4"><Input maxLength={2} aria-label="Modifier 4" /></Form.Item>
-          </div>
-          <div className="bl-fee-money">
-            <Form.Item name="amount" label="Charge" rules={[{ required: true, message: 'Charge is required.' }]}><InputNumber className="ss-full" min={0.01} precision={2} prefix="$" /></Form.Item>
-            <Form.Item name="effective_from" label="Effective from" rules={[{ required: true, message: 'Effective from is required.' }]}><DateInput /></Form.Item>
-            <Form.Item name="effective_to" label="Effective to"><DateInput /></Form.Item>
-          </div>
-          <Form.Item name="description" label="Description"><Input maxLength={200} /></Form.Item>
-          <Form.Item name="_source" label="Source document" rules={[{ required: true, whitespace: true, message: 'Source document is required.' }]}><Input maxLength={300} placeholder="Document name and page" /></Form.Item>
-        </Form>
-      </Modal>
-    </div>
+      {form && <PanelForm<FeeForm> title={form === 'new' ? 'Add fee' : 'Change fee'} ok="Send for approval" initial={form === 'new' ? { effective_from: agencyToday() } : { ...form, modifiers: mods(form) }} onClose={() => setForm(null)}
+        onSave={({ modifiers, ...v }) => save('fee_schedule_item', form === 'new' ? null : form.id, { service_code: String(v.service_code).trim().toUpperCase(), ...modifierFields(modifiers), description: String(v.description ?? '').trim() || null, amount: v.amount, effective_from: v.effective_from, effective_to: v.effective_to ?? null, _source: v._source!.trim() }, 'Fee saved')}>
+        <div className="bl-form-row"><Form.Item name="service_code" label="Code" rules={[required('Code'), CODE_RULE]}><Input maxLength={7} className="bl-code" /></Form.Item><Form.Item name="modifiers" label="Modifiers" rules={[MODIFIERS_RULE]}><Input className="bl-code" placeholder="U1 GQ" /></Form.Item></div>
+        <Form.Item name="description" label="Service"><Input maxLength={200} /></Form.Item>
+        <Form.Item name="amount" label="Charge" rules={[{ required: true, message: 'Charge is required.' }]}><InputNumber className="ss-full" min={0.01} precision={2} prefix="$" /></Form.Item>
+        <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateInput /></Form.Item></div>
+        <SourceField />
+      </PanelForm>}
+    </SetupPage>
   );
 }
+export const endAfterStart = ({ getFieldValue }: { getFieldValue: (name: string) => unknown }) => ({ validator: async (_: unknown, to?: string | null) => { const from = getFieldValue('effective_from') as string | null; if (to && from && to < from) throw new Error('The last day is before the first.'); } });

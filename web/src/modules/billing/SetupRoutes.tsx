@@ -1,186 +1,105 @@
-// The route register: for each payer and kind of transaction, how it travels, who owns it and (for an electronic route)
-// the onboarding evidence. A real claim cannot go out without an approved route. Below it, the readiness check says what
-// each payer and program still needs before billing. No password is asked for anywhere on this screen.
-import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
-import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Select, Space, Tag, Typography } from 'antd';
+// The route register: for each payer and kind of transaction, how it travels, who owns it and (for an electronic route) the onboarding proof. A real claim cannot
+// go out without an approved route. Above it stands what each payer and program still needs before billing. No password is asked for anywhere on these pages.
+import { App, Button, Checkbox, Form, Input, Tabs } from 'antd';
 import { useState } from 'react';
-import { api } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { Link, useSearchParams } from 'react-router';
+import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { DateInput, UserInput } from '../../platform/FieldInput';
-import { useBilling } from './data';
-import { InvoiceTemplateDialog, type InvoiceTemplate } from './InvoiceTemplate';
-import { Loaded, errorText } from './shared';
 import { DataTable } from '../../platform/DataTable';
+import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
+import { Choose } from '../../ui/Choose';
+import { Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { RecordFiles } from '../documents/files/RecordFiles';
+import { billingPatch, billingPost, useBilling } from './data';
+import { InvoiceTemplateDialog, type InvoiceTemplate } from './InvoiceTemplate';
+import { useDone } from './memberShared';
+import { count, errorText, FormDialog, LoadError, paths, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
+import { EditableFacts, None, PanelForm, SetupPage } from './setupShared';
+import { PayerFilter, usePayers } from './payerFilter';
 
 interface Step { key: string; label: string; help: string; required: boolean }
 interface Route {
   id: string; number: string; payer_id: string; transaction: string; route_type: string; status: string; owner_user_id: string | null; backup_user_id: string | null; clearinghouse_name: string | null;
   portal_users: string[] | null; enrollment_evidence: string | null; agreement_reference: string | null; test_evidence: string | null; payer_identifiers: string | null; destination: string | null; confirmation_reference: string | null; confirmed_on: string | null; notes: string | null; acceptance_evidence: string | null; invoice_template: InvoiceTemplate | null; printed_form: string | null; signature_wording: string | null;
-  onboarding: Record<string, { done: boolean; on?: string | null; reference?: string | null }> | null; approved_at: string | null; last_used_at: string | null; status_reason: string | null;
-  gaps: string[]; electronic: boolean; _labels?: Record<string, string | null>;
+  onboarding: Record<string, { done: boolean; on?: string | null; reference?: string | null }> | null; approved_at: string | null; last_used_at: string | null; status_reason: string | null; gaps: string[]; electronic: boolean;
 }
-interface Register { payers: Array<{ id: string; name: string }>; routes: Route[]; onboarding: Step[]; allowed: Record<string, string[]>; can_edit: boolean; can_approve: boolean; two_people: boolean }
+interface Register { payers: Array<{ id: string; name: string; category?: string | null }>; routes: Route[]; onboarding: Step[]; allowed: Record<string, string[]>; can_edit: boolean; can_approve: boolean; two_people: boolean }
 interface Readiness { contracts: Array<{ contract_id: string; name: string; payer: string; program: string | null; ready: boolean; missing: Array<{ item: string; why: string; where: string }> }> }
+const TONE: Record<string, Tone> = { approved: 'good', draft: 'warn', suspended: 'bad', retired: 'none' }; const useRegister = () => useBilling<Register>(['routes'], '/routes');
 
-const call = <T,>(path: string, method: 'POST' | 'PATCH', json: unknown) => api<T>(`/api/billing${path}`, { method, json });
+/** Where a missing item is filled in: the contract itself, or the page the server names. */
+const place = (where: string, contract: string) => (where === 'Routes' ? paths.setupAt('routes') : where === 'Service codes' ? paths.setupAt('codes') : where === 'Billing providers' ? paths.setupAt('providers') : `${paths.setupAt('contracts', contract)}?tab=terms`);
 
-export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
-  const { option, personName, picklist } = useMeta();
-  const { message, modal } = App.useApp();
-  const client = useQueryClient();
-  const query = useBilling<Register>(['routes'], '/routes');
-  const ready = useBilling<Readiness>(['readiness'], '/readiness');
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [payer, setPayer] = useState<string | undefined>();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [layout, setLayout] = useState(false);
-  const [form] = Form.useForm();
-  const refresh = async () => { await client.invalidateQueries({ queryKey: ['billing'] }); };
-  const run = async (key: string, work: () => Promise<unknown>, done?: string) => { setBusy(key); try { await work(); await refresh(); if (done) void message.success(done); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
-  const name = (list: string, value: string) => option(list, value)?.label ?? value;
-
+export function SetupRoutes() {
+  const { personName } = useMeta(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const q = useRegister(); const ready = useBilling<Readiness>(['readiness'], '/readiness'); const d = q.data; const payer = params.get('payer'); const tab = params.get('show') === 'ready' ? 'ready' : 'routes';
+  const name = (id: string) => d?.payers.find((p) => p.id === id)?.name ?? ''; const wanted = usePayers().ids(payer); const rows = (d?.routes ?? []).filter((r) => !wanted || wanted.includes(r.payer_id)); const contracts = ready.data?.contracts ?? []; const open = contracts.filter((c) => !c.ready).length;
+  const put = (key: string, v: string | null) => setParams((now) => { const next = new URLSearchParams(now); if (v) next.set(key, v); else next.delete(key); return next; }, { replace: true });
   return (
-    <Loaded query={query} rows={8} title="Could not load route register">
-      {(data) => {
-        const canEdit = data.can_edit && !readOnly;
-        const routes = data.routes.filter((r) => !payer || r.payer_id === payer);
-        const open = data.routes.find((r) => r.id === openId) ?? null;
-        const payerName = (id: string) => data.payers.find((p) => p.id === id)?.name ?? '';
-        const openRoute = (r: Route) => { setOpenId(r.id); form.setFieldsValue({ route_type: r.route_type, destination: r.destination ?? '', confirmation_reference: r.confirmation_reference ?? '', confirmed_on: r.confirmed_on, owner_user_id: r.owner_user_id, backup_user_id: r.backup_user_id, clearinghouse_name: r.clearinghouse_name ?? '', portal_users: (r.portal_users ?? []).join('\n'), enrollment_evidence: r.enrollment_evidence ?? '', agreement_reference: r.agreement_reference ?? '', test_evidence: r.test_evidence ?? '', payer_identifiers: r.payer_identifiers ?? '', acceptance_evidence: r.acceptance_evidence ?? '', printed_form: r.printed_form ?? 'not_confirmed', signature_wording: r.signature_wording ?? '', notes: r.notes ?? '' }); };
-        const save = () => run('save', async () => {
-          const v = await form.validateFields().catch(() => null);
-    if (!v) return;
-          await call(`/routes/${open!.id}`, 'PATCH', { ...v, portal_users: String(v.portal_users ?? '').split('\n').map((s: string) => s.trim()).filter(Boolean) });
-        }, 'Route saved');
-        const step = (s: Step, done: boolean) => {
-          if (!done) { void run(`s-${s.key}`, () => call(`/routes/${open!.id}/onboarding`, 'POST', { key: s.key, done: false })); return; }
-          let on: string | null = null; let reference = '';
-          modal.confirm({
-            title: s.label, okText: 'Mark complete',
-            content: (
-              <div className="bl-stack">
-                <Typography.Text type="secondary">{s.help}</Typography.Text>
-                <label>Date<DateInput onChange={(d) => { on = (d as string | null) ?? null; }} /></label>
-                <label>Evidence reference<Input maxLength={300} placeholder="Document ID or reference" onChange={(e) => { reference = e.target.value; }} /></label>
-              </div>
-            ),
-            onOk: () => run(`s-${s.key}`, () => call(`/routes/${open!.id}/onboarding`, 'POST', { key: s.key, done: true, on, reference })),
-          });
-        };
-        return (
-          <div className="bl-stack">
-            <Alert type="info" showIcon title="Approved route required" description="A claim file can be submitted only when the payer has an approved route for it. Test files need none. SupportSync stores no payer portal passwords." />
-            <Card size="small" title="Route register" extra={<Select allowClear className="bl-route-payer" placeholder="Payer" aria-label="Payer" value={payer} onChange={setPayer} options={data.payers.map((p) => ({ value: p.id, label: p.name }))} />}>
-              <DataTable<Route> opens={{ run: (r) => openRoute(r) }}
-                size="small" rowKey="id" dataSource={routes} pagination={false} scroll={{ x: 'max-content' }}
-                columns={[
-                  { title: 'Payer', render: (_, r) => payerName(r.payer_id) },
-                  { title: 'Transaction', render: (_, r) => name('route_transaction', r.transaction) },
-                  { title: 'Submission method', render: (_, r) => name('route_type', r.route_type) },
-                  { title: 'Owner', render: (_, r) => (r.owner_user_id ? personName(r.owner_user_id) : <Typography.Text type="secondary">Unassigned</Typography.Text>) },
-                  { title: 'Backup', render: (_, r) => (r.backup_user_id ? personName(r.backup_user_id) : <Typography.Text type="secondary">Unassigned</Typography.Text>) },
-                  { title: 'Status', render: (_, r) => <Tag color={option('route_status', r.status)?.color} variant="filled">{name('route_status', r.status)}</Tag> },
-                  { title: 'Missing', render: (_, r) => (r.status === 'approved' ? '' : r.gaps.length ? `${r.gaps.length} item${r.gaps.length === 1 ? '' : 's'}` : 'Ready to approve') },
-                  { title: 'Last used', render: (_, r) => (r.last_used_at ? formatDateTime(r.last_used_at) : <Typography.Text type="secondary">Never</Typography.Text>) },
-                ]}
-              />
-            </Card>
-            <Card size="small" title="Billing readiness">
-              <Loaded query={ready} rows={3} title="Could not load billing readiness">
-                {(r) => (r.contracts.length ? (
-                  <div className="bl-stack">
-                    {r.contracts.map((c) => (
-                      <div key={c.contract_id} className="bl-ready">
-                        <div className="bl-ready-head">{c.ready ? <CheckCircleFilled className="bl-ok" /> : <ExclamationCircleFilled className="bl-warn" />} <strong>{c.payer}{c.program ? ` · ${c.program}` : ''}</strong> <Typography.Text type="secondary">{c.name}</Typography.Text></div>
-                        {c.ready ? <Typography.Text>Ready for test claim</Typography.Text> : (
-                          <ul className="bl-ready-list">{c.missing.map((m) => <li key={m.item}><strong>{m.item}</strong> · {m.why} · <Typography.Text type="secondary">{m.where}</Typography.Text></li>)}</ul>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : <Typography.Text type="secondary">No active payer contracts</Typography.Text>)}
-              </Loaded>
-            </Card>
-            <Drawer open={Boolean(open)} onClose={() => setOpenId(null)} size={640} destroyOnHidden title={open ? `${open.number} · ${payerName(open.payer_id)} · ${name('route_transaction', open.transaction)}` : ''}
-              extra={open && <Tag color={option('route_status', open.status)?.color} variant="filled">{name('route_status', open.status)}</Tag>}>
-              {open && (
-                <div className="bl-stack">
-                  {open.status_reason && <Alert type="warning" showIcon title={open.status_reason} />}
-                  {open.status !== 'approved' && open.gaps.length > 0 && <Alert type="info" showIcon title="Missing before approval" description={<ul className="bl-ready-list">{open.gaps.map((g) => <li key={g}>{g}</li>)}</ul>} />}
-                  {open.status === 'approved' && <Alert type="success" showIcon title={`Approved ${open.approved_at ? formatDate(open.approved_at) : ''}`} description="Changing the submission method or evidence removes approval until the route is approved again." />}
-                  <Form form={form} layout="vertical" requiredMark={false} disabled={!canEdit || open.status === 'retired'}>
-                    <Form.Item name="route_type" label="Submission method"><Select options={(data.allowed[open.transaction] ?? []).map((v) => ({ value: v, label: name('route_type', v) }))} /></Form.Item>
-                    <div className="bl-two">
-                      <Form.Item name="owner_user_id" label="Owner"><UserInput /></Form.Item>
-                      <Form.Item name="backup_user_id" label="Backup"><UserInput /></Form.Item>
-                    </div>
-                    <Form.Item noStyle shouldUpdate={(a, b) => a.route_type !== b.route_type}>
-                      {({ getFieldValue }) => {
-                        const t = getFieldValue('route_type') as string;
-                        if (t === 'portal') return <Form.Item name="portal_users" label="Portal users" extra="One name per line. Don’t enter passwords."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>;
-                        if (t === 'paper' && open.transaction === 'claims_out') return (
-                          <>
-                            <Form.Item name="printed_form" label="Claim printed by software"><Select options={(picklist('printed_form')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-                            <Form.Item noStyle shouldUpdate={(a, b) => a.printed_form !== b.printed_form}>{(f) => f.getFieldValue('printed_form') === 'accepted' && <Form.Item name="signature_wording" label="Wording in the signature boxes" extra="Printed in boxes 12, 13 and 31. Left empty, a person signs."><Input maxLength={60} placeholder="SIGNATURE ON FILE" /></Form.Item>}</Form.Item>
-                          </>
-                        );
-                        if (t === 'invoice') return (
-                          <>
-                            <Form.Item name="acceptance_evidence" label="The plan’s written confirmation" extra="Where the letter or email is kept that says the plan takes invoices from this agency for this program."><Input maxLength={500} /></Form.Item>
-                            <Form.Item label="Invoice layout">{open.invoice_template ? `${open.invoice_template.name}, confirmed ${formatDate(open.invoice_template.confirmed_on)}` : 'DHCS layout'} {canEdit && open.route_type === 'invoice' && <Button size="small" onClick={() => setLayout(true)}>{open.invoice_template ? 'Change template' : 'Add the plan’s template'}</Button>}</Form.Item>
-                          </>
-                        );
-                        if (t === 'direct_edi' || t === 'clearinghouse') return (
-                          <>
-                            {t === 'clearinghouse' && <Form.Item name="clearinghouse_name" label="Clearinghouse"><Input maxLength={120} /></Form.Item>}
-                            <Form.Item name="enrollment_evidence" label="Enrollment evidence"><Input maxLength={500} /></Form.Item>
-                            <Form.Item name="agreement_reference" label="Trading partner agreement"><Input maxLength={500} placeholder="Agreement reference and date" /></Form.Item>
-                            <Form.Item name="test_evidence" label="Test evidence"><Input maxLength={500} placeholder="Accepted test file and date" /></Form.Item>
-                            <Form.Item name="payer_identifiers" label="Payer identifiers" extra="Submitter or trading partner IDs only. Don’t enter passwords."><Input maxLength={500} /></Form.Item>
-                          </>
-                        );
-                        return null;
-                      }}
-                    </Form.Item>
-                    {open.transaction === 'plan_forms' && <>
-                      <Form.Item noStyle dependencies={['route_type']}>{({ getFieldValue }) => (getFieldValue('route_type') === 'portal' ? null : <Form.Item name="destination" label={getFieldValue('route_type') === 'fax' ? 'Fax number' : 'Address'}><Input maxLength={300} /></Form.Item>)}</Form.Item>
-                      <Form.Item name="confirmation_reference" label="How the plan confirmed it"><Input maxLength={300} placeholder="Letter, email or call, and with whom" /></Form.Item>
-                      <Form.Item name="confirmed_on" label="Confirmed on"><DateInput /></Form.Item>
-                    </>}
-                    <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item>
-                  </Form>
-                  {canEdit && open.status !== 'retired' && <Button type="primary" loading={busy === 'save'} onClick={() => void save()}>Save</Button>}
-                  {open.electronic && (
-                    <section aria-label="Payer onboarding">
-                      <Typography.Title level={5}>Payer onboarding</Typography.Title>
-                      <ul className="bl-onboard">
-                        {data.onboarding.map((s) => {
-                          const state = open.onboarding?.[s.key];
-                          return (
-                            <li key={s.key}>
-                              <Checkbox checked={Boolean(state?.done)} disabled={!canEdit || busy === `s-${s.key}`} onChange={(e) => step(s, e.target.checked)}>{s.label}{s.required ? '' : ' (optional)'}</Checkbox>
-                              {state?.done && <Typography.Text type="secondary" className="bl-onboard-proof">{state.on ? formatDate(state.on) : ''}{state.reference ? ` · ${state.reference}` : ''}</Typography.Text>}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </section>
-                  )}
-                  <Space wrap>
-                    {data.can_approve && !readOnly && ['draft'].includes(open.status) && <Button type="primary" disabled={open.gaps.length > 0} loading={busy === 'approve'} onClick={() => void run('approve', () => call(`/routes/${open.id}/approve`, 'POST', {}), 'Route approved')}>Approve route</Button>}
-                    {canEdit && open.status === 'approved' && <Button loading={busy === 'suspend'} onClick={() => { let why = ''; modal.confirm({ title: 'Suspend route?', content: <Input placeholder="Reason" maxLength={300} onChange={(e) => { why = e.target.value; }} />, okText: 'Suspend', onOk: () => run('suspend', () => call(`/routes/${open.id}/status`, 'POST', { status: 'suspended', reason: why })) }); }}>Suspend</Button>}
-                    {canEdit && open.status === 'suspended' && <Button loading={busy === 'reopen'} onClick={() => void run('reopen', () => call(`/routes/${open.id}/status`, 'POST', { status: 'draft', reason: '' }))}>Reopen route</Button>}
-                  </Space>
-                  {layout && <InvoiceTemplateDialog template={open.invoice_template} onClose={() => setLayout(false)} onSave={async (t) => { await call(`/routes/${open.id}`, 'PATCH', { invoice_template: t }); await refresh(); }} />}
-                  {data.two_people && open.electronic && <Typography.Text type="secondary">A different person than the one who entered the evidence must approve an electronic route.</Typography.Text>}
-                </div>
-              )}
-            </Drawer>
-          </div>
-        );
-      }}
-    </Loaded>
+    <SetupPage title="Routes">
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => put('show', k === 'ready' ? k : null)} items={[{ key: 'routes', label: 'Routes' }, { key: 'ready', label: <>Ready to bill{open ? <Count n={open} /> : null}</> }]} />
+      {tab === 'ready' ? (ready.error ? <LoadError error={ready.error} onRetry={() => void ready.refetch()} title="Could not load what is missing" /> : (
+        <DataTable<Readiness['contracts'][number]> opens={{ to: (c) => paths.setupAt('contracts', c.contract_id) }} rowKey="contract_id" loading={ready.isLoading} dataSource={contracts} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Payer', 'Program', 'Still missing']} locale={{ emptyText: <Nothing title="No active payer contracts" /> }}
+          columns={[
+            { title: 'Contract', key: 'n', render: (_, c) => <span className="bl-needs"><b>{c.name}</b></span> }, { title: 'Payer', key: 'p', render: (_, c) => c.payer }, { title: 'Program', key: 'g', render: (_, c) => c.program ?? 'All programs' },
+            { title: 'Still missing', key: 'm', render: (_, c) => (c.ready ? <Status tone="good">Ready for a test claim</Status> : <ul className="bl-missing">{c.missing.map((m) => <li key={m.item}><Link to={place(m.where, c.contract_id)}>{m.item}</Link><span className="bl-under">{m.why}</span></li>)}</ul>) },
+          ]} />
+      )) : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load routes" /> : <>
+        <div className="ss-list-toolbar"><PayerFilter value={payer} className="bl-filter-wide" only={d?.payers.map((p) => p.id)} onChange={(v) => put('payer', v ?? null)} /></div>
+        <DataTable<Route> opens={{ to: (r) => paths.setupAt('routes', r.id) }} rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'route') }} scroll={{ x: 'max-content' }} cards={['What', 'Goes by', 'Status', 'Owner']} locale={{ emptyText: <Nothing title="No routes" /> }}
+          columns={[
+            { title: 'Payer', key: 'p', render: (_, r) => <b>{name(r.payer_id)}</b> }, { title: 'What', key: 't', render: (_, r) => pick('route_transaction', r.transaction) }, { title: 'Goes by', key: 'w', render: (_, r) => pick('route_type', r.route_type) },
+            { title: 'Status', key: 's', render: (_, r) => <span className="bl-row"><Status tone={TONE[r.status] ?? 'none'}>{pick('route_status', r.status)}</Status>{r.status === 'draft' && <span className="bl-under">{r.gaps.length ? `${count(r.gaps.length, 'item')} missing` : 'Ready to approve'}</span>}</span> },
+            { title: 'Owner', key: 'o', render: (_, r) => (r.owner_user_id ? personName(r.owner_user_id) : <None>Nobody</None>) }, { title: 'Last used', key: 'l', render: (_, r) => (r.last_used_at ? formatDateTime(r.last_used_at) : <None>Never</None>) },
+          ]} />
+      </>}
+    </SetupPage>
+  );
+}
+
+function RoutePanel({ route: r, allowed, onClose }: { route: Route; allowed: string[]; onClose: () => void }) {
+  const done = useDone(); const pick = usePickLabel(); type Values = Partial<Omit<Route, 'portal_users'>> & { portal_users?: string };
+  return (
+    <PanelForm<Values> title="Change route" ok="Save route" onClose={onClose} initial={{ ...r, portal_users: (r.portal_users ?? []).join('\n'), printed_form: r.printed_form ?? 'not_confirmed' }}
+      onSave={(v) => done(billingPatch(`/routes/${r.id}`, { ...v, ...(v.portal_users === undefined ? {} : { portal_users: v.portal_users.split('\n').map((s) => s.trim()).filter(Boolean) }) }), 'Route saved')}>
+      {(form) => <Form.Item noStyle shouldUpdate>{() => { const t = form.getFieldValue('route_type') as string; const line = (name: string, label: string, placeholder?: string, extra?: string, maxLength = 500) => <Form.Item name={name} label={label} extra={extra}><Input maxLength={maxLength} placeholder={placeholder} /></Form.Item>; return <>
+        <Form.Item name="route_type" label="Goes by" rules={[required('Goes by')]}><Choose options={allowed.map((value) => ({ value, label: pick('route_type', value) }))} /></Form.Item>
+        <div className="bl-form-row"><Form.Item name="owner_user_id" label="Owner"><UserInput /></Form.Item><Form.Item name="backup_user_id" label="Backup"><UserInput /></Form.Item></div>
+        {t === 'portal' && <Form.Item name="portal_users" label="Who has a portal account" extra="One name on each line. No passwords."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>}
+        {t === 'paper' && r.transaction === 'claims_out' && <><Form.Item name="printed_form" label="Claim forms printed by software"><PicklistInput picklist="printed_form" /></Form.Item>{form.getFieldValue('printed_form') === 'accepted' && line('signature_wording', 'Words in the signature boxes', 'SIGNATURE ON FILE', 'Printed in boxes 12, 13 and 31. Left empty, a person signs.', 60)}</>}
+        {t === 'invoice' && line('acceptance_evidence', 'The plan’s written confirmation', undefined, 'Where the letter or email is kept that says the plan takes invoices from this agency for this program.')}
+        {(t === 'direct_edi' || t === 'clearinghouse') && <>{t === 'clearinghouse' && line('clearinghouse_name', 'Clearinghouse', undefined, undefined, 120)}{line('enrollment_evidence', 'Proof of enrollment')}{line('agreement_reference', 'Trading partner agreement', 'Agreement and date')}{line('test_evidence', 'Proof of the test', 'Accepted test file and date')}{line('payer_identifiers', 'Identifiers from the payer', undefined, 'Submitter or trading partner IDs. No passwords.')}</>}
+        {r.transaction === 'plan_forms' && <>{t !== 'portal' && line('destination', t === 'fax' ? 'Fax number' : 'Address', undefined, undefined, 300)}<div className="bl-form-row">{line('confirmation_reference', 'How the plan confirmed it', 'Letter, email or call, and with whom', undefined, 300)}<Form.Item name="confirmed_on" label="Confirmed on"><DateInput /></Form.Item></div></>}
+        <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item>
+      </>; }}</Form.Item>}
+    </PanelForm>
+  );
+}
+
+export function RoutePage({ id }: { id: string }) {
+  const { can, personName } = useMeta(); const { message } = App.useApp(); const pick = usePickLabel(); const done = useDone(); const q = useRegister(); const d = q.data; const r = d?.routes.find((x) => x.id === id); const back = { to: paths.setupAt('routes'), label: 'Routes' };
+  const [editing, setEditing] = useState(false); const [layout, setLayout] = useState(false); const [step, setStep] = useState<Step | null>(null); const [ask, setAsk] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false);
+  if (!r || !d) return <Page><Head title="Route" back={back} />{q.isLoading ? null : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this route" /> : <Nothing title="This route no longer exists" />}</Page>;
+  const run = async (work: Promise<unknown>, said: string) => { setBusy(true); try { await done(work, said); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
+  const live = r.status !== 'retired'; const edit = d.can_edit && live; const payer = d.payers.find((p) => p.id === r.payer_id)?.name ?? ''; const set = (v: unknown) => (v ? String(v) : <None>Not recorded</None>); const t = r.route_type; const edi = t === 'direct_edi' || t === 'clearinghouse'; const who = (u: string | null) => (u ? personName(u) : <None>Nobody</None>);
+  const mark = (s: Step, on: boolean) => { if (on) setStep(s); else void run(billingPost(`/routes/${r.id}/onboarding`, { key: s.key, done: false }), 'Step opened again'); };
+  return (
+    <SetupPage title={`${payer}, ${pick('route_transaction', r.transaction).toLowerCase()}`} tab="Route" back={back} status={<Status tone={TONE[r.status] ?? 'none'}>{pick('route_status', r.status)}</Status>} about={`${r.number}. ${r.approved_at && r.status === 'approved' ? `Approved ${formatDate(r.approved_at)}. ` : ''}${r.last_used_at ? `Last used ${formatDateTime(r.last_used_at)}.` : 'Never used.'}`}
+      actions={<><MoreActions label="More for this route" items={edit && r.status === 'approved' ? [{ key: 'stop', label: 'Suspend', onClick: () => setAsk({ title: 'Suspend this route', okText: 'Suspend', about: 'Nothing real goes out on it until it is approved again.', onSubmit: (reason) => done(billingPost(`/routes/${r.id}/status`, { status: 'suspended', reason }), 'Route suspended') }) }] : []} />
+        {edit && r.status === 'suspended' && <Button loading={busy} onClick={() => void run(billingPost(`/routes/${r.id}/status`, { status: 'draft', reason: '' }), 'Route opened again')}>Open again</Button>}{d.can_approve && r.status === 'draft' && <Button type="primary" disabled={r.gaps.length > 0} loading={busy} onClick={() => void run(billingPost(`/routes/${r.id}/approve`, {}), 'Route approved')}>Approve route</Button>}</>}>
+      <Notice of={[r.status === 'suspended' && { tone: 'bad', title: 'This route is suspended', why: r.status_reason ?? undefined }, r.status === 'draft' && r.gaps.length > 0 && { tone: 'warn', title: `${count(r.gaps.length, 'item')} missing before approval`, why: r.gaps.length > 4 ? 'What is not recorded or open below.' : r.gaps.join(' ') }, r.status === 'draft' && !r.gaps.length && d.two_people && r.electronic && { tone: 'info', title: 'Someone other than the person who entered the proof approves this route' }]} />
+      <EditableFacts title="Route" onEdit={edit && (() => setEditing(true))} items={[
+        ['Goes by', pick('route_type', t)], ['Owner', who(r.owner_user_id)], ['Backup', who(r.backup_user_id)], t === 'portal' && ['Who has a portal account', (r.portal_users ?? []).join(', ') || <None>Nobody recorded</None>],
+        t === 'paper' && r.transaction === 'claims_out' && ['Claim forms printed by software', pick('printed_form', r.printed_form ?? 'not_confirmed')], t === 'paper' && r.signature_wording && ['Words in the signature boxes', r.signature_wording], t === 'invoice' && ['The plan’s written confirmation', set(r.acceptance_evidence)],
+        t === 'invoice' && ['Invoice layout', <span key="i" className="bl-row">{r.invoice_template ? `${r.invoice_template.name}, confirmed ${formatDate(r.invoice_template.confirmed_on)}` : 'DHCS layout'}{edit && <Button size="small" onClick={() => setLayout(true)}>{r.invoice_template ? 'Change template' : 'Add the plan’s template'}</Button>}</span>],
+        t === 'clearinghouse' && ['Clearinghouse', set(r.clearinghouse_name)], edi && ['Proof of enrollment', set(r.enrollment_evidence)], edi && ['Trading partner agreement', set(r.agreement_reference)], edi && ['Proof of the test', set(r.test_evidence)], edi && ['Identifiers from the payer', set(r.payer_identifiers)],
+        r.transaction === 'plan_forms' && t !== 'portal' && [t === 'fax' ? 'Fax number' : 'Address', set(r.destination)], r.transaction === 'plan_forms' && ['Confirmed by the plan', r.confirmation_reference ? `${r.confirmation_reference}${r.confirmed_on ? `, ${formatDate(r.confirmed_on)}` : ''}` : <None>Not recorded</None>], r.notes && ['Notes', r.notes],
+      ]} />
+      {r.electronic && <Section title="Onboarding with the payer"><Facts items={d.onboarding.map((s) => { const state = r.onboarding?.[s.key]; return [<Checkbox key={s.key} checked={Boolean(state?.done)} disabled={!edit || busy} onChange={(e) => mark(s, e.target.checked)}>{s.label}{s.required ? '' : ' (optional)'}</Checkbox>, state?.done ? [state.on ? formatDate(state.on) : '', state.reference].filter(Boolean).join(', ') || 'Done' : <None>Open</None>]; })} /></Section>}
+      {can('document.view') && <Section title="Documents"><RecordFiles object="billing_route" id={r.id} label={String(r.number ?? 'Route')} emptyText="No documents" /></Section>}
+      {editing && <RoutePanel route={r} allowed={d.allowed[r.transaction] ?? []} onClose={() => setEditing(false)} />}
+      {layout && <InvoiceTemplateDialog template={r.invoice_template} onClose={() => setLayout(false)} onSave={(x) => done(billingPatch(`/routes/${r.id}`, { invoice_template: x }), 'Invoice layout saved')} />}
+      {step && <FormDialog<{ on?: string; reference: string }> title={step.label} ok="Mark as done" about={step.help} initial={{ on: agencyToday() }} onClose={() => setStep(null)} onSave={(v) => done(billingPost(`/routes/${r.id}/onboarding`, { key: step.key, done: true, on: v.on ?? null, reference: v.reference.trim() }), 'Step done')}><Form.Item name="on" label="Date" rules={[required('Date')]}><DateInput /></Form.Item><Form.Item name="reference" label="Proof" rules={[required('Proof')]}><Input maxLength={300} placeholder="Document or reference number" /></Form.Item></FormDialog>}
+      <ReasonModal request={ask} onClose={() => setAsk(null)} />
+    </SetupPage>
   );
 }

@@ -12,22 +12,22 @@ import { Count, Nothing, Section, Status } from '../ui/Page';
 import '../styles/home.css';
 
 interface Data {
-  today: string; scope: 'team' | 'all'; hasTeam: boolean; program_id: string | null; programs: Array<{ id: string; name: string }>;
+  today: string; scope: 'team' | 'all'; hasTeam: boolean; program_id: string | null; programs: Array<{ id: string; name: string }>; site_id: string | null; sites: Array<{ id: string; name: string }>;
   lists: Record<string, string[]>; counts: Record<string, number>; rejected: Array<{ cause: string | null; n: number }>;
-  workload: Array<{ user_id: string; caseload: number; backup: number | null; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number }>;
-  clocks: Array<{ label: string | null; confirmed: boolean; due: number; overdue: number; met: number; missed: number }>;
+  workload: Array<{ user_id: string; caseload: number; high_acuity: number; backup: number | null; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number }>;
+  clocks: Array<{ label: string | null; confirmed: boolean; at_risk: number; due: number; overdue: number; met: number; missed: number }>;
   returnFile: { status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null } | null;
 }
 interface Line { key: string; label: string; to?: string; late?: boolean; n?: number }
 const SOURCES: Record<string, string> = { LAW: 'Law', DHCS: 'DHCS', PLAN: 'Health plan', AGENCY: 'Agency' };
 /** The choice stays on this computer, so the page opens the way this person left it. */
 const KEPT = 'ss-supervisor-scope';
-const kept = (): { scope: 'team' | 'all'; program: string | null } => { try { const v = JSON.parse(localStorage.getItem(KEPT) ?? '{}') as { scope?: string; program?: string | null }; return { scope: v.scope === 'all' ? 'all' : 'team', program: v.program ?? null }; } catch { return { scope: 'team', program: null }; } };
+const kept = (): { scope: 'team' | 'all'; program: string | null; site: string | null } => { try { const v = JSON.parse(localStorage.getItem(KEPT) ?? '{}') as { scope?: string; program?: string | null; site?: string | null }; return { scope: v.scope === 'all' ? 'all' : 'team', program: v.program ?? null, site: v.site ?? null }; } catch { return { scope: 'team', program: null, site: null }; } };
 
 export function SupervisorHome() {
   const { personName, option, can } = useMeta();
   const [choice, setChoice] = useState(kept); const choose = (next: Partial<ReturnType<typeof kept>>) => { const v = { ...choice, ...next }; setChoice(v); try { localStorage.setItem(KEPT, JSON.stringify(v)); } catch { /* private window */ } };
-  const q = useQuery({ queryKey: ['home', 'supervisor', choice.scope, choice.program], queryFn: () => api<Data>(`/api/home/supervisor?scope=${choice.scope}${choice.program ? `&program=${choice.program}` : ''}`), refetchInterval: 120_000, placeholderData: (before) => before });
+  const q = useQuery({ queryKey: ['home', 'supervisor', choice.scope, choice.program, choice.site], queryFn: () => api<Data>(`/api/home/supervisor?scope=${choice.scope}${choice.program ? `&program=${choice.program}` : ''}${choice.site ? `&site=${choice.site}` : ''}`), refetchInterval: 120_000, placeholderData: (before) => before });
   if (q.isPending) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Nothing title="Dashboard could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   const d = q.data;
@@ -49,6 +49,7 @@ export function SupervisorHome() {
         title="Cases" className="hm-figures"
         extra={<span className="hm-scope">
           {d.programs.length > 1 && <Select value={choice.program ?? ''} onChange={(v) => choose({ program: v || null })} aria-label="Program" popupMatchSelectWidth={false} options={[{ value: '', label: 'All programs' }, ...d.programs.map((p) => ({ value: p.id, label: p.name }))]} />}
+          {d.sites.length > 1 && <Select value={choice.site ?? ''} onChange={(v) => choose({ site: v || null })} aria-label="Site" popupMatchSelectWidth={false} options={[{ value: '', label: 'All sites' }, ...d.sites.map((s) => ({ value: s.id, label: s.name }))]} />}
           {d.hasTeam && <Segmented value={choice.scope} onChange={(v) => choose({ scope: v as 'team' | 'all' })} options={[{ value: 'team', label: 'My team' }, { value: 'all', label: 'Whole agency' }]} aria-label="Scope" />}
         </span>}
       >
@@ -73,7 +74,7 @@ export function SupervisorHome() {
           {waiting([{ key: 'approvals', label: 'Pending approvals', to: '/approvals' }, { key: 'reviews', label: 'Notes and forms to review', to: '/supervision' }, { key: 'cosign', label: 'Notes pending co-signature', to: '/o/note' }])}
         </Section>
         <Section title="Plan forms on hold">
-          {waiting([{ key: 'formsReview', label: 'Pending review', to: '/o/plan_form' }, { key: 'formsReturned', label: 'Returned for changes', to: '/o/plan_form' }, { key: 'formsUnsent', label: 'Final, not submitted', to: '/o/plan_form' }, { key: 'formsRejected', label: 'Rejected by the plan', to: '/o/plan_form', late: true }])}
+          {waiting([{ key: 'holds', label: 'Open holds', to: '/o/plan_form' }, { key: 'formsReview', label: 'Pending review', to: '/o/plan_form' }, { key: 'formsReturned', label: 'Returned for changes', to: '/o/plan_form' }, { key: 'formsUnsent', label: 'Final, not submitted', to: '/o/plan_form' }, { key: 'formsRejected', label: 'Rejected by the plan', to: '/o/plan_form', late: true }])}
         </Section>
         <Section title="Charges and claims on hold">
           {(d.counts.held ?? 0) + rejected.length === 0 && <p className="dy-none">None</p>}
@@ -86,8 +87,9 @@ export function SupervisorHome() {
           opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={d.workload} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }} cards={['Cases led', 'Overdue tasks', 'No contact this month']}
           columns={[
             { title: 'Staff member', key: 'name', render: (_, w) => <span className="ss-person"><Avatar size={28} className="ss-avatar">{initials(personName(w.user_id))}</Avatar><b>{personName(w.user_id)}</b></span> },
-            { title: 'Cases led', dataIndex: 'caseload', align: 'right' }, ...(d.program_id ? [] : [{ title: 'Backup', dataIndex: 'backup', align: 'right' as const }]),
+            { title: 'Cases led', dataIndex: 'caseload', align: 'right' }, ...(d.program_id || d.site_id ? [] : [{ title: 'Backup', dataIndex: 'backup', align: 'right' as const }]),
             { title: 'Contacts per member this month', key: 'contacts', align: 'right', render: (_, w) => contacts(w) },
+            { title: 'High acuity', dataIndex: 'high_acuity', align: 'right' },
             { title: 'No contact this month', dataIndex: 'no_contact', align: 'right' },
             { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => (w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0) },
           ]}
@@ -98,7 +100,7 @@ export function SupervisorHome() {
           opens={null} rowKey={(c) => `${c.label}:${c.confirmed}`} dataSource={d.clocks} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No deadlines this month' }} cards={['Overdue', 'Due in 7 days', 'Missed this month']}
           columns={[
             { title: 'Set by', key: 'label', render: (_, c) => <span className="ss-person"><b>{SOURCES[String(c.label)] ?? 'Agency'}</b>{!c.confirmed && <Status tone="warn">Not confirmed</Status>}</span> },
-            { title: 'Overdue', key: 'overdue', align: 'right', render: (_, c) => (c.overdue ? <Count n={c.overdue} tone="late" /> : 0) }, { title: 'Due in 7 days', dataIndex: 'due', align: 'right' },
+            { title: 'Overdue', key: 'overdue', align: 'right', render: (_, c) => (c.overdue ? <Count n={c.overdue} tone="late" /> : 0) }, { title: 'At risk', dataIndex: 'at_risk', align: 'right' }, { title: 'Due in 7 days', dataIndex: 'due', align: 'right' },
             { title: 'Met this month', dataIndex: 'met', align: 'right' }, { title: 'Missed this month', dataIndex: 'missed', align: 'right' },
           ]}
         />

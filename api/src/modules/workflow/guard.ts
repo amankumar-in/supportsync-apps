@@ -87,6 +87,9 @@ export function refusals(body: WorkflowBody, standard: WorkflowBody | null, know
     const open = standard?.clocks.find((c) => c.key === clock.key && !c.confirmed && c.label !== 'AGENCY');
     if (clock.confirmed && (clock.label !== 'AGENCY' || open) && !confirmedBefore(clock) && !clock.confirmationNote?.trim())
       out.push({ id: `clock:${clock.key}:unconfirmed`, text: `The length of “${clock.name}” is not confirmed, so it cannot be a deadline yet. Write where it was confirmed, such as a contract section or an email from the plan.` });
+    // A confirmation of somebody else's rule names the edition that was read and the day (TASK-134).
+    else if (clock.confirmed && clock.label !== 'AGENCY' && !confirmedBefore(clock) && (!clock.edition?.trim() || !clock.confirmedOn))
+      out.push({ id: `clock:${clock.key}:undated`, text: `“${clock.name}” needs the edition of its source and the day it was confirmed.` });
   }
   for (const step of body.steps) {
     const d = step.deadline; if (!d || d.clock || d.amount === undefined) continue;

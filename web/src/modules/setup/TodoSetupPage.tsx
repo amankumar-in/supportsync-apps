@@ -1,9 +1,9 @@
-// Admin › To Do setup, after the benchmark EHR's To Do Configuration (M-217; docs/requirements/tasks-rebuild-precedents.md):
+// Admin › Task settings, after the benchmark EHR's To Do Configuration (M-217; docs/requirements/tasks-rebuild-precedents.md):
 // Statuses (the agency's own, each mapped to one of the five fixed categories, any made inactive), Categories (colored,
 // shown on every task row; some can require a member), Templates, Subjects, and team Queues.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Result, Select, Skeleton, Switch, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Result, Select, Skeleton, Space, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -30,7 +30,7 @@ export function TodoSetupPage() {
     <div className="ss-page">
       <header className="ss-page-head">
         <div>
-          <Typography.Title level={3} className="ss-page-title">To do setup</Typography.Title>
+          <Typography.Title level={3} className="ss-page-title">Task settings</Typography.Title>
         </div>
       </header>
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={[
@@ -169,24 +169,32 @@ function EscalationTab() {
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (data) setRows(data.escalation); }, [data]);
   if (isPending || !data) return <Skeleton active />;
-  const types = [{ value: '*', label: 'All types' }, ...(picklist('task_type')?.options ?? []).filter((o) => o.active !== false)];
+  const types = (picklist('task_type')?.options ?? []).filter((o) => o.active !== false);
+  // One rule for every task type; a type is listed only when it waits differently.
+  const own = types.filter((o) => rows[o.value]);
   const save = async () => {
     setSaving(true);
     const escalation = Object.fromEntries(Object.entries(rows).filter(([, v]) => v.backup || v.supervisor));
     try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, escalation } }); await refetch(); void message.success('Escalation saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
   };
-  const cell = (who: keyof Wait, value: string, label: string) => <InputNumber size="small" min={1} max={who === 'backup' ? 90 : 180} precision={0} suffix="days" disabled={!data.canEdit} aria-label={`${label}: days before the ${who} is told`}
+  const cell = (who: keyof Wait, value: string, label: string) => <InputNumber size="small" min={1} max={who === 'backup' ? 90 : 180} precision={0} suffix="days" disabled={!data.canEdit} aria-label={`${label}: ${who === 'backup' ? 'tell the backup after' : 'tell the supervisor after'}`}
     value={rows[value]?.[who] ?? null} onChange={(n) => setRows({ ...rows, [value]: { ...rows[value], [who]: n ?? undefined } })} />;
+  const without = (value: string) => Object.fromEntries(Object.entries(rows).filter(([k]) => k !== value));
   return (
     <Card title="When an overdue task is passed up">
-      <DataTable opens={null} rowKey="value" dataSource={types} pagination={false} size="small"
+      <dl className="todo-escalation"><dt>Tell the backup after</dt><dd>{cell('backup', '*', 'All types')}</dd><dt>Tell the supervisor after</dt><dd>{cell('supervisor', '*', 'All types')}</dd></dl>
+      {own.length > 0 && <DataTable opens={null} rowKey="value" dataSource={own} pagination={false} size="small"
         columns={[
-          { title: 'Task type', key: 'l', render: (_, o) => o.label },
+          { title: 'Task type that differs', key: 'l', render: (_, o) => o.label },
           { title: 'Tell the backup after', key: 'b', width: 180, render: (_, o) => cell('backup', o.value, o.label) },
           { title: 'Tell the supervisor after', key: 's', width: 200, render: (_, o) => cell('supervisor', o.value, o.label) },
-        ]} />
-      {data.canEdit && <Button type="primary" className="ss-gap-top" loading={saving} onClick={() => void save()}>Save</Button>}
+          { title: '', key: 'x', width: 90, render: (_, o) => data.canEdit && <Button size="small" type="text" onClick={() => setRows(without(o.value))}>Remove</Button> },
+        ]} />}
+      {data.canEdit && <div className="ss-gap-top"><Space wrap>
+        <Select placeholder="Add a task type that differs" aria-label="Add a task type that differs" value={null} popupMatchSelectWidth={false} options={types.filter((o) => !rows[o.value])} onChange={(value: string | null) => value && setRows({ ...rows, [value]: { ...rows['*'] } })} />
+        <Button type="primary" loading={saving} onClick={() => void save()}>Save</Button>
+      </Space></div>}
     </Card>
   );
 }

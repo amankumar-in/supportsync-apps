@@ -76,14 +76,19 @@ export interface ClaimExtra {
   accident?: { type: 'auto' | 'employment' | 'other'; date: string | null; state: string | null } | null;
   onsetDate?: string | null; initialTreatmentDate?: string | null; unableFrom?: string | null; unableTo?: string | null; admittedOn?: string | null; dischargedOn?: string | null;
   referralNumber?: string | null; epsdt?: boolean; epsdtReferral?: string | null; specialProgram?: string | null;
+  /** Tests bought from an outside laboratory: what it charged, and its NPI (CMS-1500 box 20 and 32; 837P PS1 and 2420B). */
+  outsideLab?: { amount: number; npi: string | null } | null;
 }
+/** Laboratory and pathology codes, which need a CLIA number on the claim. */
+export const isLabCode = (code: string): boolean => /^8[0-9]{4}$/.test(code) || /^G(0306|0307|0328|0480|0481|0482|0483|0659)$/.test(code);
+export const cliaOf = (doc: Pick<ClaimDoc, 'billingProvider' | 'lines'>): string | null => (doc.billingProvider.clia && doc.lines.some((l) => isLabCode(l.code)) ? doc.billingProvider.clia : null);
 export interface ClaimDoc {
   claimId?: string;
   claimNumber: string;
   frequency: '1' | '7' | '8';
   originalPayerClaimNumber?: string | null;
   billingProvider: {
-    name: string; npi: string; taxId: string | null; taxonomy?: string | null;
+    name: string; /** CLIA number of the laboratory. */ clia?: string | null; npi: string; taxId: string | null; taxonomy?: string | null;
     street: string | null; unit?: string | null; city: string | null; state: string | null; zip: string | null;
     phone?: string | null; contactName?: string | null;
     /** The number this payer gave the agency, sent as REF*G2 when the payer wants it. */
@@ -150,7 +155,7 @@ export interface InterchangeOptions {
 /** 2300 PWK: what the payer gets beside the claim, how, and the number that ties it to the claim. */
 export const attachmentSegments = (doc: ClaimDoc): string[] => (doc.attachments ?? []).slice(0, 10).map((a) => (a.way === 'AA' ? seg('PWK', a.kind, 'AA') : seg('PWK', a.kind, a.way, '', '', 'AC', clean(a.control, 50))));
 /** Leaves out the taxonomy codes the payer's guide does not want. */
-const placed = (doc: ClaimDoc, where: InterchangeOptions['taxonomy']): ClaimDoc => {
+export const placed = (doc: ClaimDoc, where: InterchangeOptions['taxonomy']): ClaimDoc => {
   if (!where || where === 'both') return doc; const bare = (p: RenderingProvider | null | undefined) => (p && where !== 'rendering' ? { ...p, taxonomy: null } : p);
   return { ...doc, billingProvider: { ...doc.billingProvider, taxonomy: where === 'billing' ? doc.billingProvider.taxonomy : null }, rendering: bare(doc.rendering), lines: doc.lines.map((l) => ({ ...l, rendering: bare(l.rendering) })) };
 };
@@ -244,6 +249,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
   if (x?.referralNumber) s.push(seg('REF', '9F', clean(x.referralNumber, 50)));
   if (doc.authorizationNumber) s.push(seg('REF', 'G1', clean(doc.authorizationNumber, 50)));
   if (doc.frequency !== '1' && doc.originalPayerClaimNumber) s.push(seg('REF', 'F8', clean(doc.originalPayerClaimNumber, 50)));
+  if (cliaOf(doc)) s.push(seg('REF', 'X4', clean(cliaOf(doc), 50)));
   if (doc.note) s.push(seg('NTE', 'ADD', clean(doc.note, 80)));
   if (x?.epsdt) s.push(x.epsdtReferral && x.epsdtReferral !== 'NU' ? seg('CRC', 'ZZ', 'Y', x.epsdtReferral) : seg('CRC', 'ZZ', 'N', 'NU'));
   s.push(seg('HI', ...doc.diagnoses.slice(0, 12).map((code, i) => composite(i === 0 ? 'ABK' : 'ABF', noDot(code)))));
@@ -269,8 +275,10 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
     if (line.authorizationNumber && line.authorizationNumber !== doc.authorizationNumber) s.push(seg('REF', 'G1', clean(line.authorizationNumber, 50)));
     s.push(seg('REF', '6R', clean(line.controlNumber, 50)));
     if (line.note) s.push(seg('NTE', 'ADD', clean(line.note, 80)));
+    const bought = x?.outsideLab?.npi && isLabCode(line.code) ? x.outsideLab : null; if (bought) s.push(seg('PS1', digits(bought.npi), amount(bought.amount)));
     s.push(...drugSegments(line));
     if (line.rendering?.npi && !doc.rendering?.npi) s.push(...renderingSegments(line.rendering));
+    if (bought) s.push(seg('NM1', 'QB', '2', '', '', '', '', '', 'XX', digits(bought.npi)));
     if (line.supervising?.npi && !doc.supervising?.npi) s.push(...supervisingSegments(line.supervising));
     if (line.referring?.npi && !doc.referring?.npi) s.push(...referringSegments(line.referring));
     for (const adj of line.adjudication ?? []) {

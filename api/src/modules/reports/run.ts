@@ -16,7 +16,7 @@ import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
 import { rowsOf } from './visits.js';
 import { columnExpr as fieldSql } from '../../platform/fields.js';
-import { readsStaffPrivate, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
+import { readsStaffPrivate, seesField, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
 import { careTeamClause } from '../../platform/care-access.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
 import { loadObjects, mayRead, reportPicklists } from './sources.js';
@@ -216,7 +216,7 @@ class Builder {
       }
       const label = [...labels, field.label].join(' › ');
       const kind = key === 'id' ? 'text' : kindOf(field);
-      if (field.sensitive && !this.options.system && !this.ctx.can('phi.sensitive')) {
+      if ((field.sensitive || field.seenWith) && !this.options.system && !seesField(this.ctx, field)) {
         if (!allowMasked) throw forbidden(`"${field.label}" holds sensitive information your role cannot use in a report.`);
         return { sql: `(case when ${columnExpr(field, alias)} is null then null else '•••••' end)`, kind: 'text', label, masked: true };
       }

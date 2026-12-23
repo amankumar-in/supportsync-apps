@@ -1,6 +1,7 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from '../casework/standing.js';
+import { overdueDaysSql } from '../casework/caseload-fields.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 import { remindLateCosigns } from './note-corrections.js';
 import { atOnce, query } from '../../db/client.js';
@@ -96,7 +97,7 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
   const month = `$${p.push(monthStart)}::date`; const from = `$${p.push(today)}::date`; const to = `$${p.push(horizon)}::date`;
   const cases = await query<Row>(
     `select e.id as episode_id, e.number, e.stage, e.engagement_status, e.acuity, e.outreach_attempts, coalesce(m.safety_hold, false) as safety_hold, m.spoken_language as language, e.care_manager_id, u.name as care_manager_name, e.member_id, m.first_name, m.last_name, e.assessment_due, e.assessment_done, e.care_plan_due, e.care_plan_done,
-            e.next_contact_due, ${lastContactSql('e')} as last_contact_on, ${noContactSql('e', month)} as no_contact,
+            e.next_contact_due, ${overdueDaysSql('e')} as contact_overdue_days, ${lastContactSql('e')} as last_contact_on, ${noContactSql('e', month)} as no_contact,
             (select array_agg(a.id::text) from o_authorization a where ${authEndingSql('a', from, to)} and ${caseOfAuthSql('a', 'e')}) as authorizations_ending,
             (select max(a.end_date) from o_authorization a where a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') <> 'outreach' and ${caseOfAuthSql('a', 'e')}) as authorization_ends
        from o_episode e join o_member m on m.id = e.member_id left join "user" u on u.id = e.care_manager_id
@@ -126,7 +127,7 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
     if (row.stage === 'enrolled' && ((!row.assessment_due && !row.assessment_done) || (!row.care_plan_due && !row.care_plan_done))) entry.no_due_date = Number(entry.no_due_date) + 1;
     const noContact = row.no_contact === true;
     if (noContact) entry.no_contact_this_month = Number(entry.no_contact_this_month) + 1;
-    if (row.next_contact_due && String(row.next_contact_due) < today) entry.contact_overdue = Number(entry.contact_overdue) + 1;
+    if (row.contact_overdue_days) entry.contact_overdue = Number(entry.contact_overdue) + 1;
     if (expiring.has(String(row.member_id))) entry.consents_expiring = Number(entry.consents_expiring) + 1;
     const ending = (row.authorizations_ending as string[] | null) ?? []; const known = endingOf.get(key) ?? new Set<string>(); endingOf.set(key, known); for (const id of ending) known.add(id); entry.authorizations_ending = known.size;
     if (options.detail || userId) entry.cases.push({ ...row, authorizations_ending: ending.length, no_contact_this_month: noContact, days_since_contact: row.last_contact_on ? Math.round((Date.parse(today) - Date.parse(String(row.last_contact_on))) / 86_400_000) : null, consent_expiring: expiring.has(String(row.member_id)) });

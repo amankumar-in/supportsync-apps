@@ -11,6 +11,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
+import { billingPeople } from './payer-rules.js';
 import { addBusinessDays, addCalendarDays, addMonths, calendarDaysBetween, type BusinessCalendar } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { notify, systemCtx } from '../workflow/store.js';
@@ -368,7 +369,26 @@ async function holders(agencyId: string, permission: string): Promise<string[]> 
  * acknowledgment or decision is later than the contract's day count, and reminds daily about an overpayment that is
  * close to its return date. The text carries no member name.
  */
-export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLate: number; overpayments: number }> {
+/**
+ * Charges that are on no claim yet and close to the contract's last day to file (BILL-025). Told at the warning window, three days before, and once the day has passed:
+ * the billing owner and backup of the payer and program, and the supervisors. One message per person, with counts and no names.
+ */
+export async function filingAlerts(ctx: Ctx): Promise<number> {
+  const day = today(ctx); const found = await query<{ id: string; left: number; stage: number; contract_id: string | null; payer_id: string | null; program_id: string | null }>(
+    `select id, (filing_deadline - $2::date)::int as left, coalesce(deadline_alert_stage, 0)::int as stage, contract_id, payer_id, program_id from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and claim_id is null and status in ('ready', 'held', 'encounter_only') and filing_deadline is not null and filing_deadline <= ($2::date + $3::int)`, [ctx.agency.id, day, billingSettings(ctx).filingWarnDays]);
+  const due = found.map((l) => ({ ...l, now: l.left < 0 ? 3 : l.left <= 3 ? 2 : 1 })).filter((l) => l.now > l.stage); if (!due.length) return 0;
+  const supervisors = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [ctx.agency.id])).map((r) => r.user_id);
+  const cache = new Map<string, string[]>(); const perPerson = new Map<string, typeof due>();
+  for (const l of due) { const key = `${l.contract_id}|${l.payer_id}|${l.program_id}`; if (!cache.has(key)) cache.set(key, await billingPeople(ctx, { contractId: l.contract_id, payerId: l.payer_id, programId: l.program_id })); for (const who of new Set([...cache.get(key)!, ...supervisors])) perPerson.set(who, [...(perPerson.get(who) ?? []), l]); }
+  for (const [who, list] of perPerson) {
+    const past = list.filter((l) => l.left < 0).length; const open = list.length - past; const least = Math.min(...list.filter((l) => l.left >= 0).map((l) => l.left));
+    await notify(ctx.agency.id, who, { title: open ? `${count(open, 'charge')} not on a claim: ${least === 0 ? 'today is the last day to file' : `${count(least, 'day')} left to file`}` : `${count(past, 'charge')} not on a claim: the last day to file has passed`, body: open && past ? `For ${count(past, 'other charge')} the last day to file has passed.` : 'Clear the holds and build the claims.', link: '/billing/charges?tab=all&sort=filing_deadline', kind: 'action' });
+  }
+  for (const stage of [1, 2, 3]) { const ids = due.filter((l) => l.now === stage).map((l) => l.id); if (ids.length) await query(`update o_service_line set deadline_alert_stage = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids, stage]); }
+  return due.length;
+}
+export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLate: number; overpayments: number; filing: number }> {
+  const filing = await filingAlerts(ctx);
   const todayIs = today(ctx);
   const warn = billingSettings(ctx).followUpWarnDays;
   const supervisors = [...new Set([...(await holders(ctx.agency.id, 'billing.write_off')), ...(await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [ctx.agency.id])).map((r) => r.user_id)])];
@@ -381,7 +401,7 @@ export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLat
     const stage = left < 0 ? 3 : left <= 3 ? 2 : 1;
     if (stage <= item.stage) continue;
     const title = left < 0 ? `Follow-up ${item.number}: the last day to act has passed` : `Follow-up ${item.number}: ${left === 0 ? 'today is the last day to act' : `${left} ${left === 1 ? 'day' : 'days'} left to act`}`;
-    for (const userId of new Set([item.assignee_id, ...supervisors].filter(Boolean) as string[])) await notify(ctx.agency.id, userId, { title, body: `Act by ${item.deadline}.${item.basis ? ` ${item.basis}` : ''}`, link: `/billing/follow-up/${item.id}`, kind: 'action' });
+    for (const userId of new Set([item.assignee_id, ...supervisors].filter(Boolean) as string[])) await notify(ctx.agency.id, userId, { title, body: `Act by ${plain(String(item.deadline))}.${item.basis ? ` ${item.basis}` : ''}`, link: `/billing/follow-up/${item.id}`, kind: 'action' });
     await query(`update o_work_item set deadline_alert_stage = $3 where agency_id = $1 and id = $2`, [ctx.agency.id, item.id, stage]);
     deadlines += 1;
   }
@@ -391,7 +411,7 @@ export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLat
        from denial_step s join o_work_item w on w.id = s.work_item_id and w.deleted_at is null
       where s.agency_id = $1 and s.decision is null and ((s.ack_due < $2::date and s.acknowledged_on is null and not s.ack_alerted) or (s.decision_due < $2::date and not s.decision_alerted))`, [ctx.agency.id, todayIs]);
   for (const step of late) {
-    const what = step.decision_late ? `The payer’s decision on the ${KIND_LABEL[step.kind].toLowerCase()} was expected by ${step.decision_due}` : `The payer’s acknowledgment of the ${KIND_LABEL[step.kind].toLowerCase()} was expected by ${step.ack_due}`;
+    const what = step.decision_late ? `The payer’s decision on the ${KIND_LABEL[step.kind].toLowerCase()} was expected by ${plain(String(step.decision_due))}` : `The payer’s acknowledgment of the ${KIND_LABEL[step.kind].toLowerCase()} was expected by ${plain(String(step.ack_due))}`;
     if (step.assignee_id) await notify(ctx.agency.id, step.assignee_id, { title: `Follow-up ${step.number}: the payer is late`, body: `${what}. Ask the payer and record what it says.`, link: `/billing/follow-up/${step.work_item_id}`, kind: 'action' });
     await query(`update denial_step set ack_alerted = ack_alerted or $3, decision_alerted = decision_alerted or $4 where agency_id = $1 and id = $2`, [ctx.agency.id, step.id, step.ack_late || step.decision_late, step.decision_late]);
     payerLate += 1;
@@ -409,7 +429,7 @@ export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLat
       overpayments += 1;
     }
   }
-  return { deadlines, payerLate, overpayments };
+  return { deadlines, payerLate, overpayments, filing };
 }
 
 /** Runs the alerts for every agency. Called on a timer; one server at a time. */

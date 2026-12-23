@@ -1,13 +1,14 @@
 // The deadlines that steps of this workflow share: how long, counted from what, whose rule it is and whether somebody confirmed it in the source's own document.
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, InputNumber } from 'antd';
 import { useMemo, useState } from 'react';
 import { count } from '../../../lib/format';
 import { DataTable } from '../../../platform/DataTable';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Status } from '../../../ui/Page';
+import { DateInput } from '../../../platform/FieldInput';
 import type { ClockDef, StepDef } from '../types';
-import { DaysInput, LengthFields, lengthProblem, SourceFields, sourceWords } from './fields';
+import { DaysInput, LengthFields, lengthProblem, SourceFields } from './fields';
 import { makeKey, ruleWords, useEditor } from './model';
 
 const PARTIES: Array<{ value: NonNullable<ClockDef['party']>; label: string }> = [{ value: 'agency', label: 'Agency' }, { value: 'plan', label: 'Health plan' }, { value: 'state', label: 'State' }];
@@ -19,7 +20,9 @@ const needsLength = (d: ClockDef, was: ClockDef) => (d.amount !== null ? d.unit 
 function clockProblem(d: ClockDef, confirming: boolean, was: ClockDef): string | null {
   if (!d.name.trim()) return 'Name is required.';
   if (needsLength(d, was) && lengthProblem(d)) return lengthProblem(d);
-  return confirming && !d.confirmationNote?.trim() ? 'Where it is confirmed is required.' : null;
+  if (!confirming) return null;
+  if (!d.confirmationNote?.trim()) return 'Where it is confirmed is required.';
+  return d.label !== 'AGENCY' && (!d.edition?.trim() || !d.confirmedOn) ? 'Edition and the day it was confirmed are required.' : null;
 }
 
 function DeadlinePanel({ clock, users, onClose, onRemove }: { clock: ClockDef; users: StepDef[]; onClose: () => void; onRemove: () => void }) {
@@ -47,9 +50,14 @@ function DeadlinePanel({ clock, users, onClose, onRemove }: { clock: ClockDef; u
         <LengthFields value={draft} onChange={(patch) => set(patch as Partial<ClockDef>)} skipClock={draft.key} check={check && needsLength(draft, clock)} />
         <Form.Item label="Who has to keep it" required><Choose label="Who has to keep it" value={draft.party ?? 'agency'} onChange={(party) => set({ party })} options={PARTIES} /></Form.Item>
         <SourceFields single labels={[draft.label]} onLabels={([label]) => set({ label })} confirmed={draft.confirmed} onConfirmed={(confirmed) => set({ confirmed })} />
-        {draft.confirmed && (outside || confirming || draft.confirmationNote) && <Form.Item label="Where it is confirmed" required={confirming} htmlFor="wfb-clock-proof" extra="Document, edition and date" validateStatus={unproven ? 'error' : undefined} help={unproven ? 'Where it is confirmed is required.' : undefined}><Input.TextArea id="wfb-clock-proof" autoSize={{ minRows: 1, maxRows: 4 }} maxLength={500} value={draft.confirmationNote ?? ''} onChange={(e) => set({ confirmationNote: e.target.value })} /></Form.Item>}
+        {draft.confirmed && (outside || confirming || draft.confirmationNote) && <Form.Item label="Where it is confirmed" required={confirming} htmlFor="wfb-clock-proof" extra="Document, contract section or email" validateStatus={unproven ? 'error' : undefined} help={unproven ? 'Where it is confirmed is required.' : undefined}><Input.TextArea id="wfb-clock-proof" autoSize={{ minRows: 1, maxRows: 4 }} maxLength={500} value={draft.confirmationNote ?? ''} onChange={(e) => set({ confirmationNote: e.target.value })} /></Form.Item>}
+        {draft.confirmed && outside && <>
+          <Form.Item label="Edition of the source" required={confirming} htmlFor="wfb-clock-edition"><Input id="wfb-clock-edition" maxLength={200} value={draft.edition ?? ''} onChange={(e) => set({ edition: e.target.value || undefined })} /></Form.Item>
+          <Form.Item label="Confirmed on" required={confirming} htmlFor="wfb-clock-day"><DateInput id="wfb-clock-day" value={draft.confirmedOn} onChange={(confirmedOn) => set({ confirmedOn: confirmedOn ? String(confirmedOn).slice(0, 10) : undefined })} /></Form.Item>
+        </>}
         <Form.Item label="Rule in the source’s words" htmlFor="wfb-clock-text"><Input.TextArea id="wfb-clock-text" autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} value={draft.text} onChange={(e) => set({ text: e.target.value })} /></Form.Item>
         <Form.Item label="Remind this many days before" extra="Empty uses the agency’s usual reminders."><DaysInput label="Remind this many days before" value={draft.leadTimes} onChange={(leadTimes) => set({ leadTimes })} /></Form.Item>
+        <Form.Item label="At risk this many days before" extra="Empty means 3 days." htmlFor="wfb-clock-warn"><InputNumber id="wfb-clock-warn" min={0} max={365} precision={0} value={draft.warnDays ?? null} onChange={(n) => set({ warnDays: n ?? undefined })} /></Form.Item>
         <Form.Item label="When it falls on a closed day" required><Choose label="When it falls on a closed day" value={draft.roll ?? 'none'} onChange={(roll) => set({ roll })} options={[{ value: 'none', label: 'Stays' }, { value: 'previous_business_day', label: 'Business day before' }, { value: 'next_business_day', label: 'Business day after' }]} /></Form.Item>
         {users.length > 0 && <Form.Item label="Used by"><ul className="wfb-links">{users.map((s) => <li key={s.key}>{s.title}</li>)}</ul></Form.Item>}
       </Form>
@@ -83,9 +91,9 @@ export function Deadlines() {
       <DataTable<ClockDef> opens={{ run: setOpen }} rowKey="key" dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['rule', 'status']}
         locale={{ emptyText: <Nothing title={term || only === 'open' ? 'No deadlines found' : 'No deadlines'} /> }}
         columns={[
-          { title: 'Deadline', key: 'name', render: (_, r) => <b>{r.name}</b> },
+          { title: 'Deadline', key: 'name', render: (_, r) => <><b>{r.name}</b>{r.label === 'LAW' && r.confirmed && <> <Status tone="none">Locked by law</Status></>}</> },
           { title: 'When', key: 'rule', render: (_, r) => ruleWords(r, editor) },
-          { title: 'Source', key: 'source', render: (_, r) => sourceWords([r.label]) },
+          { title: 'Source', key: 'source', render: (_, r) => (!r.confirmed || r.label === 'TV' ? 'Not confirmed' : r.label === 'LAW' ? 'Law or DHCS policy' : r.label === 'PLAN' ? 'Plan document' : 'Agency setting') },
           { title: 'Kept by', key: 'party', render: (_, r) => PARTIES.find((p) => p.value === (r.party ?? 'agency'))!.label },
           { title: 'Used by', key: 'used', render: (_, r) => (usedBy.get(r.key)?.length ? count(usedBy.get(r.key)!.length, 'step') : <span className="wfb-quiet">No step</span>) },
           { title: 'Status', key: 'status', render: (_, r) => (r.confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>) },

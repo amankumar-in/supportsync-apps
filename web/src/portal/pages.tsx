@@ -9,6 +9,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { Icon } from '../ui/Icon';
 import { PaymentPlan, Receipts, Superbill, usePlan } from './bills';
 import { useChoices } from './booking';
+import { forgetPlan } from './offline';
 import { BackLink, Card, Typed } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
 import { PasskeyCard, SecurityCard, StopServiceCard } from './security';
@@ -104,6 +105,7 @@ function VisitCard({ a, main, onDone }: { a: Appointment; /** This card holds th
       {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
       {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon}</p>}
       {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type={main ? 'primary' : 'default'} size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
+      {a.prep && <div><strong>{t.prepare}</strong><p className="pt-words">{a.prep}</p>{a.prep_in_english && <Typed />}</div>}
       {a.prepare && <Link to={`/my/appointments/${encodeURIComponent(a.id)}/check-in`}><Button size="large" block>{t.checkIn}</Button></Link>}
       {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
       {a.can_check_in && !a.arrived && <Button type={main ? 'primary' : 'default'} size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
@@ -337,7 +339,7 @@ function NoticeChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: object)
       </table>
       <ul className="pt-switches">
         {([['calls_voicemail', t.voicemail], ['mail', t.mail]] as const).map(([key, label]) => <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>)}
-        <li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => void save({ discreet })} /></li>
+        <li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => { if (discreet) void forgetPlan(); void save({ discreet }); }} /></li>
       </ul>
     </Card>
   );

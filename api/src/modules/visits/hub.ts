@@ -413,7 +413,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       if (!settings.features.captions) { send(conn, { t: 'error', message: 'Captions are turned off for this agency.' }); return; }
       const { captionSource } = await import('./speech.js'); const source = captionSource(agency, settings);
       if (!source) { send(conn, { t: 'error', message: 'Captions need a speech-to-text service. None is connected.' }); return; }
-      if (lang !== 'spoken') { const no = await canTranslate(agency, (await visit()).member_id); if (no) { send(conn, { t: 'error', message: no }); return; } }
+      if (lang !== 'spoken') { const no = await canTranslate(agency, (await visit()).member_id, await visit()); if (no) { send(conn, { t: 'error', message: no }); return; } }
       const first = !room.live && !room.captions; room.readers.set(conn.seat.id, lang);
       if (first && !source.test) { room.live = { language: settings.speechLanguage }; await writeLog(await visit(), { kind: 'captions_on', seat: conn.seat }); }
       if (first && source.test) { let n = 0; room.captions = setInterval(() => { n += 1; for (const c of admitted(room)) if (room.readers.has(c.seat.id)) send(c, { t: 'caption', name: source.label, text: source.line(n), at: now().toISOString() }); }, 4000); room.captions.unref(); }

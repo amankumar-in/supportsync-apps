@@ -33,6 +33,8 @@ export interface ComplianceSettings {
   info_blocking_applies: boolean;
   /** Ways of sending that the agency has agreed on as secure. Member information leaves in a notice only by one of these. */
   secure_methods: string[];
+  /** The agency runs a substance use treatment program under 42 CFR Part 2 (modules/security/part2-mode.ts). */
+  part2_mode: boolean;
   /** Settings the agency has confirmed with counsel or its contract. */
   confirmed: string[];
 }
@@ -40,6 +42,7 @@ export interface ComplianceSettings {
 export const LAW = { inspect_business_days: 5, copies_days: 15, records_outer_days: 30, accounting_days: 60, amendment_days: 60, breach_days: 60, large_breach: 500, page_fee: 0.25 } as const;
 
 export const DEFAULTS: ComplianceSettings = {
+  part2_mode: false,
   privacy_officer_id: null, backup_officer_id: null, ack_days: null, resolution_days: null, expedited_hours: null,
   inspect_business_days: LAW.inspect_business_days, copies_days: LAW.copies_days, accounting_business_days: 10, accounting_leaves_out_tpo: true, amendment_days: LAW.amendment_days, breach_days: LAW.breach_days,
   triage_hours_critical: 1, triage_hours_other: 4, review_business_days: 10, fee_per_page: null, fee_cap: null, fee_source: null, plan_escalation_text: null, safety_review_days: 90, signal_times: 3, signal_opens: 20, signal_rows: 500, signal_matches: 3, vendor_notice_business_days: 5, licensed_facility: false, info_blocking_applies: false, tells_data_owner: true, secure_methods: ['plan_portal', 'secure_email', 'in_person'], confirmed: [],

@@ -70,22 +70,68 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     expect(line.instance_id).toBe(`${id}_20270519T090000`);
     expect((await run(ana, 'send_reminder_run', { date: '2027-05-19', instance_ids: [line.instance_id] })).sent).toBe(1);
     const [own] = await db.query<any>(`select rrule from o_calendar_event where series_id = $1`, [id]);
-    expect(own.rrule).toBeNull(); expect((await outbox(who))[0].body).toContain('Wed, May 19'); // A text is one part long: it asks for a reply and carries no link.
+    // Without a written agreement the text stays short: no link, and “1” confirms this date and not the series.
+    expect(own.rrule).toBeNull(); const [text] = await outbox(who);
+    expect(text.body).toContain('Reply 1 to confirm, 2 to change.'); expect(text.body).not.toContain('http'); expect(text.body.length).toBeLessThan(160);
+    await db.query(`update outbox_message set status = 'sent', sent_at = $2 where id = $1`, [text.id, clock.now()]);
+    const { memberTextReply } = await import('../../src/modules/scheduling/booking.js');
+    expect(await memberTextReply(ana.agency, text.to_address, 'confirm')).toMatchObject({ memberId: who });
+    const statuses = await db.query<any>(`select id = $1::uuid as series, status from o_calendar_event where id = $1::uuid or series_id = $1`, [id]);
+    expect(statuses.map((e) => `${e.series ? 'series' : 'date'} ${e.status}`).sort()).toEqual(['date confirmed', 'series scheduled']);
     const [later] = (await run(ana, 'list_reminder_run', { date: '2027-05-19' })).lines;
     expect(later.state).toBe('already_reminded');
     expect((await run(ana, 'list_reminder_run', { date: '2027-05-26' })).lines[0].state).toBe('ready');
   });
 
-  it('tells the most sensitive members only to call, by text and by email', async () => {
-    const dv = await member('Dogwood', { safe_phone: '8055550188', safety_flags: ['domestic_violence_concern'] }); const minor = await member('Elm', { is_minor_consent: true, ok_text: false, written_language: 'spanish' });
+  it('gives the link of that date to a member who agreed in writing to texts', async () => {
+    const who = await member('Cypress'); const [m] = await db.query<any>(`select phone from o_member where id = $1`, [who]);
+    const { addAgreement } = await import('../../src/modules/messaging/agreements.js');
+    await addAgreement(ana.agency.id, { object: 'member', id: who, memberId: who }, { channel: 'sms', address: m.phone, basis: 'written', topics: ['appointments'], how: 'paper', documentId: who, agreedOn: '2027-05-01', by: ana.user.id });
+    const id = await visit(13, 15, who, { rrule: 'FREQ=WEEKLY;COUNT=2' });
+    expect((await run(ana, 'send_reminder_run', { date: '2027-05-13', instance_ids: [`${id}_20270513T150000`] })).sent).toBe(1);
+    const [own] = await db.query<any>(`select confirm_token from o_calendar_event where series_id = $1`, [id]);
+    expect((await outbox(who))[0].body).toContain(own.confirm_token);
+  });
+
+  it('puts the link into a video visit in the short text, before the other words', async () => {
+    const who = await member('Iris'); const a = await visit(25, 9, who);
+    await db.query(`update o_calendar_event set location_type = 'telehealth', telehealth_url = 'https://video.example.test/r/zz' where id = $1`, [a]);
+    expect((await run(ana, 'send_reminder_run', { date: '2027-05-25', instance_ids: [a] })).sent).toBe(1);
+    const [text] = await outbox(who);
+    expect(text.body).toBe('ZZTEST Run Agency: video visit Tue, May 25, 9:00 AM: https://video.example.test/r/zz'); expect(text.body.length).toBeLessThan(160);
+  });
+
+  it('adds the way to stop to every text, also one written for nobody on file', async () => {
+    const { queueOutbox } = await import('../../src/modules/scheduling/tables.js');
+    const put = async (body: string, language?: 'es') => (await db.query<any>(`select body from outbox_message where id = $1`, [await queueOutbox({ agencyId: ana.agency.id, channel: 'sms', to: '8055550111', body, language, kind: 'booking_code', at: clock.now() })]))[0].body;
+    expect(await put('ZZTEST: your code is 1.')).toBe('ZZTEST: your code is 1. Reply STOP to opt out.');
+    expect(await put('ZZTEST: cambie aquí: https://x.example.test/a', 'es')).toBe('ZZTEST: cambie aquí: https://x.example.test/a\nResponda STOP para no recibir más mensajes.');
+    expect(await put('ZZTEST: hi. Reply STOP to opt out.')).toBe('ZZTEST: hi. Reply STOP to opt out.');
+  });
+
+  it('tells the most sensitive members only to call, by text to the safe number and by email', async () => {
+    const dv = await member('Dogwood', { safety_flags: ['domestic_violence_concern'], safe_phone: '8055550177' }); const minor = await member('Elm', { is_minor_consent: true, ok_text: false, written_language: 'spanish' });
     const a = await visit(13, 9, dv); const b = await visit(13, 10, minor, { start_at: at(13, 14), end_at: at(13, 15) });
     expect((await run(ana, 'send_reminder_run', { date: '2027-05-13', instance_ids: [a, b] })).sent).toBe(2);
-    expect((await outbox(dv))[0].body).toBe('ZZTEST Run Agency: Please call us. Reply STOP to opt out.');
+    const [told] = await outbox(dv);
+    expect(told.body).toBe('ZZTEST Run Agency: Please call us. Reply STOP to opt out.'); expect(told.to_address).toContain('8055550177');
+    // With no safe number on record the everyday phone is never texted.
+    const other = await member('Juniper', { safety_flags: ['domestic_violence_concern'] });
+    const c = await visit(27, 9, other); await run(ana, 'send_reminder_run', { date: '2027-05-27', instance_ids: [c] });
+    expect((await outbox(other)).map((o) => [o.channel, o.body])).toEqual([['email', 'Please call ZZTEST Run Agency.']]);
     const [mail] = await outbox(minor);
     for (const words of [mail.subject, mail.body]) { expect(words).not.toMatch(/\d/); expect(words).not.toMatch(/http|cita|appointment/); }
     const { messageMember } = await import('../../src/modules/scheduling/notify.js');
     const [row] = await db.query<any>(`select * from o_calendar_event where id = $1`, [a]);
     expect(await messageMember(ana.agency, row, dv, 'slot_offer', { link: 'https://app.example.test/offer/x' })).toEqual({ queued: false, reason: 'call_only' });
+  });
+
+  it('gives staff a task when no allowed contact time is left before a visit (PORT-135)', async () => {
+    const early = await member('Hazel'); await visit(18, 8, early, { reminders: [{ minutes: 60, channel: 'sms', audience: 'member' }] });
+    const [agency] = await db.query<any>(`select * from agency where id = $1`, [admin.agency.id]); setNow(at(18, 7));
+    await (await import('../../src/modules/scheduling/jobs.js')).runRemindersFor(agency, new Date(at(18, 7)));
+    expect(await outbox(early)).toHaveLength(0);
+    const tasks = await db.query<{ subject: string }>(`select subject from o_task where member_id = $1`, [early]); expect(tasks.map((t) => t.subject)).toEqual([expect.stringMatching(/^Remind the member by phone/)]);
   });
 
   it('uses an approved template and refuses one that is not', async () => {
@@ -145,5 +191,14 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     const found = await run(ben, 'find_open_times', { from: '2027-05-24', days: 7, staff_ids: [ben.user.id], appointment_type_id: typeId, weekdays: ['tue'], time_from: '13:00', time_to: '15:00', every: true });
     expect(found.staff[0].slots.map((s: any) => s.start_at)).toEqual([at(25, 13), at(25, 13, 30), at(25, 14)]);
     await expect(run(ben, 'find_open_times', { from: '2027-05-24', time_from: '15:00', time_to: '13:00' })).rejects.toMatchObject({ fields: [{ path: 'time_to' }] });
+  });
+
+  it('records which law was relied on, only for a minor, and 6924 only from age 12', async () => {
+    const born = (years: number) => `${new Date().getUTCFullYear() - years}-01-02`;
+    const add = (years: number, more: Record<string, unknown>) => engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: `Minor ${years}`, date_of_birth: born(years), is_minor_consent: true, ...more });
+    await expect(add(15, {})).rejects.toMatchObject({ fields: [{ path: 'minor_consent_law' }] });
+    await expect(add(10, { minor_consent_law: 'fc6924' })).rejects.toMatchObject({ fields: [{ path: 'minor_consent_law' }] });
+    await expect(add(30, { minor_consent_law: 'fc6925' })).rejects.toMatchObject({ fields: [{ path: 'is_minor_consent' }] });
+    expect((await add(15, { minor_consent_law: 'fc6924' })).id).toBeTruthy();
   });
 });

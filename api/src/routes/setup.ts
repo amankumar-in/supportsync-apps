@@ -380,7 +380,7 @@ export async function setupRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.users');
     const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, request.params.id]);
     if (!member) throw notFound('User');
-    const ended = await endAllSessions(request.params.id);
+    const ended = await endAllSessions(request.params.id); await (await import('../modules/offline/pack.js')).endPacks(ctx.agency.id, request.params.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Signed ${member.name} out everywhere (${ended} ${ended === 1 ? 'session' : 'sessions'})`, ip: ctx.ip });
     return { ended };
   });
@@ -439,10 +439,10 @@ export async function setupRoutes(app: FastifyInstance) {
 
   // ----- A member's whole story (Overview tab) -----
   /** Supervisor dashboard: counts only (CM-S19). */
-  app.get<{ Querystring: { scope?: string; program?: string } }>('/api/home/supervisor', async (request) => {
+  app.get<{ Querystring: { scope?: string; program?: string; site?: string } }>('/api/home/supervisor', async (request) => {
     const ctx = await requireMember(request);
     if (!(ctx.role.key === 'supervisor' || ctx.can('setup.users') || ctx.can('setup.customize'))) throw forbidden('The supervisor dashboard is for supervisors.');
-    return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team', request.query.program ? z.string().uuid().parse(request.query.program) : null);
+    return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team', request.query.program ? z.string().uuid().parse(request.query.program) : null, request.query.site ? z.string().uuid().parse(request.query.site) : null);
   });
 
   /** Case overview for one member (CM-S06). */

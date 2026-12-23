@@ -90,6 +90,8 @@ export async function billingAgency(url: string) {
   await engine.createRecord({ ...ctx }, 'staff_credential', { subject: 'staff', user_id: chwId, type: 'certification', name: 'Community health worker certificate', issue_date: '2020-01-01', expiry_date: '2030-12-31', verification_status: 'verified' }, { system: true });
   payer = await make('payer', { name: 'ZZTEST Health Plan', short_name: 'ZZPlan', type: 'medi_cal_mcp', status: 'active', payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p', correction_method: 'electronic_replacement' });
   payer2 = await make('payer', { name: 'ZZTEST Second Plan', type: 'commercial', status: 'active', payer_id: 'ZZ002', claim_route: 'edi_837p' });
+  // Neither payer wants a rendering provider for staff without an NPI (BILL-005); without this rule their charges wait.
+  for (const p of [payer, payer2]) await make('payer_coding_rule', { payer_id: p.id, kind: 'no_npi', report_as: 'billing_only', effective_from: '2020-01-01', status: 'agency_policy', source: 'ZZTEST billing policy 1' });
   program = await make('program', { name: 'Enhanced Care Management', code: `ECM${Date.now() % 100000}`, type: 'ecm', status: 'active' });
   provider = await make('billing_provider', { legal_name: 'ZZTEST Community Care Services', npi: '1234567893', tax_id: '123456789', taxonomy: '251B00000X', street: '100 Test Street', city: 'Santa Maria', state: 'CA', zip: '93454-1234', phone: '8055550100', is_default: true });
   contract = await make('payer_contract', {

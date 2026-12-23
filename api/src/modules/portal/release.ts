@@ -23,7 +23,7 @@ import { fileRecordCopies } from '../documents/record-copies.js';
 import { readBlob } from '../documents/storage.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { licenseOf } from '../workforce/license.js';
-import { allowed, assertAllowed, episodeRules, followUp, logEvent, neutral, portalSettings, type View } from './service.js';
+import { allowed, assertAllowed, episodeRules, followUp, logEvent, neutral, portalSettings, type View, type PortalSettings } from './service.js';
 
 registerDdl(
   `create table if not exists portal_note_hold (
@@ -65,7 +65,9 @@ export async function noteSharing(ctx: Ctx, note: Record<string, unknown>): Prom
   const [program] = note.episode_id ? await query<{ id: string | null }>(`select program_id::text as id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, note.episode_id]) : [];
   const off = s.hidden.includes('health') || s.show_notes === false ? 'The agency does not show notes on the member website' : (s.notes_off_types ?? []).includes(String(note.type ?? '')) || (s.notes_off_programs ?? []).includes(String(note.program_id ?? program?.id ?? '')) ? `The agency does not show this kind of note${s.notes_off_reason ? `: ${s.notes_off_reason}` : ''}` : null;
   const hold = await openHold(ctx.agency.id, String(note.id)); const { license, problem } = ctx.can('notes.sign') ? await holdLicense(ctx) : { license: null, problem: null };
-  return { shown: !off && (!hold || HOLD_REASONS[hold.reason].helpersOnly), off, helpers: !off && !hold && note.sensitive !== true, hold: hold ? { ...hold, label: HOLD_REASONS[hold.reason].label } : null, reasons: reasons.map((value) => ({ value, label: HOLD_REASONS[value].label })), license: license?.type_label ?? null, license_problem: problem };
+  const days = releaseDays(s, String(note.type ?? ''), String(note.program_id ?? program?.id ?? '')); const signed = note.signed_at ? new Date(String(note.signed_at)).getTime() : null;
+  const waiting = !off && days > 0 && (!signed || signed + days * 86_400_000 > now().getTime()) ? `The agency shows this note ${days === 1 ? '1 day' : `${days} days`} after it is signed` : null;
+  return { shown: !off && !waiting && (!hold || HOLD_REASONS[hold.reason].helpersOnly), off: off ?? waiting, helpers: !off && !hold && note.sensitive !== true, hold: hold ? { ...hold, label: HOLD_REASONS[hold.reason].label } : null, reasons: reasons.map((value) => ({ value, label: HOLD_REASONS[value].label })), license: license?.type_label ?? null, license_problem: problem };
 }
 
 defineAction({
@@ -112,13 +114,19 @@ defineAction({
 
 // ---------- The member's side ----------
 
-interface Row { id: string; type: string | null; service_date: string; episode_id: string | null; program_id: string | null; sensitive: boolean | null; restriction: string | null; author: string | null; reason: Reason | null; document_id: string | null; sha256: string | null }
+interface Row { id: string; type: string | null; service_date: string; episode_id: string | null; program_id: string | null; sensitive: boolean | null; restriction: string | null; signed_at: Date | null; author: string | null; reason: Reason | null; document_id: string | null; sha256: string | null }
+
+/** Whether the agency's waiting time after signing has passed for this kind of note. */
+/** The kind of note sets the wait; a program may ask for a longer one, never a shorter one. */
+const releaseDays = (s: Pick<PortalSettings, 'note_delay_days' | 'note_delay_types' | 'note_delay_programs'>, type: string | null, program: string | null) =>
+  Math.max(s.note_delay_types?.[type ?? ''] ?? s.note_delay_days ?? 0, s.note_delay_programs?.[program ?? ''] ?? 0);
+const released = (s: PortalSettings, n: Row) => !n.signed_at || new Date(n.signed_at).getTime() + releaseDays(s, n.type, n.program_id) * 86_400_000 <= now().getTime();
 
 async function notesFor(view: View): Promise<{ shown: Row[]; held: Row[]; labels: Map<string, string> }> {
   const none = { shown: [], held: [], labels: new Map<string, string>() };
   if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope: 'health' }).allow || view.settings.show_notes === false) return none;
   const found = await query<Row>(
-    `select n.id, n.type, n.service_date::date::text as service_date, n.episode_id, e.program_id::text as program_id, n.sensitive, n.restriction_reason as restriction, u.name as author, h.reason, d.id as document_id, d.sha256
+    `select n.id, n.type, n.service_date::date::text as service_date, n.episode_id, e.program_id::text as program_id, n.sensitive, n.restriction_reason as restriction, n.signed_at, u.name as author, h.reason, d.id as document_id, d.sha256
        from o_note n
        left join o_episode e on e.id = n.episode_id
        left join "user" u on u.id = n.author_id
@@ -130,7 +138,8 @@ async function notesFor(view: View): Promise<{ shown: Row[]; held: Row[]; labels
   const labels = new Map((await picklistOptions(view.agency.id, 'note_type')).map((o) => [o.value, o.label]));
   const rules = await episodeRules(view);
   const offTypes = new Set(view.settings.notes_off_types ?? []); const offPrograms = new Set(view.settings.notes_off_programs ?? []);
-  const mine = found.filter((n) => !offTypes.has(n.type ?? '') && !offPrograms.has(n.program_id ?? '') && !/psychotherapy/i.test(labels.get(n.type ?? '') ?? n.type ?? '')
+  const mine = found.filter((n) => !offTypes.has(n.type ?? '') && !offPrograms.has(n.program_id ?? '') && released(view.settings, n)
+    && !/psychotherapy/i.test(labels.get(n.type ?? '') ?? n.type ?? '')
     && allowed(view, { scope: 'health', sensitive: n.sensitive === true, minorConsent: n.restriction === 'minor_consent' }).allow && rules.see('health', n.episode_id));
   const isHeld = (n: Row) => n.reason !== null && !(view.self && HOLD_REASONS[n.reason].helpersOnly);
   // Only the member is told that a note is held, so that they can ask about it. A helper sees nothing of it.

@@ -38,7 +38,7 @@ export const label = (row: RecordRow | null | undefined, field: string, fallback
 export const paths = {
   home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: '/billing/batches', files: '/billing/files', batch: (id: string) => `/billing/batches/${id}`,
   remittances: '/billing/remittances', addRemittance: '/billing/remittances/new', unapplied: '/billing/unapplied', unappliedItem: (id: string) => `/billing/unapplied/${id}`, paymentBatches: '/billing/payment-batches', paymentBatch: (id: string) => `/billing/payment-batches/${id}`, deposits: '/billing/deposits', posted: '/billing/posted', postingRules: '/billing/posting-rules', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up/${id}`, letter: (id: string) => `/billing/follow-up/${id}/letter`, balances: '/billing/balances', overpayments: '/billing/overpayments', overpayment: (id: string) => `/billing/overpayments/${id}`, playbook: '/billing/playbook',
-  reports: '/billing/reports', setup: '/billing/setup', memberAccounts: '/billing/member-accounts', memberAccount: (id: string) => `/billing/member-accounts/${id}`, record: (object: string, id: string) => `/o/${object}/${id}`,
+  reports: '/billing/reports', setup: '/billing/setup', setupAt: (area: string, id?: string) => `/billing/setup/${area}${id ? `/${id}` : ''}`, memberAccounts: '/billing/member-accounts', memberAccount: (id: string) => `/billing/member-accounts/${id}`, record: (object: string, id: string) => `/o/${object}/${id}`,
 };
 
 // ----- Tags -----
@@ -163,14 +163,14 @@ export const FormError = ({ children }: { children: ReactNode }) => (children ? 
 /** A dialog with one question or a few fields. It stays open with the words in it when the server refuses, and asks before typed words are lost. */
 export function FormDialog<T extends object>({ open = true, title, ok, danger, wide, initial, about, disabled, extra, onSave, onClose, children }: {
   open?: boolean; title: ReactNode; ok: string; danger?: boolean; /** 640 instead of 480. */ wide?: boolean; initial?: Partial<T>; about?: ReactNode; disabled?: boolean; /** A third button, at the left. */ extra?: ReactNode;
-  onSave: (values: T) => Promise<unknown>; onClose: () => void; children?: ReactNode | ((form: FormInstance<T>) => ReactNode);
+  /** `stay` keeps the dialog open, for one that checks first. */ onSave: (values: T) => Promise<unknown>; onClose: () => void; children?: ReactNode | ((form: FormInstance<T>) => ReactNode);
 }) {
   // Its own name keeps the labels apart from the fields of a form behind the dialog.
   const own = useId(); const [form] = Form.useForm<T>(); const { modal } = App.useApp(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const close = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const save = async () => {
     const values = await form.validateFields().catch(() => null); if (!values) return; setBusy(true); setError(null);
-    try { await onSave(values); setBusy(false); onClose(); } catch (e) { setError(placeError(form as FormInstance, e)); setBusy(false); }
+    try { const out = await onSave(values); setBusy(false); if (out !== 'stay') onClose(); } catch (e) { setError(placeError(form as FormInstance, e)); setBusy(false); }
   };
   return (
     <Modal open={open} title={title} width={wide ? 640 : 480} onCancel={close} destroyOnHidden

@@ -27,7 +27,7 @@ export async function sendBookingCode(agency: AgencyRow, pageId: string, input: 
   const [row] = await query<{ id: string }>(`insert into booking_code (agency_id, booking_page_id, contact, code_hash, expires_at, created_at) values ($1,$2,$3,'',$4,$5) returning id`, [agency.id, pageId, key, new Date(at.getTime() + 600_000), at]);
   await query(`update booking_code set code_hash = $2 where id = $1`, [row!.id, hash(row!.id, code)]);
   const es = input.language === 'es';
-  await queueOutbox({ agencyId: agency.id, channel: email ? 'email' : 'sms', to: email ? input.email!.trim() : input.phone!, kind: 'booking_code', at, subject: email ? (es ? `Su código: ${code}` : `Your code: ${code}`) : null,
+  await queueOutbox({ agencyId: agency.id, channel: email ? 'email' : 'sms', to: email ? input.email!.trim() : input.phone!, kind: 'booking_code', at, language: es ? 'es' : 'en', subject: email ? (es ? `Su código: ${code}` : `Your code: ${code}`) : null,
     body: es ? `${agency.name}: su código para programar es ${code}. Vence en 10 minutos.` : `${agency.name}: your booking code is ${code}. It expires in 10 minutes.` });
   return { sent_to: email ? key.replace(/^(.).*(@.*)$/, '$1…$2') : `…${key.slice(-4)}`, channel: email ? 'email' : 'sms' };
 }

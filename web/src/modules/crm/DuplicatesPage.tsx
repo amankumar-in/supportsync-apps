@@ -11,18 +11,22 @@ import { count } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { recordPath } from '../../platform/FieldValue';
 import { Head, Nothing, Page, Status } from '../../ui/Page';
-import { MergeModal } from './Duplicates';
+import { MergeModal } from './MergeModal';
 
 interface Side { id: string; name: string; detail: string | null }
 interface Pair { a: Side; b: Side; reasons: string[]; score: number; not_sure_since: string | null; age_days: number }
 const OBJECTS = ['member', 'lead', 'contact', 'organization'] as const;
 const keyOf = (p: Pair) => `${p.a.id}:${p.b.id}`;
 
-function Merge({ object, pair, onClose }: { object: string; pair: Pair; onClose: (merged: boolean) => void }) {
+function Merge({ object, pair, pairs, onClose }: { object: string; pair: Pair; pairs: Pair[]; onClose: (merged: boolean) => void }) {
   const { meta } = useMeta();
   const def = meta.objects.find((o) => o.key === object)!;
   const { data: master } = useRecord(object, pair.a.id);
-  return master ? <MergeModal def={def} master={master} duplicateId={pair.b.id} onClose={onClose} /> : null;
+  // Another record that pairs with either of the two can be merged with them.
+  const ofThese = [pair.a.id, pair.b.id];
+  const others = pairs.flatMap((p) => (ofThese.includes(p.a.id) && !ofThese.includes(p.b.id) ? [p.b] : ofThese.includes(p.b.id) && !ofThese.includes(p.a.id) ? [p.a] : []));
+  const once = [...new Map(others.map((o) => [o.id, { id: o.id, name: o.detail ? `${o.name} · ${o.detail}` : o.name }])).values()];
+  return master ? <MergeModal def={def} master={master} duplicateId={pair.b.id} others={once} onClose={onClose} /> : null;
 }
 
 export function DuplicatesPage() {
@@ -62,7 +66,7 @@ export function DuplicatesPage() {
             {!p.not_sure_since && <Button size="small" type="text" onClick={() => void answer([p], 'not_sure')}>Not sure</Button>}
           </> },
         ]} />
-      {merging && <Merge object={object} pair={merging} onClose={(merged) => { setMerging(null); if (merged) void pairs.refetch(); }} />}
+      {merging && <Merge object={object} pair={merging} pairs={rows} onClose={(merged) => { setMerging(null); if (merged) void pairs.refetch(); }} />}
     </Page>
   );
 }

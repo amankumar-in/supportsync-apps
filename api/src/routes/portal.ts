@@ -40,6 +40,7 @@ import { staffQueue } from '../modules/portal/queue.js';
 import { askRelease, myReleases, RELEASE_CATEGORIES, sendReleaseForm } from '../modules/portal/releases.js';
 import { shareDocument, staffDocuments, unshareDocument } from '../modules/portal/sharing.js';
 import * as wired from '../modules/portal/wired.js';
+import { sendToPerson } from '../modules/messaging/send.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
 import { safeContactProblem } from '../modules/programs/groups.js';
@@ -99,8 +100,10 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { agency?: string } }>('/api/portal/face', async (request) => { limitTries(request, 'portal-face', 30); return portal.faceOf(z.object({ agency: z.string().regex(/^[a-z0-9-]{1,80}$/i).optional() }).parse(request.query).agency ?? null); });
   // ----- Setting up: the invitation link -----
   app.get<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.inviteState(token.parse(request.params).token));
+  /** Whether this browser holds a staff sign-in: an in-person set-up never creates the member's sign-in there (PORT-010). */
+  const staffSignedIn = (request: FastifyRequest) => requireMember(request).then(() => true, () => false);
   app.post<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.acceptInvite(token.parse(request.params).token,
-    z.object({ password: z.string().max(200).optional(), email: z.string().max(200).nullable().optional(), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), lang: z.enum(['en', 'es']).optional(), spoken_language: z.string().regex(/^[a-z_]{2,40}$/).nullable().optional(), code: z.string().max(20).nullable().optional(), accept_terms: z.boolean().optional() }).parse(request.body), request));
+    z.object({ password: z.string().max(200).optional(), email: z.string().max(200).nullable().optional(), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), lang: z.enum(['en', 'es']).optional(), spoken_language: z.string().regex(/^[a-z_]{2,40}$/).nullable().optional(), code: z.string().max(20).nullable().optional(), accept_terms: z.boolean().optional() }).parse(request.body), request, await staffSignedIn(request)));
   app.post<{ Params: { token: string } }>('/api/portal/invite/:token/call-me', async (request) => portal.inviteCall(token.parse(request.params).token, request.ip));
 
   // ----- The signed-in member or helper -----
@@ -237,6 +240,8 @@ export async function portalRoutes(app: FastifyInstance) {
   // Saying yes is like signing, so it asks who you are; taking it back asks for the password itself, in its own dialog.
   app.post('/api/portal/electronic-documents', async (request) => { const body = z.object({ on: z.boolean(), password: z.string().max(200).optional() }).parse(request.body); return setElectronic(body.on ? await sure(request) : await portal.requireView(request), body.on, language(request.body), body.password); });
 
+  app.post('/api/portal/electronic-documents/call', async (request) => portal.askTermsCall(await portal.requireView(request)));
+
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await sure(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/online', async (request) => wired.signOnlineAgain(await portal.requireView(request), id.parse(request.params).id));
@@ -304,7 +309,7 @@ export async function portalRoutes(app: FastifyInstance) {
   const member = (request: FastifyRequest<{ Params: { id: string } }>) => uuid.parse(request.params.id);
   app.get<{ Params: { id: string } }>('/api/members/:id/portal', async (request) => portal.staffOverview(await staff(request, member(request), 'view'), member(request)));
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/invites', async (request, reply) => {
-    const body = z.object({ kind: z.enum(['link', 'assisted', 'sheet']), email: z.string().max(200).nullable().optional(), contact_id: uuid.nullable().optional(), identity_method: z.enum(portal.IDENTITY_METHODS).nullable().optional(), send: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ kind: z.enum(['link', 'assisted', 'sheet']), email: z.string().max(200).nullable().optional(), contact_id: uuid.nullable().optional(), identity_method: z.enum(portal.IDENTITY_METHODS).nullable().optional(), send: z.boolean().optional(), text: z.boolean().optional() }).parse(request.body);
     const ctx = await staff(request, member(request), 'edit');
     if (body.kind === 'link' && body.send === true) { const unsafe = await safeContactProblem(ctx.agency.id, member(request), agencyToday(ctx)); if (unsafe) throw conflict(unsafe); }
     const made = await portal.createInvite(ctx, member(request), body);
@@ -319,8 +324,14 @@ export async function portalRoutes(app: FastifyInstance) {
       });
       emailed = true;
     }
+    // By text only with the member's or helper's agreement on record for that number; the send rules check it and say why not (PORT-014).
+    let texted = false; let not_texted: string[] = [];
+    if (body.kind === 'link' && body.text === true) {
+      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: body.contact_id ? { helperId: body.contact_id } : { memberId: member(request) }, channel: 'sms', use: 'portal_invite', words: { en: url, es: url } });
+      texted = answer.sent; if (!answer.sent) not_texted = answer.reasons;
+    }
     reply.code(201);
-    return { ...made, url, emailed };
+    return { ...made, url, emailed, texted, not_texted };
   });
   // The invitation, grant or to-do named in the address must be this member's: access was checked for this member only.
   const ofMember = async (request: { params: { id: string } }, table: 'portal_invite' | 'portal_grant' | 'portal_todo', value: string) => { const id = uuid.parse(value); if (!(await query(`select 1 from ${table} where id = $1 and member_id = $2`, [id, uuid.parse(request.params.id)])).length) throw notFound(table === 'portal_todo' ? 'To-do' : table === 'portal_grant' ? 'Grant' : 'Invitation'); return id; };

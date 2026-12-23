@@ -58,6 +58,7 @@ const [provider] = await query<{ id: string }>(`select id from o_billing_provide
 const [bp] = await query<{ id: string; tax_id: string | null; street: string | null; phone: string | null }>(`select id, tax_id, street, phone from o_billing_provider where id = $1`, [provider!.id]);
 if (!bp!.tax_id || !bp!.street) await updateRecord(prep, 'billing_provider', bp!.id, { tax_id: bp!.tax_id || '990000001', street: bp!.street || '100 Demo Street', phone: bp!.phone || '8055550100', [SYSTEM]: true }, { system: true });
 const plan = await make('payer', { name: 'ZZTEST Community Health Plan (fictional)', short_name: 'ZZTEST Plan', type: 'medi_cal_mcp', status: 'active', payer_id: 'ZZTEST1', edi_receiver_id: 'ZZTESTPLAN', claim_route: 'edi_837p', correction_method: 'electronic_replacement', notes: 'A fictional plan for trying the billing path. Its terms are invented and marked confirmed only so charges can flow.' });
+await make('payer_coding_rule', { payer_id: plan.id, kind: 'no_npi', report_as: 'billing_only', effective_from: '2026-01-01', status: 'agency_policy', source: 'Demo billing policy (fictional)' });
 const contract = await make('payer_contract', {
   name: 'ZZTEST plan ECM (fictional terms, confirmed for the demo)', payer_id: plan.id, program_id: ecm!.id, billing_provider_id: provider!.id, effective_from: '2026-01-01', unit_rule: 'per_15_any',
   filing_rule: 'months_after_service_month', filing_months: 6, reduction_tiers: [{ through: 9, reduce_percent: 25 }, { through: 12, reduce_percent: 50 }], auth_required: true, auth_exempt_outreach: true,

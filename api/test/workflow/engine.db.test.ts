@@ -558,6 +558,13 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     const request = await approvals.submitForApproval(careManager, 'episode_closure', episode.id, 'Goals met');
     expect(request.steps[0]).toMatchObject({ status: 'pending', approverIds: [supervisor.user.id] });
     await expect(approvals.submitForApproval(careManager, 'episode_closure', episode.id)).rejects.toThrow(/already waiting/);
+    // A new supervisor takes over what waits for the old one, and nothing of a request whose approver was chosen another way.
+    const approver = async () => (await db.query<{ steps: any[] }>(`select steps from approval_request where id = $1`, [request.id]))[0]!.steps[0].approverIds;
+    const rule = async (type: string, more = {}) => { await db.query(`update approval_process set body = jsonb_set(body, '{steps,0,approver}', $2::jsonb) where id = $1`, [request.process_id, JSON.stringify({ type, ...more })]); };
+    const [was] = await db.query<{ approver: { type: string } }>(`select body->'steps'->0->'approver' as approver from approval_process where id = $1`, [request.process_id]); const { type, ...rest } = was!.approver;
+    await rule('user', { userId: supervisor.user.id }); expect(await approvals.supervisorChanged(agencyId, careManager.user.id, supervisor.user.id, admin.user.id)).toBe(0); expect(await approver()).toEqual([supervisor.user.id]);
+    await rule('supervisor_of_submitter'); expect(await approvals.supervisorChanged(agencyId, careManager.user.id, supervisor.user.id, admin.user.id)).toBe(1); expect(await approver()).toEqual([admin.user.id]);
+    expect(await approvals.supervisorChanged(agencyId, careManager.user.id, admin.user.id, supervisor.user.id)).toBe(1); await rule(type, rest);
     // Locked fields cannot change while it waits; other fields can.
     await expect(engine.updateRecord(careManager, 'episode', episode.id, { closure_reason: '3' }, { system: true })).rejects.toThrow(/waiting for approval/);
     await engine.updateRecord(careManager, 'episode', episode.id, { summary: 'Fictional summary' }, { system: true });

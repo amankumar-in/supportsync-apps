@@ -1,7 +1,7 @@
 // Other ways the same claim leaves the agency: the paper CMS-1500 (all 33 boxes), a worksheet for
 // typing the claim into a payer portal, and an invoice with the DHCS minimum data elements. All are
 // drawn from the one claim model (ClaimDoc), so they can never disagree with the 837P.
-import type { ClaimDoc, ClaimLineDoc } from './edi837.js';
+import { cliaOf, type ClaimDoc, type ClaimLineDoc } from './edi837.js';
 import { ub04 } from './ub04.js';
 
 const us = (date: string | null | undefined) => (date ? `${date.slice(5, 7)}/${date.slice(8, 10)}/${date.slice(0, 4)}` : '');
@@ -76,10 +76,10 @@ export function cms1500(doc: ClaimDoc, signature: string | null = null): Cms1500
     b('17b', 'NPI of referring provider', doc.referring?.npi ?? null),
     b('18', 'Hospitalization dates related to current services', x?.admittedOn ? `${us(x.admittedOn)} to ${us(x.dischargedOn ?? null)}` : null),
     b('19', 'Additional claim information', doc.note ?? null),
-    b('20', 'Outside lab and charges', 'No'),
+    b('20', 'Outside lab and charges', x?.outsideLab ? `Yes ${money(x.outsideLab.amount)}` : 'No'),
     b('21', 'Diagnosis or nature of illness (ICD indicator 0)', doc.diagnoses.map((d, i) => `${letters[i]}. ${noDot(d)}`).join('  ')),
     b('22', 'Resubmission code and original reference number', doc.frequency === '1' ? null : `${doc.frequency} ${doc.originalPayerClaimNumber ?? ''}`.trim()),
-    b('23', 'Prior authorization number', doc.authorizationNumber ?? null),
+    b('23', 'Prior authorization or CLIA number', doc.authorizationNumber ?? cliaOf(doc)),
     b('24', 'Service lines', `${doc.lines.length} ${doc.lines.length === 1 ? 'line' : 'lines'} (see lines)`),
     b('25', 'Federal tax ID number (EIN)', bp.taxId),
     b('26', 'Patient’s account number', doc.claimNumber),
@@ -89,7 +89,7 @@ export function cms1500(doc: ClaimDoc, signature: string | null = null): Cms1500
     b('30', 'Reserved for NUCC use', null),
     b('31', 'Signature of physician or supplier', signature, signature ? 'The agency’s approved wording' : 'Left empty. A person signs, or the payer’s submission method holds the agency’s approved wording.'),
     b('32', 'Service facility location', null),
-    b('32a', 'Service facility NPI', null),
+    b('32a', 'Service facility NPI', x?.outsideLab?.npi ?? null),
     b('32b', 'Service facility other ID', null),
     b('33', 'Billing provider name, address and phone', [bp.name, [bp.street, bp.unit].filter(Boolean).join(' '), bp.city, bp.state, bp.zip, bp.phone].filter(Boolean).join(', ')),
     b('33a', 'Billing provider NPI', bp.npi),

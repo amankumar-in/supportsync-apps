@@ -5,14 +5,14 @@ import { App, Button, Checkbox, Form, Input, Select, Skeleton } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
-import { count, formatDate } from '../../lib/format';
+import { count, formatDate, agencyToday } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Fold, MoreActions, Nothing, Notice, Section, Status } from '../../ui/Page';
 import { Ask } from '../programs/Ask';
-import { Due, History, isOpen, StepState, STATUS, useWorkflowRefresh } from './runtime/common';
+import { Due, History, isOpen, StepState, STATUS, useWorkflowRefresh, daysBetween } from './runtime/common';
 import { StepRowActions, useStepActions, useStepMenu } from './runtime/StepActions';
 import { StepDrawer } from './runtime/StepDrawer';
 import type { ClockView, DefinitionDetail, PhaseView, StepStatus, StepView, Timeline, WorkflowEvent } from './types';
@@ -31,6 +31,7 @@ function StartWorkflow({ available, recordId, onClose }: { available: RecordWork
 }
 
 const amount = (c: ClockView) => { const unit = { calendar_days: 'calendar day', business_days: 'business day', working_days: 'working day', hours: 'hour', weeks: 'week', months: 'month', attempts: 'attempt' }[c.unit]; return c.amount === null ? 'Not known' : c.unit === 'attempts' ? count(c.amount, unit) : `${count(c.amount, unit)} ${c.direction}`; };
+const timeLeft = (date: string) => { const days = daysBetween(agencyToday(), date); return days < 0 ? `${count(-days, 'day')} ago` : days === 0 ? 'Today' : `In ${count(days, 'day')}`; };
 const KEPT_BY: Record<string, string> = { agency: 'Agency', plan: 'Health plan', state: 'State' };
 const phaseState = (p: PhaseView) => (p.mode === 'ongoing' ? `${count(p.counts.total, 'standing step')}` : p.status === 'done' ? 'Done' : p.status === 'active' ? <>{p.counts.open ? `${p.counts.open} open, ` : ''}{p.counts.done} of {p.counts.total} done{p.counts.overdue > 0 && <> <Status tone="bad">{p.counts.overdue} overdue</Status></>}</> : p.mode === 'repeatable' ? 'Starts when needed' : 'Not started');
 
@@ -85,8 +86,10 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
           <DataTable<ClockView> rowKey="key" dataSource={timeline.clocks} pagination={false} cards={['Date', 'Length']} opens={{ run: (c) => { const s = all.find((x) => x.key === c.step); if (s) setOpenStep(s.id); }, when: (c) => all.some((x) => x.key === c.step) }} columns={[
             { title: 'Deadline', key: 'name', width: '42%', render: (_, c) => <><b>{c.name}</b>{c.text && c.text !== c.name && <div className="wfb-quiet">{c.text}</div>}</> },
             { title: 'Length', key: 'amount', render: (_, c) => amount(c) },
+            { title: 'Counted from', key: 'from', render: (_, c) => c.from ?? '' },
+            { title: 'Rests on', key: 'rests', render: (_, c) => c.sourceWords ?? '' },
             { title: 'Kept by', key: 'party', render: (_, c) => KEPT_BY[c.party ?? 'agency'] ?? 'Somebody else' },
-            { title: 'Date', key: 'date', render: (_, c) => (!c.confirmed || c.display === 'not_confirmed' ? <Status tone="warn">Not confirmed</Status> : c.date ? formatDate(c.date) : <span className="wfb-quiet">Not started</span>) },
+            { title: 'Date', key: 'date', render: (_, c) => (!c.confirmed || c.display === 'not_confirmed' ? <Status tone="warn">Not confirmed</Status> : c.date ? <>{formatDate(c.date)} <span className="wfb-quiet">{timeLeft(c.date)}</span></> : <span className="wfb-quiet">Not started</span>) },
           ]} />
         </Fold>}
         <Fold title="History" summary="Every step, decision and change"><Loaded onShow={() => setSeen(true)} />{history.error ? <Nothing title="The history could not be loaded" action={<Button onClick={() => void history.refetch()}>Try again</Button>} /> : history.data ? <History events={history.data.events} titles={titles} /> : <Skeleton active />}</Fold>

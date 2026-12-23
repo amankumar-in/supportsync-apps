@@ -83,10 +83,15 @@ export async function flagOutside(ctx: Ctx, line: Record<string, unknown>, why: 
   const id = String(line.id); const [had] = await query<{ id: string; state: string; why: string }>(`select id, state, why from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, id]);
   if (had && had.state === 'open') { if (had.why !== why) await sysUpdate(ctx, FLAG, had.id, { why }); return; }
   if (had?.state === 'cleared') return;
+  const [episode] = line.episode_id ? await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1 and agency_id = $2`, [line.episode_id, ctx.agency.id]) : [];
+  // The work stays as it is and the charge is held: a person gets the authorization or decides (TASK-202).
+  await createTask(ctx, { subject: 'Get an authorization for a service given without one', member_id: String(line.member_id), ...(line.episode_id ? { episode_id: String(line.episode_id) } : {}), ...(episode?.care_manager_id ? { assignee_id: episode.care_manager_id } : {}), source: 'authorization', source_key: `authflag:${id}:open` })
+    .catch(logFailure('Task for a service without an authorization'));
   await sysCreate(ctx, FLAG, { service_line_id: id, note_id: line.note_id ?? null, member_id: line.member_id, payer_id: line.payer_id, episode_id: line.episode_id ?? null, service_date: day(line.service_date), state: 'open', why, found_on: agencyToday(ctx) });
 }
 /** The charge no longer needs an authorization, or was voided: nothing is left to settle. */
 export async function dropFlag(ctx: Ctx, lineId: string, reason: string): Promise<void> {
+  await closeTask(ctx, `authflag:${lineId}:open`).catch(logFailure('Closing the task of a service without an authorization'));
   for (const f of await query<{ id: string }>(`select id from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null and state = 'open'`, [ctx.agency.id, lineId])) await sysUpdate(ctx, FLAG, f.id, { state: 'cleared', cleared_on: agencyToday(ctx), cleared_by: ctx.user.id.startsWith('system') ? null : ctx.user.id, reason }, reason);
 }
 /** Whether a service flagged earlier still waits for a person to link it. A later approval alone does not clear it. */
@@ -155,14 +160,14 @@ export async function authWorklist(ctx: Ctx, options: { mine?: boolean } = {}) {
 /** Units reaching the agency's threshold: the care manager, the supervisor and billing hear once, and a renewal task is made. */
 export async function flagUnits(): Promise<number> {
   let told = 0;
-  const rows = await query<{ id: string; agency_id: string; number: string; member_id: string; episode_id: string | null; approved: number; used: number; alert_percent: number | null; alert_left: number | null; owner: string | null; settings: Record<string, unknown>; timezone: string | null }>(
-    `select a.id, a.agency_id, a.number, a.member_id, a.episode_id, a.units_authorized::float as approved, coalesce(a.units_used, 0)::float as used, a.alert_percent::int as alert_percent, a.alert_units_left::float as alert_left, coalesce(e.care_manager_id, a.owner_id) as owner, g.settings, g.timezone from o_authorization a join agency g on g.id = a.agency_id left join o_episode e on e.id = a.episode_id
+  const rows = await query<{ id: string; agency_id: string; number: string; member_id: string; episode_id: string | null; approved: number; used: number; alert_percent: number | null; alert_left: number | null; owner: string | null; payer_id: string | null; program_id: string | null; settings: Record<string, unknown>; timezone: string | null }>(
+    `select a.id, a.payer_id, e.program_id, a.agency_id, a.number, a.member_id, a.episode_id, a.units_authorized::float as approved, coalesce(a.units_used, 0)::float as used, a.alert_percent::int as alert_percent, a.alert_units_left::float as alert_left, coalesce(e.care_manager_id, a.owner_id) as owner, g.settings, g.timezone from o_authorization a join agency g on g.id = a.agency_id left join o_episode e on e.id = a.episode_id
       where a.deleted_at is null and a.status in ('approved', 'partial') and a.units_authorized > 0 and a.units_alerted_on is null and coalesce(e.stage, '') <> 'closed' and (a.end_date is null or a.end_date >= agency_day(a.agency_id, $1::timestamptz))`, [now()]);
   for (const a of rows) await inAgency(a.agency_id, async () => {
     const s = authSettings({ settings: a.settings ?? {} }); const percent = Math.round((a.used / a.approved) * 100); const own = a.alert_left !== null ? a.approved - a.used <= a.alert_left : a.alert_percent !== null ? percent >= a.alert_percent : percent >= s.unitPercent; if (!own) return;
-    const ctx = await systemCtx(a.agency_id); const supervisor = a.owner ? await supervisorOf(ctx, a.owner, a.episode_id) : null; const billing = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'billing_specialist'`, [a.agency_id]);
+    const ctx = await systemCtx(a.agency_id); const supervisor = a.owner ? await supervisorOf(ctx, a.owner, a.episode_id) : null; const { billingPeople } = await import('../billing/payer-rules.js'); const billing = await billingPeople(ctx, { payerId: a.payer_id, programId: a.program_id });
     await sysUpdate(ctx, 'authorization', a.id, { units_alerted_on: dayIn(a.timezone, now()) }, `${percent}% of the units are used`);
-    for (const id of uniq([a.owner, supervisor, ...billing.map((b) => b.user_id)].filter((x): x is string => Boolean(x)))) await notify(a.agency_id, id, { title: `Authorization ${a.number}: ${count(a.approved - a.used, 'unit')} left of ${a.approved}`, body: 'Ask the plan for more units, or start the renewal.', link: `/o/authorization/${a.id}`, kind: 'action' });
+    for (const id of uniq([a.owner, supervisor, ...billing].filter((x): x is string => Boolean(x)))) await notify(a.agency_id, id, { title: `Authorization ${a.number}: ${count(a.approved - a.used, 'unit')} left of ${a.approved}`, body: 'Ask the plan for more units, or start the renewal.', link: `/o/authorization/${a.id}`, kind: 'action' });
     if (a.owner) await createTask(ctx, { subject: `Ask the plan for more units on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: addDays(dayIn(a.timezone, now()), 3), priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:units` });
     told += 1;
   });

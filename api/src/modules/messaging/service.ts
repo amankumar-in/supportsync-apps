@@ -13,6 +13,7 @@ import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.
 import { dayIn } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -559,7 +560,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const asked = input.notice ?? (!use && purpose === 'secure_prompt' ? 'message' : undefined); const notifies = person?.kind === 'member' && (use ? !use.answers : Boolean(asked)); const event = !notifies ? null : typeof asked === 'string' ? asked : use?.event ?? null;
   const lang = langOf(person?.language); const unsubscribeUrl = channel === 'email' && address && !input.copies ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null; const notice = settings.emailNotice;
   // Discreet notifications: only the product's own words leave. Words that somebody typed, or an announcement, would be lost, so they do not go at all.
-  const discreet = outsideChannel && person?.object === 'member' && person.discreet === true;
+  const discreet = outsideChannel && person?.discreet === true;
   const quiet = discreet ? discreetWords(channel, purpose === 'sensitive' ? 'call' : use ? use.discreet : purpose === 'secure_prompt' ? 'site' : 'none', { text: input.body, name: settings.discreetName, phone: settings.helpPhone, onSite: person!.appAccess, lang, unsubscribeUrl }) : null;
   const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? 'The member has discreet notifications, so a message with its own words does not go by text or email. Send a secure message, or call.' : channel === 'sms' && !settings.discreetName?.trim() ? NO_NAME : 'The member has discreet notifications, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.';
   const outside: Decided['outside'] = discreet ? quiet ?? { subject: null, body: '' } : outsideChannel ? composeOutside(channel, purpose, input.body, {
@@ -1021,8 +1022,10 @@ export async function applyKeyword(agency: AgencyRow, address: string, kind: 'st
     const fresh = await query(`insert into msg_optout (agency_id, channel, address, opted_out_at, keyword, source) values ($1,'sms',$2,$3,$4,$5) on conflict do nothing returning address`, [agency.id, address, at, keyword, source]);
     reply = stopConfirmation(settings.displayName, settings.startRestores, settings.helpPhone);
     // Texts still waiting for this number are stopped now.
-    const cancelled = await query<{ id: string }>(`update outbox_message set status = 'blocked', error = 'This phone number opted out of texts.' where agency_id = $1 and channel = 'sms' and coalesce(to_address, "to") = $2 and status = 'queued' returning id`, [agency.id, address]);
-    if (cancelled.length) await query(`update msg_message set status = 'blocked', reasons = $2 where outbox_id = any($1::uuid[])`, [cancelled.map((c) => c.id), JSON.stringify(['This phone number opted out of texts.'])]);
+    await openTags('messages', async () => {
+      const cancelled = await query<{ id: string }>(`update outbox_message set status = 'blocked', error = 'This phone number opted out of texts.' where agency_id = $1 and channel = 'sms' and coalesce(to_address, "to") = $2 and status = 'queued' returning id`, [agency.id, address]);
+      if (cancelled.length) await query(`update msg_message set status = 'blocked', reasons = $2 where outbox_id = any($1::uuid[])`, [cancelled.map((c) => c.id), JSON.stringify(['This phone number opted out of texts.'])]);
+    });
     if (fresh.length) await say(reply, 'optout_confirmation');
   } else if (kind === 'start' && by === null && !settings.startRestores) {
     // Staff ask what the person agrees to and record it: that ends the opt-out (agreements.ts). Nothing is texted to a number that opted out.
@@ -1040,7 +1043,8 @@ export async function applyKeyword(agency: AgencyRow, address: string, kind: 'st
   return reply;
 }
 
-export async function receiveInbound(agencyId: string, input: Inbound): Promise<InboundResult> {
+export const receiveInbound = (agencyId: string, input: Inbound): Promise<InboundResult> => openTags('messages', () => received(agencyId, input));
+async function received(agencyId: string, input: Inbound): Promise<InboundResult> {
   const agency = await loadAgency(agencyId);
   if (!agency) throw notFound('Agency');
   const at = now();

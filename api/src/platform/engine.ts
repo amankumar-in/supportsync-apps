@@ -193,10 +193,14 @@ function fieldFor(object: ResolvedObject, key: string): FieldDef {
   return field;
 }
 
+/** May this person read the field? `alone`: on the record's own page, not in a list, report or file. */
+export const seesField = (ctx: Pick<Ctx, 'can'>, field: FieldDef, alone = false): boolean => (field.sensitive ? ctx.can(field.seenWith ?? 'phi.sensitive') && (alone || !field.seenWith) : !field.seenWith || ctx.can(field.seenWith));
+
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
   if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
+  if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   const col = columnExpr(field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
@@ -272,8 +276,8 @@ class Sql {
   }
 }
 
-/** A list filter that is no field of the record: a module adds it, such as the campaigns a contact is in. `sql` answers a condition on t.id for the chosen ids. */
-export interface ListFilter { objects: string[]; sql: (ids: string, agency: string, object: string) => string }
+/** A list filter that is no field of the record: a module adds it, such as the campaigns a contact is in. `sql` answers a condition on t.id for the chosen ids, or for the chosen `values` when it has a fixed set of them. */
+export interface ListFilter { objects: string[]; values?: string[]; sql: (ids: string, agency: string, object: string) => string }
 const listFilters = new Map<string, ListFilter>();
 export const registerListFilter = (key: string, filter: ListFilter) => { listFilters.set(key, filter); };
 
@@ -314,8 +318,8 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
   const added = listFilters.get(filter.field);
   if (added && !object.fieldMap.has(filter.field)) {
     if (!added.objects.includes(object.key)) throw badRequest(`${object.plural} cannot be filtered this way.`);
-    const ids = [filter.value].flat().filter(isUuid); if (!ids.length) return 'true';
-    const found = added.sql(`${sql.p(ids)}::uuid[]`, `${sql.p(ctx.agency.id)}::uuid`, object.key); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
+    const ids = [filter.value].flat().filter(added.values ? (v) => added.values!.includes(String(v)) : isUuid); if (!ids.length) return added.values ? 'false' : 'true';
+    const found = added.sql(`${sql.p(ids)}::${added.values ? 'text' : 'uuid'}[]`, `${sql.p(ctx.agency.id)}::uuid`, object.key); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
   }
   const field = fieldFor(object, filter.field);
   const col = askable(ctx, object, field, system, alias);
@@ -536,8 +540,7 @@ async function linkedNames(ctx: Ctx, refKey: string, ids: string[], system = fal
 }
 
 /** Shapes rows for the web app: custom fields flattened, sensitive fields masked, names of linked records and people attached. */
-async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<string, unknown>>, system = false): Promise<RecordRow[]> {
-  const canSensitive = ctx.can('phi.sensitive');
+async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<string, unknown>>, system = false, alone = false): Promise<RecordRow[]> {
   const lookupIds = new Map<string, Set<string>>();
   const userIds = new Set<string>();
   const out: RecordRow[] = [];
@@ -548,8 +551,8 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     for (const field of object.fields) {
       if (field.sql) record[field.key] = row[computedKey(field)] ?? null;
       else if (field.custom) record[field.key] = custom[field.key] ?? null;
-      if (field.sensitive && !canSensitive && record[field.key] != null) {
-        record[field.key] = field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
+      if ((field.sensitive || field.seenWith) && record[field.key] != null && !(system && field.seenWith) && !seesField(ctx, field, alone)) {
+        record[field.key] = !field.sensitive ? null : field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
         masked.push(field.key);
       }
       if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
@@ -664,7 +667,7 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   if (restricted) where.push(restricted);
   const rows = await query(`select t.*, ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${tableOf(object.base)} t where ${where.join(' and ')}`, sql.params);
   if (!rows[0]) throw notFound(object.label);
-  const [record] = await present(ctx, object, rows, options.system);
+  const [record] = await present(ctx, object, rows, options.system, true);
   if (options.audit && object.phi) {
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
   }
@@ -1034,7 +1037,6 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     const custom: Record<string, unknown> = { ...existingCustom };
     let customChanged = false;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
-    const canSensitive = options.system || ctx.can('phi.sensitive');
 
     for (const field of object.fields) {
       if (field.type === 'autonumber') { if (field.custom && !existing) custom[field.key] = await nextOf(q, ctx.agency.id, `${def.key}.${field.key}`, field.numbering?.prefix ?? '', field.numbering?.digits ?? 4); continue; }
@@ -1045,7 +1047,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
         continue;
       }
       if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
-      if (field.sensitive && !canSensitive) {
+      if (!options.system && (field.sensitive || field.seenWith) && !seesField(ctx, field, true)) {
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;
       }
@@ -1142,7 +1144,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     return { saved, existing, changes, changed: true };
   });
 
-  const [record] = await present(ctx, object, [{ ...result.saved, _name: null }]);
+  const [record] = await present(ctx, object, [{ ...result.saved, _name: null }], options.system, true);
   const fresh = await getRecord(ctx, key, record!.id, { system: true });
   if (result.changed && !options.quiet) await emit({ type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes });
   if (!options.system) for (const k of hiddenFields(ctx, whole)) { delete fresh[k]; delete (fresh._labels as Record<string, string>)[k]; }

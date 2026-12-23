@@ -7,7 +7,7 @@ import { isUuid } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
 import { picklistOptions } from '../../platform/engine.js';
 import { agencyHas } from '../platform-console/entitlements.js';
-import { allowed, assertAllowed, episodeRules, followUp, logEvent, neutral, type View } from './service.js';
+import { allowed, assertAllowed, episodeRules, followUp, logEvent, neutral, type View, spanishApproved } from './service.js';
 
 const scope = 'health' as const;
 const refillKey = (id: string) => `med_refill:${id}:answer`;
@@ -60,13 +60,35 @@ export async function health(view: View) {
   const routes = new Map((await picklistOptions(view.agency.id, 'med_route')).map((o) => [o.value, o.label]));
   const shared = seen(view, tests).map((r) => ({ id: r.id, test: r.test_name, value: r.value, unit: r.unit, range: r.reference_range, flag: r.flag ?? 'unknown', corrected: r.result_status === 'corrected', day: r.day, comment: r.comment, is_new: new Date(r.released_at).getTime() > since }));
   if (!view.preview && (!since || shared.some((r) => r.is_new))) await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'health_opened' });
+  const scores = await releasedScores(view, rules);
   return {
-    available: true as const,
+    available: true as const, scores,
     medications: seen(view, medications).map((m) => ({ id: m.id, name: m.name, dose: m.dose, how_often: m.frequency, how_taken: m.route ? routes.get(m.route) ?? null : null, route: m.route, as_needed: m.as_needed === true, why: m.indication, prescriber: m.prescriber, pharmacy: m.pharmacy, on_hold: m.status === 'on_hold', refill_asked_at: m.asked_at })),
     results: shared, allergies: allergies.filter((a) => !a.no_known_allergies).map((a) => ({ id: a.id, name: a.allergen, reaction: a.reaction })),
     conditions: problems?.map((d) => ({ id: d.id, name: d.description })) ?? null,
     no_known_allergies: allergies.length > 0 && allergies.every((a) => a.no_known_allergies), vaccines,
   };
+}
+
+/** Totals of the assessments the agency chose to show, newest last in each history. Restricted forms follow the same rule as other records. */
+const titleOf = (r: { form_name: string; titles: Record<string, string> | null }, lang: string) => (lang === 'es' && r.titles?.es) || r.form_name;
+
+async function releasedScores(view: View, rules: Awaited<ReturnType<typeof episodeRules>>) {
+  const chosen = view.settings.score_forms ?? [];
+  if (!chosen.length) return [];
+  const rows = await query<{ id: string; form_id: string; form_name: string; titles: Record<string, string> | null; total_score: string; day: string; sensitive: boolean | null; episode_id: string | null }>(
+    `select id, form_id, form_name, total_score, coalesce(administered_on::date, agency_day(agency_id, coalesce(completed_at, created_at)))::text as day, sensitive, episode_id,
+            (select v.definition -> 'title' from o_form_version v where v.id = o_form_response.form_version_id and v.agency_id = o_form_response.agency_id) as titles from o_form_response
+      where agency_id = $1 and member_id = $2 and form_id = any($3::uuid[]) and deleted_at is null and status in ('completed', 'signed', 'amended') and total_score is not null and coalesce(practice_mode, false) = false order by day, created_at`,
+    [view.agency.id, view.member.id, chosen.map((c) => c.form_id)]);
+  const mine = seen(view, rows).filter((r) => rules.see('health', r.episode_id));
+  const approved = spanishApproved(view.settings);
+  return chosen.flatMap((c) => {
+    const history = mine.filter((r) => r.form_id === c.form_id).map((r) => ({ id: r.id, day: r.day, value: Number(r.total_score) }));
+    if (!history.length) return [];
+    const es = view.lang === 'es' && approved ? c.explain_es?.trim() : '';
+    return [{ form_id: c.form_id, name: titleOf(mine.filter((r) => r.form_id === c.form_id).at(-1)!, view.lang), explain: es || c.explain_en, explain_in_english: view.lang === 'es' && !es, history }];
+  });
 }
 
 export async function askRefill(view: View, id: string, input: { left?: string | null; note?: string | null }) {

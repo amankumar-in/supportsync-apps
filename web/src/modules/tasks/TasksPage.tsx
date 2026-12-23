@@ -4,7 +4,7 @@
 // sits apart at the bottom (TASK-023). Completing a workflow task moves its workflow on.
 import { AppstoreOutlined, CalendarOutlined, PlusOutlined, PrinterOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography, Dropdown } from 'antd';
 import dayjs from 'dayjs';
 import { Fragment, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -176,6 +176,9 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
   const [selected, setSelected] = useState<string[]>([]);
   const [assigning, setAssigning] = useState<string[] | null>(null);
   const [below, setBelow] = useState<string | null>(null);
+  // Declined, or the same as another: the queue closes it with the reason (TASK-061).
+  const [turning, setTurning] = useState<{ id: string; as: 'Declined' | 'Duplicate' } | null>(null);
+  const [why, setWhy] = useState('');
   const [sortBy, setSortBy] = useState<'age' | 'due' | 'priority'>('age');
   const today = agencyToday();
   const list = useQuery({
@@ -230,10 +233,14 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
         <Fragment key={t.id}>
         <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} canComplete={false} onAddBelow={filter.value ? () => setBelow(t.id) : undefined}
           leading={<Checkbox className="tk-select" checked={selected.includes(t.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, t.id] : selected.filter((x) => x !== t.id))} aria-label={`Select ${t.subject}`} />}
-          trailing={<Space size={4} className="tk-acts"><Tag className="tk-age">In queue {age(t.created_at)}</Tag><Button size="small" onClick={() => void take([t.id])}>Take</Button>{canRoute && <Button size="small" onClick={() => setAssigning([t.id])} aria-label={`Assign ${t.subject}`}>Assign</Button>}</Space>} />
+          trailing={<Space size={4} className="tk-acts"><Tag className="tk-age">In queue {age(t.created_at)}</Tag><Button size="small" onClick={() => void take([t.id])}>Take</Button>{canRoute && <Dropdown trigger={['click']} menu={{ items: [{ key: 'Declined', label: 'Decline' }, { key: 'Duplicate', label: 'Mark as duplicate' }], onClick: ({ key }) => { setWhy(''); setTurning({ id: t.id, as: key as 'Declined' | 'Duplicate' }); } }}><Button size="small" type="text" icon={<Icon name="more" />} aria-label={`More for ${t.subject}`} /></Dropdown>}{canRoute && <Button size="small" onClick={() => setAssigning([t.id])} aria-label={`Assign ${t.subject}`}>Assign</Button>}</Space>} />
         {below === t.id && <QuickRow today={today} label={`Add task below ${t.subject}`} values={{ assignee_id: null, queue_id: filter.value }} autoFocus onClose={() => setBelow(null)} onAdded={(id) => { setBelow(id); actions.refresh(); }} />}
         </Fragment>
       ))}
+      <Modal open={turning !== null} title={turning?.as === 'Duplicate' ? 'Mark as duplicate' : 'Decline task'} okText={turning?.as === 'Duplicate' ? 'Mark as duplicate' : 'Decline'} okButtonProps={{ disabled: !why.trim() }} destroyOnHidden
+        onCancel={() => setTurning(null)} onOk={() => { if (turning) void route([turning.id], { status: 'cancelled', cancel_reason: `${turning.as}: ${why.trim()}` }, turning.as === 'Duplicate' ? 'Closed as a duplicate' : 'Declined'); setTurning(null); }}>
+        <label htmlFor="queue-why">Reason</label><Input id="queue-why" value={why} maxLength={400} autoFocus onChange={(e) => setWhy(e.target.value)} />
+      </Modal>
       <Modal open={assigning !== null} title={assigning && assigning.length > 1 ? `Assign ${assigning.length} tasks` : 'Assign task'} onCancel={() => setAssigning(null)} footer={null} destroyOnHidden width={420}>
         <Select autoFocus defaultOpen showSearch={{ optionFilterProp: 'label' }} className="ss-full" placeholder="Person or team queue" options={choices} onChange={assign} aria-label="Assign to" />
       </Modal>
