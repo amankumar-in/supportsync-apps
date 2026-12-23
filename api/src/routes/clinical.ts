@@ -8,8 +8,11 @@ import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/addresses.js';
 import '../modules/members/relationships.js';
+import '../modules/casework/assignment.js';
 import '../modules/clinical/text-phrases.js';
 import '../modules/clinical/note-actions.js';
+import { SECTIONS } from '../modules/clinical/health-record.js';
+import { DEFAULT_RANGES, VITALS } from '../modules/clinical/vital-ranges.js';
 import '../modules/clinical/psychotherapy.js';
 import '../modules/members/groups.js';
 import '../modules/quality/actions.js';
@@ -67,7 +70,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.get('/api/clinical/settings', async (request) => {
     const ctx = await requireMember(request);
     const values = settingsOf(ctx);
-    return { settings: values, info: clinicalSettingInfo, defaults: defaultClinicalSettings };
+    return { settings: values, vitalRanges: values.vitalRanges ?? DEFAULT_RANGES, info: clinicalSettingInfo, defaults: defaultClinicalSettings };
   });
   app.patch('/api/clinical/settings', async (request) => {
     const ctx = await requireMember(request);
@@ -77,11 +80,13 @@ export async function clinicalRoutes(app: FastifyInstance) {
       noteFreezeDays: z.number().int().min(1).max(365).nullable(), requireNoteTimes: z.boolean(), templatesNeedApproval: z.boolean(), logNoteTimes: z.boolean(), skipNoteStartScreen: z.boolean(), riskTaskLevel: z.enum(['low', 'moderate', 'high', 'imminent']).nullable(),
       copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanReminderDays: z.array(z.number().int().min(0).max(180)).max(5), reviewers: z.array(z.object({ type: z.string().max(60), program_id: z.uuid().nullish(), user_id: z.string().max(80) })).max(60),
       carePlanLevels: z.object({ need: level, goal: level.refine((l) => l.shown, 'A care plan always has goals.'), objective: level, action: level.refine((l) => l.shown, 'A care plan always has actions.') }), carePlanRequiresAssessment: z.boolean(),
-      consentReminderDays: z.number().int().min(1).max(180), verbalConsentAccepted: z.boolean(), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
+      consentReminderDays: z.number().int().min(1).max(180), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
       transitionTasks: z.record(z.string().max(40), z.array(z.object({ subject: z.string().trim().min(3).max(200), dueDays: z.number().int().min(0).max(90), priority: z.enum(['normal', 'high']).optional() })).max(10)),
       referralStaleDays: z.number().int().min(1).max(365), referralFollowUpDays: z.number().int().min(1).max(180), screeningDesignated: z.boolean(), reassessmentMonths: z.number().int().min(1).max(36).nullable(),
       consentChecklist: z.array(z.string().max(60)).max(30),
       crisisProtocol: z.string().max(4000), flagTaskRoles: z.record(z.string().max(60), z.string().max(60)), under21AssessmentReminderDays: z.number().int().min(1).max(365).nullable(), assessmentFormDeciderId: z.string().max(80).nullable(),
+      healthSections: z.record(z.uuid(), z.array(z.enum(SECTIONS)).max(20)),
+      vitalRanges: z.array(z.object({ vital: z.enum(VITALS), from: z.number().int().min(0).max(1500), to: z.number().int().min(1).max(1500).nullable(), low: z.number().min(0).max(400).nullable(), high: z.number().min(0).max(400).nullable(), source: z.string().trim().min(3).max(300) }).refine((r) => r.to === null || r.to > r.from, 'The end of the age range is before its start.').refine((r) => r.low === null || r.high === null || r.high > r.low, 'The highest normal value is below the lowest.')).max(200).nullable(),
       riskFormula: z.object({ inputs: z.array(z.object({ label: z.string().trim().min(1).max(120), kind: z.enum(['ed_visits', 'admissions', 'flag', 'answer']), match: z.string().trim().max(120).nullish(), points: z.number().int().min(-100).max(100) })).min(1).max(20), levels: z.array(z.object({ label: z.string().trim().min(1).max(60), min: z.number().int().min(-1000).max(1000) })).min(1).max(10) }).nullable(),
     }).partial().strict().parse(request.body);
     const next = { ...((ctx.agency.settings.clinical ?? {}) as Record<string, unknown>), ...body };
@@ -261,9 +266,9 @@ export async function clinicalRoutes(app: FastifyInstance) {
     const body = z.object({
       memberId: z.uuid(), episodeId: z.uuid().nullish(), recipientName: z.string().min(2).max(250), recipientOrganizationId: z.uuid().nullish(), careTeamMemberId: z.uuid().nullish(), outOfState: z.boolean().optional(),
       purpose: z.string().max(60), purposeDetail: z.string().max(500).nullish(), categories: z.array(category).min(1), description: z.string().min(3).max(10000), route: z.string().max(60).nullish(), documentRef: z.string().max(250).nullish(),
-      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(), recipientState: z.string().length(2).nullish(), part2Notice: z.boolean().optional(),
+      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(), recipientState: z.string().length(2).nullish(), part2Notice: z.boolean().optional(), at: z.iso.datetime({ offset: true }).nullish(), happened: z.boolean().optional(),
     }).parse(request.body);
-    return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, categories: body.categories as DisclosureCategory[] }));
+    return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, at: body.at ? new Date(body.at) : null, categories: body.categories as DisclosureCategory[] }));
   });
   // The notice page that goes with substance use treatment records, made from the consent that allows it.
   app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/clinical/members/:id/part2-notice', async (request, reply) => {

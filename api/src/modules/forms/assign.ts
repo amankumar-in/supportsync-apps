@@ -151,7 +151,7 @@ export async function assignmentLink(ctx: Ctx, id: string, days = 14): Promise<{
   // The strictest check any of its forms asks for. On a handed-over device staff already see who holds it.
   const check = days === 0 ? 'none' : checks.some((c) => c.check === 'code') ? 'code' : checks.some((c) => c.check === 'dob') ? 'dob' : 'none';
   const token = randomBytes(32).toString('base64url');
-  const code = await openLink(ctx, { token, kind: 'assignment', targetId: id, check, memberId: String(a.member_id), expires: new Date(now().getTime() + (days ? days * 86_400_000 : 2 * 3_600_000)) });
+  const code = await openLink(ctx, { token, kind: 'assignment', targetId: id, check, memberId: String(a.member_id), kiosk: days === 0, expires: new Date(now().getTime() + (days ? days * 86_400_000 : 2 * 3_600_000)) });
   return { path: `/form/${token}`, code };
 }
 

@@ -23,6 +23,7 @@ import { closeRecallsFor, reopenRecallsFor } from './front-desk.js';
 import { releaseMakeups } from './group-roll.js';
 import { afterMissedVisit, assertVisitBilling, payersOn } from './visit-rules.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal } from './tz.js';
+import { approvalFor, assertFreeDays, followCalendar } from '../workforce/time-off.js';
 
 export class ScheduleConflict extends Error {
   constructor(public warnings: ConflictWarning[]) { super('This time has scheduling warnings.'); }
@@ -60,6 +61,8 @@ const SERVER_FIELDS = ['contact_confirmed_at', 'contact_confirmed_by', 'cancelle
 const COPY_EXCLUDE = new Set(['contact_confirmed_at', 'contact_confirmed_by', 'cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
   'note_id', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'cancel_reason', 'cancel_note', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'rescheduled_from_id', 'rescheduled_to_id',
   'reschedule_reason', 'rescheduled_by', 'confirmation_status', 'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'conflict_override_reason', 'conflict_override_by', 'number', 'booking_answers']);
+const TIME_OFF_ONCE = 'Time off does not repeat. For the same hours every week, change the working hours or add blocked time.';
+const same = (a: unknown, b: unknown) => { const v = (x: unknown) => (x instanceof Date ? x.toISOString() : x === undefined || x === '' ? null : x); const [p, q] = [v(a), v(b)]; return p === q || (typeof p === 'string' && typeof q === 'string' && !Number.isNaN(Date.parse(p)) && Date.parse(p) === Date.parse(q)); };
 const TIME_FIELDS = ['start_at', 'end_at', 'all_day', 'start_date', 'end_date', 'time_zone', 'end_time_zone', 'rrule'];
 const CONFLICT_FIELDS = [...TIME_FIELDS, 'staff_id', 'room_id', 'resource_ids', 'member_id', 'member_ids', 'attendees', 'appointment_type_id', 'show_as', 'authorization_id', 'kind', 'roster'];
 
@@ -97,6 +100,8 @@ export class UndoLog {
     const [row] = await query(`select * from ${TABLE} where agency_id = $1 and id = $2`, [this.ctx.agency.id, id]);
     if (row) this.before.set(id, row);
   }
+  /** Every entry this action made or changed. */
+  ids(): string[] { return [...this.before.keys()]; }
   /** Call after creating an entry (undo removes it). */
   created(id: string): void { if (!this.before.has(id)) this.before.set(id, null); }
   async save(summary: string): Promise<string | null> {
@@ -133,6 +138,7 @@ export async function undoAction(ctx: Ctx, undoId: string): Promise<{ summary: s
   }
   await query(`update calendar_undo set used_at = $2 where id = $1`, [entry.id, at]);
   for (const op of entry.ops) if (op.before === null) await reopenRecallsFor(ctx, op.id);
+  await followCalendar(ctx, entry.ops.map((o) => o.id));
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'calendar_event', recordId: entry.ops[0]?.id ?? null, summary: `Undid: ${entry.summary}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { summary: entry.summary, event_ids: entry.ops.map((o) => o.id) };
 }
@@ -185,7 +191,7 @@ function movesIt(row: EventRow, patch: Record<string, unknown>): boolean {
 
 /** The times a stored or proposed entry would take up, for the conflict check (a repeating entry gives its next occurrences). */
 function candidatesOf(ctx: Ctx, row: EventRow, options: { excludeId?: string | null; seriesId?: string | null; skip?: string[] } = {}): Candidate[] {
-  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, program_id: (row as { program_id?: string | null }).program_id ?? null, site_id: (row as { site_id?: string | null }).site_id ?? null, room_id: row.room_id ?? null, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
+  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, program_id: (row as { program_id?: string | null }).program_id ?? null, site_id: (row as { site_id?: string | null }).site_id ?? null, room_id: row.room_id ?? null, service_code: (row as { service_code?: string | null }).service_code ?? null, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
   if (!row.rrule) return [{ ...base, start: row.start_at, end: row.end_at }];
   const tz = tzOf(row, ctx.agency.timezone);
   const duration = row.end_at.getTime() - row.start_at.getTime();
@@ -215,6 +221,7 @@ export interface ActionResult {
 }
 
 async function finish(ctx: Ctx, undo: UndoLog, summary: string, ids: string[], extra: Record<string, unknown> = {}): Promise<ActionResult> {
+  await followCalendar(ctx, undo.ids());
   const rows = (await Promise.all([...new Set(ids)].map((id) => loadEventRow(ctx.agency.id, id)))).filter((r): r is EventRow => Boolean(r));
   const presented = await presentAll(ctx, rows.map(asInstance));
   return { event: presented.find((e) => e.id === ids[0]) ?? null, related: presented.filter((e) => e.id !== ids[0]), warnings: [], undo_id: await undo.save(summary), ...extra };
@@ -237,7 +244,7 @@ async function tellOthers(ctx: Ctx, row: EventRow, what: 'invited' | 'updated' |
 async function applyAutoDecline(ctx: Ctx, attendees: Attendee[], start: Date, end: Date): Promise<Attendee[]> {
   const pending = attendees.filter((a) => a.user_id && a.rsvp === null).map((a) => a.user_id!);
   if (!pending.length) return attendees;
-  const away = (await loadRows(ctx.agency.id, start, end, { staffIds: pending, where: `t.kind = 'out_of_office' and t.auto_decline is true and coalesce(t.approval_status, 'not_needed') in ('not_needed', 'approved')` }));
+  const away = (await loadRows(ctx.agency.id, start, end, { staffIds: pending, where: `t.kind = 'out_of_office' and t.auto_decline is true and (coalesce(t.approval_status, 'not_needed') in ('not_needed', 'approved') or (t.approval_status = 'pending' and t.time_off_type = 'sick'))` }));
   if (!away.length) return attendees;
   const { instances } = await expandRows(ctx.agency.id, away, start, end, ctx.agency.timezone);
   const messages = new Map<string, string>();
@@ -311,10 +318,10 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   if (calendar.site_id && data.site_id === undefined) data.site_id = calendar.site_id;
   if (!data.time_zone) data.time_zone = calendar.time_zone || (ctx.membership.preferences.calendar as { time_zone?: string } | undefined)?.time_zone || ctx.agency.timezone;
   if (kind === 'out_of_office') {
-    const settings = schedulingSettings(ctx.agency);
-    data.approval_status = settings.time_off_needs_approval && data.staff_id === ctx.user.id ? 'pending' : settings.time_off_needs_approval ? 'approved' : 'not_needed';
-    if (data.approval_status === 'approved') data.approved_by = ctx.user.id;
+    if (data.rrule) throw badRequest(TIME_OFF_ONCE);
+    data.approval_status = approvalFor(ctx, data.staff_id); if (data.approval_status === 'approved') data.approved_by = ctx.user.id;
     if (data.auto_decline === undefined) data.auto_decline = true;
+    if (data.staff_id) { const probe = merged(ctx, null, data).row; await assertFreeDays(ctx, String(data.staff_id), localDate(probe.start_at, ctx.agency.timezone), localDate(probe.end_at.getTime() - 1, ctx.agency.timezone), probe.all_day !== true); }
   }
   if (kind !== 'appointment' && kind !== 'event' && data.show_as === undefined) data.show_as = 'busy';
   if (data.location_type === 'telehealth' && !data.telehealth_url) data.telehealth_room = randomBytes(12).toString('base64url');
@@ -554,6 +561,11 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   if (['self_pay', 'copay', 'payer_id', 'payer_2_id', 'payer_3_id', 'member_id', 'start_at', 'program_id'].some((k) => k in patch)) await assertVisitBilling(ctx, merged(ctx, t.row, patch).row);
   // Once an appointment has reached a locked status it is not moved or given to someone else; its status is changed first.
   if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before moving it or giving it to someone else.`);
+  if (t.row.kind === 'out_of_office' || patch.kind === 'out_of_office') {
+    if (patch.rrule) throw badRequest(TIME_OFF_ONCE);
+    // Other days or another type is another request: the person's own waits for a decision again.
+    if (['kind', 'time_off_type', 'staff_id', ...TIME_FIELDS].some((k) => k in patch && !same(patch[k], t.row[k])) && !(t.row.approval_status === 'pending' && t.row.kind === 'out_of_office')) { patch.approval_status = approvalFor(ctx, patch.staff_id ?? t.row.staff_id); patch.approved_by = patch.approval_status === 'approved' ? ctx.user.id : null; }
+  }
   if (t.row.kind === 'appointment' && movesIt(t.row, patch) && !ctx.can('scheduling.reschedule')) throw forbidden('Your role does not allow you to move appointments.');
   const undo = new UndoLog(ctx);
   const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
@@ -701,7 +713,7 @@ async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<s
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
 }
 
-export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean } = {}): Promise<ActionResult> {
+export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean; /** Who confirmed, when it was not staff. */ confirmed_via?: string } = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   // The agency's own status on the same fixed one: only the label moves.
   const step = action === 'agency_status' ? null : FLOW[action];
@@ -719,7 +731,7 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   const at = now().toISOString();
   const patch: Record<string, unknown> = { status: step.to, agency_status: input.agency_status ?? null };
   if (action === 'approve') patch.show_as = 'busy';
-  if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: 'staff' });
+  if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: input.confirmed_via ?? 'staff' });
   if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: personOf(ctx), board_cleared_at: null, ...(input.contact_confirmed ? { contact_confirmed_at: at, contact_confirmed_by: ctx.user.id } : {}), ...(input.location_id ? { placed_location_id: input.location_id, placed_at: at, placed_by: ctx.user.id } : {}) });
   if (action === 'start') Object.assign(patch, { started_at: at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: personOf(ctx) }) });
   if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });
@@ -847,7 +859,10 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   if (!memberId) throw badRequest(row.is_group ? 'Choose which group member the note is for.' : 'This appointment has no member, so there is nobody to write a note about.');
   const entry = roster.find((e) => e.member_id === memberId);
   if (input.member_id && input.member_id !== row.member_id && !entry && !(row.member_ids ?? []).includes(input.member_id)) throw badRequest('That member is not part of this appointment.');
-  const existingId = entry?.note_id ?? (memberId === row.member_id ? row.note_id : null);
+  // Each member of a shared appointment has one note: the one on their roster line, the appointment's own for its first member, or the one started from it
+  // or from its video visit for anybody else.
+  const [theirs] = await query<{ id: string }>(`select id from o_note where agency_id = $1 and member_id = $3 and deleted_at is null and coalesce(status, '') not in ('entered_in_error', 'superseded') and (appointment_id = $2 or visit_id in (select id::text from video_visit where event_id::text = $2)) order by created_at limit 1`, [ctx.agency.id, row.id, memberId]);
+  const existingId = entry?.note_id ?? (memberId === row.member_id ? row.note_id : null) ?? theirs?.id ?? null;
   if (existingId) {
     const [note] = await query(`select id, number, status, type, service_date from o_note where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, existingId]);
     if (note) return { note, created: false, event: (await presentAll(ctx, [asInstance(row)]))[0] ?? null };
@@ -869,9 +884,10 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   };
   // The type's note template, when it has a published one, opens with the note.
   const note = type?.template ? await (await import('../clinical/notes.js')).createNote(ctx, { ...written, template_form_id: type.template }).then((r) => r.note) : await createRecord(ctx, 'note', written);
+  await updateRecord(ctx, 'note', String(note.id), { appointment_id: row.id }, { system: true, reason: 'Started from the appointment' });
   await undo.touch(row.id);
   if (entry) await save(ctx, row.id, { roster: roster.map((e) => (e.member_id === memberId ? { ...e, note_id: note.id } : e)), ...(memberId === row.member_id ? { note_id: note.id } : {}) });
-  else await save(ctx, row.id, { note_id: note.id });
+  else if (memberId === row.member_id) await save(ctx, row.id, { note_id: note.id });
   const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
   return { note, created: true, event: (await presentAll(ctx, [asInstance(fresh)]))[0] ?? null };
 }
@@ -933,13 +949,16 @@ export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: bool
   if (row.kind !== 'out_of_office') throw badRequest('This entry is not time off.');
   if (row.approval_status !== 'pending') throw conflict('This time off is not waiting for a decision.');
   const [supervised] = await query(`select 1 from staff_account where agency_id = $1 and user_id = $2 and supervisor_user_id = $3`, [ctx.agency.id, row.staff_id, ctx.user.id]);
-  if (row.staff_id === ctx.user.id || !(supervised || canManageOthers(ctx))) throw forbidden('Time off is approved by the person’s supervisor or someone who manages other people’s calendars.');
+  if (row.staff_id === ctx.user.id || !(supervised || canManageOthers(ctx) || ctx.can('workforce.manage'))) throw forbidden('Time off is approved by the person’s supervisor or someone who manages other people’s calendars.');
+  if (!input.approve && !input.note?.trim()) throw badRequest('Comments are required.');
   const undo = new UndoLog(ctx);
   await undo.touch(row.id);
   await save(ctx, row.id, { approval_status: input.approve ? 'approved' : 'declined', approved_by: ctx.user.id }, input.note ?? undefined);
   await notifyUsers(ctx.agency.id, [row.staff_id], { title: input.approve ? 'Your time off was approved' : 'Your time off was not approved', body: [formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, input.note].filter(Boolean).join(' · '), link: eventLink(row, ctx.agency.timezone) });
   const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
-  return finish(ctx, undo, input.approve ? 'Approved time off' : 'Declined time off', [row.id], { affected: input.approve ? await affectedAppointments(ctx, fresh) : [] });
+  const result = await finish(ctx, undo, input.approve ? 'Approved time off' : 'Declined time off', [row.id], { affected: input.approve ? await affectedAppointments(ctx, fresh) : [] });
+  if (input.note?.trim()) await query(`update o_time_off_request set decision_note = $3 where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ctx.agency.id, row.id, input.note.trim()]);
+  return result;
 }
 
 // ---------- Group sessions ----------

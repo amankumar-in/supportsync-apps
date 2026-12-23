@@ -32,6 +32,13 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-auth-main { display: flex; flex-direction: column; gap: 32px; padding: 36px 56px 28px; background: var(--ant-color-bg-container); }
 .ss-auth-logo { display: inline-flex; height: 40px; align-self: flex-start; }
 .ss-auth-logo-img { height: 100%; }
+.ss-auth-agency { margin-bottom: var(--ss-24); font-size: var(--ss-text-section); }
+.ss-auth-agency img { display: block; max-width: 100%; height: 56px; object-fit: contain; object-position: left; }
+/* An agency's logo is made for white paper: on a dark page it stands on a light plate. */
+.ss-own-face { display: inline-flex; align-items: center; gap: var(--ss-12); min-width: 0; }
+.ss-own-face > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ss-own-logo { display: inline-flex; flex: none; height: 100%; box-sizing: border-box; }
+:root[data-theme='dark'] .ss-own-logo { padding: var(--ss-4) var(--ss-8); border-radius: var(--ant-border-radius); background: var(--ss-ink); }
 .ss-auth-form-wrap { width: 100%; max-width: 380px; margin: auto 0; }
 .ss-auth-title.ss-auth-title { margin: 0 0 var(--ss-24); font-weight: 650; font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.015em; color: var(--ss-ink); }
 .ss-auth-lede { margin: 8px 0 28px; color: var(--ant-color-text-secondary); }
@@ -277,7 +284,7 @@ th:hover > .ls-edge::after { opacity: 1; }
 }
 /* No movement for people who ask for none. A transition with a short duration is not the same: it moved each menu's place while it was measured, and the menu
    never came into view. The library's own motion is off in theme.ts. */
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; } }
 
 /* ------------------------------------------------------------------
    The library's parts in our standard. Numbers in tokens.css, colors in theme.ts.
@@ -327,6 +334,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper .ant-table-tbody > tr > td { border-bottom-color: var(--ss-line); }
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { height: 40px; }
 .ant-table-wrapper .ant-table-container { border-radius: 0; }
+/* A date or time that was left unfinished (platform/pickers.tsx) */
+.ss-date-told { display: flex; align-items: center; gap: 6px; margin-top: var(--ss-4); color: var(--ss-bad); font-size: var(--ss-text-small); line-height: 1.4; }
+
 /* In a dialog or a drawer a table stands on their color, which in the dark look is lighter than the page. */
 :is(.ant-modal, .ant-drawer) .ant-table-wrapper :is(.ant-table, .ant-table-thead > tr > :is(th, td)) { background: transparent; }
 .ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
@@ -596,8 +606,13 @@ td .pg-nothing p { margin-inline: auto; }
 .ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-next-btn, .ant-picker-header-super-next-btn)::after { content: '→'; }
 .ant-picker-dropdown .ant-picker-header-view button:hover { color: var(--ant-color-primary-text); text-decoration: underline; text-underline-offset: 3px; }
 
+@keyframes ss-picker-wait { from { pointer-events: none; } to { pointer-events: auto; } }
 /* Phones: date pickers open as a sheet from the bottom of the screen, always fully visible. */
 @media (max-width: 600px) {
+  /* A tap that opened it must not land on a day or an hour. */
+  .ant-picker-dropdown { animation: ss-picker-wait 0.35s step-end; }
+  .ss-date-open { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -11px -8px 0; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); pointer-events: auto; cursor: pointer; }
+  .ant-picker .ant-picker-suffix:has(.ss-date-open) { pointer-events: auto; }
   .ant-picker-dropdown { position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important; padding: 0 !important; z-index: 1100 !important; }
   .ant-picker-dropdown .ant-picker-panel-container { width: 100%; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(11, 31, 58, 0.18); padding-bottom: env(safe-area-inset-bottom); }
   .ant-picker-dropdown :is(.ant-picker-panel-layout, .ant-picker-panel, .ant-picker-date-panel, .ant-picker-month-panel, .ant-picker-year-panel, .ant-picker-decade-panel, .ant-picker-quarter-panel, .ant-picker-week-panel) { width: 100%; }
@@ -673,7 +688,7 @@ td .pg-nothing p { margin-inline: auto; }
 .ss-stack tbody > tr > td[data-place='act'] { margin-inline-start: auto; }
 /* A lone menu stands level with the name. */
 .ss-stack tbody > tr > td[data-place='act']:is(.ss-cell-actions:not(:has(.ant-btn:not(.ant-btn-icon-only))), :has(> .ant-btn-icon-only:only-child)) { position: absolute; inset: var(--ss-8) 0 auto auto; }
-.ss-stack tbody > tr:has(> td[data-place='act']:is(.ss-cell-actions:not(:has(.ant-btn:not(.ant-btn-icon-only))), :has(> .ant-btn-icon-only:only-child))) > td[data-place='first'] { padding-inline-end: 40px !important; }
+.ss-stack tbody > tr:is(:has(> td[data-place='act'] > .ant-btn-icon-only:only-child), :has(> .ss-cell-actions .ant-btn-icon-only):not(:has(> .ss-cell-actions .ant-btn:not(.ant-btn-icon-only)))) > td[data-place='first'] { padding-inline-end: 40px !important; }
 .ss-stack tbody > tr > td:is(:empty, :has(> .ss-empty:only-child)) { display: none; }
 .ss-stack tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 36px; }
 .ss-stack tbody > tr > .ant-table-selection-column { position: absolute; inset: var(--ss-12) auto auto 0; }

@@ -9,6 +9,7 @@
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. Ant's own Table is not to be imported anywhere else (eslint.config.js).
+import { w } from '../lib/own-words';
 import { Dropdown, Button, Skeleton, Table, type TableProps } from 'antd';
 import { isValidElement, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { TableRef } from 'antd/es/table';
@@ -93,6 +94,8 @@ function fitted<T>(columns: Columns<T>): Columns<T> {
 }
 
 /** For a phone: every cell carries the name of its column (styles/app.css, `.ss-stack`). */
+/** Column titles in the agency's own words, after the layout has found its columns by their standard titles. */
+const named = <T,>(columns: Columns<T> | undefined) => columns?.map((c) => (typeof c.title === 'string' && w(c.title) !== c.title ? { ...c, title: w(c.title) } : c));
 const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length : i; }; const [head, ...rest] = columns; return (head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : []).map((column, i) => {
   const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
   return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : name ? 'value' : 'act' }) } as Columns<T>[number];
@@ -119,7 +122,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
   const sized = (list: Columns<T> | undefined) => (phone || !widths ? list : list?.map((c) => (c.key === undefined || 'children' in c ? c : { ...c, ...(set ? { width: set[String(c.key)] ?? c.width ?? 160, ellipsis: false } : {}), onHeaderCell: () => ({ 'data-col': String(c.key), 'data-name': typeof c.title === 'string' ? c.title : undefined, widths: typeof c.title === 'string' ? widths : undefined }) }) as Columns<T>[number]));
   const across = set ? (props.columns ?? []).reduce((n, c) => n + (set[String(c.key)] ?? (typeof c.width === 'number' ? c.width : 160)), 0) : 0;
   const table = useRef<TableRef>(null); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
-  const drawn = fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? []) : props.columns;
+  const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? []) : props.columns);
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
   const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;

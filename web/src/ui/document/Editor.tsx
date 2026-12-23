@@ -48,7 +48,8 @@ function whatItDoes(editor: Core, id: SuggestionId): string {
 
 /** A tap on a button leaves the cursor in the field: on a phone the keyboard would close and the button move away before the tap lands. */
 const stay = (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest('button')) e.preventDefault(); };
-function Tool({ icon, label, on, off, run }: { icon?: IconName; label: string; on?: boolean; off?: boolean; run: () => void }) {
+/** A button of a formatting toolbar; without an icon it shows its first letter. */
+export function Tool({ icon, label, on, off, run }: { icon?: IconName; label: string; on?: boolean; off?: boolean; run: () => void }) {
   return <Tooltip title={label}><button type="button" className="dc-tool" aria-label={label} aria-pressed={on} disabled={off} onMouseDown={(e) => e.preventDefault()} onClick={run}>{icon ? <Icon name={icon} /> : <b className={`dc-letter is-${label.toLowerCase()}`}>{label[0]}</b>}</button></Tooltip>;
 }
 function Toolbar({ editor, onComment, state, tools, parts }: { editor: Core; onComment?: () => void; state?: ReactNode; tools?: ReactNode; parts?: PartsKit }) {

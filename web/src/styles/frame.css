@@ -11,6 +11,9 @@
 .fr-logo img { height: 100%; width: auto; }
 .fr-mark { display: none; height: 25px; }
 .fr-mark img { height: 100%; width: auto; }
+/* An agency's own logo may be wide: where only the mark has room it gets smaller. */
+.fr-top-mark .ss-own-logo img { max-width: 6em; object-fit: contain; }
+.fr-mark .ss-own-logo img { max-width: 3em; object-fit: contain; }
 .fr-place { flex: none; padding: var(--ss-8) 12px 0; }
 .fr-place > * { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); width: 100%; box-sizing: border-box; min-height: 30px; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); font-weight: 500; text-align: start; }
 .fr-place > button { cursor: pointer; }
@@ -35,14 +38,14 @@
 .fr-find { padding: 0 0 var(--ss-8); }
 .fr-none { margin: var(--ss-8); font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 
-/* What appears by itself takes a line of its own under the top bar (ui/Notices.tsx): it never lies over the page. */
+/* What appears by itself takes a line of its own under the top bar (ui/Notices.tsx): it never lies over the page. Its transition is short, never "none": a closed notice is taken out when the transition ends. */
 .ss-content { --ss-top: calc(var(--ss-bar) + var(--ss-notices, 0px)); }
 .ss-notices-place { position: sticky; top: var(--ss-bar); z-index: 99; flex: none; }
 body > .ss-notices { position: fixed; inset: 0 0 auto; z-index: 2050; }
 .ss-notices { max-height: 40dvh; overflow-y: auto; background: var(--ss-surface); }
 .ss-notices .ant-notification { position: static; inset: auto; width: 100%; max-width: none; height: auto; max-height: none; padding: 0; overflow: visible; transform: none; }
 .ss-notices .ant-notification-list-content { display: block; height: auto !important; transform: none !important; }
-.ss-notices .ant-notification-notice { position: relative !important; inset: auto !important; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); width: 100% !important; max-width: none; margin: 0 !important; padding: var(--ss-8) calc(var(--ss-pad) + 28px) var(--ss-8) var(--ss-pad); border: 0; border-block-end: 1px solid var(--ss-line); border-radius: 0; background: var(--ss-info-bg); box-shadow: none; opacity: 1; transform: none !important; clip-path: none; animation: none !important; transition: none !important; }
+.ss-notices .ant-notification-notice { position: relative !important; inset: auto !important; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); width: 100% !important; max-width: none; margin: 0 !important; padding: var(--ss-8) calc(var(--ss-pad) + 28px) var(--ss-8) var(--ss-pad); border: 0; border-block-end: 1px solid var(--ss-line); border-radius: 0; background: var(--ss-info-bg); box-shadow: none; opacity: 1; transform: none !important; clip-path: none; animation: none !important; transition: opacity 1ms !important; }
 .ss-notices .ant-notification-notice-section { flex: 1 1 60%; min-width: 0; display: flex; flex-flow: row wrap; gap: 0 var(--ss-12); margin: 0; padding: 0; }
 .ss-notices :is(.ant-notification-notice-title, .ant-notification-notice-description) { margin: 0; padding: 0; font-size: var(--ss-text-body); line-height: var(--ss-line-body); }
 .ss-notices .ant-notification-notice-title { color: var(--ss-ink); font-weight: 600; }

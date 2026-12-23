@@ -8,6 +8,7 @@ import '@fastify/multipart';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query, transaction } from '../db/client.js';
+import { enterAgency } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { assertCan, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';

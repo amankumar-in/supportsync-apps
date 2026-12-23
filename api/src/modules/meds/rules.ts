@@ -9,9 +9,14 @@ export interface MedSettings {
   before_minutes: number | null; after_minutes: number | null; follow_up_minutes: number | null;
   second_check: boolean; community_care: boolean; phone_sign_days: number | null; refill_days: number;
   /** How many days before a long-acting injection is due the reminder is made. */ injection_reminder_days: number;
-  results_reviewer_id: string | null; result_release: 'after_review' | 'immediate'; overdue_days: number;
+  results_reviewer_id: string | null; result_release: 'after_review' | 'immediate'; result_release_by_type: Partial<Record<'lab' | 'imaging' | 'point_of_care', 'after_review' | 'immediate' | null>>; overdue_days: number;
 }
-export const DEFAULTS: MedSettings = { on: false, programs: [], manager_id: null, before_minutes: null, after_minutes: null, follow_up_minutes: null, second_check: true, community_care: false, phone_sign_days: null, refill_days: 7, injection_reminder_days: 7, results_reviewer_id: null, result_release: 'after_review', overdue_days: 14 };
+export const DEFAULTS: MedSettings = { on: false, programs: [], manager_id: null, before_minutes: null, after_minutes: null, follow_up_minutes: null, second_check: true, community_care: false, phone_sign_days: null, refill_days: 7, injection_reminder_days: 7, results_reviewer_id: null, result_release: 'after_review', result_release_by_type: {}, overdue_days: 14 };
+
+/** The kinds of order that bring a result. Each may have its own rule for when the member sees it; one without follows the agency's. */
+export const RESULT_TYPES = ['lab', 'imaging', 'point_of_care'] as const;
+export type Release = 'after_review' | 'immediate';
+export const releaseFor = (s: Pick<MedSettings, 'result_release' | 'result_release_by_type'>, type: unknown): Release => s.result_release_by_type?.[type as (typeof RESULT_TYPES)[number]] ?? s.result_release;
 
 export interface Hold { from: string; until: string | null; reason?: string | null }
 export interface Plan {

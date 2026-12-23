@@ -5,26 +5,28 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { createTask, notify, supervisorOf } from '../clinical/common.js';
 import { systemCtx } from '../workflow/store.js';
 import { manages, pathOf, tell } from './flow.js';
-import { onGrievance } from './grievances.js';
+import { MOVES_DATES, onGrievance } from './grievances.js';
 import { onIncident } from './incidents.js';
 import { syncNotices } from './notices.js';
 import { onPrivacyIncident } from './privacy.js';
-import { actionTask } from './program.js';
+import { actionTask, countHeld } from './program.js';
 import { onRecordsRequest } from './requests.js';
 import { passwordReminders } from '../security/sign-in.js';
-import { settingsFor } from './settings.js';
+import { officerFor, settingsFor } from './settings.js';
 
 let installed = false;
 export function installCompliance(): void {
   if (installed) return; installed = true;
   onRecordEvent(async ({ type, object, record, ctx, changes }) => {
+    if (object === 'legal_hold' && type === 'created') { await countHeld(ctx.agency.id, record.id, agencyToday(ctx)); return; }
     if (type !== 'created' && type !== 'updated') return;
     const isNew = type === 'created';
-    if (object === 'grievance' && (isNew || changes.received_on || changes.priority)) await onGrievance(ctx, record, isNew);
+    if (object === 'grievance' && (isNew || MOVES_DATES.some((k) => changes[k]))) await onGrievance(ctx, record, isNew);
     else if (object === 'incident_report' && isNew) await onIncident(ctx, record);
     else if (object === 'privacy_incident' && isNew) await onPrivacyIncident(ctx, record);
     else if (object === 'privacy_incident' && (changes.discovered_on || changes.vendor_id || changes.phi_involved)) await syncNotices(ctx, record.id);
@@ -40,7 +42,7 @@ export async function openItems(ctx: Ctx, mine: boolean): Promise<OpenItem[]> {
   const today = agencyToday(ctx); const all = manages(ctx);
   const see = (assignee: string, extra = '') => `t.agency_id = $1 and t.deleted_at is null and t.subject_user_id is distinct from $2 and (${all ? 'true' : `t.created_by = $2 or t."${assignee}" = $2${extra}`})`;
   const rows = await query<Omit<OpenItem, 'path' | 'days_left'>>(`select x.*, u.name as assigned_name from (
-      select 'grievance' as object, t.id, t.number, initcap(t.kind) as title, t.status, 'grievance_status' as status_list, (case when t.status = 'received' then coalesce(t.ack_due, t.resolution_due) else t.resolution_due end)::text as due_on, t.assigned_to from o_grievance t where ${see('assigned_to')} and t.status <> 'closed'
+      select 'grievance' as object, t.id, t.number, initcap(t.kind) as title, t.status, 'grievance_status' as status_list, (case when t.handled_by = 'plan' and t.status = 'received' then least(t.send_by, t.appeal_by, case when t.continue_asked_on is null then t.continue_by end) when t.status = 'received' then coalesce(t.ack_due, t.resolution_due) when t.status in ('resolved', 'next_level') then (case when t.status = 'resolved' and t.outcome in ('upheld', 'partly_overturned', 'dismissed') then t.hearing_by end) else t.resolution_due end)::text as due_on, t.assigned_to from o_grievance t where ${see('assigned_to')} and t.status <> 'closed'
       union all select 'incident_report', t.id, t.number, 'Incident report', t.status, 'incident_status', agency_day($1, t.outside_due)::text, coalesce(case when t.status in ('draft','returned') then t.created_by when t.status = 'submitted' then t.supervisor_id end, t.assigned_to) from o_incident_report t where ${see('assigned_to', ' or t.supervisor_id = $2')} and t.status <> 'closed'
       union all select 'privacy_incident', t.id, t.number, 'Privacy incident', t.stage, 'privacy_stage', (case when t.stage = 'reported' then agency_day($1, t.triage_due) when t.notice_due is not null and coalesce(t.decision, 'breach') = 'breach' and t.stage <> 'review' then t.notice_due else t.review_due end)::text, t.assigned_to from o_privacy_incident t where ${see('assigned_to')} and t.stage <> 'closed' and t.practice is not true
       union all select 'records_request', t.id, t.number, 'Records request', t.status, 'records_status', t.due_on::text, t.assigned_to from o_records_request t where ${see('assigned_to', ' or t.second_reviewer = $2')} and t.status not in ('completed','denied','withdrawn')
@@ -67,19 +69,24 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
   const ctx = await systemCtx(agencyId); const s = await settingsFor(agencyId); const today = agencyToday(ctx);
   let escalated = 0; let duties = 0; let reviews = 0;
   await passwordReminders(ctx.agency);
+  for (const h of await query<{ id: string }>(`select id from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and counted_on is distinct from $2::date`, [agencyId, today])) await countHeld(agencyId, h.id, today);
   // An item past its due date goes to the supervisor of the person who has it, once.
-  const late = await query<{ object: string; id: string; number: string; assigned_to: string; untouched: boolean; missed: string }>(
-    `select 'records_request' as object, id, number, assigned_to, false as untouched, due_on::text as missed from o_records_request where agency_id = $1 and deleted_at is null and due_on < $2::date and status not in ('completed','denied','withdrawn') and assigned_to is not null
-     union all select 'grievance', id, number, assigned_to, false, (case when status = 'received' and ack_due < $2::date then ack_due else resolution_due end)::text from o_grievance where agency_id = $1 and deleted_at is null and assigned_to is not null and ((status = 'received' and ack_due < $2::date) or (status <> 'closed' and notified_on is null and resolution_due < $2::date))
-     union all select 'privacy_incident', id, number, assigned_to, stage = 'reported', (case when stage = 'reported' then agency_day($1, triage_due) else notice_due end)::text from o_privacy_incident where agency_id = $1 and deleted_at is null and assigned_to is not null and practice is not true and ((stage = 'reported' and triage_due < $3) or (stage = 'notices' and notice_due < $2::date))`, [agencyId, today, now()]);
+  const late = await query<{ object: string; id: string; number: string; assigned_to: string; untouched: boolean; about: string | null; missed: string }>(
+    `select 'records_request' as object, id, number, assigned_to, false as untouched, subject_user_id as about, due_on::text as missed from o_records_request where agency_id = $1 and deleted_at is null and due_on < $2::date and status not in ('completed','denied','withdrawn') and assigned_to is not null
+     union all select 'grievance', id, number, assigned_to, false, subject_user_id, (case when status = 'received' and least(ack_due, send_by) < $2::date then least(ack_due, send_by) else resolution_due end)::text from o_grievance where agency_id = $1 and deleted_at is null and assigned_to is not null and ((status = 'received' and least(ack_due, send_by) < $2::date) or (status in ('received', 'acknowledged', 'under_review', 'with_plan') and resolution_due < $2::date) or (status = 'resolved' and handled_by is distinct from 'plan' and outcome is distinct from 'withdrawn' and notified_on is null and resolution_due < $2::date))
+     union all select 'privacy_incident', id, number, assigned_to, stage = 'reported', subject_user_id, (case when stage = 'reported' then agency_day($1, triage_due) else notice_due end)::text from o_privacy_incident where agency_id = $1 and deleted_at is null and assigned_to is not null and practice is not true and ((stage = 'reported' and triage_due < $3) or (stage = 'notices' and notice_due < $2::date))`, [agencyId, today, now()]);
   for (const x of late) {
     // Nobody has taken up a new incident in time: the backup hears of it at once.
     const backup = x.object === 'privacy_incident' && x.untouched && s.backup_officer_id !== x.assigned_to ? s.backup_officer_id : null;
-    const boss = backup ?? await supervisorOf(ctx, x.assigned_to); if (!boss || boss === x.assigned_to) continue;
-    const key = `${x.object}:${x.id}:${x.untouched ? 'triage_late' : 'late'}`;
-    if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
-    await createTask(ctx, { subject: x.untouched ? `Triage overdue privacy incident ${x.number}` : `Follow up on overdue ${x.number}`, assignee_id: boss, due_date: x.missed, source: 'Compliance', source_key: key, priority: 'urgent' });
-    await tell(ctx, boss, x.object, x.id); escalated += 1;
+    // An overdue grievance goes to the supervisor and to the Privacy Officer, unless it is about one of them.
+    const officer = x.object === 'grievance' ? await officerFor(agencyId, [x.about]) : null;
+    const told = [...new Set([backup ?? await supervisorOf(ctx, x.assigned_to), officer])].filter((u): u is string => Boolean(u) && u !== x.assigned_to && u !== x.about);
+    for (const [n, boss] of told.entries()) {
+      const key = `${x.object}:${x.id}:${x.untouched ? 'triage_late' : 'late'}${n ? '_officer' : ''}`;
+      if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
+      await createTask(ctx, { subject: x.untouched ? `Triage overdue privacy incident ${x.number}` : `Follow up on overdue ${x.number}`, assignee_id: boss, due_date: x.missed, source: 'Compliance', source_key: key, priority: 'urgent' });
+      await tell(ctx, boss, x.object, x.id); escalated += 1;
+    }
   }
   for (const d of await query<{ id: string; name: string; next_due: string; assignee_id: string }>(`select id, name, next_due::text as next_due, assignee_id from o_compliance_duty where agency_id = $1 and deleted_at is null and active is not false and next_due - coalesce(remind_days, 14)::int <= $2::date`, [agencyId, today])) {
     const key = `compliance_duty:${d.id}:${d.next_due}`;
@@ -100,22 +107,19 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
   return { escalated, duties, reviews };
 }
 export async function runComplianceJobs(): Promise<void> {
-  for (const a of await query<{ id: string }>(`select id from agency where status = 'active'`)) await complianceUpkeep(a.id).catch((e: unknown) => console.error('Compliance checks failed', a.id, e));
+  for (const a of await query<{ id: string }>(`select id from agency where status = 'active'`)) await inAgency(a.id, async () => { await complianceUpkeep(a.id).catch((e: unknown) => console.error('Compliance checks failed', a.id, e)); });
 }
 
 // ---------- Reports ----------
 export async function complianceReport(ctx: Ctx, from: string, to: string) {
   if (!manages(ctx)) throw forbidden('Your role cannot see compliance reports.');
   const p = [ctx.agency.id, from, to];
-  const [grievances, incidents, privacy, requests] = await Promise.all([
-    query(`select category, kind, count(*)::int as total, count(*) filter (where status in ('resolved','closed'))::int as resolved, count(*) filter (where outcome in ('substantiated','partly_substantiated','overturned'))::int as substantiated,
-             percentile_cont(0.5) within group (order by resolved_on - received_on) as median_days, count(*) filter (where resolution_due is not null and coalesce(notified_on, resolved_on) <= resolution_due)::int as on_time, count(*) filter (where resolution_due is not null and (coalesce(notified_on, resolved_on) > resolution_due))::int as late
-             from o_grievance where agency_id = $1 and deleted_at is null and received_on between $2::date and $3::date group by 1, 2 order by total desc, 1`, p),
+  const [incidents, privacy, requests] = await Promise.all([
     query(`select type, severity, count(*)::int as total, count(*) filter (where status = 'closed')::int as closed, count(*) filter (where outside_report = 'yes' or mandated_report = 'yes')::int as reported_outside from o_incident_report where agency_id = $1 and deleted_at is null and status <> 'draft' and agency_day($1, occurred_at) between $2::date and $3::date group by 1, 2 order by total desc, 1`, p),
     query(`select category, count(*)::int as total, count(*) filter (where false_alarm)::int as false_alarms, count(*) filter (where decision = 'breach')::int as breaches, coalesce(sum(affected_count) filter (where decision = 'breach'), 0)::int as members, count(*) filter (where stage = 'closed')::int as closed from o_privacy_incident where agency_id = $1 and deleted_at is null and practice is not true and attempts is null and agency_day($1, reported_at) between $2::date and $3::date group by 1 order by total desc, 1`, p),
     query(`select kind, count(*)::int as total, count(*) filter (where status = 'completed')::int as completed, count(*) filter (where status = 'completed' and late is not true)::int as on_time, count(*) filter (where late)::int as late, count(*) filter (where some_withheld)::int as withheld, round(avg(completed_on - received_on) filter (where status = 'completed'), 1) as average_days from o_records_request where agency_id = $1 and deleted_at is null and received_on between $2::date and $3::date group by 1 order by 1`, p),
   ]);
-  return { from, to, grievances, incidents, privacy, requests };
+  return { from, to, incidents, privacy, requests };
 }
 /** The yearly list of breaches under 500 members, with what the federal form asks for (45 CFR 164.408(c)). */
 export async function breachLog(ctx: Ctx, year: number) {

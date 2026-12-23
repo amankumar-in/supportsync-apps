@@ -12,10 +12,11 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, picklistOptions } from '../../platform/engine.js';
 import { disclosureCategories } from '../clinical/rules.js';
 import type { RecordRow } from '../../platform/types.js';
-import { sys, sysUpdate } from '../clinical/common.js';
+import { createTask, sys, sysUpdate } from '../clinical/common.js';
 import { textToPdf } from '../documents/pdf.js';
-import { displayName } from '../portal/service.js';
 import { manages } from './flow.js';
+import { officerFor } from './settings.js';
+import { letterheadOf } from '../setup/brand.js';
 
 const D = 'disclosure';
 /** The fingerprint of a file as it left. */
@@ -57,7 +58,7 @@ export interface Refusal { memberId: string; recipientName?: string | null; cate
 export async function keepRefusal(ctx: Ctx, r: Refusal): Promise<void> { if (!rehearsing()) await outside(() => writeRefusal(ctx, r)); }
 async function writeRefusal(ctx: Ctx, r: Refusal): Promise<void> {
   const who = ctx.user.id.startsWith('system') ? null : ctx.user.id; const recipient = r.recipientName?.trim() || null; const at = now();
-  const [same] = await query<{ id: string; tries: number | null }>(`select id, tries::int as tries from o_disclosure_refusal where agency_id = $1 and member_id = $2 and tried_by is not distinct from $3 and recipient_name is not distinct from $4 and place = $5 and reason = $6 and tried_at > $7 and deleted_at is null limit 1`, [ctx.agency.id, r.memberId, who, recipient, r.place, r.reason, new Date(at.getTime() - 3_600_000)]);
+  const [same] = await query<{ id: string; tries: number | null }>(`select id, tries::int as tries from o_disclosure_refusal where agency_id = $1 and member_id = $2 and tried_by is not distinct from $3 and recipient_name is not distinct from $4 and place = $5 and reason = $6 and tried_at > $7 and coalesce(categories::text[], '{}') = $8::text[] and deleted_at is null limit 1`, [ctx.agency.id, r.memberId, who, recipient, r.place, r.reason, new Date(at.getTime() - 3_600_000), r.categories ?? []]);
   if (same) { await sysUpdate(ctx, 'disclosure_refusal', same.id, { tries: (same.tries ?? 1) + 1, tried_at: at.toISOString() }); return; }
   await createRecord(ctx, 'disclosure_refusal', sys({ member_id: r.memberId, recipient_name: recipient, categories: r.categories, purpose: r.purpose ?? null, reason: r.reason, place: r.place, tried_by: who, tried_at: at.toISOString(), tries: 1 }), { system: true });
 }
@@ -70,11 +71,11 @@ export async function part2Statement(ctx: Ctx, memberId: string, consentId: stri
   const c = await getRecord(ctx, 'consent', consentId, { system: true }); if (c.member_id !== memberId) throw badRequest('This consent belongs to another member.');
   const m = await getRecord(ctx, 'member', memberId, { system: true }); const list = await picklistOptions(ctx.agency.id, 'disclosure_category'); const kinds = ((c.categories as string[] | null) ?? []).map((k) => list.find((o) => o.value === k)?.label ?? k);
   const named = c.recipient_name || (c._labels as Record<string, string> | undefined)?.recipient_organization_id;
-  return [PART2_NOTICE, '', 'Scope of the consent', `Person: ${displayName(m as unknown as Parameters<typeof displayName>[0])}`, named ? `May be shared with: ${named}` : 'May be shared with: the health care partners named on the consent form', kinds.length ? `Information: ${kinds.join(', ')}` : 'Information: Substance use treatment records (Part 2)',
+  return [PART2_NOTICE, '', 'Scope of the consent', `Person: ${[m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' ')}`, named ? `May be shared with: ${named}` : 'May be shared with: the health care partners named on the consent form', kinds.length ? `Information: ${kinds.join(', ')}` : 'Information: Substance use treatment records (Part 2)',
     c.purpose ? `Purpose: ${c.purpose}` : 'Purpose: Care coordination', `Signed: ${words(c.signed_on) ?? 'Date not recorded'}`, c.expires_on ? `Ends: ${words(c.expires_on)}` : 'Ends: when the person takes it back'].join('\n');
 }
 export async function part2Page(ctx: Ctx, memberId: string, consentId: string): Promise<Buffer> {
-  return Buffer.from(await textToPdf({ title: 'Notice to the recipient', agencyName: ctx.agency.name, body: `# Notice to the recipient\n\n${await part2Statement(ctx, memberId, consentId)}` }));
+  return Buffer.from(await textToPdf({ title: 'Notice to the recipient', agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), body: `# Notice to the recipient\n\n${await part2Statement(ctx, memberId, consentId)}` }));
 }
 /** Refuses to log a send of these records while nobody has said that the notice went along. */
 export function needPart2Notice(categories: string[], consentId: string | null | undefined, attached: boolean | undefined): void {
@@ -111,6 +112,8 @@ export async function suspendAccounting(ctx: Ctx, id: string, s: Suspension): Pr
   const d = await getRecord(ctx, D, id); if (d.legal_basis !== 'required_by_law') throw badRequest('Only a disclosure to an oversight or law enforcement agency can be left out for a time (45 CFR 164.528(a)(2)).');
   if (s.stated_on > agencyToday(ctx)) throw fieldError('stated_on', 'Request date cannot be in the future.'); if (s.until <= agencyToday(ctx)) throw fieldError('until', 'Choose a day after today.');
   if (s.form === 'oral' && s.until > addDays(s.stated_on, 30)) throw fieldError('until', `A spoken request holds for 30 days at most, until ${words(addDays(s.stated_on, 30))}. Get it in writing for longer.`);
+  // Accounting lists it again by itself the day after; somebody looks whether the member got an accounting without it.
+  await createTask(ctx, { subject: `Check whether the member needs a new accounting: ${String(d.number)} is listed again`, assignee_id: (await officerFor(ctx.agency.id)) ?? ctx.user.id, due_date: addDays(s.until, 1), source: 'Compliance', source_key: `disclosure:${id}:suspended` });
   return sysUpdate(ctx, D, id, { suspended_until: s.until, suspended_for: s.asked_by.trim(), suspended_form: s.form, suspended_stated_on: s.stated_on }, `Left out of the member’s accounting until ${words(s.until)}: ${s.asked_by.trim()}`);
 }
 
@@ -120,7 +123,7 @@ const TPO = ['treatment', 'payment', 'operations', 'care_coordination'];
 export interface Accounted { id: string; number: string; disclosed_at: Date; recipient_name: string; recipient_address: string | null; recipient_state: string | null; purpose: string; purpose_detail: string | null; categories: string[]; description: string; legal_basis: string; basis_detail: string | null; correction: string | null }
 /**
  * What the accounting lists, 45 CFR 164.528(a) and (b): up to six years back. The law does not ask for disclosures for treatment, payment and operations, to the member,
- * or made with a signed authorization; an agency may leave those out. A disclosure under a pending law enforcement request is never listed, and staff are told how many there are.
+ * or made with a signed authorization; an agency may leave those out. One that nothing allowed is always listed. A disclosure under a pending law enforcement request is never listed, and staff are told how many there are.
  */
 export async function accountingRows(ctx: Ctx, memberId: string, o: { from?: string | null; to?: string | null; leaveOut: boolean }): Promise<{ rows: Accounted[]; from: string; to: string; suspended: number }> {
   const today = agencyToday(ctx); const oldest = `${Number(today.slice(0, 4)) - 6}${today.slice(4) === '-02-29' ? '-02-28' : today.slice(4)}`; const from = o.from && o.from > oldest ? o.from : oldest; const to = o.to && o.to < today ? o.to : today;
@@ -128,8 +131,27 @@ export async function accountingRows(ctx: Ctx, memberId: string, o: { from?: str
       from o_disclosure d where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ${CURRENT} order by d.disclosed_at desc`, [ctx.agency.id, memberId]);
   const inside = all.filter((d) => { const day = dayIn(ctx.agency.timezone, d.disclosed_at); return day >= from && day <= to; });
   const held = inside.filter((d) => d.suspended_until && d.suspended_until >= today);
-  const rows = inside.filter((d) => !held.includes(d)).filter((d) => !o.leaveOut || !(TPO.includes(d.purpose) || ['member_request', 'release_of_information', 'ascmi_permission', 'treatment_payment_operations', 'ab133'].includes(d.legal_basis)));
+  const rows = inside.filter((d) => !held.includes(d)).filter((d) => !o.leaveOut || d.legal_basis === 'none' || !(TPO.includes(d.purpose) || ['member_request', 'release_of_information', 'ascmi_permission', 'treatment_payment_operations', 'ab133'].includes(d.legal_basis)));
   return { rows, from, to, suspended: held.length };
+}
+
+export interface EntryDecision { disclosure_id: string; number: string; list: boolean; reason: string | null; by: string; by_name: string; at: string }
+/**
+ * Entries that the privacy officer decides on before an accounting goes out, each with what there is to weigh.
+ * - A disclosure required by law can be a report of suspected abuse. Those reports are confidential and may go only to the people the law names (Welfare and Institutions Code 15633, Penal Code 11167.5),
+ *   and the person is not told when that would put them at risk, or when it would tell a personal representative who may be the one responsible (45 CFR 164.512(c)(2)).
+ * - Something sent without a legal basis can be a breach, which has its own decision and its own letter.
+ */
+export async function entriesToDecide(ctx: Ctx, rows: Accounted[], representative: boolean): Promise<Array<Accounted & { why: string }>> {
+  const out: Array<Accounted & { why: string }> = [];
+  for (const d of rows) {
+    if (d.legal_basis === 'required_by_law') out.push({ ...d, why: `A report of suspected abuse is confidential (Welfare and Institutions Code 15633, Penal Code 11167.5). Leave it out if telling the ${representative ? 'representative, who may be the person responsible,' : 'member'} could put the member at risk (45 CFR 164.512(c)(2)).` });
+    if (d.legal_basis === 'none') {
+      const [i] = await query<{ number: string; decision: string | null }>(`select number, decision from o_privacy_incident where agency_id = $1 and deleted_at is null and (disclosure_ids ? $2 or what_happened like '%' || $3 || '%') order by created_at desc limit 1`, [ctx.agency.id, d.id, d.number]);
+      out.push({ ...d, why: `Sent without a consent or other legal basis. ${i ? `${i.number}: ${i.decision ? 'breach decision made' : 'breach decision not made yet'}.` : 'No privacy incident names this entry.'}` });
+    }
+  }
+  return out;
 }
 
 // ---------- Actions ----------
@@ -140,7 +162,7 @@ defineAction({
   description: 'Writes a corrected entry that replaces an earlier one, or marks it as entered in error. The earlier entry stays in the log.',
   input: z.object({
     id: entryId, reason: z.string().trim().min(1, 'Reason is required.').max(2000).describe('What was wrong.'), entered_in_error: z.boolean().optional().describe('The disclosure never took place.'),
-    recipient_name: z.string().trim().min(2, 'Recipient is required.').max(250).optional().describe('Who received it.'), recipient_state: z.string().length(2).nullish().describe('The recipient’s state, two letters.'), purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'other']).optional().describe('Why.'), purpose_detail: z.string().max(500).nullish().describe('Purpose details.'),
+    recipient_name: z.string().trim().min(2, 'Recipient is required.').max(250).optional().describe('Who received it.'), recipient_state: z.string().length(2).nullish().describe('The recipient’s state, two letters.'), purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'mistake', 'other']).optional().describe('Why.'), purpose_detail: z.string().max(500).nullish().describe('Purpose details.'),
     categories: z.array(z.enum(disclosureCategories)).min(1, 'Information categories is required.').optional().describe('Kinds of information.'), description: z.string().trim().min(3, 'Description is required.').max(10000).optional().describe('What was shared.'), route: z.string().max(60).nullish().describe('How it was sent, a value of the list share_route.'), disclosed_at: z.iso.datetime({ offset: true }).optional().describe('When it was shared.'),
   }),
   run: async (ctx, { id, ...c }) => { const made = await correctDisclosure(ctx, id, c); return { id: made.id, number: made.number }; },

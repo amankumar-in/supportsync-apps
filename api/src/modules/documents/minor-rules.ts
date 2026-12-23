@@ -1,0 +1,55 @@
+// When a child signs, per state, with the sources. Every age in the consent rules is read from here; no other file holds one.
+// 42 CFR 2.14 was read at ecfr.gov on 23 December 2026. The California sections were known that day only from summaries on legal
+// sites, not from leginfo.legislature.ca.gov: their lines below are to be checked against the state's own text.
+// Other states come later: add an entry, and ask it for the member's state.
+
+export interface Source { cite: string; says: string; read: string; forLawyer?: string }
+export interface MinorRules { adultAge: number; /** From this age a minor may consent to substance use treatment alone. */ ownConsentAge: number; sources: Source[] }
+
+const read = '2026-12-23';
+export const MINOR_RULES: { CA: MinorRules } = {
+  CA: {
+    adultAge: 18,
+    ownConsentAge: 12,
+    sources: [
+      { cite: '42 CFR 2.14(a)', says: 'Where state law lets a minor consent to substance use treatment alone, only the minor may consent to sharing its records.', read },
+      { cite: '42 CFR 2.14(b)(1)', says: 'Where state law requires a parent’s consent to the treatment, sharing needs the consent of both the minor and the parent.', read },
+      { cite: 'Cal. Fam. Code 6929(b)', says: 'A minor 12 or older may consent to counseling and treatment for a drug or alcohol problem.', read },
+      // to be confirmed by the agency's lawyer: replacement narcotic treatment under 18 needs a parent (6929(e))
+      { cite: 'Cal. Fam. Code 6929(e)', says: 'Replacement narcotic treatment for a minor needs a parent’s or guardian’s consent.', read, forLawyer: 'for the lawyer to confirm' },
+      { cite: 'Cal. Fam. Code 7002', says: 'Who is an emancipated minor: married or once married, on active military duty, or declared emancipated by a court.', read },
+      { cite: 'Cal. Fam. Code 6922', says: 'A minor 15 or older who lives apart and manages their own money may consent to their own medical care.', read },
+    ],
+  },
+};
+export const rules = MINOR_RULES.CA;
+
+export const isMinorAge = (age: number | null): boolean => age !== null && age < rules.adultAge;
+export const underOwnAge = (age: number | null): boolean => age !== null && age < rules.ownConsentAge;
+
+/** A person whose authority a court or the county gave, as recorded. A parent's own right is not one. */
+export const COURT_GIVEN = /guardian|conservator|court|county/i;
+
+/** The sharing form is signed by the child as well as the parent: under the age of own consent, in substance use treatment. */
+export const childSignsToo = (of: { age: number | null; treatment: boolean; minorConsent?: boolean; safetyHold?: boolean; emancipated?: boolean }): boolean =>
+  underOwnAge(of.age) && of.treatment && !of.minorConsent && !of.safetyHold && !of.emancipated;
+
+/** From the age of own consent until adulthood, only the member can permit sharing their substance use information, and does so
+ *  on a paper of their own (2.14(a) with 6929(b)). */
+export const mayPermitOwnSud = (age: number | null): boolean => isMinorAge(age) && !underOwnAge(age);
+/** The consent type of that paper. It is never one of the state form's types, so it replaces and renews nothing of the parent's. */
+export const OWN_SUD_CONSENT = 'part2_own';
+
+/** Why a permission to share substance use information, given on a signed form, is not in force. */
+export type SudHold = 'child_too' | 'only_member';
+export const SUD_HOLD_WORDS: Record<SudHold, string> = {
+  child_too: 'The child must sign too before substance use information may be shared.',
+  only_member: 'Only the member can permit sharing substance use information.',
+};
+/** `age` on the day the form was signed; `signers` as the consent record holds them (member, representative). */
+export function sudHold(of: { age: number | null; signers: readonly string[] | null | undefined; emancipated?: boolean }): SudHold | null {
+  if (!isMinorAge(of.age) || of.emancipated) return null;
+  const member = of.signers?.includes('member') ?? false;
+  if (underOwnAge(of.age)) return member && of.signers!.includes('representative') ? null : 'child_too';
+  return member ? null : 'only_member';
+}

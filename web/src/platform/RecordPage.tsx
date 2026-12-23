@@ -73,7 +73,7 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   return <RecordPageInner {...props} />;
 }
 /** Compliance and foster care items open on their case page. */
-const CASE_PAGES: Record<string, string> = { transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };
+const CASE_PAGES: Record<string, string> = { transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };
 
 function RecordPageInner({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();
@@ -128,6 +128,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField && !(own && ['date_of_birth', 'status', ...(own.shown ?? [])].includes(f!.key)) && isFilled(record, f!)).slice(0, 5);
   const cloneDefaults = Object.fromEntries(def.fields.filter((f) => !f.readOnly && !f.unique && f.type !== 'autonumber' && !record._masked?.includes(f.key)).map((f) => [f.key, record[f.key]]).filter(([, v]) => v !== null && v !== undefined));
 
+  // A record known only by its number is headed by the member it is about; the program and the number stand under the name.
+  const labels = record._labels as Record<string, string | null> | undefined; const person = object !== 'member' && number && record._name === number ? labels?.member_id : null;
   const layout = layoutFor(object);
   const detailsOpen = layout ? [tabKey, sub].includes('details') || (!sub && layout.find((g) => g.key === (tabKey ?? layout[0]?.key))?.tabs[0] === 'details') : !tabKey || tabKey === 'details';
   const confirmDelete = () => modal.confirm({
@@ -164,8 +166,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   return (
     <div className="ss-page ss-record">
       <Head
-        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={record._name || 'Untitled'} photo={own?.photo} status={own?.status}
-        about={own?.about ?? (number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
+        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={person || record._name || 'Untitled'} photo={own?.photo} status={own?.status}
+        about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
         actions={(
           <>
             <MoreActions

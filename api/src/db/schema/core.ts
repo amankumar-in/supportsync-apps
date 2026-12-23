@@ -19,7 +19,7 @@ export const agency = pgTable('agency', {
   timezone: text('timezone').notNull().default('America/Los_Angeles'),
   phone: text('phone'),
   address: jsonb('address').$type<Record<string, string>>(),
-  branding: jsonb('branding').$type<{ primaryColor?: string; logoUrl?: string; appName?: string }>().notNull().default({}),
+  branding: jsonb('branding').$type<{ primaryColor?: string; logoUrl?: string; logoNamed?: boolean; appName?: string }>().notNull().default({}),
   settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
   status: text('status').notNull().default('active'),
   createdAt: createdAt(),

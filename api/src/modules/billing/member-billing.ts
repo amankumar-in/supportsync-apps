@@ -4,7 +4,9 @@
 // receipt against a charge is made while the member has Medi-Cal on the date of service, or for a Medi-Cal program
 // (W&I Code 14019.4; DHCS). There is no override. Second, member billing is off for an agency until an administrator
 // switches it on, and then only for the financial classes they chose.
+import { ECM_TYPES } from '../casework/program-rules.js';
 import { priorBalances } from '../migration/project.js';
+import { mine, mineOf } from './access.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -66,7 +68,8 @@ export async function saveMemberBillingSettings(ctx: Ctx, patch: Partial<MemberB
 // ---------- The Medi-Cal rule ----------
 
 const MEDI_CAL_PAYERS = ['medi_cal_mcp', 'medi_cal_ffs'];
-const MEDI_CAL_PROGRAMS = ['ecm', 'cs', 'chw', 'doula', 'asthma', 'tcm'];
+/** Programs that are a Medi-Cal benefit whatever the coverage on file says: ECM (also after a release from custody), Community Supports, the preventive services, care before a release, and the plan's own transitional and complex care management. */
+const MEDI_CAL_PROGRAMS = [...ECM_TYPES, 'prerelease', 'cs', 'chw', 'doula', 'asthma', 'tcs', 'ccm'];
 
 /** Why this service cannot be billed to the member, or null when it can. Medi-Cal comes first and cannot be overridden. */
 export async function whyNotMemberBillable(ctx: Ctx, input: { memberId: string; date: string; payerId?: string | null; programId?: string | null; financialClass?: FinancialClass | null }): Promise<{ code: 'medi_cal' | 'off' | 'class_off'; message: string } | null> {
@@ -141,8 +144,9 @@ export async function memberAccounts(ctx: Ctx) {
     `select distinct member_id from o_service_line where agency_id = $1 and deleted_at is null and status <> 'non_billable' and (self_pay = true or coalesce(patient_responsibility, 0) <> 0 or coalesce(copay_due, 0) <> 0)
      union select distinct member_id from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'member_credit' and member_id is not null
      union select distinct member_id from o_legacy_open_item where agency_id = $1 and deleted_at is null and type = 'balance' and status <> 'resolved' and payer_id is null and legacy_claim_id is null and member_id is not null`, [ctx.agency.id]);
-  const accounts = [];
+  const accounts = []; const open = await mineOf(ctx, 'member', ids.map((i) => i.member_id));
   for (const { member_id } of ids) {
+    if (!open.has(member_id)) continue;
     const a = await memberAccount(ctx, member_id);
     if (Math.abs(a.owes) < 0.005 && Math.abs(a.unapplied_credit) < 0.005 && !a.prior_balances.length) continue;
     const oldest = a.lines.filter((l) => l.owes > 0.005).reduce((m, l) => Math.max(m, l.age_days), 0);
@@ -417,6 +421,7 @@ export async function listReceipts(ctx: Ctx, filter: { memberId?: string | null;
   if (filter.method) add('t.method = ?', filter.method);
   if (filter.mine) add('t.received_by = ?', ctx.user.id);
   if (filter.q?.trim()) add(`(t.number ilike ? or t.reference ilike $${params.length + 2} or exists (select 1 from o_member m where m.id = t.member_id and (m.first_name || ' ' || m.last_name) ilike $${params.length + 2}))`, `%${filter.q.trim()}%`);
+  where.push(mine(ctx, 'member_receipt', 't.id', params, 1));
   const list = await rows(ctx, 'member_receipt', where.join(' and '), params, 'order by t.received_on desc, t.number desc limit 500');
   const members = list.length ? await query<{ id: string; name: string; number: string }>(`select id, first_name || ' ' || last_name as name, number from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
   const standing = list.filter((r) => r.status !== 'voided');

@@ -13,3 +13,14 @@
 .dm-chip button:hover { text-decoration: underline; }
 .dm-chip.is-picked { box-shadow: 0 0 0 2px var(--ant-color-primary); }
 @media (max-width: 600px) { .dm .dc-paper { padding: 0; } .dm-chip { line-height: 2; } }
+/* Words without a layout, such as the subject of a task: looks like the other fields of a form. */
+.dm.is-plain { display: flex; align-items: flex-start; width: 100%; min-width: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); }
+.dm.is-plain:focus-within { border-color: var(--ant-color-primary); box-shadow: var(--ant-control-outline-shadow, 0 0 0 2px var(--ant-control-outline)); }
+.dm.is-plain.is-off { background: var(--ant-color-bg-container-disabled); }
+.dm.is-plain > :first-child { flex: 1; min-width: 0; }
+.dm.is-plain .dm-words { min-height: 0; padding: 6px 11px; font-size: var(--ss-text-body); line-height: 1.55; }
+.dm.is-plain.is-text .dm-words { min-height: 5.4em; }
+.dm.is-plain .dm-words > * { margin: 0; min-height: 0; }
+.dm.is-plain .dm-chip { padding-block: 0; }
+.dm-put.ant-select { flex: 0 0 auto; min-width: 7em; }
+@media (max-width: 600px) { .dm.is-plain { flex-direction: column; align-items: stretch; } .dm-put.ant-select { width: auto; } }

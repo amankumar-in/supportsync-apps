@@ -5,6 +5,7 @@ import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { applyAnswer } from './apply.js';
+import { coverageInUseSql } from './in-use.js';
 import { belongsTo, identityDifferences } from './match.js';
 import { escalateChanges } from './reviews.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
@@ -12,6 +13,7 @@ import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { openCoverage } from '../billing/lines.js';
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -566,8 +568,7 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
     if (days !== null) { params.push(addDays(today, -days)); where += ` and (c.last_verified_on is null or c.last_verified_on < $${params.length}::date)`; }
     if (input.payerId) { params.push(input.payerId); where += ` and c.payer_id = $${params.length}`; }
     const rows = await query<{ id: string }>(
-      `select distinct m.id from o_member m join o_coverage c on c.member_id = m.id and c.agency_id = m.agency_id and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $2::date)
-        where m.agency_id = $1 and m.deleted_at is null and m.status in ('active', 'prospect') ${where}`,
+      `select distinct c.member_id as id from o_coverage c where c.agency_id = $1 and ${coverageInUseSql('c', '$2::date')} ${where}`,
       params,
     );
     ids = rows.map((r) => r.id);
@@ -738,10 +739,10 @@ export async function systemContext(agencyId: string, preferredUserId?: string |
 /** Picks up batches that were cut short by a restart. */
 export async function resumeBatches(deps: ServiceDeps = {}): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; requested_by: string | null }>(`select id, agency_id, requested_by from o_eligibility_batch where status in ('queued', 'running') and deleted_at is null`);
-  for (const row of rows) {
+  for (const row of rows) await inAgency(row.agency_id, async () => {
     const ctx = await systemContext(row.agency_id, row.requested_by);
     if (ctx) void processBatch(ctx, row.id, deps);
-  }
+  });
   return rows.length;
 }
 
@@ -753,23 +754,23 @@ export async function resumeBatches(deps: ServiceDeps = {}): Promise<number> {
 export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
   const started: string[] = [];
   const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null]);
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     try {
       const today = todayIn(agency.timezone, at);
       const month = today.slice(0, 7);
       const exists = await query(`select 1 from o_eligibility_batch where agency_id = $1 and kind = 'monthly' and criteria->>'month' = $2 and deleted_at is null limit 1`, [agency.id, month]);
-      if (exists.length) continue;
+      if (exists.length) return;
       const ctx = await systemContext(agency.id);
-      if (!ctx) continue; const s = eligibilitySettings(ctx); const dayNow = Number(today.slice(8, 10));
+      if (!ctx) return; const s = eligibilitySettings(ctx); const dayNow = Number(today.slice(8, 10));
       // Three days to start in, should the server be down on the first; never before the chosen hour.
-      if (!s.monthlyRecheck || dayNow < s.monthlyDay || dayNow > s.monthlyDay + 2 || (dayNow === s.monthlyDay && hourIn(agency.timezone, at) < s.runHour)) continue;
+      if (!s.monthlyRecheck || dayNow < s.monthlyDay || dayNow > s.monthlyDay + 2 || (dayNow === s.monthlyDay && hourIn(agency.timezone, at) < s.runHour)) return;
       const batch = await createBatch(ctx, { kind: 'monthly', serviceDate: today, month }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
       started.push(batch.id);
     } catch (error) {
       // "No members to check" is normal for a new agency.
       if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Monthly eligibility re-check failed for agency', agency.id, (error as Error).message);
     }
-  }
+  });
   return started;
 }
 
@@ -779,13 +780,13 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
  */
 export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
   const started: string[] = [];
-  for (const agency of await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null])) {
+  for (const agency of await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null])) await inAgency(agency.id, async () => {
     try {
       const ctx = await systemContext(agency.id); const settings = ctx ? eligibilitySettings(ctx) : null; const days = settings?.appointmentDays ?? null;
-      if (!ctx || !settings || !days || hourIn(agency.timezone, at) < settings.runHour) continue;
+      if (!ctx || !settings || !days || hourIn(agency.timezone, at) < settings.runHour) return;
       const today = todayIn(agency.timezone, at);
       const [first] = await query(`insert into startup_step (key, agency_id) values ($1, $2) on conflict do nothing returning 1`, [`appointment_eligibility:${today}`, agency.id]);
-      if (!first) continue;
+      if (!first) return;
       await query(`delete from startup_step where agency_id = $1 and key like 'appointment_eligibility:%' and done_at < $2`, [agency.id, new Date(at.getTime() - 30 * 86_400_000)]);
       // The days are business days: on a Friday, one day ahead is Monday.
       const { addBusinessDays } = await import('../workflow/calendar.js'); const { agencySetup } = await import('../workflow/store.js'); const last = addBusinessDays(today, days, (await agencySetup(agency.id)).calendar); const from = at; const to = new Date(Date.parse(`${last}T00:00:00Z`) + 2 * 86_400_000);
@@ -806,7 +807,7 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
         started.push(batch.id);
       }
     } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Appointment eligibility check failed for agency', agency.id, (error as Error).message); }
-  }
+  });
   return started;
 }
 

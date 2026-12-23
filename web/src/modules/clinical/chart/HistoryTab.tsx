@@ -1,6 +1,5 @@
 // Surgical, family and social history on a member's chart. Precedent: the Epic History activity.
-import { PlusOutlined } from '@ant-design/icons';
-import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
@@ -8,6 +7,8 @@ import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
+import { Icon } from '../../../ui/Icon';
+import { Section, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 
 type Kind = 'procedure' | 'family' | 'social';
@@ -15,27 +16,22 @@ const TITLE: Record<Kind, string> = { procedure: 'Surgeries and procedures', fam
 const ADD: Record<Kind, string> = { procedure: 'Add procedure', family: 'Add family history', social: 'Add social history' };
 const NONE: Record<Kind, string> = { procedure: 'No surgeries or procedures', family: 'No family history', social: 'No social history' };
 
-export function HistoryTab({ rows, memberId, onChanged }: { rows: RecordRow[]; memberId: string; onChanged: () => void }) {
+export function HistoryTab({ kind, rows, memberId, onChanged }: { kind: Kind; rows: RecordRow[]; memberId: string; onChanged: () => void }) {
   const { can, option } = useMeta();
   const [editing, setEditing] = useState<{ kind: Kind; record?: RecordRow } | null>(null);
   const word = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : '');
   const when = (r: RecordRow) => (r.happened_on ? formatDate(r.happened_on) : String(r.happened_text ?? ''));
-  const name = (r: RecordRow) => <><strong>{String(r.name)}</strong>{Boolean(r.sensitive) && <Tag className="cl-tag-inline">Restricted</Tag>}</>;
+  const name = (r: RecordRow) => <><b>{String(r.name)}</b>{Boolean(r.sensitive) && <Status tone="none">Restricted</Status>}</>;
   const columns: Record<Kind, Array<{ title: string; key: string; render: (_: unknown, r: RecordRow) => React.ReactNode }>> = {
     procedure: [{ title: 'Procedure', key: 'n', render: (_, r) => name(r) }, { title: 'Date', key: 'd', render: (_, r) => when(r) }, { title: 'Done by', key: 'p', render: (_, r) => [r.provider, r.facility].filter(Boolean).join(', ') }, { title: 'Comments', key: 'c', render: (_, r) => String(r.detail ?? '') }],
     family: [{ title: 'Condition', key: 'n', render: (_, r) => name(r) }, { title: 'Relative', key: 'r', render: (_, r) => word('family_relationship', r.relationship) }, { title: 'Age at onset', key: 'a', render: (_, r) => (r.age_at_onset == null ? '' : String(r.age_at_onset)) }, { title: 'Relative status', key: 's', render: (_, r) => (r.deceased === true ? 'Deceased' : r.deceased === false ? 'Living' : '') }, { title: 'Comments', key: 'c', render: (_, r) => String(r.detail ?? '') }],
     social: [{ title: 'Topic', key: 'n', render: (_, r) => name(r) }, { title: 'Status', key: 's', render: (_, r) => word('social_history_status', r.status) }, { title: 'Details', key: 'c', render: (_, r) => String(r.detail ?? '') }, { title: 'As of', key: 'd', render: (_, r) => formatDate(r.happened_on ?? r.updated_at) }],
   };
   return (
-    <div className="cl-history">
-      {(Object.keys(TITLE) as Kind[]).map((kind) => (
-        <section key={kind}>
-          <div className="cl-section-head"><Typography.Title level={5} className="cl-section-title">{TITLE[kind]}</Typography.Title>{can('health_history.create') && <Button size="small" icon={<PlusOutlined />} onClick={() => setEditing({ kind })}>{ADD[kind]}</Button>}</div>
-          <DataTable<RecordRow> size="small" rowKey="id" dataSource={rows.filter((r) => r.kind === kind)} pagination={false} opens={can('health_history.edit') ? { run: (r) => setEditing({ kind, record: r }) } : null} scroll={{ x: 640 }} locale={{ emptyText: NONE[kind] }} columns={columns[kind]} />
-        </section>
-      ))}
+    <Section title={TITLE[kind]} extra={can('health_history.create') && <Button icon={<Icon name="plus" />} onClick={() => setEditing({ kind })}>{ADD[kind]}</Button>}>
+      {!rows.length ? <p className="hr-none">{NONE[kind]}</p> : <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={can('health_history.edit') ? { run: (r) => setEditing({ kind, record: r }) } : null} columns={columns[kind]} />}
       {editing && <HistoryDialog {...editing} memberId={memberId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />}
-    </div>
+    </Section>
   );
 }
 

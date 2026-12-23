@@ -1,6 +1,5 @@
 // Measures tab. Follows the outcomes and indicators of Blackbaud Grantmaking and Fluxx: each measure the funder requires,
 // its target and current value, typed by a person or read from a saved report.
-import { DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined } from '@ant-design/icons';
 import { App, Button, Progress, Space, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { formatDate, formatNumber } from '../../../lib/format';
@@ -9,6 +8,7 @@ import type { RecordRow } from '../../../lib/types';
 import { fundingPost, useFunding, useFundingRefresh } from './data';
 import { ActionModal, errorText, Loaded, NothingHere, PickTag, RecordModal, type ActionRequest } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
 
 const FIELDS = ['name', 'definition', 'source_clause', 'unit', 'target_value', 'current_value', 'value_as_of', 'notes'];
 
@@ -36,12 +36,12 @@ export function MeasuresTab({ grantId, closed, canManage }: { grantId: string; c
     <div className="wf-fund-tab">
       <div className="wf-fund-tab-head">
         <Typography.Title level={5}>Required measures</Typography.Title>
-        {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add measure</Button>}
+        {canEdit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add measure</Button>}
       </div>
       <Loaded query={records} rows={3}>
         {(data) => (
           <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
-            size="small" rowKey="id" dataSource={data.records} pagination={false} scroll={{ x: 'max-content' }}
+            size="small" rowKey="id" dataSource={data.records} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
             locale={{ emptyText: <NothingHere text="No measures">{canEdit && <Button type="primary" onClick={() => setAdding(true)}>Add measure</Button>}</NothingHere> }}
             columns={[
               { title: 'Measure', key: 'name', sorter: (a, b) => String(a.name).localeCompare(String(b.name)), render: (_, r) => <div><strong>{String(r.name)}</strong>{r.definition ? <div><Typography.Text type="secondary">{String(r.definition)}</Typography.Text></div> : null}</div> },
@@ -58,9 +58,9 @@ export function MeasuresTab({ grantId, closed, canManage }: { grantId: string; c
                 title: 'Actions', key: 'actions', align: 'right' as const,
                 render: (_: unknown, r: RecordRow) => (
                   <Space size={0}>
-                    {reports.data?.available && <Button type="text" size="small" icon={<LinkOutlined />} aria-label={`Link report to ${String(r.name)}`} onClick={() => linkReport(r)} />}
-                    <Button type="text" size="small" icon={<EditOutlined />} aria-label={`Edit ${String(r.name)}`} onClick={() => setEditing(r)} />
-                    <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={`Delete ${String(r.name)}`} onClick={() => askDelete(r)} />
+                    {reports.data?.available && <Button type="text" size="small" icon={<Icon name="link" />} aria-label={`Link report to ${String(r.name)}`} onClick={() => linkReport(r)} />}
+                    <Button type="text" size="small" icon={<Icon name="edit" />} aria-label={`Edit ${String(r.name)}`} onClick={() => setEditing(r)} />
+                    <Button type="text" size="small" danger icon={<Icon name="trash" />} aria-label={`Delete ${String(r.name)}`} onClick={() => askDelete(r)} />
                   </Space>
                 ),
               }] : []),

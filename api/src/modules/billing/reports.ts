@@ -1,5 +1,7 @@
 // Billing reports. Every number is counted from the agency's own records at the moment it is asked for.
+import { DECIDED_LINES, daysInAr, denialRate, firstPass, openOn } from './figures.js';
 import { WITH_PAYER } from './open-balance.js';
+import { mine } from './access.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -45,46 +47,27 @@ export async function arAging(ctx: Ctx, options: { by?: 'payer' | 'program'; bas
 /** How often the payer paid nothing for a line, and the reasons it gave most. Lines reported only for the record are left out. */
 export async function denialReport(ctx: Ctx, options: { from?: string; to?: string } = {}) {
   const [from, to] = defaultRange(ctx, options.from, options.to);
-  const base = `from o_remittance_line rl join o_remittance r on r.id = rl.remittance_id where rl.agency_id = $1 and rl.deleted_at is null and rl.posted and not coalesce(rl.is_reversal, false) and not coalesce(rl.reversed, false) and coalesce(rl.result, '') <> 'zero_pay_encounter' and r.payment_date between $2 and $3`;
-  const [totals] = await q(ctx, `select count(*)::int as lines, count(*) filter (where rl.is_denial)::int as denied, coalesce(sum(rl.billed), 0)::float as billed, coalesce(sum(rl.billed) filter (where rl.is_denial), 0)::float as denied_amount ${base}`, [from, to]);
+  const totals = await denialRate(ctx, from, to);
   const reasons = await q(ctx, `select a->>'group' as "group", a->>'reason' as reason, count(*)::int as lines, coalesce(sum((a->>'amount')::numeric), 0)::float as amount
-    from o_remittance_line rl join o_remittance r on r.id = rl.remittance_id cross join lateral jsonb_array_elements(coalesce(rl.adjustments, '[]'::jsonb)) a
-    where rl.agency_id = $1 and rl.deleted_at is null and rl.posted and rl.is_denial and not coalesce(rl.reversed, false) and r.payment_date between $2 and $3 group by 1, 2 order by lines desc, amount desc limit 15`, [from, to]);
-  const byPayer = await q(ctx, `select r.payer_id as id, (select name from o_payer p where p.id = r.payer_id) as name, count(*)::int as lines, count(*) filter (where rl.is_denial)::int as denied ${base} group by 1 order by denied desc`, [from, to]);
+    from (select rl.adjustments ${DECIDED_LINES} and rl.is_denial) rl cross join lateral jsonb_array_elements(coalesce(rl.adjustments, '[]'::jsonb)) a
+    group by 1, 2 order by lines desc, amount desc limit 15`, [from, to]);
+  const byPayer = await q(ctx, `select r.payer_id as id, (select name from o_payer p where p.id = r.payer_id) as name, count(*)::int as lines, count(*) filter (where rl.is_denial)::int as denied ${DECIDED_LINES} group by 1 order by denied desc`, [from, to]);
   const causes = await q(ctx, `select coalesce(root_cause, 'not_set') as root_cause, count(*)::int as items, coalesce(sum(amount), 0)::float as amount, count(*) filter (where status in ('resolved', 'written_off'))::int as closed, coalesce(sum(recovered), 0)::float as recovered from o_work_item where agency_id = $1 and deleted_at is null and type = 'denial' and received_on between $2 and $3 group by 1 order by items desc`, [from, to]);
   const rejections = await q(ctx, `select count(*)::int as items from o_work_item where agency_id = $1 and deleted_at is null and type = 'rejection' and received_on between $2 and $3`, [from, to]);
   return {
-    from, to, linesAdjudicated: totals!.lines, linesDenied: totals!.denied, denialRate: totals!.lines ? round2((totals!.denied / totals!.lines) * 100) : null,
-    amountAdjudicated: round2(totals!.billed), amountDenied: round2(totals!.denied_amount), denialRateByAmount: totals!.billed ? round2((totals!.denied_amount / totals!.billed) * 100) : null,
+    from, to, linesAdjudicated: totals.lines, linesDenied: totals.denied, denialRate: totals.rate, amountAdjudicated: totals.billed, amountDenied: totals.deniedAmount, denialRateByAmount: totals.rateByAmount,
     topReasons: reasons.map((r) => ({ code: `${r.group}-${r.reason}`, meaning: carcText(r.reason), lines: r.lines, amount: round2(r.amount) })),
     byPayer: byPayer.map((r) => ({ ...r, denialRate: r.lines ? round2((r.denied / r.lines) * 100) : null })), rootCauses: causes, rejections: rejections[0]!.items,
     note: 'Rejections (claims turned back before processing) are counted apart from denials.',
   };
 }
 
-/** Days in accounts receivable: what is owed now, divided by the average charges sent per day over the last 90 days. */
-export async function daysInAr(ctx: Ctx, asOf?: string) {
-  const day = asOf ?? today(ctx);
-  const [owed] = await q(ctx, `select coalesce(sum(l.balance), 0)::float as total from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and l.deleted_at is null and ${WITH_PAYER}`);
-  const [billed] = await q(ctx, `select coalesce(sum(c.total_charge), 0)::float as total from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.submitted_at is not null and coalesce(c.frequency, '1') = '1' and c.primary_claim_id is null and (c.submitted_at at time zone $3)::date > ($2::date - 90) and (c.submitted_at at time zone $3)::date <= $2::date`, [day, ctx.agency.timezone]);
-  const [paid] = await q(ctx, `select percentile_cont(0.5) within group (order by (c.paid_on - (c.submitted_at at time zone $2)::date))::float as median, percentile_cont(0.9) within group (order by (c.paid_on - (c.submitted_at at time zone $2)::date))::float as p90, count(*)::int as claims from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.paid_on is not null and c.submitted_at is not null and c.paid_on >= (c.submitted_at at time zone $2)::date and c.paid_on > ($3::date - 180)`, [ctx.agency.timezone, day]);
-  const daily = billed!.total / 90;
-  return { asOf: day, outstanding: round2(owed!.total), chargesLast90Days: round2(billed!.total), averageDailyCharges: round2(daily), daysInAr: daily > 0 ? round2(owed!.total / daily) : null, daysToPayment: { median: paid!.median === null ? null : round2(paid!.median), p90: paid!.p90 === null ? null : round2(paid!.p90), claims: paid!.claims } };
-}
+export { daysInAr } from './figures.js';
 
-/** Share of original claims that were accepted and decided with no rejection, denial or correction. */
+/** Claims that were right the first time, and claims the payer took in without a rejection. */
 export async function cleanClaimRate(ctx: Ctx, options: { from?: string; to?: string } = {}) {
   const [from, to] = defaultRange(ctx, options.from, options.to);
-  const [r] = await q(ctx, `
-    with sent as (
-      select c.id, c.status,
-        exists (select 1 from o_claim_submission s where s.claim_id = c.id and s.deleted_at is null and s.status = 'rejected') as rejected,
-        exists (select 1 from o_work_item w where w.claim_id = c.id and w.deleted_at is null and w.type in ('rejection', 'denial')) as problem,
-        exists (select 1 from o_claim x where x.original_claim_id = c.id and x.deleted_at is null) as corrected
-      from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.submitted_at is not null and coalesce(c.frequency, '1') = '1' and c.primary_claim_id is null and (c.submitted_at at time zone $4)::date between $2 and $3)
-    select count(*)::int as submitted, count(*) filter (where not rejected)::int as passed_front_end, count(*) filter (where status in ('adjudicated', 'closed'))::int as decided,
-           count(*) filter (where status in ('adjudicated', 'closed') and not rejected and not problem and not corrected)::int as clean from sent`, [from, to, ctx.agency.timezone]);
-  return { from, to, submitted: r!.submitted, decided: r!.decided, clean: r!.clean, cleanClaimRate: r!.decided ? round2((r!.clean / r!.decided) * 100) : null, firstPassAcceptanceRate: r!.submitted ? round2((r!.passed_front_end / r!.submitted) * 100) : null, note: 'Clean claim rate counts claims the payer has decided. Claims still waiting are not in it.' };
+  return { from, to, ...(await firstPass(ctx, from, to)), note: 'Claims still waiting for an answer are in neither rate.' };
 }
 
 /** Charges by month of service; payments, adjustments and write-offs by month posted. */
@@ -106,19 +89,20 @@ export async function activityByPeriod(ctx: Ctx, options: { from?: string; to?: 
 export async function unbilled(ctx: Ctx) {
   const day = today(ctx);
   const warn = billingSettings(ctx).filingWarnDays;
+  const forLines: unknown[] = []; const openLines = mine(ctx, 'service_line', 'l.id', forLines, 1); const forNotes: unknown[] = []; const openNotes = mine(ctx, 'note', 'n.id', forNotes, 1);
   const lines = await q(ctx, `
     select l.id, l.number, l.member_id, (select last_name || ', ' || first_name from o_member m where m.id = l.member_id) as member, l.service_date, l.service_code, l.units, l.charge, l.expected, l.status, l.hold_reason, l.hold_detail, l.filing_deadline, l.payer_id,
            (select name from o_payer p where p.id = l.payer_id) as payer, l.check_results->'filing' as filing, c.number as claim_number, c.status as claim_status
       from o_service_line l left join o_claim c on c.id = l.claim_id and c.deleted_at is null
-     where l.agency_id = $1 and l.deleted_at is null and ((l.claim_id is null and l.status in ('ready', 'held', 'encounter_only')) or (c.status in ('draft', 'approved') and coalesce(c.frequency, '1') <> '8'))
-     order by l.filing_deadline asc nulls last, l.service_date asc limit 5000`);
+     where l.agency_id = $1 and l.deleted_at is null and ((l.claim_id is null and l.status in ('ready', 'held', 'encounter_only')) or (c.status in ('draft', 'approved') and coalesce(c.frequency, '1') <> '8')) and ${openLines}
+     order by l.filing_deadline asc nulls last, l.service_date asc limit 5000`, forLines);
   const list: Row[] = lines.map((l) => {
     const daysLeft = l.filing_deadline ? daysBetween(day, l.filing_deadline) : null;
     const reduce = n(l.filing?.reduce_percent);
     return { ...l, stage: l.claim_number ? (l.claim_status === 'approved' ? 'approved_not_sent' : 'on_draft_claim') : l.status, daysToDeadline: daysLeft, daysSinceService: daysBetween(String(l.service_date), day), atRisk: daysLeft !== null && daysLeft <= warn, amountAtRisk: daysLeft !== null && daysLeft < 0 ? round2(n(l.expected) * (reduce || 100) / 100) : 0 };
   });
   const stages = ['ready', 'encounter_only', 'held', 'on_draft_claim', 'approved_not_sent'];
-  const missing = await q(ctx, `select n.id, n.number, n.service_date, n.member_id from o_note n where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.billable, false) and n.service_line_id is null and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null) order by n.service_date asc limit 500`);
+  const missing = await q(ctx, `select n.id, n.number, n.service_date, n.member_id from o_note n where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.billable, false) and n.service_line_id is null and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null) and ${openNotes} order by n.service_date asc limit 500`, forNotes);
   return {
     asOf: day, summary: stages.map((stage) => { const mine = list.filter((l) => l.stage === stage); return { stage, charges: mine.length, amount: round2(mine.reduce((s, l) => s + n(l.charge), 0)), noRate: mine.filter((l) => l.charge === null).length }; }),
     deadlineRisk: { charges: list.filter((l) => l.atRisk).length, amount: round2(list.filter((l) => l.atRisk).reduce((s, l) => s + n(l.expected), 0)), pastDeadline: list.filter((l) => (l.daysToDeadline ?? 1) < 0).length, amountAtRisk: round2(list.reduce((s, l) => s + l.amountAtRisk, 0)) },
@@ -128,19 +112,21 @@ export async function unbilled(ctx: Ctx) {
 
 export async function holdsByReason(ctx: Ctx) {
   const day = today(ctx);
-  const list = await q(ctx, `select coalesce(hold_reason, 'other') as reason, count(*)::int as charges, coalesce(sum(charge), 0)::float as amount, min(service_date) as oldest_service, min(updated_at) as held_since from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' group by 1 order by charges desc`);
-  const all = await q(ctx, `select r as reason, count(*)::int as charges from o_service_line l, unnest(coalesce(l.hold_reasons, '{}')) r where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' group by 1 order by charges desc`);
+  const params: unknown[] = []; const open = mine(ctx, 'service_line', 'l.id', params, 1);
+  const list = await q(ctx, `select coalesce(hold_reason, 'other') as reason, count(*)::int as charges, coalesce(sum(charge), 0)::float as amount, min(service_date) as oldest_service, min(updated_at) as held_since from o_service_line l where agency_id = $1 and deleted_at is null and status = 'held' and ${open} group by 1 order by charges desc`, params);
+  const all = await q(ctx, `select r as reason, count(*)::int as charges from o_service_line l, unnest(coalesce(l.hold_reasons, '{}')) r where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' and ${open} group by 1 order by charges desc`, params);
   return { asOf: day, total: list.reduce((s, r) => s + r.charges, 0), amount: round2(list.reduce((s, r) => s + r.amount, 0)), byFirstReason: list.map((r): Row => ({ ...r, amount: round2(r.amount), oldestDays: r.oldest_service ? daysBetween(String(r.oldest_service), day) : null })), byAnyReason: all };
 }
 
 export async function authorizationUtilization(ctx: Ctx, options: { warnPercent?: number; warnDays?: number } = {}) {
   const day = today(ctx);
   const warnPercent = options.warnPercent ?? 80; const warnDays = options.warnDays ?? 30;
+  const params: unknown[] = [day]; const open = mine(ctx, 'authorization', 'a.id', params, 1);
   const list = await q(ctx, `
     select a.id, a.number, a.plan_reference, a.member_id, (select last_name || ', ' || first_name from o_member m where m.id = a.member_id) as member, a.payer_id, (select name from o_payer p where p.id = a.payer_id) as payer,
            a.service_code, a.status, a.start_date, a.end_date, a.units_authorized::float as units_authorized, coalesce(a.units_used, 0)::float as units_used,
            (select coalesce(sum(l.units), 0)::float from o_service_line l where l.authorization_id = a.id and l.deleted_at is null and l.status = 'held') as units_held
-      from o_authorization a where a.agency_id = $1 and a.deleted_at is null and a.status in ('approved', 'partial') and (a.end_date is null or a.end_date >= ($2::date - 30)) order by a.end_date asc nulls last limit 2000`, [day]);
+      from o_authorization a where a.agency_id = $1 and a.deleted_at is null and a.status in ('approved', 'partial') and (a.end_date is null or a.end_date >= ($2::date - 30)) and ${open} order by a.end_date asc nulls last limit 2000`, params);
   return {
     asOf: day, warnPercent, warnDays,
     rows: list.map((a) => {
@@ -203,18 +189,18 @@ export async function dashboard(ctx: Ctx, options: { from?: string; to?: string 
   const settings = billingSettings(ctx);
   const [lineStatus, claimStatus, followUp, remits, pending, aging, dar, clean, denial] = await Promise.all([
     q(ctx, `select status, count(*)::int as count, coalesce(sum(charge), 0)::float as charge, coalesce(sum(expected), 0)::float as expected, coalesce(sum(balance), 0)::float as balance, count(*) filter (where charge is null)::int as no_rate from o_service_line where agency_id = $1 and deleted_at is null and service_date between $2 and $3 group by 1`, [from, to]),
-    q(ctx, `select status, count(*)::int as count, coalesce(sum(total_charge), 0)::float as charge, coalesce(sum(balance), 0)::float as balance from o_claim where agency_id = $1 and deleted_at is null and coalesce(service_from, agency_day(agency_id, created_at)) between $2 and $3 group by 1`, [from, to]),
+    q(ctx, `select status, count(*)::int as count, coalesce(sum(total_charge) filter (where primary_claim_id is null and status not in ('voided', 'superseded') and coalesce(frequency, '1') <> '8'), 0)::float as charge, coalesce(sum(balance) filter (where primary_claim_id is null and coalesce(frequency, '1') <> '8'), 0)::float as balance from o_claim where agency_id = $1 and deleted_at is null and coalesce(service_from, agency_day(agency_id, created_at)) between $2 and $3 group by 1`, [from, to]),
     q(ctx, `select type, count(*)::int as count, coalesce(sum(amount), 0)::float as amount, count(*) filter (where deadline is not null and deadline <= ($2::date + 14))::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and status not in ('resolved', 'written_off') group by 1`, [day]),
     q(ctx, `select coalesce(status, 'new') as status, count(*)::int as count, coalesce(sum(unposted), 0)::float as unposted from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' group by 1`),
     q(ctx, `select count(*)::int as count, coalesce(sum(amount), 0)::float as amount from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval'`),
     arAging(ctx), daysInAr(ctx), cleanClaimRate(ctx, { from, to }), denialReport(ctx, { from, to }),
   ]);
   const [risk] = await q(ctx, `select count(*)::int as count, coalesce(sum(expected), 0)::float as amount from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status in ('ready', 'held', 'encounter_only') and l.claim_id is null and l.filing_deadline is not null and l.filing_deadline <= ($2::date + $3::int)`, [day, settings.filingWarnDays]);
-  const [noResponse] = await q(ctx, `select count(*)::int as count, coalesce(sum(total_charge), 0)::float as amount from o_claim where agency_id = $1 and deleted_at is null and status in ('submitted', 'accepted') and submitted_at < $2::timestamptz`, [new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString()]);
+  const [noResponse] = await q(ctx, `select count(*)::int as count, ${openOn("c.status in ('submitted', 'accepted') and c.submitted_at < $2::timestamptz")} as amount from o_claim where agency_id = $1 and deleted_at is null and status in ('submitted', 'accepted') and submitted_at < $2::timestamptz`, [new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString()]);
   return {
     from, to, asOf: day, charges: lineStatus, claims: claimStatus, followUp, remittancesToFinish: remits, writeOffsWaiting: pending[0],
     filingRisk: { charges: risk!.count, amount: round2(risk!.amount), withinDays: settings.filingWarnDays }, noResponse: { claims: noResponse!.count, amount: round2(noResponse!.amount), afterDays: settings.noResponseDays },
-    aging: aging.totals, daysInAr: dar.daysInAr, daysToPayment: dar.daysToPayment, cleanClaimRate: clean.cleanClaimRate, firstPassAcceptanceRate: clean.firstPassAcceptanceRate, denialRate: denial.denialRate, topDenialReasons: denial.topReasons.slice(0, 5),
+    aging: aging.totals, daysInAr: dar.daysInAr, daysToPayment: dar.daysToPayment, cleanClaimRate: clean.cleanClaimRate, firstPassRate: clean.firstPassRate, denialRate: denial.denialRate, topDenialReasons: denial.topReasons.slice(0, 5),
     ediMode: settings.edi.usageIndicator === 'P' ? 'production' : 'test',
   };
 }
@@ -236,16 +222,18 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
   const s = billingSettings(ctx);
   const one = async (sql: string, params: unknown[] = []) => (await q<{ count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }>(ctx, sql, params))[0]!;
   const base = (sql: string) => `select count(*)::int as count, coalesce(sum(${sql}), 0)::float as amount`;
+  /** Claims in one state, with the money still open on them: a charge that two payers have counts once. */
+  const claims = (which: string, since: string, params: unknown[] = []) => one(`select count(*)::int as count, ${openOn(which)} as amount, agency_day($1, min(c.${since}))::text as oldest from o_claim c where c.agency_id = $1 and c.deleted_at is null and ${which}`, params);
   const noAnswerBefore = new Date(now().getTime() - s.noResponseDays * 86400000).toISOString();
   const [held, holdKids, deadline, ready, draft, approved, rejected, noAnswer, toSend, waiting999, toPost, unmatched, deposits, denials, under, appeals, writeOffs, overpay, balance] = await Promise.all([
     one(`${base('charge')}, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status = 'held'`),
     q<{ key: string; count: number; amount: number; oldest: string | null }>(ctx, `select coalesce(hold_reason, 'other') as key, count(*)::int as count, coalesce(sum(charge), 0)::float as amount, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' group by 1 order by 2 desc`),
     one(`${base('coalesce(expected, charge)')}, min(filing_deadline)::text as oldest, count(*) filter (where filing_deadline < $2::date)::int as overdue from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline <= ($2::date + $3::int)`, [day, s.filingWarnDays]),
     one(`${base('charge')}, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'encounter_only') and claim_id is null`),
-    one(`${base('total_charge')}, agency_day($1, min(created_at))::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'draft'`),
-    one(`${base('total_charge')}, agency_day($1, min(approved_at))::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'approved'`),
-    one(`${base('total_charge')}, agency_day($1, min(updated_at))::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'rejected'`),
-    one(`${base('total_charge')}, agency_day($1, min(submitted_at))::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status in ('submitted', 'accepted') and submitted_at < $2::timestamptz`, [noAnswerBefore]),
+    claims("c.status = 'draft'", 'created_at'),
+    claims("c.status = 'approved'", 'approved_at'),
+    claims("c.status = 'rejected'", 'updated_at'),
+    claims("c.status in ('submitted', 'accepted') and c.submitted_at < $2::timestamptz", 'submitted_at', [noAnswerBefore]),
     one(`${base('total_charge')}, agency_day($1, min(created_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status in ('prepared', 'failed')`),
     one(`${base('total_charge')}, agency_day($1, min(sent_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status = 'transmitted'`),
     one(`${base('unposted')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and coalesce(unposted, 0) <> 0`),
@@ -256,16 +244,15 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
     one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and status = 'appealed' or (agency_id = $1 and deleted_at is null and type in ('appeal', 'dispute') and status not in ('resolved', 'written_off'))`, [day]),
     one(`${base('abs(amount)')}, agency_day($1, min(created_at))::text as oldest from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval'`),
     one(`${base('amount')}, min(identified_on)::text as oldest, count(*) filter (where return_by between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where return_by < $2::date)::int as overdue from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent')`, [day]),
-    one(`${base('balance')}, agency_day($1, min(adjudicated_at))::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'adjudicated' and balance > 0.005`),
+    claims("c.status = 'adjudicated' and c.balance > 0.005", 'adjudicated_at'),
   ]);
   const noElig = await eligibilityNoAnswer(ctx);
   // One charge or claim can sit in several queues (on hold and near its deadline; denied and with money open). The total counts it once.
   const [stake] = await q<{ total: number }>(ctx, `select (
       (select coalesce(sum(coalesce(charge, expected, 0)), 0) from o_service_line where agency_id = $1 and deleted_at is null and claim_id is null
           and (status = 'held' or (status in ('ready', 'encounter_only') and filing_deadline <= ($2::date + $3::int))))
-      + (select coalesce(sum(case when c.status in ('adjudicated', 'closed') then coalesce(c.balance, 0) else coalesce(c.total_charge, 0) end), 0) from o_claim c where c.agency_id = $1 and c.deleted_at is null
-          and (c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and c.submitted_at < $4::timestamptz) or (c.status = 'adjudicated' and c.balance > 0.005)
-            or exists (select 1 from o_work_item w where w.claim_id = c.id and w.deleted_at is null and w.status in ('open', 'working', 'resubmitted', 'appealed'))))
+      + ${openOn(`(c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and c.submitted_at < $4::timestamptz) or (c.status = 'adjudicated' and c.balance > 0.005)
+            or exists (select 1 from o_work_item w where w.claim_id = c.id and w.deleted_at is null and w.status in ('open', 'working', 'resubmitted', 'appealed')))`)}
     )::float as total`, [day, s.filingWarnDays, noAnswerBefore]);
   const row = (key: string, stage: WorkQueue['stage'], label: string, about: string, owner: string, r: { count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }, extra: Partial<WorkQueue> = {}): WorkQueue =>
     ({ key, stage, label, about, owner, count: r.count, amount: round2(r.amount), oldest: r.oldest, dueSoon: r.due_soon ?? 0, overdue: r.overdue ?? 0, ...extra });

@@ -2,18 +2,24 @@
 // words that will leave and every rule that was checked. Rules run again on the server when sending.
 import { ReplyDraft } from '../ai/Drafts';
 import { WriteWithAi } from '../ai/WriteWithAi';
-import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, PaperClipOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Dropdown, Input, Mentions, Modal, Segmented, Select, Space, Tag, Tooltip, Typography, Upload } from 'antd';
+import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Checkbox, Dropdown, Input, Mentions, Modal, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { api } from '../../lib/api';
+import { Link } from 'react-router';
+import type { JSONContent } from '@tiptap/core';
+import { api, ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { channelIcon } from './Bits';
-import { type Attachment, type Bootstrap, type Channel, type Check, encodeMentions, errorText, fileSize, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail, uploadFile } from './data';
+import { type Bootstrap, type Channel, type Check, type Copy, encodeMentions, errorText, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail } from './data';
+import { SnoozeDialog } from './Dialogs';
+import { EmailEditor, type EmailEditorHandle } from './EmailEditor';
+import { docOf, wordsOf } from './rich';
+import { AttachButton, CopyField, DraftState, FileChips, forgotFile, useAfterSend, useDraft, useFiles, type Words } from './writing';
 import { zoned } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
 
-export interface ComposerHandle { focus: (channel?: Channel) => void }
+export interface ComposerHandle { focus: (channel?: Channel, cc?: Copy[]) => void }
 interface Rendered { templateId: string; name: string; language: string | null; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[] }
 
 export function ChecksList({ checks }: { checks: Check[] }) {
@@ -30,8 +36,8 @@ export function ChecksList({ checks }: { checks: Check[] }) {
 }
 
 export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot: Bootstrap; onSent: () => void; onTyping: (typing: boolean) => void; canSend: boolean }>(function Composer({ detail, boot, onSent, onTyping, canSend }, ref) {
-  const { message, notification } = App.useApp();
-  const { meta } = useMeta();
+  const { message, modal, notification } = App.useApp();
+  const { meta, can } = useMeta();
   const threadId = detail.thread.id;
   const firstAvailable = (): Channel => {
     const last = detail.thread.channel as Channel | null;
@@ -46,13 +52,29 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const [urgent, setUrgent] = useState(false);
   const [urgentReason, setUrgentReason] = useState('');
   const [promptBy, setPromptBy] = useState<'auto' | 'sms' | 'email' | null>('auto');
-  const [files, setFiles] = useState<Attachment[]>([]);
+  const [doc, setDoc] = useState<JSONContent | null>(null);
+  const [cc, setCc] = useState<Copy[]>([]); const [bcc, setBcc] = useState<Copy[]>([]); const [copies, setCopies] = useState(false);
+  const files = useFiles(threadId);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<SendResult | null>(null);
   const [showWhy, setShowWhy] = useState(false);
+  const [ask, setAsk] = useState<null | 'later' | 'snooze'>(null);
+  const [began, setBegan] = useState<string | null>(null);
+  const editor = useRef<EmailEditorHandle>(null);
   const box = useRef<HTMLDivElement>(null); const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
 
-  useEffect(() => { setChannel(firstAvailable()); setBody(''); setSubject(''); setTemplate(null); setUrgent(false); setUrgentReason(''); setFiles([]); setPromptBy('auto'); setPurpose(detail.thread.sensitive ? 'sensitive' : 'operational'); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A reply that was begun here or on another computer waits in the box; one a teammate shared is opened on request.
+  const words: Words = { channel, body, doc: channel === 'email' ? doc : null, subject: subject || null, cc, bcc, files: files.files, purpose, templateId: template?.templateId ?? null };
+  const empty = !body.trim() && !files.files.length; const mine = detail.drafts.find((d) => d.user_id === meta.user.id) ?? null; const shared = detail.drafts.filter((d) => d.shared && d.user_id !== meta.user.id);
+  const draft = useDraft({ threadId, content: words, empty, on: canSend && !detail.thread.merged_into_id }); const seen = useRef(new Set<string>());
+  const load = (d: ThreadDetail['drafts'][number]) => {
+    const w = d.content as Words; seen.current.add(`${d.id}:${d.version}`); draft.take({ id: d.id, version: d.version, shared: d.shared, content: w }); const next = w.channel && detail.channels.find((o) => o.channel === w.channel)?.available ? w.channel : firstAvailable();
+    setChannel(next); setBody(w.body ?? ''); setDoc(w.doc ?? (w.body ? docOf(w.body) : null)); setSubject(w.subject ?? ''); setCc(w.cc ?? []); setBcc(w.bcc ?? []); setCopies(Boolean(w.cc?.length || w.bcc?.length)); files.setFiles(w.files ?? []); if (w.purpose) setPurpose(w.purpose); setBegan(d.updated_at); setOpen(true);
+  };
+  useEffect(() => { if (mine && empty && !draft.draft && !seen.current.has(`${mine.id}:${mine.version}`)) load(mine); }, [mine?.id, mine?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const write = (text: string, tree?: JSONContent | null) => { setBody(text); setDoc(tree === undefined ? (text ? docOf(text) : null) : tree); setPreview(null); setBegan((b) => (text.trim() ? b ?? new Date().toISOString() : null)); };
+  // Somebody else answered while this reply was being written.
+  const answered = began ? detail.messages.findLast((m) => m.direction === 'out' && m.author_user_id !== meta.user.id && m.author_name && m.created_at > began) : undefined;
 
   const option = detail.channels.find((o) => o.channel === channel);
   const outside = channel === 'sms' || channel === 'email';
@@ -62,33 +84,34 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const templates = useMemo(() => boot.templates.filter((t) => !t.variant_of_id && (t.channel === 'any' || t.channel === channel || (channel === 'note' && t.channel === 'secure'))), [boot.templates, channel]);
   const count = smsCount(body);
 
-  const pick = (next: Channel) => { setChannel(next); setTemplate(null); setPreview(null); if (next !== 'sms') setUrgent(false); if (lockedToTemplate || template) setBody(''); };
-  useImperativeHandle(ref, () => ({ focus: (next) => { if (next) pick(next); setOpen(true); setTimeout(() => box.current?.querySelector('textarea')?.focus(), 30); } }));
+  const pick = (next: Channel) => { if (channel === 'email' && next !== 'email' && doc) setBody(wordsOf(doc)); else if (next === 'email' && channel !== 'email') setDoc(body ? docOf(body) : null); setChannel(next); setTemplate(null); setPreview(null); if (next !== 'sms') setUrgent(false); if (lockedToTemplate || template) write(''); };
+  const typeHere = (wait = 30) => setTimeout(() => { if (editor.current) editor.current.focus(); else box.current?.querySelector('textarea')?.focus(); }, wait);
+  useImperativeHandle(ref, () => ({ focus: (next, to) => { if (next && next !== channel) pick(next); if (to) { setCc((was) => [...was, ...to.filter((c) => !was.some((w) => (c.address ? w.address === c.address : w.id === c.id)))]); setCopies(true); } setOpen(true); typeHere(); } }));
   const applyTemplate = async (id: string | undefined) => {
-    if (!id) { setTemplate(null); if (lockedToTemplate) setBody(''); return; }
+    if (!id) { setTemplate(null); if (lockedToTemplate) write(''); return; }
     try {
       const r = await api<Rendered>('/api/messaging/templates/render', { json: { templateId: id, person: detail.person ? { object: detail.person.object, id: detail.person.id } : null, channel: channel === 'note' ? 'secure' : channel } });
-      setTemplate(r); setBody(r.body); if (r.subject) setSubject(r.subject); if (outside) setPurpose(r.purpose);
+      setTemplate(r); write(r.body); if (r.subject) setSubject(r.subject); if (outside) setPurpose(r.purpose);
     } catch (e) { message.error(errorText(e)); }
   };
   const payload = (extra: Record<string, unknown> = {}) => ({
     channel, body: channel === 'note' ? encodeMentions(body, meta.people) : body, subject: channel === 'email' ? subject || null : null, templateId: template?.templateId ?? null, ...(outside ? { purpose } : {}),
-    urgentReason: urgent ? urgentReason : undefined, attachments: files, promptBy: channel === 'secure' ? promptBy : null, ...extra,
+    urgentReason: urgent ? urgentReason : undefined, attachments: channel === 'sms' ? [] : files.files, filesChecked: files.checked, promptBy: channel === 'secure' ? promptBy : null,
+    ...(channel === 'email' && !neutral ? { doc, cc, bcc } : {}), ...extra,
   });
-  const send = async (thenStatus?: 'open' | 'pending' | 'closed') => {
-    if (!body.trim() && !neutral) { message.warning(channel === 'note' ? 'Write a note.' : 'Write a message or select a template.'); return; }
+  const clear = () => { setBody(''); setDoc(null); setSubject(''); setTemplate(null); files.setFiles([]); files.setChecked(false); setCc([]); setBcc([]); setCopies(false); setUrgent(false); setUrgentReason(''); setPreview(null); setBegan(null); setOpen(false); };
+  const after = useAfterSend();
+  const send = async ({ thenStatus, at, snooze, sure }: { thenStatus?: 'open' | 'pending' | 'closed'; at?: string; snooze?: string; sure?: boolean } = {}) => {
+    if (busy) return;
+    if (!body.trim() && !neutral && !files.files.length) { message.warning(channel === 'note' ? 'Write a note.' : 'Write a message or select a template.'); return; }
+    if (!sure && channel !== 'sms' && !neutral && forgotFile(body, files.files)) { modal.confirm({ title: 'Send without a file?', content: 'The message mentions an attachment, but no file is attached.', okText: 'Send', onOk: () => send({ thenStatus, at, snooze, sure: true }) }); return; }
     setBusy(true);
     try {
-      const r = await api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload(thenStatus ? { thenStatus } : {}) });
+      const draftId = await draft.settle();
+      const r = await api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload({ undo: true, draftId, ...(thenStatus ? { thenStatus } : {}), ...(at ? { scheduledAt: at } : {}) }) });
       if (r.outcome === 'blocked') {
         notification.error({ title: 'Not sent', description: <ul className="msg-reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
-      } else {
-        if (r.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.sendAt ? `This will go at ${zoned(r.sendAt).format('h:mm A [on] ddd, MMM D')}. ${r.reasons[0] ?? ''}` : r.reasons[0] });
-        else message.success(channel === 'note' ? 'Note added' : r.simulated ? 'Simulated · Nothing sent' : 'Sent');
-        if (r.prompt?.outcome === 'blocked') notification.warning({ title: 'Secure message saved. Notice not sent', description: <ul className="msg-reasons">{r.prompt.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
-        if (r.noNotice?.length) notification.warning({ title: 'Secure message sent. Notice not sent', description: <ul className="msg-reasons">{r.noNotice.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
-        setBody(''); setSubject(''); setTemplate(null); setFiles([]); setUrgent(false); setUrgentReason(''); setPreview(null); setOpen(false);
-      }
+      } else { draft.done(); clear(); after(r, channel); if (snooze) await api(`/api/messaging/threads/${threadId}`, { method: 'PATCH', json: { snoozedUntil: snooze } }); }
       onTyping(false);
       onSent();
     } catch (e) { message.error(errorText(e, 'Could not send.')); } finally { setBusy(false); }
@@ -98,16 +121,14 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
     try { setPreview(await api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload({ dryRun: true }) })); }
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
-  const attach = async (file: File) => {
-    try { const a = await uploadFile(file, 'conversation', threadId); setFiles((f) => [...f, a]); }
-    catch (e) { message.error(errorText(e, 'Could not attach the file.')); }
-  };
+  const discard = async () => { try { await draft.discard(); clear(); } catch (e) { if (e instanceof ApiError && e.status === 404) clear(); else message.error(errorText(e)); } };
+  const newest = async () => { onSent(); try { const d = await api<ThreadDetail>(`/api/messaging/threads/${threadId}`); const row = d.drafts.find((x) => x.id === draft.draft?.id); if (row) load(row); else message.info('This draft was sent or discarded.'); } catch (e) { message.error(errorText(e)); } };
 
   if (!canSend) return <Alert type="info" showIcon className="msg-composer-off" title="You can read conversations but not reply." />;
   if (detail.thread.merged_into_id) return <Alert type="info" showIcon className="msg-composer-off" title="Merged into another conversation. Reply there." />;
 
   // On a phone the messages have the screen; the reply box opens when it is asked for.
-  if (phone && !open && !body) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); setTimeout(() => box.current?.querySelector('textarea')?.focus(), 60); }}>{channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}<Icon name="edit" /></button></div>;
+  if (phone && !open) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); typeHere(60); }}>{!empty ? `Draft: ${body.trim().slice(0, 60) || files.files[0]?.name}` : channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}<Icon name="edit" /></button></div>;
 
   const previewBlocked = Boolean(preview && (preview.checks.some((c) => !c.passed && c.effect === 'block') || preview.reasons.length > preview.checks.filter((c) => !c.passed).length));
   const onKey = (e: React.KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } };
@@ -118,7 +139,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       <div className="msg-composer-top">
         <Segmented<Channel> size="small" value={channel} onChange={pick} className="msg-channel-picker" aria-label="Channel"
           options={detail.channels.map((o) => ({ value: o.channel, disabled: !o.available, label: <Tooltip title={o.available ? o.address ?? undefined : o.reasons[0]}><span className="msg-channel-option">{channelIcon(o.channel)} <span className="msg-channel-word">{o.label}</span></span></Tooltip> }))} />
-        {phone && <Button size="small" type="text" className="msg-shut" icon={<Icon name="down" />} aria-label="Close reply" onClick={() => { setBody(''); setOpen(false); }} />}
+        {phone && <Button size="small" type="text" className="msg-shut" icon={<Icon name="down" />} aria-label="Close reply" onClick={() => { void draft.flush(); setOpen(false); }} />}
         {unavailable.length > 0 && <Button type="link" size="small" icon={<InfoCircleOutlined />} onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>}
       </div>
       {showWhy && unavailable.length > 0 && (
@@ -128,7 +149,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       )}
       {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
         <div className="msg-composer-hints">
-          {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
+          {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one. {can('setup.integrations') && <Link to="/setup/messaging">Set up</Link>}</span></div>}
           {option?.note && option.holdUntil && (
             <div className="msg-hint msg-hint-info">
               <ClockCircleOutlined />
@@ -138,6 +159,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
           {urgent && <Input size="small" value={urgentReason} onChange={(e) => setUrgentReason(e.target.value)} maxLength={300} placeholder="Reason for urgent send" aria-label="Reason for sending during quiet hours" />}
         </div>
       )}
+      {shared.map((d) => (d.id === draft.draft?.id ? null : <div key={d.id} className="msg-hint msg-hint-info"><Icon name="edit" /> <span>{d.user_name} shared a draft. {empty && <Button type="link" size="small" onClick={() => load(d)}>Open draft</Button>}</span></div>))}
+      {answered && <div className="msg-hint msg-hint-warn" role="alert"><WarningOutlined /> <span>{answered.author_name} replied at {zoned(answered.created_at).format('h:mm A')}, after you began writing.</span></div>}
       <div className="msg-composer-tools">
         <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
           onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
@@ -157,36 +180,46 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
           {template.missing.length > 0 && <Tag color="error">Missing: {template.missing.join(', ')}</Tag>}
         </div>
       )}
-      {channel === 'email' && !neutral && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" maxLength={200} className="msg-subject" aria-label="Subject" />}
+      {channel === 'email' && !neutral && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={detail.replySubject ?? 'Subject'} maxLength={200} className="msg-subject" aria-label="Subject" suffix={<span>{!copies && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}</span>} />}
+      {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Cc" value={cc} onChange={setCc} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
       {neutral
         ? <Alert type="info" className="msg-composer-alert" title={purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} description={PURPOSE_HELP[purpose]} />
         : channel === 'note'
-          ? <Mentions {...textProps} onChange={setBody} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
-          : <>{!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => { setBody(t); setPreview(null); }} />}
-            <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" value={body} onChange={(v) => { setBody(v); setPreview(null); }} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>
-            <Input.TextArea {...textProps} onChange={(e) => { setBody(e.target.value); setPreview(null); }} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"
-              placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : channel === 'sms' ? 'Write a text' : 'Write an email. No health details.'} /></WriteWithAi></>}
-      {files.length > 0 && <div className="msg-file-chips">{files.map((f) => <Tag key={f.id} closable onClose={() => setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<PaperClipOutlined />}>{f.name} {fileSize(f.size)}</Tag>)}</div>}
+          ? <Mentions {...textProps} onChange={(t) => write(t)} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
+          : <>{!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => write(t)} />}
+            <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" value={body} onChange={(v) => write(v)} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>
+            {channel === 'email'
+              ? <EmailEditor ref={editor} label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder="Write an email. No health details." onSend={() => void send()} onFiles={files.add} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} />
+              : <Input.TextArea {...textProps} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"
+                  placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Write a text'} />}</WriteWithAi></>}
+      {channel !== 'sms' && <FileChips files={files} ask={channel === 'email' && Boolean(detail.thread.member_id ?? detail.person?.memberId)} />}
+      {channel === 'sms' && files.files.length > 0 && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>A text cannot carry files. They stay in the draft and go by email or secure message.</span></div>}
       <div className="msg-composer-foot">
         <Space size={4} wrap>
-          {(channel === 'secure' || channel === 'note' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Button size="small" type="text" icon={<PaperClipOutlined />} aria-label="Attach file"><span className="pg-word">Attach</span></Button></Upload>}
+          {channel !== 'sms' && <AttachButton files={files} word />}
           {outside && <Button size="small" type="text" icon={<EyeOutlined />} aria-label="Preview" onClick={() => void runPreview()} loading={busy && !preview}><span className="pg-word">Preview</span></Button>}
           {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
+          {!empty && draft.draft && <Tooltip title="Discard draft"><Button size="small" type="text" icon={<Icon name="trash" />} aria-label="Discard draft" onClick={() => void discard()} /></Tooltip>}
+          {!empty && <DraftState state={draft.state} shared={draft.draft?.shared} onNewest={() => void newest()} />}
         </Space>
         <Space.Compact>
           <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={channel !== 'note' && option?.available === false}>{channel === 'note' ? 'Add note' : option?.holdUntil && !urgent && outside ? 'Send when allowed' : 'Send'}</Button>
-          <Dropdown trigger={['click']} menu={{ items: [{ key: 'closed', label: channel === 'note' ? 'Add note and close' : 'Send and close' }, { key: 'open', label: channel === 'note' ? 'Add note and keep open' : 'Send and keep open' }], onClick: ({ key }) => void send(key as 'open' | 'closed') }}>
+          <Dropdown trigger={['click']} menu={{ items: [
+            { key: 'closed', label: channel === 'note' ? 'Add note and close' : 'Send and close' }, { key: 'open', label: channel === 'note' ? 'Add note and keep open' : 'Send and keep open' }, { key: 'snooze', label: channel === 'note' ? 'Add note and snooze' : 'Send and snooze' },
+            ...(outside ? [{ key: 'later', label: 'Send later' }] : []), { type: 'divider' }, { key: 'share', label: draft.draft?.shared ? 'Stop sharing draft' : 'Share draft with team', disabled: empty || (draft.draft !== null && shared.some((d) => d.id === draft.draft!.id)) },
+          ], onClick: ({ key }) => { if (key === 'later' || key === 'snooze') setAsk(key); else if (key === 'share') void draft.share(!draft.draft?.shared); else void send({ thenStatus: key as 'open' | 'closed' }); } }}>
             <Button type="primary" icon={<DownOutlined />} aria-label="More ways to send" disabled={channel !== 'note' && option?.available === false} />
           </Dropdown>
         </Space.Compact>
       </div>
+      <SnoozeDialog open={ask !== null} title={ask === 'later' ? 'Send later' : 'Send and snooze until'} ok={ask === 'later' ? 'Schedule' : 'Send'} onClose={() => setAsk(null)} onPick={(iso) => send(ask === 'later' ? { at: iso } : { snooze: iso })} />
       <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title="Preview" width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
         {preview && (
           <Space orientation="vertical" size="middle" className="ss-full">
             {preview.outside && (
               <div>
                 <Typography.Text type="secondary">To {detail.person?.name ?? 'recipient'}{option?.address ? ` · ${option.address}` : ''}</Typography.Text>
-                <div className="msg-outside-preview">{preview.outside.subject ? <strong className="msg-outside-subject">{preview.outside.subject}</strong> : null}{preview.outside.body}</div>
+                <div className="msg-outside-preview">{preview.outside.subject ? <strong className="msg-outside-subject">{preview.outside.subject}</strong> : null}{preview.outside.html ? <iframe className="msg-outside-page" sandbox="" srcDoc={preview.outside.html} title="Email" /> : preview.outside.body}</div>
               </div>
             )}
             {preview.simulated && <Alert type="warning" showIcon title="Not connected. Messages are simulated and reach no one." />}

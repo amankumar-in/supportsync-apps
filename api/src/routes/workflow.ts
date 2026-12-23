@@ -8,16 +8,19 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, notFound, ifMissing } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
-import { agencyObjects, agencyPicklists, getRecord } from '../platform/engine.js';
+import { agencyObjects, agencyPicklists, getRecord, visibleNames } from '../platform/engine.js';
 import { getObject } from '../platform/registry.js';
 import { decide, getProcess, getRequest, installStarterApprovals, recall, saveProcess, submitForApproval } from '../modules/workflow/approvals.js';
-import { describeTrigger, forgetRules, getRule, installStarterRules, saveRule, testRule } from '../modules/workflow/automation.js';
+import { deleteRule, describeTrigger, getRule, installStarterRules, saveRule, switchRule, testRule } from '../modules/workflow/automation.js';
 import { addCalendarDays, dateInZone } from '../modules/workflow/calendar.js';
-import { applyVersion, checkBody, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, patchDraft, publishDraft, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
+import { applyVersion, checkBody, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, patchDraft, problemsOf, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
+import { publishAlone, withdrawFor } from '../modules/workflow/draft-check.js';
+import { compareInWords } from '../modules/workflow/describe.js';
 import { initWorkflowModule } from '../modules/workflow/index.js';
 import { runJobsOnce, startJobs } from '../modules/workflow/jobs.js';
 import { actorOf, idle, progress, Run, startInstance, stepView, taskTargets, subjectLabels, userNames, withInstance, type InstanceRow, type StepRow } from '../modules/workflow/runtime.js';
 import { agencyPeople, agencySetup, saveAgencySetup } from '../modules/workflow/store.js';
+import { signableForms, typeName } from '../modules/workflow/words.js';
 import { workflowMessages } from '../modules/workflow/messages.js';
 import { getTemplate, templates, templateSummary } from '../modules/workflow/templates/index.js';
 import { clockSchema, clockUnits, conditionOps, labelDefinitions, ruleBodySchema, sourceLabels, stepKinds, stepSchema, stepStatuses, type RuleBody, type WorkflowBody } from '../modules/workflow/types.js';
@@ -116,7 +119,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     return {
       definition, versions,
       published: published ? { version: published.version, publishedAt: published.published_at, body: published.body } : null,
-      draft: draft ? { version: draft.version, updatedAt: draft.updated_at, notes: draft.notes, body: draft.body, problems: checkBody(draft.body).problems } : null,
+      draft: draft ? { version: draft.version, updatedAt: draft.updated_at, notes: draft.notes, body: draft.body, problems: await problemsOf(definition, draft.body) } : null,
     };
   });
 
@@ -130,9 +133,9 @@ export async function workflowRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string; version: string } }>('/api/workflow/definitions/:id/versions/:version', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    await getDefinition(ctx.agency.id, request.params.id);
+    const definition = await getDefinition(ctx.agency.id, request.params.id);
     const version = await getVersion(request.params.id, Number(request.params.version));
-    return { version: version.version, status: version.status, notes: version.notes, publishedAt: version.published_at, body: version.body, problems: checkBody(version.body).problems };
+    return { version: version.version, status: version.status, notes: version.notes, publishedAt: version.published_at, body: version.body, problems: version.status === 'draft' ? await problemsOf(definition, version.body) : checkBody(version.body).problems };
   });
 
   app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string } }>('/api/workflow/definitions/:id/diff', async (request) => {
@@ -141,26 +144,29 @@ export async function workflowRoutes(app: FastifyInstance) {
     const definition = await getDefinition(ctx.agency.id, request.params.id);
     const to = await getVersion(definition.id, request.query.to ? Number(request.query.to) : 'draft').catch(() => getVersion(definition.id, 'published'));
     const from = await getVersion(definition.id, request.query.from ? Number(request.query.from) : definition.published_version ?? to.version);
-    return { from: from.version, to: to.version, ...diffBodies(from.body, to.body) };
+    return { from: from.version, to: to.version, ...diffBodies(from.body, to.body), changes: await compareInWords(ctx.agency.id, definition.subject_object, from.body, to.body) };
   });
 
   app.post<{ Params: { id: string } }>('/api/workflow/definitions/:id/draft', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const draft = await ensureDraft(ctx.agency.id, request.params.id, actorOf(ctx));
-    return { version: draft.version, body: draft.body, problems: checkBody(draft.body).problems };
+    return { version: draft.version, body: draft.body, problems: await problemsOf(await getDefinition(ctx.agency.id, request.params.id), draft.body) };
   });
 
   app.put<{ Params: { id: string } }>('/api/workflow/definitions/:id/draft', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({ body: z.unknown(), notes: z.string().max(1000).nullable().optional() }).parse(request.body);
-    return saveDraft(ctx.agency.id, request.params.id, actorOf(ctx), body.body, body.notes);
+    const saved = await saveDraft(ctx.agency.id, request.params.id, actorOf(ctx), body.body, body.notes);
+    await withdrawFor(ctx, request.params.id, true);
+    return saved;
   });
 
   app.delete<{ Params: { id: string } }>('/api/workflow/definitions/:id/draft', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
+    await withdrawFor(ctx, request.params.id);
     await discardDraft(ctx.agency.id, request.params.id);
     return reply.code(204).send();
   });
@@ -184,6 +190,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       if (index >= 0) list[index] = { ...list[index], ...input, key: request.params.key };
       else list.push({ ...input, key: request.params.key });
     });
+    await withdrawFor(ctx, request.params.id, true);
     return { version: result.version, problems: result.problems, item: (result.body[part] as unknown as Array<{ key: string }>).find((item) => item.key === request.params.key) };
   });
 
@@ -200,6 +207,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       // Arrows that pointed at a removed step are removed with it.
       if (part === 'steps') for (const step of body.steps) step.next = step.next.filter((b) => b.to !== request.params.key);
     });
+    await withdrawFor(ctx, request.params.id, true);
     return { version: result.version, problems: result.problems };
   });
 
@@ -207,7 +215,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({ notes: z.string().max(1000).nullable().optional() }).parse(request.body ?? {});
-    return publishDraft(ctx.agency.id, request.params.id, actorOf(ctx), body.notes);
+    return publishAlone(ctx, request.params.id, body.notes);
   });
 
   app.post<{ Params: { id: string } }>('/api/workflow/definitions/:id/apply', async (request) => {
@@ -243,11 +251,13 @@ export async function workflowRoutes(app: FastifyInstance) {
   app.get('/api/workflow/builder/options', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const [objects, picklists, people, teams, roles, messageTemplates, queues] = await Promise.all([
+    const [objects, picklists, people, teams, roles, messageTemplates, queues, documentTemplates, workflows, forms] = await Promise.all([
       agencyObjects(ctx.agency.id), agencyPicklists(ctx.agency.id), agencyPeople(ctx.agency.id),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]), query(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
       query(`select id, name, channel, subject, body, approved from o_message_template where agency_id = $1 and deleted_at is null and variant_of_id is null and channel in ('email', 'sms', 'any') and active is not false and coalesce(scope, 'team') = 'team' order by name`, [ctx.agency.id]),
       query(`select id, name from o_task_queue where agency_id = $1 and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id]),
+      query(`select id, name from o_document_template where agency_id = $1 and deleted_at is null and coalesce(kind, '') <> 'pdf_form' and coalesce(status, '') <> 'retired' order by name`, [ctx.agency.id]),
+      query(`select key, name, subject_object as object from wf_definition where agency_id = $1 and status = 'active' order by name`, [ctx.agency.id]), signableForms(ctx.agency.id),
     ]);
     return {
       stepKinds, stepStatuses, sourceLabels: sourceLabels.map((key) => ({ key, description: labelDefinitions[key] })), clockUnits, conditionOps,
@@ -263,7 +273,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       actionTypes: [
         { key: 'create_task', label: 'Create a task' }, { key: 'update_fields', label: 'Set fields' }, { key: 'change_stage', label: 'Change the stage' }, { key: 'assign_owner', label: 'Assign an owner' }, { key: 'assign_queue', label: 'Put in a queue' },
         { key: 'notify', label: 'Send a notification in the app' }, { key: 'queue_message', label: 'Send an email or text' }, { key: 'create_record', label: 'Create a record' }, { key: 'start_workflow', label: 'Start a workflow' },
-        { key: 'generate_document', label: 'Ask for a document' }, { key: 'webhook', label: 'Call a web address (signed)' }, { key: 'wait', label: 'Wait, then continue (automation rules only)' },
+        { key: 'generate_document', label: 'Make a document' }, { key: 'webhook', label: 'Tell a web address' }, { key: 'wait', label: 'Wait' },
       ],
       triggerTypes: [
         { key: 'record_created', label: 'A record is created' }, { key: 'record_updated', label: 'A record is changed' }, { key: 'field_changed', label: 'A field changes' }, { key: 'stage_changed', label: 'The stage changes' },
@@ -276,8 +286,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       ],
       objects: objects.map((o) => ({ key: o.key, label: o.label, plural: o.plural, stageField: o.stageField ?? null, fields: [...o.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, picklist: f.picklist ?? null, ref: f.ref ?? null })), { key: 'owner_id', label: 'Owner', type: 'user', picklist: null, ref: null }, { key: 'created_at', label: 'Created', type: 'datetime', picklist: null, ref: null }, { key: 'updated_at', label: 'Last changed', type: 'datetime', picklist: null, ref: null }] })),
       picklists: picklists.map((p) => ({ key: p.key, label: p.label, options: p.options.map((o) => ({ value: o.value, label: o.label })) })),
-      people: people.map((p) => ({ id: p.user_id, name: p.name, roleKey: p.role_key, teamId: p.team_id, languages: p.languages })), teams, roles, messageTemplates, queues,
-      mergeFields: ['{{field}}', '{{member.first_name}}', '{{owner.name}}', '{{today}}', '{{vars.clock.<clock key>}}', '{{vars.approver_name}}'],
+      people: people.map((p) => ({ id: p.user_id, name: p.name, roleKey: p.role_key, teamId: p.team_id, languages: p.languages })), teams, roles, messageTemplates, queues, documentTemplates, workflows, forms,
     };
   });
 
@@ -395,7 +404,9 @@ export async function workflowRoutes(app: FastifyInstance) {
       const { row: fresh, def } = run.step(row.step_key);
       const names = await userNames([fresh.owner_id, fresh.completed_by]);
       const events = await query(`select id, type, actor_id, actor_name, at, detail from wf_event where instance_id = $1 and step_key = $2 order by at desc, id desc limit 100`, [inst.id, row.step_key]);
-      return { step: stepView(run, fresh, def, names, dateInZone(now(), ctx.agency.timezone), true, await taskTargets([fresh])), events, sources: Object.fromEntries(def.source.sources.map((code) => [code, run.body.sources?.[code] ?? null])), canOverride: await run.canOverride(ctx) };
+      // Files given as proof, by name.
+      const files = await visibleNames(ctx, 'document', (def.evidence ?? []).filter((e) => e.type === 'attachment').map((e) => fresh.evidence?.[e.key]).filter((v): v is string => isUuid(v)));
+      return { files: Object.fromEntries(files), step: stepView(run, fresh, def, names, dateInZone(now(), ctx.agency.timezone), true, await taskTargets([fresh])), events, sources: Object.fromEntries(def.source.sources.map((code) => [code, run.body.sources?.[code] ?? null])), canOverride: await run.canOverride(ctx) };
     });
   });
 
@@ -481,13 +492,13 @@ export async function workflowRoutes(app: FastifyInstance) {
   // ---------- Automation rules ----------
 
   const ruleInput = z.object({ name: z.string().min(2).max(160), description: z.string().max(1000).nullable().optional(), object: z.string().min(1).max(60), category: z.enum(['automation', 'assignment', 'escalation']).optional(), enabled: z.boolean().optional(), body: z.unknown() });
-  const ruleView = (rule: Awaited<ReturnType<typeof getRule>>) => ({ ...rule, triggerSummary: describeTrigger(rule.body.trigger, rule.object), objectLabel: getObject(rule.object)?.label ?? rule.object });
+  const ruleView = async (rule: Awaited<ReturnType<typeof getRule>>) => ({ ...rule, triggerSummary: await describeTrigger(rule.agency_id, rule.body.trigger, rule.object), objectLabel: await typeName(rule.agency_id, rule.object) });
 
   app.get<{ Querystring: { object?: string; category?: string } }>('/api/automation/rules', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const rules = await query<Awaited<ReturnType<typeof getRule>>>(`select * from auto_rule where agency_id = $1 and deleted_at is null and ($2::text is null or object = $2) and ($3::text is null or category = $3) order by object, name`, [ctx.agency.id, request.query.object ?? null, request.query.category ?? null]);
-    return { rules: rules.map(ruleView) };
+    const rules = await query<Awaited<ReturnType<typeof getRule>>>(`select * from auto_rule where agency_id = $1 and deleted_at is null and ($2::text is null or object = $2) and ($3::text is null or category = $3) order by position, created_at`, [ctx.agency.id, request.query.object ?? null, request.query.category ?? null]);
+    return { rules: await Promise.all(rules.map(ruleView)) };
   });
 
   app.post('/api/automation/rules', async (request, reply) => {
@@ -495,7 +506,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.customize');
     const rule = await saveRule(ctx, null, ruleInput.parse(request.body));
     reply.code(201);
-    return { rule: ruleView(rule) };
+    return { rule: await ruleView(rule) };
   });
 
   app.get<{ Params: { id: string } }>('/api/automation/rules/:id', async (request) => {
@@ -503,23 +514,20 @@ export async function workflowRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.customize');
     const rule = await getRule(ctx.agency.id, request.params.id);
     const versions = await query(`select version, name, body, created_at, created_by from auto_rule_version where rule_id = $1 order by version desc`, [rule.id]);
-    return { rule: ruleView(rule), versions };
+    return { rule: await ruleView(rule), versions };
   });
 
   app.put<{ Params: { id: string } }>('/api/automation/rules/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    return { rule: ruleView(await saveRule(ctx, request.params.id, ruleInput.parse(request.body))) };
+    return { rule: await ruleView(await saveRule(ctx, request.params.id, ruleInput.parse(request.body))) };
   });
 
   app.post<{ Params: { id: string } }>('/api/automation/rules/:id/enable', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({ enabled: z.boolean() }).parse(request.body);
-    const rule = await getRule(ctx.agency.id, request.params.id);
-    await query(`update auto_rule set enabled = $2, updated_at = $3, updated_by = $4 where id = $1`, [rule.id, body.enabled, now(), ctx.user.id]);
-    forgetRules(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'automation_rule', recordId: rule.id, recordLabel: rule.name, summary: `Turned ${body.enabled ? 'on' : 'off'} the automation rule ${rule.name}`, ip: ctx.ip });
+    await switchRule(ctx, request.params.id, body.enabled);
     return { ok: true, enabled: body.enabled };
   });
 
@@ -530,16 +538,13 @@ export async function workflowRoutes(app: FastifyInstance) {
     const rule = await getRule(ctx.agency.id, request.params.id);
     const [version] = await query<{ name: string; body: RuleBody }>(`select name, body from auto_rule_version where rule_id = $1 and version = $2`, [rule.id, body.version]);
     if (!version) throw notFound('Version');
-    return { rule: ruleView(await saveRule(ctx, rule.id, { name: version.name, description: rule.description, object: rule.object, body: version.body })) };
+    return { rule: await ruleView(await saveRule(ctx, rule.id, { name: version.name, description: rule.description, object: rule.object, body: version.body }, 'restore')) };
   });
 
   app.delete<{ Params: { id: string } }>('/api/automation/rules/:id', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const rule = await getRule(ctx.agency.id, request.params.id);
-    await query(`update auto_rule set deleted_at = $2, enabled = false where id = $1`, [rule.id, now()]);
-    forgetRules(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'automation_rule', recordId: rule.id, recordLabel: rule.name, summary: `Deleted the automation rule ${rule.name}`, ip: ctx.ip });
+    await deleteRule(ctx, request.params.id);
     return reply.code(204).send();
   });
 

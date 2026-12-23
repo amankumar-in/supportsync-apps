@@ -68,13 +68,13 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
       onValuesChange={(changed: { name?: string }) => { if (changed.name !== undefined && !slugTouched) form.setFieldValue('slug', slugOf(changed.name)); }}>
       <Problem error={problem} />
       <Section title="Agency" >
-        <Form.Item name="kind" label="Type"><Radio.Group optionType="button" options={options.kinds} /></Form.Item>
+        <Form.Item name="kind" label="Type" required><Radio.Group optionType="button" options={options.kinds} /></Form.Item>
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="name" label="Name" rules={need('Name is required.')}><Input maxLength={120} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="slug" label="Web address name" rules={need('Web address name is required.')}><Input maxLength={60} onChange={() => setSlugTouched(true)} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="legalName" label="Legal name"><Input maxLength={200} /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="npi" label="NPI"><Input maxLength={10} inputMode="numeric" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="timezone" label="Time zone"><Select options={ZONES} /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="timezone" label="Time zone" required><Select options={ZONES} /></Form.Item></Col>
           {temporary && <Col xs={24} md={12}><Form.Item name="endsOn" label="End date" rules={need('End date is required.')}><DayInput /></Form.Item></Col>}
         </Row>
         {!production && <Form.Item name="demoRecords" valuePropName="checked" noStyle><Checkbox>Add fictional members, referrals and appointments</Checkbox></Form.Item>}

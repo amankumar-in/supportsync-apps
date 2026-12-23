@@ -1,4 +1,5 @@
 import { RouteBoundary } from './shell/ErrorBoundary';
+import { OpenLink } from './platform/OpenLink';
 import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
 import { Icon } from './ui/Icon';
@@ -8,6 +9,8 @@ import { nameOf, setPageTitle } from './lib/title';
 import { DarkContext } from './lib/appearance';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
+import { startWords } from './lib/own-words';
+import { BrandContext } from './lib/brand';
 import { buildTheme } from './theme';
 import { useSize } from './ui/size';
 import './console/staff';
@@ -79,7 +82,7 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   useEffect(() => {
     if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); }
   }, [data, onBrand]);
-  if (isLoading) return <Loading />;
+  if (isLoading || (data && startWords(data.words))) return <Loading />;
   if (error instanceof ApiError && error.status === 401) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   if (error instanceof ApiError && error.code === 'forbidden' && activeAgency.get()) {
     activeAgency.clear();
@@ -117,6 +120,7 @@ export function App() {
   const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
+      <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>
         <RouteBoundary whole>
@@ -128,6 +132,7 @@ export function App() {
             <Route path="/access-hours" element={<AfterHoursPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
+            <Route path="/n/:to" element={<OpenLink />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
             <Route path="/shared/:token" element={<SharedFilePage />} />
             <Route path="/upload/:token" element={<UploadRequestPage />} />
@@ -157,6 +162,7 @@ export function App() {
         </RouteBoundary>
       </AntApp>
       </DarkContext>
+      </BrandContext>
     </ConfigProvider>
   );
 }

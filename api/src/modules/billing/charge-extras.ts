@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { now } from '../../lib/clock.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { agencyPicklists, getRecord } from '../../platform/engine.js';
 import { expandRows, INACTIVE_STATUSES, loadRows } from '../scheduling/events.js';
 import { startOfDay } from '../scheduling/tz.js';

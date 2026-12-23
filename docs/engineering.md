@@ -35,6 +35,7 @@ In server code use `listRecords / getRecord / createRecord / updateRecord / dele
 
 ## Tables that are not record types
 A module that needs its own table (logs, queues, tokens) calls `registerDdl("create table if not exists ...")` from `platform/ddl.ts` at import time. Do not add drizzle migrations for module tables (several people generating migrations at once collide).
+Give it an `agency_id`, or name it in `db/shared-tables.ts`: the rule that keeps agencies apart is put on it at the next start.
 
 ## Design standard
 The owner approved the look on 2026-12-23. It is built once and shared: `web/src/styles/tokens.css` (every size, space and color by name),

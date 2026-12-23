@@ -7,9 +7,11 @@ import { usDay } from '../../lib/words.js';
 import type { Ctx } from '../../lib/context.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import type { HookContext } from '../../platform/types.js';
 import { ruleEntry, ruleText, rulesForType, startOf, type RuleEntry, type RuleLabel } from './rule-catalog.js';
 
+registerSetupItem({ kind: 'program_rule', label: 'Program rule', permission: 'program_rule.edit' });
 type Q = HookContext['query'];
 export interface RuleValue {
   key: string; label: string; value: string | null; text: string; confirmed: boolean;
@@ -21,7 +23,7 @@ interface Row { id: string; program_id: string; payer_id: string | null; rule_ke
 const starting = (e: RuleEntry, type: string | undefined, first = startOf(e, type)): RuleValue => ({ key: e.key, label: e.label, value: first.value, text: ruleText(e, first.value), confirmed: false, from: 'start', sourceLabel: first.label, source: first.source, id: null, effective_from: null, effective_to: null, confirmed_on: null, confirmed_by: null });
 const recorded = (e: RuleEntry, r: Row): RuleValue => ({
   key: e.key, label: e.label, value: r.value, text: ruleText(e, r.value), confirmed: r.status === 'confirmed', from: r.payer_id ? 'plan' : 'program', sourceLabel: r.status === 'confirmed' ? 'PLAN' : 'AGENCY',
-  source: [r.source_document, r.source_edition, r.source_page].filter(Boolean).join(', ') || null, id: r.id, effective_from: r.effective_from, effective_to: r.effective_to, confirmed_on: r.confirmed_on, confirmed_by: r.confirmed_by,
+  source: [r.source_document, r.source_edition, r.source_page && (/^\d/.test(r.source_page) ? `page ${r.source_page}` : r.source_page)].filter(Boolean).join(', ') || null, id: r.id, effective_from: r.effective_from, effective_to: r.effective_to, confirmed_on: r.confirmed_on, confirmed_by: r.confirmed_by,
 });
 const COLUMNS = `r.id, r.program_id, r.payer_id, r.rule_key, r.value, r.status, r.source_document, r.source_edition, r.source_page, to_char(r.effective_from, 'YYYY-MM-DD') as effective_from, to_char(r.effective_to, 'YYYY-MM-DD') as effective_to, to_char(r.confirmed_on, 'YYYY-MM-DD') as confirmed_on, r.confirmed_by`;
 
@@ -73,9 +75,13 @@ defineAction({
     const [at] = await query<Row>(`select ${COLUMNS} from o_program_rule r where r.agency_id = $1 and r.program_id = $2 and r.payer_id is not distinct from $3::uuid and r.rule_key = $4 and r.deleted_at is null and (r.effective_to is null or r.effective_to >= $5::date) and (r.effective_from is null or r.effective_from <= $5::date)`, [ctx.agency.id, i.program_id, i.payer_id ?? null, i.rule_key, from]);
     const values = { value: i.value ?? null, status: i.confirmed ? 'confirmed' : 'not_confirmed', source_document: i.source_document ?? null, source_edition: i.source_edition ?? null, source_page: i.source_page ?? null, notes: i.notes ?? null };
     // The same value with a new source or confirmation, or a new value from the day the old one began, is a correction. A later day keeps the old value on file up to the day before, so that work done under it can still be explained.
-    if (at && (at.effective_from === from || (!i.effective_from && at.value === (i.value ?? null)))) return { id: (await updateRecord(ctx, 'program_rule', at.id, values)).id };
+    const [names] = await query<{ program: string; plan: string | null }>(`select name as program, (select name from o_payer where id = $3 and agency_id = $1) as plan from o_program where id = $2 and agency_id = $1`, [ctx.agency.id, i.program_id, i.payer_id ?? null]);
+    const said = (r: Pick<Row, 'value' | 'status' | 'source_document' | 'source_edition' | 'source_page'>, start: string | null) => ({ Value: ruleText(entry, r.value), Confirmed: r.status === 'confirmed' ? 'Yes' : 'No', Source: [r.source_document, r.source_edition, r.source_page].filter(Boolean).join(', '), 'In effect from': start ? usDay(start) : 'The beginning' });
+    // The rule's own page keeps every value with its dates; the setup history shows it beside everything else that was set up (PROG-029).
+    const keep = (start: string | null) => recordSetupChange(ctx, { kind: 'program_rule', item: `${i.program_id}:${i.payer_id ?? 'every'}:${i.rule_key}`, label: `${names?.program ?? 'Program'}: ${entry.label}${names?.plan ? ` (${names.plan})` : ''}`, before: at ? said(at, at.effective_from) : null, after: said(values, start), note: i.notes ?? null });
+    if (at && (at.effective_from === from || (!i.effective_from && at.value === (i.value ?? null)))) { const { id } = await updateRecord(ctx, 'program_rule', at.id, values); await keep(at.effective_from); return { id }; }
     if (at) { const before = new Date(`${from}T12:00:00Z`); before.setUTCDate(before.getUTCDate() - 1); await updateRecord(ctx, 'program_rule', at.id, { effective_to: before.toISOString().slice(0, 10) }, { reason: 'A new value follows' }); }
-    return { id: (await createRecord(ctx, 'program_rule', { program_id: i.program_id, payer_id: i.payer_id ?? null, rule_key: i.rule_key, effective_from: from, effective_to: at?.effective_to ?? null, ...values })).id };
+    const { id } = await createRecord(ctx, 'program_rule', { program_id: i.program_id, payer_id: i.payer_id ?? null, rule_key: i.rule_key, effective_from: from, effective_to: at?.effective_to ?? null, ...values }); await keep(from); return { id };
   },
 });
 

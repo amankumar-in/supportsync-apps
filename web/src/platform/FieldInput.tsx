@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
 import { useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
-import type { FieldDef, Filter } from '../lib/types';
+import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
 import { ListInput } from './ListInput';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
@@ -97,10 +97,11 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
   );
 }
 
-export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, placeholder = 'Select' }: InputProps<string | string[]> & { picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
+const inDates = (o: PicklistOption, day: string) => (!o.start_date || day >= o.start_date) && (!o.end_date || day <= o.end_date);
+export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select' }: InputProps<string | string[]> & { /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
   const { picklist: getPicklist } = useMeta();
   const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
-  const options = (getPicklist(picklist)?.options ?? []).filter((o) => (o.active !== false && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
+  const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
   return (
     <Select
       id={id}
@@ -146,10 +147,10 @@ function DurationInput({ value, onChange, id, disabled }: InputProps<number>) {
 
 /** The right input for a field. Works as the child of an Ant Design Form.Item. */
 /** `among` limits a list to the choices that go with another answer. `first` names the field to answer before this one. */
-export function FieldInput({ field, initialLabel, pipeline, among, first, ...props }: InputProps & { field: FieldDef; initialLabel?: string; pipeline?: string | null; among?: string[] | null; first?: string }) {
+export function FieldInput({ field, initialLabel, pipeline, among, first, day, ...props }: InputProps & { day?: string | null; field: FieldDef; initialLabel?: string; pipeline?: string | null; among?: string[] | null; first?: string }) {
   const p = props as InputProps<never>;
   const ends = field.dates && ((day: Dayjs) => { const key = day.format('YYYY-MM-DD'); return field.dates === 'not_future' ? key > agencyToday() : key < agencyToday(); });
-  if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
+  if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} {...(field.placeholder ? { placeholder: field.placeholder } : {})} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
   if (field.format === 'cin') return <><Input {...(p as object)} maxLength={20} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{cinNote(props.value) ? <div className="ss-field-note" role="status">{cinNote(props.value)}</div> : null}</>;
   switch (field.type) {
     case 'textarea':
@@ -169,8 +170,8 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, ...pro
     // A yes/no question with no default is unanswered until someone answers it: nothing is pre-selected (research p4
     // d_explain). Toggles with a default stay switches.
     case 'boolean': return field.default === undefined ? <AnswerInput {...(props as InputProps<boolean>)} /> : <BooleanInput {...(props as InputProps<boolean>)} />;
-    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} picklist={field.picklist!} pipeline={pipeline} />;
-    case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} picklist={field.picklist!} multiple />;
+    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
+    case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;

@@ -3,6 +3,7 @@
 // a record that is already here and did not change is left alone. Nothing reacts to an imported record: no task, message, deadline
 // or claim. What the software cannot decide goes to the review queue. Precedents: Salesforce sandbox loads and Bulk API jobs; PL-223, PL-224, PL-228.
 import { outside, query, rehearse, rehearseStep, rehearsing } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { dayOfValue } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -318,7 +319,9 @@ async function close(w: W): Promise<void> {
 }
 
 export async function migrationStep(): Promise<boolean> {
-  const at = now(); const [run] = await query<Run>(`update mig_run set lease_until = $2 where id = (select id from mig_run where status in ('running', 'undoing') and (lease_until is null or lease_until < $1) order by started_at limit 1 for update skip locked) returning *`, [at, new Date(at.getTime() + LEASE_MS)]); if (!run) return false;
+  const at = now(); const [run] = await query<Run>(`update mig_run set lease_until = $2 where id = (select id from mig_run where status in ('running', 'undoing') and (lease_until is null or lease_until < $1) order by started_at limit 1 for update skip locked) returning *`, [at, new Date(at.getTime() + LEASE_MS)]); return run ? inAgency(run.agency_id, () => partOf(run)) : false;
+}
+async function partOf(run: Run): Promise<boolean> {
   try {
     if (run.status === 'undoing') { await undo(run); return true; }
     if (run.mode === 'dry') { await query(`delete from mig_result where run_id = $1`, [run.id]); const w = await prepare({ ...run, cursor: {} }); w.seen.clear(); if ((await rehearse(() => workThrough(w))) === 'done') await close(w); }

@@ -10,6 +10,7 @@ import { formatDate, agencyToday } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
+import { Service } from './Service';
 import { listAll, useAll } from './data';
 import { PayerCredits } from './PayerCredits';
 import { PaymentBatches } from './PaymentBatches';
@@ -53,7 +54,7 @@ function UnmatchedLines() {
         {rows.map((line) => (
           <div key={line.id} {...card(line, 'bl-card-item')}>
             <div className="bl-card-item-head"><Link to={open(line)} className="ss-row-link">{label(line, 'remittance_id', 'Remittance')}</Link><Money value={line.paid} strong /></div>
-            <span>{line.patient_name ?? 'No name'} · {formatDate(line.service_date)} · {[line.service_code, line.modifiers].filter(Boolean).join(' ') || 'No code'}</span>
+            <span>{line.patient_name ?? 'No name'} · {formatDate(line.service_date)} · <Service row={line} short inline /></span>
             <MatchTag line={line} />
           </div>
         ))}
@@ -64,7 +65,7 @@ function UnmatchedLines() {
     { title: 'Remittance', render: (_, line) => <Link to={open(line)} className="ss-row-link">{label(line, 'remittance_id', 'Open')}</Link> },
     { title: 'Name on remittance', dataIndex: 'patient_name', render: (v: string | null) => v ?? <span className="ss-empty">—</span> },
     { title: 'Payer claim number', render: (_, line) => <span className="bl-code">{line.claim_number_on_file ?? line.payer_claim_number ?? '—'}</span> },
-    { title: 'Service', render: (_, line) => <span className="bl-nowrap">{formatDate(line.service_date)} · {[line.service_code, line.modifiers].filter(Boolean).join(' ') || 'No code'}</span> },
+    { title: 'Service', render: (_, line) => <>{formatDate(line.service_date)}, <Service row={line} short /></> },
     { title: 'Billed', align: 'right', render: (_, line) => <Money value={line.billed} /> },
     { title: 'Paid', align: 'right', render: (_, line) => <Money value={line.paid} strong /> },
     { title: 'Match status', render: (_, line) => <MatchTag line={line} /> },

@@ -2,7 +2,9 @@
 // Sound and words are sealed with the agency's own key (capture.ts) and follow the access rules of the member, the case and the note.
 // A person who cannot open those is not told that a recording exists. Precedents: Abridge and Nuance DAX (words beside the sound),
 // Zoom (transcript with speakers, permissions for download and sharing). Requirements: docs/requirements, TELE-084 to 102.
+import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
 import { query, transaction } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -11,7 +13,7 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { NEVER_TRAINEE } from '../../platform/default-roles.js';
 import { getRecord } from '../../platform/engine.js';
-import { askerOf, captureOf, capturesOf, dueAt, keepRule, openBytes, openJson, sealBytes, sealJson, secondsIn, sessionGate, type Agreed, type CaptureRow } from './capture.js';
+import { askerOf, byHand, captureOf, capturesOf, dueAt, keepRule, openBytes, openJson, sealBytes, sealJson, secondsIn, sessionGate, type Agreed, type CaptureRow } from './capture.js';
 import { startVisitNote } from './care.js';
 import { agencyOf, hostVisit, staffVisit, writeLog, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
@@ -40,7 +42,7 @@ async function reach(ctx: Ctx, visitId: string, recordingId: string): Promise<{ 
   if (!rec || !visit || !(await opens(ctx, visit))) throw notFound('Recording');
   const [shared] = await query(`select 1 from visit_recording_share where recording_id = $1 and user_id = $2`, [recordingId, ctx.user.id]);
   if (!shared) await staffVisit(ctx, visitId).catch((e) => { throw ifMissing(notFound('Recording'))(e); });
-  if (await waitsForMember(rec)) throw conflict('The member took back their agreement. Record what they want done with this part first.');
+  if (await waitsForMember(rec)) throw conflict('The member withdrew consent. Record what they want done with this part first.');
   return { visit, rec };
 }
 const runOf = (rec: Pick<Recording, 'capture_id' | 'visit_id'>) => (rec.capture_id ? captureOf(rec.visit_id, rec.capture_id) : Promise.resolve(null));
@@ -53,7 +55,7 @@ export async function saveRecording(ctx: Ctx, id: string, input: { audio: Buffer
   const { visit } = await hostVisit(ctx, id);
   if (!input.audio.length) throw badRequest('The recording is empty.');
   if (input.audio.length > MAX_RECORDING) throw badRequest('The recording is too large to save. Record in shorter parts.');
-  if (!/^audio\/(webm|ogg|mp4)/.test(input.mime)) throw badRequest('Only a sound recording can be saved.');
+  if (!/^audio\/(webm|ogg|mp4)/.test(input.mime)) throw badRequest('Only an audio recording can be saved.');
   const run = input.captureId ? await captureOf(visit.id, input.captureId) : (await capturesOf(visit.id)).at(-1) ?? null;
   if (!run?.consents.length) throw badRequest('No recording with everyone’s consent was started in this visit, so nothing can be saved.');
   if (run.withdrawn?.choice === 'delete') { await writeLog(visit, { kind: 'recording_discarded', label: ctx.user.name, userId: ctx.user.id, detail: { reason: 'agreement taken back' } }); return { id: null, discarded: true }; }
@@ -76,7 +78,7 @@ export async function settleWithdrawn(visit: VisitRow, captureId: string, choice
     for (const r of await query<{ id: string }>(`select id from visit_recording where visit_id = $1 and capture_id = $2 and deleted_at is null`, [visit.id, captureId])) await wipe(r.id, 'all', who.id, 'The member took back their agreement');
   }
   await writeLog(visit, { kind: choice === 'delete' ? 'withdrawn_deleted' : 'withdrawn_kept', label: who.name, userId: who.id });
-  await audit({ agencyId: visit.agency_id, userId: who.id, userName: who.name, action: 'visit.recording_withdrawn', object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Session', summary: choice === 'delete' ? 'Agreement taken back: the part already recorded was deleted' : 'Agreement taken back: the part already recorded is kept', ip: 'visit' });
+  await audit({ agencyId: visit.agency_id, userId: who.id, userName: who.name, action: 'visit.recording_withdrawn', object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Session', summary: choice === 'delete' ? 'Consent withdrawn: the part already recorded was deleted' : 'Consent withdrawn: the part already recorded is kept', ip: 'visit' });
 }
 export async function recordWithdrawnAnswer(ctx: Ctx, id: string, captureId: string, choice: 'keep' | 'delete') {
   const { visit } = await hostVisit(ctx, id); await settleWithdrawn(visit, captureId, choice, ctx.user); return recordings(ctx, id);
@@ -115,10 +117,10 @@ export function withSpeakers(segments: Segment[], heard: Segment[]): Segment[] {
 export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
   await hostVisit(ctx, id); const { visit, rec } = await reach(ctx, id, recordingId);
   const stops = (await sessionGate(ctx.agency, visit, await askerOf(ctx.agency.id, ctx.user.id))).transcription;
-  if (stops.length) throw conflict(`${stops[0]!.text} Nothing was sent. Write the note by hand.`);
-  if (rec.audio_deleted_at) throw badRequest('The sound of this recording was deleted.');
+  if (stops.length) throw conflict(byHand(`${stops[0]!.text} Nothing was sent.`));
+  if (rec.audio_deleted_at) throw badRequest('The audio of this recording was deleted.');
   const settings = visitSettings(ctx.agency); const adapter = speechAdapter(ctx.agency, settings)!;
-  if ((await versionsOf(rec.id)).some((v) => v.source === 'corrected')) throw conflict('Somebody corrected this transcript. It is not made again.');
+  if ((await versionsOf(rec.id)).some((v) => v.source === 'corrected')) throw conflict('This transcript was corrected, so it can’t be created again.');
   const [claimed] = await query<{ bytes: Buffer }>(`update visit_recording set transcript_status = 'running', transcript_error = null where id = $1 and coalesce(transcript_status, '') <> 'running' returning bytes`, [rec.id]);
   if (!claimed) throw badRequest('A transcript is already being made.');
   const user = { id: ctx.user.id, name: ctx.user.name };
@@ -152,7 +154,7 @@ export async function correctTranscript(ctx: Ctx, id: string, recordingId: strin
   if (!ctx.can('note.edit')) throw forbidden('Your role does not allow you to correct transcripts.');
   const { visit, rec } = await reach(ctx, id, recordingId); const words = await wordsOf(rec.agency_id, rec.id);
   if (!words) throw badRequest('This recording has no transcript yet.');
-  if (words.version !== input.version) throw conflict(`${words.by ?? 'Somebody'} corrected this transcript in the meantime. Load it again.`);
+  if (words.version !== input.version) throw conflict(`${words.by ?? 'Someone'} corrected this transcript in the meantime. Load it again.`);
   const segments = words.segments.map((s) => ({ ...s })); let n = 0;
   for (const c of input.changes) {
     const s = segments[c.index]; if (!s) throw fieldError('changes', 'That passage is not in the transcript.');
@@ -198,7 +200,7 @@ export async function recordings(ctx: Ctx, id: string) {
 export async function recordingAudio(ctx: Ctx, id: string, recordingId: string, download = false): Promise<{ mime: string; bytes: Buffer }> {
   const { visit, rec } = await reach(ctx, id, recordingId);
   if (download && !may(ctx, 'recordings.download')) throw forbidden('Your role does not allow you to download recordings.');
-  if (rec.audio_deleted_at) throw badRequest('The sound of this recording was deleted.');
+  if (rec.audio_deleted_at) throw badRequest('The audio of this recording was deleted.');
   const [r] = await query<{ bytes: Buffer }>(`select bytes from visit_recording where id = $1`, [rec.id]);
   await trail(ctx, visit, download ? 'recording_downloaded' : 'recording_played', download ? 'Downloaded the session recording' : 'Played the session recording');
   return { mime: rec.mime, bytes: rec.sealed ? await openBytes(rec.agency_id, r!.bytes) : r!.bytes };
@@ -221,7 +223,7 @@ export async function shareRecording(ctx: Ctx, id: string, recordingId: string, 
 /** One recording on its own page, for a colleague it was shared with. */
 export async function oneRecording(ctx: Ctx, id: string, recordingId: string) {
   const { visit, rec } = await reach(ctx, id, recordingId); const words = await wordsOf(rec.agency_id, rec.id); const member = visit.member_id ? await getRecord(ctx, 'member', visit.member_id) : null;
-  return { visit_id: visit.id, member: member ? { id: member.id, name: member._name } : null, id: rec.id, seconds: rec.seconds, started_at: rec.started_at, recorded_by: rec.recorded_by_name, has_audio: !rec.audio_deleted_at, transcript: words?.segments ?? null, transcript_source: words?.source ?? null, transcript_version: words?.version ?? null, can: { download: may(ctx, 'recordings.download'), export: may(ctx, 'transcripts.export') } };
+  return { visit_id: visit.id, member: member ? { id: member.id, name: [member.first_name, member.last_name].filter(Boolean).join(' ') } : null, id: rec.id, seconds: rec.seconds, started_at: rec.started_at, recorded_by: rec.recorded_by_name, has_audio: !rec.audio_deleted_at, transcript: words?.segments ?? null, transcript_source: words?.source ?? null, transcript_version: words?.version ?? null, can: { download: may(ctx, 'recordings.download'), export: may(ctx, 'transcripts.export') } };
 }
 
 // ---------- Taking the words out ----------
@@ -281,7 +283,7 @@ export async function liveTranscriptToNote(ctx: Ctx, id: string) {
 export async function deleteLiveTranscript(ctx: Ctx, id: string, reason: string) {
   const { visit } = await hostVisit(ctx, id);
   if (!reason.trim()) throw badRequest('Reason is required.');
-  await refuseIfHeld(ctx.agency.id, visit.member_id);
+  const holds = await holdsOf(visit); if (holds.length) throw conflict(sayHeld(ctx, holds));
   const gone = await query(`delete from visit_caption where visit_id = $1 returning id`, [visit.id]);
   if (gone.length) await writeLog(visit, { kind: 'live_transcript_deleted', label: ctx.user.name, userId: ctx.user.id, detail: { lines: gone.length, reason: reason.trim().slice(0, 300) } });
   return liveTranscript(ctx, id);
@@ -300,8 +302,9 @@ export async function sessionWords(ctx: Ctx, memberId: string, limit: number): P
 
 // ---------- Deleting ----------
 
-const heldNow = async (agencyId: string, memberId: string | null) => Boolean((await query(`select 1 from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and (member_id is null or member_id = $2) limit 1`, [agencyId, memberId])).length);
-async function refuseIfHeld(agencyId: string, memberId: string | null): Promise<void> { if (await heldNow(agencyId, memberId)) throw conflict('This member’s records are under a legal hold and cannot be deleted.'); }
+type Whose = Pick<VisitRow, 'agency_id' | 'member_id' | 'episode_id' | 'event_id'>;
+/** The holds over a session's recordings, by its member, its Episode and its day. */
+const holdsOf = async (v: Whose) => heldAbout(v.agency_id, { memberId: v.member_id, episodeId: v.episode_id, day: (await query<{ start: Date }>(`select start_at as start from o_calendar_event where id = $1 and agency_id = $2`, [v.event_id, v.agency_id]))[0]?.start ?? null });
 export type Part = 'audio' | 'transcript' | 'all';
 /** Takes the sound, the words or both away for good. That they existed, and who deleted them, stays in the log. */
 async function wipe(recordingId: string, part: Part, by: string | null, reason: string): Promise<void> {
@@ -322,7 +325,7 @@ export async function deleteRecording(ctx: Ctx, id: string, recordingId: string,
   if (!reason.trim()) throw badRequest('Reason is required.');
   const [rec] = await query<Recording>(`select ${COLUMNS} from visit_recording r where r.id = $1 and r.visit_id = $2 and r.deleted_at is null`, [recordingId, visit.id]);
   if (!rec || !(await opens(ctx, visit))) throw notFound('Recording');
-  await refuseIfHeld(ctx.agency.id, visit.member_id);
+  const holds = await holdsOf(visit); if (holds.length) throw conflict(sayHeld(ctx, holds));
   await wipe(rec.id, part, ctx.user.id, reason.trim());
   await writeLog(visit, { kind: part === 'transcript' ? 'transcript_deleted' : 'recording_deleted', label: ctx.user.name, userId: ctx.user.id, detail: { part, reason: reason.trim().slice(0, 300) } });
   await trail(ctx, visit, 'recording_deleted', `Deleted ${{ all: 'a session recording and its transcript', audio: 'the sound of a session recording', transcript: 'a session transcript' }[part]}: ${reason.trim()}`);
@@ -332,7 +335,7 @@ export async function deleteRecording(ctx: Ctx, id: string, recordingId: string,
 interface KeepFacts { program: string | null; noteType: string | null; signedAt: Date | null; held: boolean }
 async function keepFacts(visit: Pick<VisitRow, 'agency_id' | 'event_id' | 'note_id' | 'member_id' | 'episode_id'>): Promise<KeepFacts> {
   const [r] = await query<{ program: string | null; type: string | null; signed_at: Date | null; status: string | null }>(`select coalesce(n.program_id, e.program_id, p.program_id) as program, n.type, n.signed_at, n.status from o_calendar_event e left join o_note n on n.id = $3 and n.agency_id = $2 left join o_episode p on p.id = $4 and p.agency_id = $2 where e.id = $1 and e.agency_id = $2`, [visit.event_id, visit.agency_id, visit.note_id, visit.episode_id]);
-  return { program: r?.program ?? null, noteType: r?.type ?? null, signedAt: r?.signed_at && ['signed', 'amended'].includes(String(r.status)) ? new Date(r.signed_at) : null, held: await heldNow(visit.agency_id, visit.member_id) };
+  return { program: r?.program ?? null, noteType: r?.type ?? null, signedAt: r?.signed_at && ['signed', 'amended'].includes(String(r.status)) ? new Date(r.signed_at) : null, held: (await holdsOf(visit)).length > 0 };
 }
 /** Deletes what is past its time. A legal hold stops it until the hold is lifted. */
 export async function deleteDue(agency: AgencyRow, at: Date = now()): Promise<{ audio: number; transcripts: number }> {
@@ -364,7 +367,7 @@ export async function sealOld(agencyId: string): Promise<number> {
 export async function tendRecordings(): Promise<void> {
   // A run whose visit ended without a stop, for example after a restart of the server.
   await query(`update visit_capture c set ended_at = v.ended_at, ended_reason = 'the visit ended' from video_visit v where v.id = c.visit_id and c.ended_at is null and v.status = 'ended'`);
-  for (const a of await query<{ agency_id: string }>(`select distinct agency_id from video_visit`)) { const agency = await agencyOf(a.agency_id); if (agency) await (async () => { await sealOld(agency.id); await deleteDue(agency); })().catch((e) => console.error('Recordings of an agency:', e)); }
+  for (const a of await query<{ agency_id: string }>(`select distinct agency_id from video_visit`)) { const agency = await agencyOf(a.agency_id); if (agency) await inAgency(agency.id, async () => { await sealOld(agency.id); await deleteDue(agency); }).catch((e) => console.error('Recordings of an agency:', e)); }
 }
 
 /** How much is kept, by program and by age, and what the schedule deletes in the next 30 days. */
@@ -372,7 +375,7 @@ export async function storage(ctx: Ctx) {
   const rules = visitSettings(ctx.agency).capture.keep; const soon = new Date(now().getTime() + 30 * 86_400_000);
   const rows = await query<{ id: string; size: number; created_at: Date; audio: boolean; words: boolean; program: string | null; program_name: string | null; type: string | null; signed_at: Date | null; status: string | null; held: boolean }>(
     `select r.id, r.size, r.created_at, r.audio_deleted_at is null as audio, exists (select 1 from visit_transcript t where t.recording_id = r.id) as words, coalesce(n.program_id, e.program_id, p.program_id) as program, g.name as program_name, n.type, n.signed_at, n.status,
-            exists (select 1 from o_legal_hold h where h.agency_id = r.agency_id and h.deleted_at is null and h.released_on is null and (h.member_id is null or h.member_id = v.member_id)) as held
+            exists (select 1 from o_legal_hold h where h.agency_id = r.agency_id and ${active('h')} and ${covers('h', { members: 'array_remove(array[v.member_id::text], null)', episode: 'v.episode_id::text', days: 'array_remove(array[agency_day(r.agency_id, e.start_at)], null)' })}) as held
        from visit_recording r join video_visit v on v.id = r.visit_id join o_calendar_event e on e.id = v.event_id left join o_note n on n.id = v.note_id left join o_episode p on p.id = v.episode_id left join o_program g on g.id = coalesce(n.program_id, e.program_id, p.program_id)
       where r.agency_id = $1 and r.deleted_at is null`, [ctx.agency.id]);
   const AGES: Array<[string, number]> = [['Up to 30 days', 30], ['31 to 90 days', 90], ['91 to 365 days', 365], ['More than a year', Infinity]];

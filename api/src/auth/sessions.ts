@@ -5,7 +5,7 @@
 // background, so its own expiry is not enough. "Use" is the person's last keystroke, click or touch,
 // which the web app sends in the x-activity-at header; requests without it (other clients) count as use.
 import { count } from '../lib/words.js';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { clockStatus, now } from '../lib/clock.js';
 import { registerDdl } from '../platform/ddl.js';
 import { sessionLimitsFor } from './policy.js';
@@ -28,7 +28,7 @@ export async function checkSession(session: { id: string; createdAt: Date | stri
     await endSession(session.id);
     return { ok: false, code: 'session_expired', message: `For privacy you were signed out ${count(limits.maxHours, 'hour')} after signing in. Please sign in again.` };
   }
-  const [row] = await query<{ last_active_at: Date }>(`select last_active_at from session_activity where session_id = $1`, [session.id]);
+  const [row] = await queryAs<{ last_active_at: Date }>('sign-in', `select last_active_at from session_activity where session_id = $1`, [session.id]);
   const last = row ? new Date(row.last_active_at) : created;
   if (at.getTime() - last.getTime() > limits.idleMinutes * 60_000) {
     await endSession(session.id);
@@ -39,7 +39,7 @@ export async function checkSession(session: { id: string; createdAt: Date | stri
   // A reported time can only move activity forward, and never into the future.
   const active = Number.isNaN(reported.getTime()) ? at : new Date(Math.min(reported.getTime(), at.getTime()));
   if (active.getTime() > last.getTime() + 15_000 || !row) {
-    await query(`insert into session_activity (session_id, last_active_at, updated_at) values ($1, $2, $3)
+    await queryAs('sign-in', `insert into session_activity (session_id, last_active_at, updated_at) values ($1, $2, $3)
                  on conflict (session_id) do update set last_active_at = greatest(session_activity.last_active_at, excluded.last_active_at), updated_at = excluded.updated_at`, [session.id, active > last ? active : last, at]);
   }
   return { ok: true };
@@ -51,7 +51,7 @@ export const fromServerClock = (value: Date | string) => new Date(new Date(value
 /** The person's sessions that are still usable (not expired, not idle, inside the absolute limit), newest first.
  *  Dead ones are deleted on the way, so the list and the database agree. Times are on the corrected clock. */
 export async function liveSessions(userId: string): Promise<Array<{ id: string; token: string; ipAddress: string | null; userAgent: string | null; createdAt: string; lastActiveAt: string; expiresAt: string }>> {
-  const rows = await query<{ id: string; token: string; ip_address: string | null; user_agent: string | null; created_at: Date; expires_at: Date; last_active_at: Date | null }>(
+  const rows = await queryAs<{ id: string; token: string; ip_address: string | null; user_agent: string | null; created_at: Date; expires_at: Date; last_active_at: Date | null }>('sign-in', 
     `select s.id, s.token, s.ip_address, s.user_agent, s.created_at, s.expires_at, a.last_active_at from session s left join session_activity a on a.session_id = s.id where s.user_id = $1`, [userId]);
   const at = now().getTime();
   const live = [];
@@ -67,18 +67,18 @@ export async function liveSessions(userId: string): Promise<Array<{ id: string; 
 
 /** Ends every session a person has (Admin › Users › Sign out everywhere). Returns how many were ended. */
 export async function endAllSessions(userId: string): Promise<number> {
-  const ended = await query<{ id: string }>(`delete from session where user_id = $1 returning id`, [userId]);
-  if (ended.length) await query(`delete from session_activity where session_id = any($1::text[])`, [ended.map((r) => r.id)]);
+  const ended = await queryAs<{ id: string }>('sign-in', `delete from session where user_id = $1 returning id`, [userId]);
+  if (ended.length) await queryAs('sign-in', `delete from session_activity where session_id = any($1::text[])`, [ended.map((r) => r.id)]);
   return ended.length;
 }
 
 /** Removes a person's authenticator app and backup codes, so they set up two-step verification again. */
 export async function resetTwoStep(userId: string): Promise<void> {
-  await query(`delete from two_factor where user_id = $1`, [userId]);
+  await queryAs('sign-in', `delete from two_factor where user_id = $1`, [userId]);
   await query(`update "user" set two_factor_enabled = false where id = $1`, [userId]);
 }
 
 async function endSession(id: string) {
-  await query(`delete from session where id = $1`, [id]);
-  await query(`delete from session_activity where session_id = $1`, [id]);
+  await queryAs('sign-in', `delete from session where id = $1`, [id]);
+  await queryAs('sign-in', `delete from session_activity where session_id = $1`, [id]);
 }

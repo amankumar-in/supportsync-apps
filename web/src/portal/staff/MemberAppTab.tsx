@@ -25,7 +25,7 @@ interface Overview {
   todo_templates: Array<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean; detail?: string | null; es?: { title: string; question: string | null; detail: string | null } }>;
   account: null | { id: string; status: string; email: string; lang: string; created_at: string; last_seen_at: string | null; enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; closed_at: string | null; closed_reason: string | null };
   invites: Array<{ id: string; kind: 'link' | 'assisted'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
-  helpers: Array<{ contact: { id: string; name: string; relationship: string | null; email: string | null; is_guardian: boolean | null }; ceiling: string[]; may_be_told: { words: string; basis: string } | null; grant: null | { id: string; scopes: string[]; basis: string; expires_on: string | null; has_account: boolean; working_scopes: string[]; last_seen_at: string | null; episodes: string[]; proof: string | null; checked_by_name: string | null; approved_at: string | null; approved_by_name: string | null; can_approve: boolean; expired: boolean } }>;
+  helpers: Array<{ contact: { id: string; name: string; relationship: string | null; email: string | null; is_guardian: boolean | null }; ceiling: string[]; may_be_told: { words: string; basis: string } | null; grant: null | { id: string; scopes: string[]; basis: string; expires_on: string | null; has_account: boolean; account_id: string | null; working_scopes: string[]; last_seen_at: string | null; episodes: string[]; proof: string | null; checked_by_name: string | null; approved_at: string | null; approved_by_name: string | null; can_approve: boolean; expired: boolean } }>;
   episodes: Array<{ id: string; number: string; program: string | null; label: string; open: boolean; sensitive: boolean; never: boolean }>;
   settings: { proof_policy: Record<string, string | undefined> };
   todos: Array<StaffTodo & { detail: string | null; return_reason: string | null; cancel_reason: string | null; notice: { sent: boolean; channel: 'sms' | 'email' | null; reasons: string[]; helpers?: Array<{ name: string; sent: boolean; reasons: string[] }> } | null; verified_by_name: string | null; verified_at: string | null; created_by_name: string; created_at: string }>;
@@ -45,7 +45,7 @@ const ASKS: Record<string, string> = { answer: 'Question', confirm: 'What to con
 const ANSWERS: Record<string, Array<{ value: string; label: string }>> = { confirm: [{ value: 'correct', label: 'Correct' }, { value: 'needs_change', label: 'Needs change' }], rsvp: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'change', label: 'Asks to change' }], review: [{ value: 'read', label: 'Read' }] };
 const METHODS: Record<string, string> = { photo_id: 'Photo ID', known_to_staff: 'Known to staff', agency_records: 'Agency records', other: 'Other' };
 const TODO_STATUS: Record<string, { label: string; color: string }> = { open: { label: 'Pending member', color: 'gold' }, returned: { label: 'Returned', color: 'orange' }, reported: { label: 'Pending review', color: 'blue' }, verified: { label: 'Verified', color: 'green' }, done: { label: 'Done', color: 'green' }, call_requested: { label: 'Call requested', color: 'red' }, cancelled: { label: 'Canceled', color: 'default' } };
-type Dialog = null | { kind: 'invite'; contactId?: string; name: string } | { kind: 'grant'; contactId: string; name: string; ceiling: string[]; grant: Overview['helpers'][number]['grant'] } | { kind: 'todo' } | { kind: 'answer'; todo: Overview['todos'][number] } | { kind: 'reason'; title: string; ok: string; run: (reason: string) => Promise<unknown> } | { kind: 'preview'; grantId?: string; name: string } | { kind: 'thread'; thread: string; name: string };
+type Dialog = null | { kind: 'code'; accountId: string; name: string } | { kind: 'invite'; contactId?: string; name: string } | { kind: 'grant'; contactId: string; name: string; ceiling: string[]; grant: Overview['helpers'][number]['grant'] } | { kind: 'todo' } | { kind: 'answer'; todo: Overview['todos'][number] } | { kind: 'reason'; title: string; ok: string; run: (reason: string) => Promise<unknown> } | { kind: 'preview'; grantId?: string; name: string } | { kind: 'thread'; thread: string; name: string };
 
 /** Why nobody was told, one reason to a line. */
 const Reasons = ({ list }: { list: string[] }) => <ul className="ps-reasons">{list.map((r) => <li key={r}>{r}</li>)}</ul>;
@@ -62,6 +62,8 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [link, setLink] = useState<{ url: string; emailed: boolean; expires: string; kind: string } | null>(null);
   // One form per dialog: a shared one carried the last dialog's answers into the next.
+  const [code, setCode] = useState<string | null>(null);
+  const [codeForm] = Form.useForm();
   const [inviteForm] = Form.useForm();
   const [grantForm] = Form.useForm();
   const [todoForm] = Form.useForm();
@@ -109,6 +111,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           <span className="ps-actions">
             <Button icon={<EyeOutlined />} onClick={() => open({ kind: 'preview', name: d.member.name })}>Preview member website</Button>
             {editable && !active && <Button type="primary" icon={<UserAddOutlined />} disabled={Boolean(cannotInvite)} onClick={() => { setLink(null); open({ kind: 'invite', name: d.member.name }); }}>{waiting ? 'Resend invitation' : 'Invite to member website'}</Button>}
+            {editable && active && <Button onClick={() => { setCode(null); codeForm.resetFields(); open({ kind: 'code', accountId: d.account!.id, name: d.member.name }); }}>Give sign-in code</Button>}
             {editable && active && <Button danger icon={<StopOutlined />} onClick={() => open({ kind: 'reason', title: `Revoke ${d.member.name}’s member website access`, ok: 'Revoke access', run: (reason) => api(`/api/members/${id}/portal/revoke`, { json: { reason } }) })}>Revoke access</Button>}
           </span>
         </header>
@@ -152,6 +155,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
                     <Dropdown trigger={['click']} menu={{ items: [
                       { key: 'preview', label: 'Preview', icon: <EyeOutlined />, onClick: () => open({ kind: 'preview', grantId: h.grant!.id, name: h.contact.name }) },
                       ...(h.grant.has_account ? [] : [{ key: 'invite', label: 'Invite', icon: <MailOutlined />, onClick: () => { setLink(null); open({ kind: 'invite', contactId: h.contact.id, name: h.contact.name }); inviteForm.setFieldsValue({ email: h.contact.email }); } }]),
+                      ...(h.grant.account_id ? [{ key: 'code', label: 'Give sign-in code', onClick: () => { setCode(null); codeForm.resetFields(); open({ kind: 'code', accountId: h.grant!.account_id!, name: h.contact.name }); } }] : []),
                       { key: 'revoke', label: 'Revoke access', danger: true, onClick: () => open({ kind: 'reason', title: `Revoke ${h.contact.name}’s access`, ok: 'Revoke access', run: (reason) => api(`/api/members/${id}/portal/grants/${h.grant!.id}/revoke`, { json: { reason } }) }) },
                     ] }}><Button size="small" icon={<MoreOutlined />} aria-label={`More for ${h.contact.name}`} /></Dropdown>
                   )}
@@ -234,6 +238,27 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         </Form>
       </Modal>
 
+      <Modal open={dialog?.kind === 'code'} title={dialog?.kind === 'code' ? `Sign-in code for ${dialog.name}` : ''} okText="Show code" footer={code ? <Button type="primary" onClick={() => setDialog(null)}>Done</Button> : undefined} confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void codeForm.validateFields().then(async (values: { identity_method: string }) => {
+          // Not through run(): that closes the dialog, and the code has to stay on screen to be read out.
+          setBusy(true); setProblem(null);
+          try { setCode((await api<{ code: string }>(`/api/members/${id}/portal/recovery-code`, { json: { account_id: (dialog as { accountId: string }).accountId, identity_method: values.identity_method } })).code); }
+          catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
+        }).catch(() => undefined)}>
+        {problem && <Alert className="ss-gap-bottom" type="error" showIcon title={problem} />}
+        {code ? (
+          <>
+            <Typography.Paragraph>Read this code to them. They type it on the new password page, after opening the link in their email. It works for one hour.</Typography.Paragraph>
+            <Typography.Title level={3} copyable>{code}</Typography.Title>
+          </>
+        ) : (
+          <Form form={codeForm} layout="vertical" requiredMark={false}>
+            <Typography.Paragraph type="secondary">Only after you checked who they are. They ask for the link with “Forgot your password?” first.</Typography.Paragraph>
+            <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
+          </Form>
+        )}
+      </Modal>
+
       <Modal open={dialog?.kind === 'grant'} title={dialog?.kind === 'grant' ? `Access for ${dialog.name}` : ''} okText="Save" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void grantForm.validateFields().then(async (values: { scopes: string[]; basis: string; expires_on?: Dayjs | null; episodes?: string[]; proof?: string }) => {
           const g = dialog as { contactId: string; grant: { id: string } | null };
@@ -252,7 +277,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
             <Form.Item noStyle shouldUpdate={(a, b) => a.basis !== b.basis}>
               {({ getFieldValue }) => {
                 const basis = String(getFieldValue('basis') ?? '');
-                return <Form.Item name="proof" label="Proof of authority checked" rules={basis === 'member_choice' ? [] : [{ required: true, whitespace: true, message: 'Proof of authority checked is required.' }]} extra={basis === 'member_choice' ? 'The member’s signed release naming this person has to be on file.' : d.settings.proof_policy[basis] ? `Agency policy: ${d.settings.proof_policy[basis]}` : 'Proof policy not set. Describe what you saw.'}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={1000} /></Form.Item>;
+                return <Form.Item name="proof" label="What did you check?" rules={basis === 'member_choice' ? [] : [{ required: true, whitespace: true, message: 'Say what you checked.' }]} extra={basis === 'member_choice' ? 'The member’s signed release naming this person has to be on file.' : d.settings.proof_policy[basis] ? `Your agency accepts: ${d.settings.proof_policy[basis]}` : 'For example a court order, a birth certificate or a conservatorship letter.'}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={1000} /></Form.Item>;
               }}
             </Form.Item>
             <Form.Item name="expires_on" label="Expiration date" rules={[{ required: true, message: 'Expiration date is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => !x.isAfter(agencyDay(), 'day')} className="ps-wide" /></Form.Item>

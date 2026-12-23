@@ -1,6 +1,7 @@
 // The rules a charge must pass before it can go on a claim, and how a code is chosen for a note.
 // Everything here is plain calculation on facts handed in, so each rule can be tested on its own.
 // A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
+import { isEcmType } from '../casework/program-rules.js';
 import { REVIEWED, type Limit } from '../benefits/rules.js';
 import { count, usMonth } from '../../lib/words.js';
 import { readableDay } from '../workforce/logic.js';
@@ -100,7 +101,7 @@ export function selectCode(codes: CodeRow[], f: CodingFacts): CodeRow | null {
     return forCode.find((c) => c.telehealth === f.telehealth && c.outreach === f.outreach && (!c.staff_classification || c.staff_classification === f.classification)) ?? (forCode.length === 1 ? forCode[0]! : null);
   }
   if (!f.classification) return null;
-  const match = active.filter((c) => c.auto_select && (!f.programType || c.program_type === f.programType) && c.staff_classification === f.classification && c.telehealth === f.telehealth && c.outreach === f.outreach);
+  const match = active.filter((c) => c.auto_select && (!f.programType || c.program_type === codeProgramOf(f.programType)) && c.staff_classification === f.classification && c.telehealth === f.telehealth && c.outreach === f.outreach);
   return match.length === 1 ? match[0]! : null;
 }
 
@@ -137,7 +138,7 @@ export interface LineFacts {
   payerFound: boolean;
   contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
-  units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean };
+  units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean; /** The agency has every note’s units confirmed, and nobody did yet. */ toConfirm?: boolean; /** Typed units that differ from the rule. */ changed?: string | null };
   /** Why a diagnosis code on the charge cannot be billed for its date. */
   badDiagnoses?: string[];
   coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
@@ -158,6 +159,8 @@ export interface LineFacts {
   placeOfService?: string | null;
   /** The charge is an ECM service on a case that has not reached Enrolled. */
   notEnrolled?: boolean;
+  /** The program is about a release from custody (CUSTODY_TYPES). */
+  custody?: boolean;
   /** Unmet Medi-Cal share of cost for the month of service (0 when none). */
   shareOfCost?: number;
   /** Where the billed charge came from; 'fee_schedule_missing' when the agency bills its fee schedule and it has no row (BILL-013). */
@@ -167,7 +170,7 @@ export interface LineFacts {
   /** Present only for a charge in a Community Supports program. */
   cs?: CommunitySupportsFacts | null;
   /** The rendering staff member's credentials and payer enrollment on the date of service, from Workforce. */
-  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null } | null;
+  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null; /** The code lies outside what the agency lists for the person's license level. */ scope?: string | null } | null;
   /** Set when the claim would carry a member’s CIN that does not have the usual form. */
   cinProblem?: string | null;
   /** Present only for a Medicare Part B charge. */
@@ -190,7 +193,11 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review'];
+export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review', 'units_changed', 'unit_rule_missing'];
+/** Programs around a release from custody. Two published sources disagree about their billing, so nothing is billed until the rule is confirmed (PROG-185). */
+export const CUSTODY_TYPES: readonly string[] = ['reentry', 'prerelease'];
+/** The kind of program that service codes are listed under: care after a release is ECM and uses the ECM codes. */
+export const codeProgramOf = (type: string | null | undefined): string | null => (isEcmType(type) ? 'ecm' : type ?? null);
 /** Findings a person clears through a step of their own, never by accepting the check. */
 const CLEARED_ELSEWHERE = ['sensitive_disclosure'];
 
@@ -205,6 +212,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   let authCounted = false;
   if (f.manualHold) add('manual_hold', 'hold', f.manualHold.reason, `${f.manualHold.label}${f.manualHold.note ? `: ${f.manualHold.note}` : ''}. Put on hold by ${f.manualHold.by_name}.`, 'Billing specialist');
   for (const x of f.extra ?? []) add(x.code, x.level, x.reason, x.message, x.owner);
+  if (f.custody) add('custody_billing_unconfirmed', 'hold', 'payer_rule_missing', 'How Medi-Cal pays for care around a release from custody is not confirmed yet, so this charge waits. Nothing is needed from you.', 'SupportSync');
   if (f.fundedElsewhere) add('funding_conflict', 'hold', 'funding_source_conflict', `${f.fundedElsewhere} pays for this service, so it is not billed to the plan as well. Correct what pays for it.`, 'Billing specialist');
   // HCPCS J codes are drugs given by a clinician; Medi-Cal and most payers want the NDC with them.
   if (/^J\d/.test(String(L.service_code ?? '')) && !f.hasDrug) add('ndc_missing', 'warning', 'other', `${L.service_code} is a drug code and the charge has no NDC. Add the drug from its package.`, 'Billing specialist');
@@ -213,6 +221,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (f.workforce) {
     for (const b of f.workforce.credential.blocks) add('provider_credential_expired', 'hold', 'provider_credential_expired', `The rendering provider’s ${b.name} expired on ${readableDay(b.expiredOn)}, before the date of service. Renew it under Staff > Credentials.`, 'Credentialing');
     for (const w of f.workforce.credential.warnings) add('provider_credential_warning', 'warning', 'other', `The rendering provider’s ${w.name} expired on ${readableDay(w.expiredOn)}, before the date of service.`, 'Credentialing');
+    if (f.workforce.scope) add('outside_scope', 'warning', 'other', f.workforce.scope, 'Credentialing');
     if (f.workforce.enrollment?.known && !f.workforce.enrollment.active) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `The rendering provider’s payer enrollment is not active on ${L.service_date}. Check Staff > Credentials > Payer enrollment.`, 'Credentialing');
   }
 
@@ -289,7 +298,10 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (!f.contract.found) add('no_contract', 'hold', 'setup_incomplete', 'No contract with this payer covers this program on the date of service.', 'Agency administrator');
   else {
     if (!f.rate.found || !f.rate.amountSet) add('rate_not_set', 'hold', 'rate_not_set', f.rate.found ? 'The contract rate for this service is empty or zero. Enter the rate from the signed contract.' : 'The contract has no rate for this code and modifiers on the date of service.', 'Agency administrator');
-    if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'setup_incomplete', 'The contract does not say how minutes become units. Set the unit rule on the contract.', 'Agency administrator');
+    // One situation, one line: no rule gives the units, a person typed other units, or the agency wants every note’s units confirmed.
+    if (f.units.changed) add('units_changed', 'hold', 'units_to_confirm', f.units.changed, 'Billing specialist');
+    else if (f.units.toConfirm && f.units.ruleKnown) add('units_not_confirmed', 'hold', 'units_to_confirm', 'Nobody has confirmed the units of this note yet. The agency has billing confirm the units of every note.', 'Billing specialist');
+    if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'setup_incomplete', 'No rule of the contract gives the units. Set the unit rule on the contract, or have billing confirm the units of this charge.', 'Billing specialist');
     // Research default (BILL-048, BILL-052): no unit, modifier or rate rule is used for billing until someone confirms it against the signed contract.
     if (!f.contract.terms_confirmed) add('terms_not_confirmed', 'hold', 'unit_rule_unconfirmed', 'The contract’s terms (unit rule, rates and filing rule) have not been confirmed against the signed contract, so the charge waits. An administrator confirms them in Billing setup, under Payer contracts.', 'Agency administrator');
 

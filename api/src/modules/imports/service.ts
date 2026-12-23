@@ -3,6 +3,7 @@
 // The import wizard, the API and an agency's move from its old system all come through here.
 // Precedents: Salesforce Data Import Wizard and Bulk Data Load Jobs, HubSpot import history, Airtable CSV import.
 import { query, transaction } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
@@ -355,7 +356,9 @@ async function undoRow(ctx: Ctx, b: Batch, r: Row): Promise<void> {
 const CHUNK = 20; const LEASE_MS = 60_000;
 /** Takes the next import with work left, does a part of it, and gives it back. Two servers never take the same one. */
 export async function importStep(): Promise<boolean> {
-  const at = now(); const [b] = await query<Batch>(`update import_batch set lease_until = $2 where id = (select id from import_batch where status in ('checking', 'running', 'undoing') and (lease_until is null or lease_until < $1) order by created_at limit 1 for update skip locked) returning *`, [at, new Date(at.getTime() + LEASE_MS)]); if (!b) return false;
+  const at = now(); const [b] = await query<Batch>(`update import_batch set lease_until = $2 where id = (select id from import_batch where status in ('checking', 'running', 'undoing') and (lease_until is null or lease_until < $1) order by created_at limit 1 for update skip locked) returning *`, [at, new Date(at.getTime() + LEASE_MS)]); return b ? inAgency(b.agency_id, () => partOf(b)) : false;
+}
+async function partOf(b: Batch): Promise<boolean> {
   try {
     const w = await workOf(b); if (!w) { await finish(b, 'failed', 'The person who started this import no longer has access.'); return true; }
     const states: Record<string, string[]> = { checking: ['new'], running: ['working', 'create', 'update'], undoing: ['created', 'updated'] }; const wanted = states[b.status]!;

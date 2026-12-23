@@ -9,13 +9,14 @@ import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
 import { Blank, Loadable, MemberLink, PickTag, StatLine } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
+import { AssignDialog } from '../../members/AssignDialog';
 
 interface CaseRow {
   episode_id: string; number: string; stage: string; member_id: string; first_name: string | null; last_name: string | null; assessment_due: string | null; assessment_done: string | null;
-  care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; last_contact_on: string | null; benefit_end: string | null; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
+  care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; last_contact_on: string | null; authorization_ends: string | null; authorizations_ending: number; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
 }
 interface Manager {
-  care_manager_id: string | null; care_manager_name: string; total: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number; no_due_date: number;
+  care_manager_id: string | null; care_manager_name: string; total: number; backup: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number; no_due_date: number;
   consents_expiring: number; authorizations_ending: number; overdue_tasks: number; unsigned_notes: number; unsigned_notes_overdue: number; notes_waiting_cosign: number; referrals_follow_up_overdue: number; transitions_follow_up_overdue: number; cases: CaseRow[];
 }
 interface CaseloadView { today: string; scope: string; managers: Manager[] }
@@ -49,13 +50,13 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
     case 'no_contact_this_month': return row.no_contact_this_month;
     case 'contact_overdue': return Boolean(row.next_contact_due && row.next_contact_due.slice(0, 10) < today);
     case 'consents_expiring': return row.consent_expiring;
-    case 'authorizations_ending': { const end = row.benefit_end?.slice(0, 10); return Boolean(end && end >= today && end <= new Date(Date.parse(today) + 30 * 86_400_000).toISOString().slice(0, 10)); }
+    case 'authorizations_ending': return row.authorizations_ending > 0;
     default: return false;
   }
 }
 
 export function Caseload() {
-  const { option } = useMeta();
+  const { option, can } = useMeta(); const [assigning, setAssigning] = useState<CaseRow | null>(null);
   const query = useClinical<CaseloadView>(['caseload'], '/caseload?detail=1');
   const [drill, setDrill] = useState<{ managerId: string | null; metric: CaseMetric } | null>(null);
   const stageLabel = (stage: string) => option('episode_stage', stage)?.label ?? stage;
@@ -64,6 +65,8 @@ export function Caseload() {
   const stages = useMemo(() => [...new Set(managers.flatMap((m) => Object.keys(m.stages)))], [managers]);
   const sum = (key: CountKey) => managers.reduce((n, m) => n + Number(m[key] ?? 0), 0);
   const today = query.data?.today ?? '';
+  // A column where everybody has nothing says nothing.
+  const shownCases = CASE_METRICS.filter((m) => sum(m.key) > 0); const shownWork = WORK_METRICS.filter((m) => sum(m.key) > 0);
 
   const number = (m: Manager, value: number, metric: CaseMetric | null, bad?: boolean) => {
     if (!value) return <span className="ss-empty ss-num">0</span>;
@@ -73,9 +76,10 @@ export function Caseload() {
   const columns: ColumnsType<Manager> = [
     { title: 'Care manager', dataIndex: 'care_manager_name', fixed: 'left', sorter: (a, b) => a.care_manager_name.localeCompare(b.care_manager_name), render: (name: string, m) => <Button type="link" className="cls-name" onClick={() => setDrill({ managerId: m.care_manager_id, metric: 'total' })}>{name}</Button> },
     { title: 'Open cases', dataIndex: 'total', align: 'right', sorter: (a, b) => a.total - b.total, defaultSortOrder: 'descend', render: (v: number, m) => number(m, v, 'total') },
+    { title: 'Backup', dataIndex: 'backup', align: 'right', render: (v: number, m) => (m.care_manager_id ? v || '' : '') },
     ...stages.map((stage) => ({ title: stageLabel(stage), key: `stage-${stage}`, align: 'right' as const, sorter: (a: Manager, b: Manager) => (a.stages[stage] ?? 0) - (b.stages[stage] ?? 0), render: (_: unknown, m: Manager) => number(m, m.stages[stage] ?? 0, `stage:${stage}`) })),
-    ...CASE_METRICS.map((metric) => ({ title: metric.short, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => a[metric.key] - b[metric.key], render: (_: unknown, m: Manager) => number(m, m[metric.key], metric.key, metric.key !== 'consents_expiring' && metric.key !== 'authorizations_ending') })),
-    ...WORK_METRICS.map((metric) => ({ title: metric.label, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => Number(a[metric.key]) - Number(b[metric.key]), render: (_: unknown, m: Manager) => number(m, Number(m[metric.key]), null, metric.key !== 'unsigned_notes' && metric.key !== 'notes_waiting_cosign') })),
+    ...shownCases.map((metric) => ({ title: metric.short, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => a[metric.key] - b[metric.key], render: (_: unknown, m: Manager) => number(m, m[metric.key], metric.key, metric.key !== 'consents_expiring' && metric.key !== 'authorizations_ending') })),
+    ...shownWork.map((metric) => ({ title: metric.label, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => Number(a[metric.key]) - Number(b[metric.key]), render: (_: unknown, m: Manager) => number(m, Number(m[metric.key]), null, metric.key !== 'unsigned_notes' && metric.key !== 'notes_waiting_cosign') })),
   ];
 
   const drillManager = drill ? managers.find((m) => m.care_manager_id === drill.managerId) : undefined;
@@ -89,30 +93,33 @@ export function Caseload() {
     { title: 'Next contact', dataIndex: 'next_contact_due', render: (v: string | null) => (v ? <span className={v.slice(0, 10) < today ? 'cls-bad' : undefined}>{formatDate(v)}</span> : <span className="ss-empty">—</span>) },
     { title: 'Assessment', key: 'assessment', render: (_, c) => (c.assessment_done ? `Done ${formatDate(c.assessment_done)}` : c.assessment_due ? <span className={c.assessment_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.assessment_due)}</span> : noDate(c, 'assessment')) },
     { title: 'Care plan', key: 'care_plan', render: (_, c) => (c.care_plan_done ? `Done ${formatDate(c.care_plan_done)}` : c.care_plan_due ? <span className={c.care_plan_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.care_plan_due)}</span> : noDate(c, 'care_plan')) },
-    { title: 'Authorization ends', dataIndex: 'benefit_end', render: (v: string | null) => (v ? formatDate(v) : <span className="ss-empty">—</span>) },
+    { title: 'Authorization ends', dataIndex: 'authorization_ends', render: (v: string | null) => (v ? formatDate(v) : <span className="ss-empty">—</span>) },
+    ...(can('episode.edit') ? [{ title: '', key: 'assign', fixed: 'right' as const, render: (_: unknown, c: CaseRow) => <Button size="small" onClick={() => setAssigning(c)}>Reassign</Button> }] : []),
   ];
 
   return (
+    <>
     <Loadable query={query} isEmpty={(d) => d.managers.length === 0} empty={<Blank>No open cases</Blank>}>
       {() => (
         <div className="cl-stack">
           <StatLine items={[
             { label: 'open cases', value: sum('total') },
-            { label: 'assessments overdue', value: sum('assessments_overdue'), tone: sum('assessments_overdue') ? 'bad' : undefined },
-            { label: 'care plans overdue', value: sum('care_plans_overdue'), tone: sum('care_plans_overdue') ? 'bad' : undefined },
-            { label: 'no contact this month', value: sum('no_contact_this_month'), tone: sum('no_contact_this_month') ? 'warn' : undefined },
-            { label: 'unsigned notes past due', value: sum('unsigned_notes_overdue'), tone: sum('unsigned_notes_overdue') ? 'bad' : undefined },
-            { label: 'notes pending co-signature', value: sum('notes_waiting_cosign') },
+            sum('assessments_overdue') > 0 && { label: 'assessments overdue', value: sum('assessments_overdue'), tone: sum('assessments_overdue') ? 'bad' : undefined },
+            sum('care_plans_overdue') > 0 && { label: 'care plans overdue', value: sum('care_plans_overdue'), tone: sum('care_plans_overdue') ? 'bad' : undefined },
+            sum('no_contact_this_month') > 0 && { label: 'no contact this month', value: sum('no_contact_this_month'), tone: sum('no_contact_this_month') ? 'warn' : undefined },
+            sum('unsigned_notes_overdue') > 0 && { label: 'unsigned notes past due', value: sum('unsigned_notes_overdue'), tone: sum('unsigned_notes_overdue') ? 'bad' : undefined },
+            sum('notes_waiting_cosign') > 0 && { label: 'notes pending co-signature', value: sum('notes_waiting_cosign') },
           ]} />
           <div className="cl-table">
             <DataTable<Manager> opens={{ run: (m) => setDrill({ managerId: m.care_manager_id, metric: 'total' }) }}
-              rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={columns} dataSource={managers} pagination={false} scroll={{ x: 'max-content' }} showSorterTooltip={false}
+              rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={columns} dataSource={managers} pagination={false} cards={['Open cases', 'Backup']} scroll={{ x: 'max-content' }} showSorterTooltip={false}
               summary={managers.length > 1 ? () => (
                 <DataTable.Summary.Row className="cls-total-row">
                   <DataTable.Summary.Cell index={0}>All care managers</DataTable.Summary.Cell>
                   <DataTable.Summary.Cell index={1} align="right"><span className="ss-num">{sum('total')}</span></DataTable.Summary.Cell>
-                  {stages.map((stage, i) => <DataTable.Summary.Cell key={stage} index={2 + i} align="right"><span className="ss-num">{managers.reduce((n, m) => n + (m.stages[stage] ?? 0), 0)}</span></DataTable.Summary.Cell>)}
-                  {[...CASE_METRICS, ...WORK_METRICS].map((metric, i) => <DataTable.Summary.Cell key={metric.key} index={2 + stages.length + i} align="right"><span className="ss-num">{sum(metric.key as CountKey)}</span></DataTable.Summary.Cell>)}
+                  <DataTable.Summary.Cell index={2} align="right"><span className="ss-num">{sum('backup')}</span></DataTable.Summary.Cell>
+                  {stages.map((stage, i) => <DataTable.Summary.Cell key={stage} index={3 + i} align="right"><span className="ss-num">{managers.reduce((n, m) => n + (m.stages[stage] ?? 0), 0)}</span></DataTable.Summary.Cell>)}
+                  {[...shownCases, ...shownWork].map((metric, i) => <DataTable.Summary.Cell key={metric.key} index={3 + stages.length + i} align="right"><span className="ss-num">{sum(metric.key as CountKey)}</span></DataTable.Summary.Cell>)}
                 </DataTable.Summary.Row>
               ) : undefined}
             />
@@ -135,5 +142,7 @@ export function Caseload() {
         </div>
       )}
     </Loadable>
+    {assigning && <AssignDialog episodeId={assigning.episode_id} member={[assigning.first_name, assigning.last_name].filter(Boolean).join(' ')} onClose={(changed) => { setAssigning(null); if (changed) void query.refetch(); }} />}
+    </>
   );
 }

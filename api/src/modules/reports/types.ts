@@ -2,8 +2,8 @@
 // report screens is stored as one of these (JSON), so agencies can change any of it.
 import type { Grain } from './period.js';
 
-export type ValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'text';
-export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'formula';
+export type ValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'date' | 'text';
+export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'p90' | 'formula';
 export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | 'stacked_column' | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'scatter' | 'gauge' | 'metric' | 'heatmap';
 
 /**
@@ -13,6 +13,7 @@ export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | '
  *   "care_manager_id.team"        the team (or "name") of a person field
  *   "calc:age"                    a calculated column defined in the report
  *   "bucket:age_band"             a set of ranges defined in the report
+ *   "rel:last_note"               a count, total or first and last value of related records, defined in the report
  */
 export type FieldRef = string;
 
@@ -20,16 +21,23 @@ export interface ReportFilter { field: FieldRef; op: string; value?: unknown }
 export interface CalcSpec { id: string; label: string; formula: string; format?: ValueFormat; decimals?: number }
 export interface BucketRange { label: string; from?: number | null; to?: number | null; values?: string[] }
 export interface BucketSpec { id: string; label: string; source: FieldRef; ranges: BucketRange[]; other?: string }
+/**
+ * Records that link to a row: the notes of an episode, the cases of a referral. `via` is the field of the related record that links; `from` is the
+ * field of this record it is compared with (left out: this record itself). Filters "with" and "without" on "rel:<id>" keep rows by whether one exists.
+ */
+export interface RelatedSpec { id: string; label: string; object: string; via: FieldRef; from?: FieldRef; fn: 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max'; field?: FieldRef; filters?: ReportFilter[]; match?: 'and' | 'or' }
 export interface GroupSpec { field: FieldRef; grain?: Grain; label?: string }
 export interface MeasureSpec {
   id: string; fn: MeasureFn; field?: FieldRef; formula?: string; label?: string; format?: ValueFormat; decimals?: number;
   /** Count or total only the records that also match these filters (for example "converted" out of all leads). */
   filters?: ReportFilter[];
+  /** The metric definition it was taken from, in the version of that day (metrics.ts). */
+  metric?: { key: string; version: number };
   show?: 'value' | 'pct_row' | 'pct_col' | 'pct_total';
 }
 export interface ColumnSpec { field: FieldRef; label?: string }
 export interface Highlight { target: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; value2?: number; color: 'green' | 'gold' | 'red' | 'blue' }
-export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; showLabels?: boolean }
+export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; /** A target is something to reach, or not to go over. */ goal?: 'at_least' | 'at_most'; showLabels?: boolean }
 export type DashboardDimension = 'date' | 'program' | 'payer' | 'careManager';
 
 export interface ReportDefinition {
@@ -44,6 +52,7 @@ export interface ReportDefinition {
   measures: MeasureSpec[];
   calcs: CalcSpec[];
   buckets: BucketSpec[];
+  related?: RelatedSpec[];
   highlights: Highlight[];
   sort?: { by: string; dir: 'asc' | 'desc' };
   limit?: number | null;
@@ -66,12 +75,14 @@ export interface DashboardFilters {
 }
 
 export interface GroupMeta { field: FieldRef; label: string; kind: 'date' | 'choice' | 'record' | 'person' | 'text' | 'number' | 'yesno' | 'bucket'; grain?: Grain }
-export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number }
-export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true }
+/** `base`: what an average or rate rests on: "records", or the label of the measure it is out of. */
+export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number; base?: string }
+/** `b`: how many records or members each average or rate rests on (inside the agency only). `s`: nothing of the cell is shown. `h`: the measures (by position) that are not shown while the rest is. */
+export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true; h?: number[]; b?: Array<number | null> }
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
 export interface GridRow { id: string; keys: Array<string | null>; labels: string[]; level: number; leaf: boolean; total: boolean; cells: Record<string, GridCell> }
-export interface DetailColumn { id: string; field: FieldRef; label: string; type: string; format?: ValueFormat; decimals?: number }
-export interface DetailRow { id: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
+export interface DetailColumn { id: string; field: FieldRef; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true }
+export interface DetailRow { id: string; key?: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
 
 export interface ReportResult {
   object: string;
@@ -88,7 +99,11 @@ export interface ReportResult {
   recordCount: number | null;
   details: { columns: DetailColumn[]; rows: DetailRow[]; total: number; page: number; pageSize: number } | null;
   suppressed: boolean;
+  /** How many numbers are not shown, out of how many. */
+  hidden?: { cells: number; of: number };
   threshold: number | null;
+  /** Set when the reader may not open the records and gets the agency's totals instead. */
+  totalsOnly?: true;
   fiscalStart: number;
   /** Dashboard filters that could not be applied to this report's record type. */
   notApplied: string[];

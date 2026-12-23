@@ -7,7 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertAllowed, episodeRules, type View } from '../portal/service.js';
 import { ctxForUser } from '../reports/store.js';
 import { systemCtxFor } from '../workflow/store.js';
-import { memberAccount, memberBillingSettings } from './member-billing.js';
+import { memberAccount, memberBillingSettings, whyNotMemberBillable } from './member-billing.js';
 import { processorFor, startPayment } from './processor.js';
 import type { StatementContent } from './statements.js';
 import { isoDate, n, rows } from './store.js';
@@ -28,6 +28,17 @@ async function byEpisode(view: View) {
   const rules = await episodeRules(view);
   const closed = new Set(lines.filter((l) => !rules.see('billing', l.episode_id)).map((l) => l.id));
   return { open: (id: string) => !closed.has(id), partial: closed.size > 0 };
+}
+
+/** Whether the website shows Bills to this member at all (PORT-205): billing is on, and a Medi-Cal member, who is never billed for a
+ *  covered service, has something there only if an older balance or statement exists. */
+export async function memberSeesBills(view: View): Promise<boolean> {
+  const ctx = await reader(view);
+  if (!memberBillingSettings(ctx).on) return false;
+  const why = await whyNotMemberBillable(ctx, { memberId: view.member.id, date: view.today });
+  if (why?.code !== 'medi_cal') return true;
+  if ((await memberAccount(ctx, view.member.id)).owes > 0.005) return true;
+  return (await rows(ctx, 'member_statement', `t.member_id = $2 and t.status = 'sent'`, [view.member.id], 'limit 1')).length > 0;
 }
 
 export async function portalBilling(view: View) {

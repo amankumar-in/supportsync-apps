@@ -1,8 +1,10 @@
 // Where an authorization stands and what happened outside one. Units come from the charges, never from a typed count. A service
 // with no authorization gets a flag that only a person clears. Precedent: the authorization worklists of athenahealth and Waystar
 // (state, days left, units left, next action in one row) and the research rules for retroactive approval.
+import { isEcmSql } from './program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -13,6 +15,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask, closeTask, supervisorOf, sysCreate, sysUpdate } from '../clinical/common.js';
+import { takesOverSql } from './standing.js';
 import { notify, systemCtx } from '../workflow/store.js';
 
 const day = (v: unknown): string | null => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
@@ -65,11 +68,12 @@ export async function authUse(ctx: Ctx, id: string) {
   const sameKind = others.filter((o) => ['approved', 'partial'].includes(o.status) && (o.type === 'outreach') === (a.type === 'outreach')); const isApproved = ['approved', 'partial'].includes(String(a.status));
   const overlaps = isApproved ? sameKind.filter((o) => (o.service_code ?? null) === (a.service_code ?? null) && (o.start ?? '0000') <= (end ?? '9999') && (start ?? '0000') <= (o.end ?? '9999')) : [];
   const [payer] = await query<{ name: string }>(`select name from o_payer where id = $1 and agency_id = $2`, [a.payer_id, ctx.agency.id]);
-  const state = authState({ status: String(a.status), start, end, approved, used, renewalSent: others.some((o) => ['submitted', 'pended'].includes(o.status) && o.type !== 'outreach'), renewed: sameKind.some((o) => (o.end ?? '9999') > (end ?? '9999')) }, today, { percent: s.unitPercent, days: s.alertDays[0]! });
+  const [next] = await query<{ sent: boolean; approved: boolean }>(`select ${takesOverSql('a', ['submitted', 'pended'])} as sent, ${takesOverSql('a')} as approved from o_authorization a where a.id = $1 and a.agency_id = $2`, [id, ctx.agency.id]);
+  const state = authState({ status: String(a.status), start, end, approved, used, renewalSent: next?.sent ?? false, renewed: next?.approved ?? false }, today, { percent: s.unitPercent, days: s.alertDays[0]! });
   return {
     id, state, units: { approved, used, booked, left: approved === null ? null : Math.max(0, approved - used - (booked ?? 0)), type: a.unit_type ?? null }, days_left: end ? Math.round((Date.parse(end) - Date.parse(today)) / 86_400_000) : null, runs_out: runsOut(approved, used, start, today),
     overlaps: overlaps.map((o) => ({ id: o.id, number: o.number })), number_warning: a.plan_reference ? numberWarning(payer?.name ?? '', String(a.type ?? ''), String(a.plan_reference)) : null, coverage_ended_on: day(a.coverage_ended_on),
-    services, visits, flags: isApproved ? flags : [], ecm: a.episode_id ? (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and p.type = 'ecm'`, [a.episode_id])).length > 0 : false, limits: { day: num(a.max_per_day), week: num(a.max_per_week), month: num(a.max_per_month), amount: num(a.amount_authorized) }, may_edit: ctx.can('authorization.edit'), can_link: ctx.can('authorization.edit'),
+    services, visits, flags: isApproved ? flags : [], ecm: a.episode_id ? (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and ${isEcmSql('p')}`, [a.episode_id])).length > 0 : false, limits: { day: num(a.max_per_day), week: num(a.max_per_week), month: num(a.max_per_month), amount: num(a.amount_authorized) }, may_edit: ctx.can('authorization.edit'), can_link: ctx.can('authorization.edit'),
   };
 }
 
@@ -134,8 +138,8 @@ export async function authWorklist(ctx: Ctx, options: { mine?: boolean } = {}) {
   const { records } = await listRecords(ctx, 'authorization', { sort: [{ field: 'end_date', dir: 'asc' }], pageSize: 2000 });
   const extra = new Map((await query<{ id: string; owner: string | null; name: string | null; renewal: boolean; renewed: boolean; closed: boolean }>(
     `select a.id, coalesce(e.care_manager_id, a.owner_id) as owner, u.name, coalesce(e.stage, '') = 'closed' as closed,
-            exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.payer_id = a.payer_id and n.id <> a.id and n.deleted_at is null and n.status in ('submitted', 'pended') and coalesce(n.type, '') <> 'outreach') as renewal,
-            exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.payer_id = a.payer_id and n.id <> a.id and n.deleted_at is null and n.status in ('approved', 'partial') and coalesce(n.type, '') <> 'outreach' and n.end_date > a.end_date) as renewed
+            ${takesOverSql('a', ['submitted', 'pended'])} as renewal,
+            ${takesOverSql('a')} as renewed
        from o_authorization a left join o_episode e on e.id = a.episode_id left join "user" u on u.id = coalesce(e.care_manager_id, a.owner_id) where a.agency_id = $1 and a.deleted_at is null`, [ctx.agency.id])).map((r) => [r.id, r]));
   const rows = (records as Row[]).map((a) => {
     const x = extra.get(a.id); const approved = num(a.units_authorized); const used = Number(a.units_used ?? 0); const end = day(a.end_date);
@@ -154,14 +158,14 @@ export async function flagUnits(): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; number: string; member_id: string; episode_id: string | null; approved: number; used: number; alert_percent: number | null; alert_left: number | null; owner: string | null; settings: Record<string, unknown>; timezone: string | null }>(
     `select a.id, a.agency_id, a.number, a.member_id, a.episode_id, a.units_authorized::float as approved, coalesce(a.units_used, 0)::float as used, a.alert_percent::int as alert_percent, a.alert_units_left::float as alert_left, coalesce(e.care_manager_id, a.owner_id) as owner, g.settings, g.timezone from o_authorization a join agency g on g.id = a.agency_id left join o_episode e on e.id = a.episode_id
       where a.deleted_at is null and a.status in ('approved', 'partial') and a.units_authorized > 0 and a.units_alerted_on is null and coalesce(e.stage, '') <> 'closed' and (a.end_date is null or a.end_date >= agency_day(a.agency_id, $1::timestamptz))`, [now()]);
-  for (const a of rows) {
-    const s = authSettings({ settings: a.settings ?? {} }); const percent = Math.round((a.used / a.approved) * 100); const own = a.alert_left !== null ? a.approved - a.used <= a.alert_left : a.alert_percent !== null ? percent >= a.alert_percent : percent >= s.unitPercent; if (!own) continue;
+  for (const a of rows) await inAgency(a.agency_id, async () => {
+    const s = authSettings({ settings: a.settings ?? {} }); const percent = Math.round((a.used / a.approved) * 100); const own = a.alert_left !== null ? a.approved - a.used <= a.alert_left : a.alert_percent !== null ? percent >= a.alert_percent : percent >= s.unitPercent; if (!own) return;
     const ctx = await systemCtx(a.agency_id); const supervisor = a.owner ? await supervisorOf(ctx, a.owner, a.episode_id) : null; const billing = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'billing_specialist'`, [a.agency_id]);
     await sysUpdate(ctx, 'authorization', a.id, { units_alerted_on: dayIn(a.timezone, now()) }, `${percent}% of the units are used`);
     for (const id of uniq([a.owner, supervisor, ...billing.map((b) => b.user_id)].filter((x): x is string => Boolean(x)))) await notify(a.agency_id, id, { title: `Authorization ${a.number}: ${count(a.approved - a.used, 'unit')} left of ${a.approved}`, body: 'Ask the plan for more units, or start the renewal.', link: `/o/authorization/${a.id}`, kind: 'action' });
     if (a.owner) await createTask(ctx, { subject: `Ask the plan for more units on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: addDays(dayIn(a.timezone, now()), 3), priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:units` });
     told += 1;
-  }
+  });
   return told;
 }
 /** One renewal task at the first reminder, due by the payer's own lead time before the period ends (ELIG-208, ELIG-209). */

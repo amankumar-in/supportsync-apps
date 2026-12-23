@@ -180,7 +180,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 
   // Live check for warnings while editing.
   const checkBody = (isAppt || v.kind === 'event') && !backwards ? payload() : null;
-  const checkKey = checkBody ? JSON.stringify([checkBody.start_at, checkBody.end_at, checkBody.staff_id, checkBody.member_id, checkBody.room_id, checkBody.rrule, checkBody.appointment_type_id, checkBody.authorization_id, (checkBody.attendees as Attendee[]).map((a) => a.user_id)]) : null;
+  const checkKey = checkBody ? JSON.stringify([checkBody.start_at, checkBody.end_at, checkBody.staff_id, checkBody.member_id, checkBody.room_id, checkBody.rrule, checkBody.appointment_type_id, checkBody.authorization_id, checkBody.service_code, (checkBody.attendees as Attendee[]).map((a) => a.user_id)]) : null;
   const [debouncedKey, setDebouncedKey] = useState(checkKey);
   useEffect(() => { const t = window.setTimeout(() => setDebouncedKey(checkKey), 500); return () => window.clearTimeout(t); }, [checkKey]);
   const conflicts = useQuery({

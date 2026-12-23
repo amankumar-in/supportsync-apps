@@ -10,6 +10,7 @@ import { addDays, agencyDay, agencyToday, dayIn } from '../../lib/agency-date.js
 import { count } from '../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
@@ -20,7 +21,7 @@ import { createDocumentFromBuffer, getDocument } from '../documents/files.js';
 import { readBlob } from '../documents/storage.js';
 import { notify } from '../messaging/notify.js';
 import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
-import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
+import { ab133Criteria, formProgram, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
 import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
 import { blankTasks } from '../clinical/assessment-tasks.js';
@@ -34,7 +35,7 @@ import { closeReview, closeTask, createTask, openReview } from '../clinical/comm
 import { recordConsent } from '../clinical/consents.js';
 import { builtInSets, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { ruleFindings } from './form-rules.js';
-import { nearest } from './library/matcher.js';
+import { boxName, cleanLabel, dayWritten, inWords, writeDay } from './names.js';
 import { formByMap, freshLibrary, requirementOf } from './library/store.js';
 import { practice, routeOf, type Via } from './routes-register.js';
 import { afterAnswer, afterSend, ledger, readBackProblem, whoSigns } from './steps.js';
@@ -42,7 +43,7 @@ import { fieldFacts, fill, printable, readBack, type FieldFact, type Values } fr
 
 export interface Entries { text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
 export interface ControlState {
-  key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
+  key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; section?: string; date?: Control['date']; past?: true; one?: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
   /** record: prefilled and locked. entry: a person fills it. never: left for a person's signature. */
   mode: 'record' | 'entry' | 'never'; text?: string; checked?: boolean; options?: string[]; required: boolean; attests?: string; why?: string; fix?: Fix; from?: string;
 }
@@ -56,7 +57,6 @@ const updateRecord = (ctx: Ctx, key: string, id: string, values: Record<string, 
 const emptyEntries = (): Entries => ({ text: {}, checks: {}, attested: {} });
 const entriesOf = (record: RecordRow): Entries => ({ ...emptyEntries(), ...((record.entries ?? {}) as Partial<Entries>) });
 const keyOf = (c: Pick<Control, 'name' | 'on'>) => (c.on ? `${c.name}|${c.on}` : c.name);
-const cleanLabel = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
 const SOURCE: Record<string, string> = { member: 'the member record', representative: 'family and helpers', caregiver: 'family and helpers', referral: 'the referral', referrer: 'the referral', authorization: 'the authorization', ecm_org: 'agency setup and the care team', payer: 'the payer' };
 
 function need(ctx: Ctx, level: 'view' | 'edit'): void {
@@ -83,17 +83,21 @@ export interface PageProgress { page: number; questions: number; answered: numbe
  * (Yes or No, Always to Never). Single boxes ("check all that apply") and "if yes, explain" lines may rightly stay
  * empty, so they are not counted as unanswered.
  */
+const CHECKED_FACT = /medi-cal (id|#|client)|\bcin\b|authorization (number|#)|service auth|número de (identificación|autorización)|eligib|authorized representative|parent\/guardian|\(AR\)/i;
 /** Boxes only a person may tick, whatever the record says: a population of focus and an exclusion are a reviewer's finding, and the reason services end is
  *  never taken from history. The assistant leaves them empty (research CM-R06; flow phase 14). */
 export function forPersonOnly(form: FormDef, c: { type: string; name: string; page: number }): boolean {
-  if (c.type !== 'check') return false; if (form.kind === 'discontinuation') return true; const single = form.controls.filter((x) => x.name === c.name).length === 1;
+  // A consent is the member's own word. Coverage, authorization, eligibility and who represents the member come from checked records or from a person, never from a suggestion (FORM-129).
+  if (form.kind === 'consent') return true;
+  if (c.type !== 'check') { const box = form.controls.find((x) => x.name === c.name); return Boolean(box) && (/^(payer|authorization|representative|caregiver)\.|^member\.cin/.test(box!.source ?? '') || CHECKED_FACT.test(boxName(box!))); }
+  if (form.kind === 'discontinuation') return true; const single = form.controls.filter((x) => x.name === c.name).length === 1;
   return single && (['referral', 'screening'].includes(form.kind) || (form.kind === 'care_plan' && c.page === 1));
 }
 
 /** How many of the form's answers are given: text boxes and questions with choices. A box to tick only when it applies is not a question, and a free goal row waits for a goal. */
 export function answersOf(form: FormDef, controls: ControlState[]): { filled: number; total: number } {
   const given = new Map<string, boolean>(); const options = new Map<string, number>();
-  for (const c of controls) { if (c.mode === 'never') continue; if (c.type === 'check') options.set(c.name, (options.get(c.name) ?? 0) + 1); given.set(c.name, given.get(c.name) === true || (c.type === 'check' ? Boolean(c.checked) : Boolean(String(c.text ?? '').trim()))); }
+  for (const c of controls) { if (c.mode === 'never') continue; if (c.type === 'check') options.set(c.one ?? c.name, (options.get(c.one ?? c.name) ?? 0) + 1); const q = c.one ?? c.name; given.set(q, given.get(q) === true || (c.type === 'check' ? Boolean(c.checked) : Boolean(String(c.text ?? '').trim()))); }
   if (form.kind === 'care_plan') for (const row of goalRows(form)) if (!given.get(row.goal) && !given.get(row.action)) for (const n of [row.goal, row.action, row.date, ...row.boxes.map((x) => x.name)]) given.delete(n);
   const asked = [...given].filter(([n]) => options.get(n) === undefined || options.get(n)! > 1); return { filled: asked.filter(([, v]) => v).length, total: asked.length };
 }
@@ -101,7 +105,7 @@ export function progressOf(form: FormDef, controls: ControlState[]): PageProgres
   if (form.kind !== 'assessment') return [];
   const pages = new Map<number, PageProgress>();
   const sets = new Map<string, ControlState[]>();
-  for (const c of controls) if (c.type === 'check' && c.mode !== 'never') sets.set(c.name, [...(sets.get(c.name) ?? []), c]);
+  for (const c of controls) if (c.type === 'check' && c.mode !== 'never') sets.set(c.one ?? c.name, [...(sets.get(c.one ?? c.name) ?? []), c]);
   for (const list of sets.values()) {
     if (list.length < 2) continue;
     const page = list[0]!.page;
@@ -133,13 +137,15 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
   const groupFromRecord = (c: Control) => (byGroup.get(c.name) ?? [c]).every(fromRecord);
 
   for (const c of form.controls) {
-    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: c.type === 'check' ? c.labelRight || c.label : nearest(c.label), required: c.label.includes('*'), ...(c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.attests ? { attests: c.attests } : {}) };
+    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*'), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.date ? { date: c.date, ...(c.past ? { past: true as const } : {}) } : {}), ...(c.one ? { one: c.one } : {}), ...(c.attests ? { attests: c.attests } : {}) };
     const title = cleanLabel(base.label) || c.name;
     if (c.type === 'signature' || c.fill === 'never') { controls.push({ ...base, mode: 'never', why: c.byHand ?? 'Filled in by the signer on the final copy. Software never signs.' }); continue; }
     const recordMode = c.type === 'check' ? groupFromRecord(c) : fromRecord(c);
     if (!recordMode) {
       if (c.type === 'text') {
         const text = entries.text[c.name] ?? '';
+        const day = text && c.date ? dayWritten(text, c.date) : null;
+        if (text && c.date && (!day || (c.past && day > subject.today))) todo.push({ control: base.key, page: c.page, label: title, message: day ? 'This day has not come yet.' : 'This is not a date. Choose the day.', kind: 'entry' });
         if (text) values.text[c.name] = text;
         else if (base.required || c.preset) todo.push({ control: base.key, page: c.page, label: title, message: c.preset ? 'The plan’s blank came with this filled in. It was cleared. Fill it in if it is true.' : 'The form marks this as required.', kind: 'entry' });
         controls.push({ ...base, mode: 'entry', text, ...(c.options ? { options: c.options } : {}) });
@@ -179,7 +185,7 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
     if (!groupFromRecord(head) || values.checks[name]) continue;
     const fact = subject.facts[pathOf(head)]!;
     const required = list.some((c) => c.label.includes('*'));
-    if (!fact.ok && fact.why && (required || fact.value !== null || fact.conflict)) todo.push({ control: keyOf(head), page: head.page, label: cleanLabel(head.label) || name, message: fact.why, fix: fact.fix, kind: fact.conflict ? 'conflict' : 'record' });
+    if (!fact.ok && fact.why && (required || fact.value !== null || fact.conflict)) todo.push({ control: keyOf(head), page: head.page, label: cleanLabel(head.asks ?? boxName(head)) || name, message: fact.why, fix: fact.fix, kind: fact.conflict ? 'conflict' : 'record' });
   }
   // A consent form asks the member for every permission: an answer nobody marked is missing, not a "no".
   for (const [permission, at] of Object.entries(form.choices ?? {})) {
@@ -226,7 +232,7 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   const checks = new Map((await editionChecks()).map((c) => [`${c.form_set}/${c.form_id}`, c]));
   const kept = await storedBlanks();
   // A plan's forms for other programs are not of interest on this case.
-  const forms = subject.sets.flatMap((set) => set.forms.map((form) => ({ set, form }))).filter(({ form }) => (!ref.kind || f_kinds(ref.kind).includes(form.kind)) && form.kind !== ('reference' as string) && (!form.program || !subject.program || form.program === subject.program)).map(({ set, form }) => {
+  const forms = subject.sets.flatMap((set) => set.forms.map((form) => ({ set, form }))).filter(({ set, form }) => (!ref.kind || f_kinds(ref.kind).includes(form.kind)) && form.kind !== ('reference' as string) && (!subject.program || !formProgram(form, set) || formProgram(form, set) === subject.program)).map(({ set, form }) => {
     const versions = existing.filter((r) => r.form_set === set.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form));
     const check = checks.get(`${set.key}/${form.id}`);
     return {
@@ -323,7 +329,7 @@ export async function load(ctx: Ctx, id: string): Promise<{ record: RecordRow; s
 function frozen(form: FormDef, record: RecordRow): { values: Values; controls: ControlState[] } {
   const kept = (record.record_values ?? {}) as { values?: Values; controls?: ControlState[] };
   const values = kept.values ?? { text: {}, checks: {} };
-  const controls = (kept.controls ?? []).length ? kept.controls! : form.controls.map((c) => ({ key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: c.label, required: false, mode: 'never' as const }));
+  const controls = (kept.controls ?? []).length ? kept.controls! : form.controls.map((c) => ({ key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: false, mode: 'never' as const }));
   return { values, controls };
 }
 
@@ -350,7 +356,7 @@ export async function view(ctx: Ctx, id: string) {
   const shown = live ?? frozen(form, record);
   const versions = (await query<RecordRow>(`select * from o_plan_form where agency_id = $1 and deleted_at is null and form_set = $2 and form_id = $3 order by version desc, created_at desc`, [ctx.agency.id, record.form_set, record.form_id]))
     .filter((r) => caseKey(r) === caseKey(record));
-  const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.finalized_by, record.sent_by, record.acknowledged_by, record.created_by].filter(Boolean)])).map((u) => [u.id, u.name]));
+  const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.finalized_by, record.sent_by, record.acknowledged_by, record.created_by, record.billing_by].filter(Boolean)])).map((u) => [u.id, u.name]));
   const reviewNames = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.reviewed_by, record.review_requested_by].filter(Boolean)])).map((u) => [u.id, u.name]));
   const ackDays = Number(subject.payer?.form_ack_days) > 0 ? Number(subject.payer!.form_ack_days) : null;
   const today = agencyToday(ctx);
@@ -376,11 +382,12 @@ export async function view(ctx: Ctx, id: string) {
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation, kind: record.final_kind ?? null, signer: record.signer_name ?? null, credential: record.signer_credential ?? null, signedAt: record.signed_at ?? null } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
+    billing: record.form_kind === 'assessment' ? { status: (record.billing_status as string | null) ?? null, at: record.billing_at ?? null, by: names.get(String(record.billing_by)) ?? null, note: (record.billing_note as string | null) ?? null } : null,
     review: needsReview(form) ? { status: (record.review_status as string | null) ?? null, by: reviewNames.get(String(record.reviewed_by)) ?? null, requestedBy: reviewNames.get(String(record.review_requested_by)) ?? null, at: record.reviewed_at ?? null, comment: record.review_comment ?? null, unansweredReason: (record.unanswered_reason as string | null) ?? null } : null,
     holds: holds.map((h) => ({ id: h.id, code: h.code, reason: h.reason, clearsWhen: h.clears_when, openedAt: h.opened_at })),
     correction: record.correction_of_id ? { of: record.correction_of_id, reason: record.correction_reason } : null,
     versions: versions.map(summary), history: story(await recordHistory(ctx, 'plan_form', id) as unknown as HistoryRow[]),
-    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), finalize: ctx.can('plan_form.finalize'), resolve: ctx.can('notes.cosign'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
+    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), finalize: ctx.can('plan_form.finalize'), billing: ctx.can('billing.submit') && record.form_kind === 'assessment' && !['superseded', 'cancelled'].includes(String(record.status)), resolve: ctx.can('notes.cosign'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
   };
 }
 
@@ -400,11 +407,13 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   for (const [name, raw] of Object.entries(input.text ?? {})) {
     if (!entry.has(name) || entry.get(name)!.type !== 'text') continue;
     const value = String(raw ?? '').replace(/\r\n?/g, '\n').trim();
+    if (value && assistantScope() && forPersonOnly(form, entry.get(name)!)) throw badRequest('Only a person may fill in this box: coverage, authorization, eligibility, a representative or a consent. Leave it empty and say so.');
     const limit = max[name]?.maxLength;
-    if (limit !== undefined && value.length > limit) throw badRequest(`“${cleanLabel(entry.get(name)!.label) || name}” allows ${count(limit, 'character')} on the form; this has ${value.length}.`);
+    if (limit !== undefined && value.length > limit) throw badRequest(`“${inWords(entry.get(name)!) || name}” allows ${count(limit, 'character')} on the form; this has ${value.length}.`);
     const bad = await printable(value);
-    if (bad.length) throw badRequest(`“${cleanLabel(entry.get(name)!.label) || name}”: the form cannot print ${bad.map((ch) => `“${ch}”`).join(', ')}. Use plain letters, or write it by hand on the printed copy.`);
-    if (value) next.text[name] = value; else delete next.text[name];
+    if (bad.length) throw badRequest(`“${inWords(entry.get(name)!) || name}”: the form cannot print ${bad.map((ch) => `“${ch}”`).join(', ')}. Use plain letters, or write it by hand on the printed copy.`);
+    const shape = entry.get(name)!.date; const day = shape && value ? dayWritten(value, shape) : null;
+    if (value) next.text[name] = shape && day ? writeDay(day, shape) : value; else delete next.text[name];
   }
   for (const [name, raw] of Object.entries(input.checks ?? {})) {
     if (!names.has(name)) continue;
@@ -413,6 +422,9 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
     if (on && !entry.has(`${name}|${on}`)) throw badRequest('That choice is not on the form.');
     if (on === (before.checks[name] ?? '')) continue;
     if (on) next.checks[name] = on; else delete next.checks[name];
+    // One answer only: a new choice takes the earlier one away.
+    const one = on ? form.controls.find((c) => c.name === name && c.on === on)?.one : undefined;
+    if (one) for (const c of form.controls) if (c.one === one && c.name !== name) { delete next.checks[c.name]; delete next.attested[c.name]; }
     // A tick that states a fact about the member is credited to the person who made it.
     const attests = form.controls.find((c) => c.name === name && c.attests); if (attests && !ctx.can('plan_form.attest')) throw forbidden('Your role cannot tick what a reviewer attests: a population of focus or an exclusion.');
     if (attests && on) next.attested[name] = { by: ctx.user.id, name: ctx.user.name, at };
@@ -819,9 +831,9 @@ export async function flagMissingConfirmations(): Promise<number> {
     `select f.id, f.agency_id, f.sent_by, f.number, f.form_title from o_plan_form f
       where f.deleted_at is null and f.status = 'sent' and f.acknowledged_at is null and f.acknowledge_by is not null and f.acknowledge_by < agency_day(f.agency_id, $1::timestamptz)
         and not exists (select 1 from audit_log a where a.agency_id = f.agency_id and a.object = 'plan_form' and a.record_id = f.id::text and a.action = 'flag')`, [now()]);
-  for (const f of late) {
+  for (const f of late) await inAgency(f.agency_id, async () => {
     if (f.sent_by) await notify(f.agency_id, f.sent_by, { event: 'plan_form.unconfirmed', kind: 'warning', title: `The plan has not confirmed ${f.form_title}`, body: `${f.number} was sent and its confirmation is overdue. Check the plan’s portal, then record the confirmation or send again.`, link: `/plan-forms/${f.id}` });
     await audit({ agencyId: f.agency_id, userName: 'SupportSync', action: 'flag', object: 'plan_form', recordId: f.id, recordLabel: f.number, summary: 'Confirmation from the plan is overdue' });
-  }
+  });
   return late.length;
 }

@@ -31,10 +31,11 @@ export async function shareDocument(ctx: Ctx, memberId: string, documentId: stri
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'document_shared', detail: { document: documentId } });
   let told = false; let reasons: string[] = [];
   const [account] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active' limit 1`, [ctx.agency.id, memberId]);
-  if (!account) reasons = ['The member has no account on the member website yet.'];
+  const [assisted] = account ? [] : await query(`select 1 from o_member where agency_id = $1 and id = $2 and staff_assisted = true`, [ctx.agency.id, memberId]);
+  if (!account && !assisted) reasons = ['The member has no account on the member website yet.'];
   else {
     try {
-      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `document:${documentId}` });
+      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', event: 'document', tell: 'a new document', about: { object: 'member', id: memberId }, key: `document:${documentId}` });
       told = answer.sent; if (!answer.sent) reasons = answer.reasons;
     } catch (error) { logFailure('Member website: the document notice was not sent')(error); reasons = ['The notice could not be sent. Tell the member another way.']; }
   }

@@ -96,7 +96,7 @@ function HistoryTab() {
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'User', key: 'u', render: (_, e) => e.user_name ?? e.email ?? '—' },
             { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <Tag color="red">Failed</Tag> : e.outcome === 'locked' ? <Tag color="red">Locked out</Tag> : e.outcome === 'unlocked' ? <Tag>Unlocked</Tag> : <Tag color="gold">Pending code</Tag>) },
-            { title: 'Method', key: 'm', render: (_, e) => ({ password: 'Password', authenticator: 'Authenticator code', backup_code: 'Backup code', admin: 'Administrator' }[e.method] ?? e.method) },
+            { title: 'Method', key: 'm', render: (_, e) => ({ password: 'Password', authenticator: 'Authenticator code', backup_code: 'Backup code', passkey: 'Passkey', admin: 'Administrator' }[e.method] ?? e.method) },
             { title: 'IP address', dataIndex: 'ip' },
             { title: 'Device', key: 'd', render: (_, e) => device(e.user_agent) },
           ])} />

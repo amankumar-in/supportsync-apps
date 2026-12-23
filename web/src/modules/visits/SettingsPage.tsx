@@ -19,7 +19,7 @@ import '../../styles/visits.css';
 import { Loading, Row, SavedBadge, SavedProvider, SaveOnBlurInput, SaveOnBlurNumber, SwitchRow, useTrack } from '../calendar/settings/common';
 import type { Features, TwoLang } from './api';
 import { Ask, errorText, needed, neededText } from './Ask';
-import { DraftRules, RecordingRules, Services, type Rules } from './CaptureSettings';
+import { RecordingRules, Services, SummaryRules, type Rules } from './CaptureSettings';
 
 interface Waiting { for: 'agency' | 'program' | 'staff'; id: string | null; en: string; es: string; mediaId: string | null; alt: string }
 interface Interpreter { name: string; phone: string | null; email: string | null; instructions: string | null }
@@ -41,7 +41,7 @@ function Settings() {
   if (!q.data || !rules.data) return <Page>{head}<Loading /></Page>;
   const a = q.data; const p: PartProps = { a, save }; const r = { rules: rules.data, reload: () => void rules.refetch() };
   // Somebody who may only stop recording or decide about sensitive records sees that part.
-  const tabs = [...(edit ? [{ key: 'visits', label: 'Visits', children: <Visits {...p} /> }, { key: 'members', label: 'What members see', children: <ForMembers {...p} /> }, { key: 'checks', label: 'Checks and consent', children: <Checks {...p} /> }] : []), { key: 'recording', label: 'Recording', children: <RecordingRules {...r} {...p} /> }, ...(edit ? [{ key: 'drafts', label: 'Note drafts', children: <DraftRules {...r} /> }] : []), { key: 'services', label: 'Services', children: <Services {...r} {...p} /> }];
+  const tabs = [...(edit ? [{ key: 'visits', label: 'Visits', children: <Visits {...p} /> }, { key: 'members', label: 'Member experience', children: <ForMembers {...p} /> }, { key: 'checks', label: 'Identity and consent', children: <Checks {...p} /> }] : []), { key: 'recording', label: 'Recording', children: <RecordingRules {...r} {...p} /> }, { key: 'services', label: 'Services', children: <Services {...r} {...p} /> }];
   return <Page>{head}<Tabs activeKey={tabs.some((t) => t.key === tab) ? tab : tabs[0]!.key} destroyOnHidden onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} /></Page>;
 }
 
@@ -52,25 +52,25 @@ function Visits({ a, save }: PartProps) {
   return (
     <>
       <Section title="Joining">
-        <Row label="The link opens before the start" help={note('opensMinutesBefore')} htmlFor="vs-open"><SaveOnBlurNumber id="vs-open" value={s.opensMinutesBefore} min={0} max={240} suffix="minutes" onSave={(v) => void save({ opensMinutesBefore: v ?? d.opensMinutesBefore })} /></Row>
-        <Row label="“Join” appears on the appointment before the start" htmlFor="vs-join"><SaveOnBlurNumber id="vs-join" value={s.joinButtonMinutes} min={0} max={240} suffix="minutes" onSave={(v) => void save({ joinButtonMinutes: v ?? d.joinButtonMinutes })} /></Row>
-        <Row label="The link stops working after the end" help={note('closesHoursAfter')} htmlFor="vs-close"><SaveOnBlurNumber id="vs-close" value={s.closesHoursAfter} min={0} max={168} suffix="hours" onSave={(v) => void save({ closesHoursAfter: v ?? d.closesHoursAfter })} /></Row>
-        <Row label="Somebody who lost the connection comes back without waiting for" htmlFor="vs-rejoin"><SaveOnBlurNumber id="vs-rejoin" value={s.rejoinMinutes} min={1} max={120} suffix="minutes" onSave={(v) => void save({ rejoinMinutes: v ?? d.rejoinMinutes })} /></Row>
-        <SwitchRow label="Personal video links" help="Each staff member gets one link that stays the same." checked={s.personalRooms} onChange={(on) => void save({ personalRooms: on })} />
+        <Row label="Link opens before start" help={note('opensMinutesBefore')} htmlFor="vs-open"><SaveOnBlurNumber id="vs-open" value={s.opensMinutesBefore} min={0} max={240} suffix="minutes" onSave={(v) => void save({ opensMinutesBefore: v ?? d.opensMinutesBefore })} /></Row>
+        <Row label="Join button appears before start" htmlFor="vs-join"><SaveOnBlurNumber id="vs-join" value={s.joinButtonMinutes} min={0} max={240} suffix="minutes" onSave={(v) => void save({ joinButtonMinutes: v ?? d.joinButtonMinutes })} /></Row>
+        <Row label="Link expires after end" help={note('closesHoursAfter')} htmlFor="vs-close"><SaveOnBlurNumber id="vs-close" value={s.closesHoursAfter} min={0} max={168} suffix="hours" onSave={(v) => void save({ closesHoursAfter: v ?? d.closesHoursAfter })} /></Row>
+        <Row label="Rejoin without waiting room after a lost connection" htmlFor="vs-rejoin"><SaveOnBlurNumber id="vs-rejoin" value={s.rejoinMinutes} min={1} max={120} suffix="minutes" onSave={(v) => void save({ rejoinMinutes: v ?? d.rejoinMinutes })} /></Row>
+        <SwitchRow label="Personal video links" help="One permanent link for each staff member." checked={s.personalRooms} onChange={(on) => void save({ personalRooms: on })} />
       </Section>
-      <Section title="Prompts for staff">
-        <Row label="The member is late after" help="Staff decide what to do. Nobody is marked as a no-show by itself." htmlFor="vs-late"><SaveOnBlurNumber id="vs-late" value={s.lateAfterMinutes} min={1} max={120} suffix="minutes" onSave={(v) => void save({ lateAfterMinutes: v ?? d.lateAfterMinutes })} /></Row>
-        <Row label="Reminder before the planned end" help="0 turns it off." htmlFor="vs-end"><SaveOnBlurNumber id="vs-end" value={s.endWarningMinutes} min={0} max={60} suffix="minutes" onSave={(v) => void save({ endWarningMinutes: v ?? d.endWarningMinutes })} /></Row>
+      <Section title="Staff prompts">
+        <Row label="Late arrival" help="Staff are prompted. No visit is marked as a no-show automatically." htmlFor="vs-late"><SaveOnBlurNumber id="vs-late" value={s.lateAfterMinutes} min={1} max={120} suffix="minutes" onSave={(v) => void save({ lateAfterMinutes: v ?? d.lateAfterMinutes })} /></Row>
+        <Row label="End-of-visit reminder" help="Enter 0 to turn off." htmlFor="vs-end"><SaveOnBlurNumber id="vs-end" value={s.endWarningMinutes} min={0} max={60} suffix="minutes" onSave={(v) => void save({ endWarningMinutes: v ?? d.endWarningMinutes })} /></Row>
       </Section>
-      <Section title="What people can use in a visit">
-        <SwitchRow label="Chat" {...f('chat')} /><SwitchRow label="Files in the chat" {...f('files')} /><SwitchRow label="Keep the chat and its files" help="Filed in the member’s documents after the visit. Off: nothing of the chat is kept." checked={s.saveChat} onChange={(on) => void save({ saveChat: on })} />
-        <SwitchRow label="Screen sharing" {...f('screenShare')} /><SwitchRow label="Links for guests" {...f('guests')} /><SwitchRow label="Pictures of the member’s video" help="Each picture needs the member’s yes." {...f('snapshots')} /><SwitchRow label="Whiteboard" {...f('whiteboard')} /><SwitchRow label="Breakout rooms" {...f('breakouts')} /><SwitchRow label="Reactions" {...f('reactions')} /><SwitchRow label="Captions" help="Needs a speech service. See Services." {...f('captions')} />
+      <Section title="In-visit features">
+        <SwitchRow label="Chat" {...f('chat')} /><SwitchRow label="File sharing" {...f('files')} /><SwitchRow label="Save chat to documents" help="Chat and shared files are filed with the member after the visit. When off, they are not kept." checked={s.saveChat} onChange={(on) => void save({ saveChat: on })} />
+        <SwitchRow label="Screen sharing" {...f('screenShare')} /><SwitchRow label="Guest links" {...f('guests')} /><SwitchRow label="Snapshots" help="The member approves each snapshot." {...f('snapshots')} /><SwitchRow label="Whiteboard" {...f('whiteboard')} /><SwitchRow label="Breakout rooms" {...f('breakouts')} /><SwitchRow label="Reactions" {...f('reactions')} /><SwitchRow label="Captions" help="Requires a speech-to-text service." {...f('captions')} />
       </Section>
       <Section title="Interpreter service" extra={<Button type="text" onClick={() => setService(true)}>{s.interpreter ? 'Change' : 'Add service'}</Button>}>{s.interpreter ? <p><b>{s.interpreter.name}</b> {[s.interpreter.phone, s.interpreter.email].filter(Boolean).join(', ')}{s.interpreter.instructions && <><br />{s.interpreter.instructions}</>}</p> : <p className="vv-quiet">No service. Staff can invite an interpreter with a guest link.</p>}</Section>
       {service && (
         <Ask title={s.interpreter ? 'Change interpreter service' : 'Add interpreter service'} ok="Save service" start={{ ...s.interpreter }} onClose={() => setService(false)} third={s.interpreter && <Button onClick={() => { setService(false); void save({ interpreter: null }); }}>Remove service</Button>}
           onOk={async (v: Partial<Interpreter>) => { await api('/api/visits/settings', { method: 'PATCH', json: { interpreter: { name: v.name, phone: v.phone?.trim() || null, email: v.email?.trim() || null, instructions: v.instructions?.trim() || null } } }); await save({}); }}>
-          <Form.Item name="name" label="Name" rules={neededText('Name')}><Input maxLength={120} /></Form.Item><Form.Item name="email" label="Email (optional)" extra="Requests from a visit go here, with the language and a one-time link. They name no member."><Input maxLength={160} /></Form.Item>
+          <Form.Item name="name" label="Name" rules={neededText('Name')}><Input maxLength={120} /></Form.Item><Form.Item name="email" label="Email (optional)" extra="Receives interpreter requests with the language and a one-time link. The member is not named."><Input maxLength={160} /></Form.Item>
           <Form.Item name="phone" label="Phone (optional)"><Input maxLength={40} /></Form.Item><Form.Item name="instructions" label="Instructions for staff (optional)"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         </Ask>
       )}
@@ -80,22 +80,22 @@ function Visits({ a, save }: PartProps) {
 
 const LANGS = [{ value: 'en' as const, label: 'English' }, { value: 'es' as const, label: 'Spanish' }];
 function ForMembers({ a, save }: PartProps) {
-  const s = a.settings; const { meta } = useMeta(); const [lang, setLang] = useState<'en' | 'es'>('en'); const [edit, setEdit] = useState<number | 'new' | null>(null); const programs = useQuery({ queryKey: ['recording-rules'], queryFn: () => act<Rules>('get_recording_rules', {}) }).data?.programs ?? [];
+  const s = a.settings; const { meta } = useMeta(); const [lang, setLang] = useState<'en' | 'es'>('en'); const [edit, setEdit] = useState<number | 'new' | null>(null); const rules = useQuery({ queryKey: ['recording-rules'], queryFn: () => act<Rules>('get_recording_rules', {}) }).data; const programs = rules?.programs ?? [];
   const nameOf = (w: Waiting) => (w.for === 'agency' ? 'Everyone' : w.for === 'program' ? programs.find((p) => p.id === w.id)?.name ?? 'Program' : meta.people.find((p) => p.id === w.id)?.name ?? 'Former staff');
   return (
     <>
-      <Section title="Words" extra={<Choose label="Language" options={LANGS} value={lang} onChange={setLang} />}>
-        <Row label="Name of a video visit" htmlFor="vs-name"><SaveOnBlurInput id="vs-name" key={`n-${lang}`} required maxLength={60} value={s.visitName[lang]} onSave={(t) => void save({ visitName: { ...s.visitName, [lang]: t } })} /></Row>
-        <Row label="In the waiting room" htmlFor="vs-wait" top><SaveOnBlurInput id="vs-wait" key={`w-${lang}`} area maxLength={500} value={s.waitingMessage[lang]} onSave={(t) => void save({ waitingMessage: { ...s.waitingMessage, [lang]: t } })} /></Row>
+      <Section title="Messages" extra={<Choose label="Language" options={LANGS} value={lang} onChange={setLang} />}>
+        <Row label="Visit name" htmlFor="vs-name"><SaveOnBlurInput id="vs-name" key={`n-${lang}`} required maxLength={60} value={s.visitName[lang]} onSave={(t) => void save({ visitName: { ...s.visitName, [lang]: t } })} /></Row>
+        <Row label="Waiting room message" htmlFor="vs-wait" top><SaveOnBlurInput id="vs-wait" key={`w-${lang}`} area maxLength={500} value={s.waitingMessage[lang]} onSave={(t) => void save({ waitingMessage: { ...s.waitingMessage, [lang]: t } })} /></Row>
         <Row label="After the visit" htmlFor="vs-closing" top><SaveOnBlurInput id="vs-closing" key={`c-${lang}`} area maxLength={500} value={s.closingMessage[lang]} onSave={(t) => void save({ closingMessage: { ...s.closingMessage, [lang]: t } })} /></Row>
       </Section>
-      <Section title="After the visit"><SwitchRow label="Show the next appointment" checked={s.showNext} onChange={(on) => void save({ showNext: on })} /></Section>
-      <Section title="Waiting room by program and staff" extra={<Button type="text" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>Add</Button>}>
-        <DataTable<Waiting> opens={{ run: (w) => setEdit(s.waiting.indexOf(w)) }} rowKey={(w) => `${w.for}|${w.id ?? ''}`} dataSource={s.waiting} pagination={false} cards={['Message', 'Shows']} locale={{ emptyText: 'Everyone sees the message above' }} columns={[
-          { title: 'For', render: (_, w) => <strong>{nameOf(w)}</strong> }, { title: 'Message', render: (_, w) => w.en || 'The message above' }, { title: 'Shows', render: (_, w) => (w.mediaId ? w.alt || 'Picture or video' : '') },
+      <Section title="After the visit"><SwitchRow label="Show next appointment" checked={s.showNext} onChange={(on) => void save({ showNext: on })} />{rules && <SummaryRules rules={rules} />}</Section>
+      <Section title="Custom waiting rooms" extra={<Button type="text" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>Add waiting room</Button>}>
+        <DataTable<Waiting> opens={{ run: (w) => setEdit(s.waiting.indexOf(w)) }} rowKey={(w) => `${w.for}|${w.id ?? ''}`} dataSource={s.waiting} pagination={false} cards={['Message', 'Media']} locale={{ emptyText: 'No custom waiting rooms' }} columns={[
+          { title: 'For', render: (_, w) => <strong>{nameOf(w)}</strong> }, { title: 'Message', render: (_, w) => w.en || 'Default message' }, { title: 'Media', render: (_, w) => (w.mediaId ? w.alt || 'Image or video' : '') },
         ]} />
       </Section>
-      <Section title="Quick replies for people who wait"><Row label="One on each line" htmlFor="vs-quick" top><SaveOnBlurInput id="vs-quick" area rows={4} maxLength={2000} value={s.quickReplies.join('\n')} onSave={(t) => void save({ quickReplies: lines(t) })} /></Row></Section>
+      <Section title="Waiting room quick replies"><Row label="Enter one per line" htmlFor="vs-quick" top><SaveOnBlurInput id="vs-quick" area rows={4} maxLength={2000} value={s.quickReplies.join('\n')} onSave={(t) => void save({ quickReplies: lines(t) })} /></Row></Section>
       {edit !== null && <WaitingFor all={s.waiting} at={edit === 'new' ? null : edit} programs={programs} onClose={() => setEdit(null)} onSave={(waiting) => api('/api/visits/settings', { method: 'PATCH', json: { waiting } }).then(() => save({}))} />}
     </>
   );
@@ -110,7 +110,7 @@ function WaitingFor({ all, at, programs, onClose, onSave }: { all: Waiting[]; at
       <Form.Item name="for" label="For" rules={needed('For')}><Choose label="For" options={[{ value: 'agency', label: 'Everyone' }, { value: 'program', label: 'One program' }, { value: 'staff', label: 'One staff member' }]} onChange={() => form.setFieldValue('id', undefined)} /></Form.Item>
       {who === 'program' && <Form.Item name="id" label="Program" rules={needed('Program')}><Choose label="Program" options={programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}{who === 'staff' && <Form.Item name="id" label="Staff member" rules={needed('Staff member')}><UserInput /></Form.Item>}
       <Form.Item name="en" label="Message in English (optional)"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item><Form.Item name="es" label="Message in Spanish (optional)"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
-      <Form.Item name="mediaId" label="Picture or video (optional)"><MediaInput /></Form.Item>{media && <Form.Item name="alt" label="What it shows" extra="Read aloud to people who cannot see it." rules={neededText('What it shows')}><Input maxLength={200} /></Form.Item>}
+      <Form.Item name="mediaId" label="Image or video (optional)"><MediaInput /></Form.Item>{media && <Form.Item name="alt" label="Alt text" extra="Describes the image or video for screen readers." rules={neededText('Alt text')}><Input maxLength={200} /></Form.Item>}
     </Ask>
   );
 }
@@ -118,7 +118,7 @@ function WaitingFor({ all, at, programs, onClose, onSave }: { all: Waiting[]; at
 function MediaInput({ value, onChange }: { value?: string | null; onChange?: (v: string | null) => void }) {
   const file = useRef<HTMLInputElement>(null); const [busy, setBusy] = useState(false); const [video, setVideo] = useState(false); const { message } = App.useApp();
   const pick = async (f: File | undefined) => { if (!f) return; setBusy(true); try { const m = await api<{ id: string; kind: 'image' | 'video' }>(`/api/visits/settings/media?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } }); setVideo(m.kind === 'video'); onChange?.(m.id); } catch (e) { void message.error(errorText(e, 'The file could not be uploaded.')); } finally { setBusy(false); } };
-  return <div className="vv-media">{value && (video ? <video src={`/api/visits/media/${value}`} controls muted /> : <img src={`/api/visits/media/${value}`} alt="" onError={() => setVideo(true)} />)}<div className="vv-row"><Button icon={<Icon name="upload" />} loading={busy} onClick={() => file.current?.click()}>{value ? 'Upload another' : 'Upload'}</Button>{value && <Button type="text" onClick={() => onChange?.(null)}>Remove</Button>}</div><input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,video/mp4" aria-label="Picture or video" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} /></div>;
+  return <div className="vv-media">{value && (video ? <video src={`/api/visits/media/${value}`} controls muted /> : <img src={`/api/visits/media/${value}`} alt="" onError={() => setVideo(true)} />)}<div className="vv-row"><Button icon={<Icon name="upload" />} loading={busy} onClick={() => file.current?.click()}>{value ? 'Upload another' : 'Upload'}</Button>{value && <Button type="text" onClick={() => onChange?.(null)}>Remove</Button>}</div><input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,video/mp4" aria-label="Image or video" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} /></div>;
 }
 
 function Checks({ a, save }: PartProps) {
@@ -126,24 +126,24 @@ function Checks({ a, save }: PartProps) {
   const programs = useQuery({ queryKey: ['recording-rules'], queryFn: () => act<Rules>('get_recording_rules', {}) }).data?.programs ?? [];
   return (
     <>
-      <Section title="Who the member is">
-        <Row label="Ways to confirm it" help="One on each line." htmlFor="vs-ids" top><SaveOnBlurInput id="vs-ids" area rows={5} maxLength={2000} value={s.identifiers.join('\n')} onSave={(t) => { const next = lines(t); void save({ identifiers: next, identifiersRequired: Math.min(s.identifiersRequired, next.length) }); }} /></Row>
-        <Row label="How many are needed" htmlFor="vs-idn"><Select id="vs-idn" value={s.identifiersRequired} onChange={(v) => void save({ identifiersRequired: v })} options={amount} /></Row>
+      <Section title="Identity verification">
+        <Row label="Identifiers" help="Enter one per line." htmlFor="vs-ids" top><SaveOnBlurInput id="vs-ids" area rows={5} maxLength={2000} value={s.identifiers.join('\n')} onSave={(t) => { const next = lines(t); void save({ identifiers: next, identifiersRequired: Math.min(s.identifiersRequired, next.length) }); }} /></Row>
+        <Row label="Required identifiers" htmlFor="vs-idn"><Select id="vs-idn" value={s.identifiersRequired} onChange={(v) => void save({ identifiersRequired: v })} options={amount} /></Row>
       </Section>
-      <Section title="Programs that need another number" extra={<Button type="text" icon={<Icon name="plus" />} onClick={() => setAdd(true)}>Add program</Button>}>
-        <DataTable<[string, number]> opens={null} rowKey={([id]) => id} dataSource={by} pagination={false} cards={['Needed']} locale={{ emptyText: 'No programs' }} columns={[
-          { title: 'Program', render: (_, [id]) => <strong>{programs.find((p) => p.id === id)?.name ?? 'Program'}</strong> }, { title: 'Needed', render: (_, [, n]) => (n ? String(n) : 'Not required') },
+      <Section title="Program requirements" extra={<Button type="text" icon={<Icon name="plus" />} onClick={() => setAdd(true)}>Add program</Button>}>
+        <DataTable<[string, number]> opens={null} rowKey={([id]) => id} dataSource={by} pagination={false} cards={['Required identifiers']} locale={{ emptyText: 'No program requirements' }} columns={[
+          { title: 'Program', render: (_, [id]) => <strong>{programs.find((p) => p.id === id)?.name ?? 'Program'}</strong> }, { title: 'Required identifiers', render: (_, [, n]) => (n ? String(n) : 'Not required') },
           { title: '', align: 'right', render: (_, [id]) => <MoreActions items={[{ key: 'remove', label: 'Remove', icon: <Icon name="trash" />, onClick: () => void save({ identifiersByProgram: Object.fromEntries(by.filter(([x]) => x !== id)) }) }]} /> },
         ]} />
       </Section>
-      <Section title="Telehealth consent on the join page" extra={<Choose label="Language" options={LANGS} value={lang} onChange={setLang} />}>
-        <Notice of={[!approved && { tone: 'info', title: 'Members are not asked on the join page', why: 'It starts when the wording and its approval are entered here. Until then, staff ask for the consent.' }]} />
-        <Row label="Wording" help="Changing it clears the approval." htmlFor="vs-consent" top stack><SaveOnBlurInput id="vs-consent" key={`k-${lang}`} area rows={6} maxLength={4000} value={s.consentText[lang]} onSave={(t) => void save({ consentText: { ...s.consentText, [lang]: t } })} /></Row>
+      <Section title="Telehealth consent" extra={<Choose label="Language" options={LANGS} value={lang} onChange={setLang} />}>
+        <Notice of={[!approved && { tone: 'info', title: 'Online consent is off', why: 'To let members consent when they join, enter the consent text and its approval. Until then, staff record consent.' }]} />
+        <Row label="Consent text" help="Changes clear the approval." htmlFor="vs-consent" top stack><SaveOnBlurInput id="vs-consent" key={`k-${lang}`} area rows={6} maxLength={4000} value={s.consentText[lang]} onSave={(t) => void save({ consentText: { ...s.consentText, [lang]: t } })} /></Row>
         <Row label="Approved by" htmlFor="vs-by"><SaveOnBlurInput id="vs-by" maxLength={200} value={s.consentApprovedBy} onSave={(t) => void save({ consentApprovedBy: t.trim() || null })} /></Row>
         <Row label="Approved on" htmlFor="vs-on"><DateInput id="vs-on" value={s.consentApprovedOn ?? undefined} onChange={(d) => void save({ consentApprovedOn: (d as string | null) ?? null })} /></Row>
-        {approved && <p><Status tone="good">In use</Status> since {formatDate(s.consentApprovedOn)}</p>}
+        {approved && <p><Status tone="good">Active</Status> since {formatDate(s.consentApprovedOn)}</p>}
       </Section>
-      {add && <Ask title="Add program" ok="Add program" onClose={() => setAdd(false)} onOk={async (v: { program?: string; n?: number }) => { await save({ identifiersByProgram: { ...s.identifiersByProgram, [v.program!]: v.n! } }); }}><Form.Item name="program" label="Program" rules={needed('Program')}><LookupInput object="program" /></Form.Item><Form.Item name="n" label="How many are needed" rules={needed('Number')}><InputNumber min={0} max={s.identifiers.length} precision={0} /></Form.Item></Ask>}
+      {add && <Ask title="Add program" ok="Add program" onClose={() => setAdd(false)} onOk={async (v: { program?: string; n?: number }) => { await save({ identifiersByProgram: { ...s.identifiersByProgram, [v.program!]: v.n! } }); }}><Form.Item name="program" label="Program" rules={needed('Program')}><LookupInput object="program" /></Form.Item><Form.Item name="n" label="Required identifiers" rules={needed('Number')}><InputNumber min={0} max={s.identifiers.length} precision={0} /></Form.Item></Ask>}
     </>
   );
 }

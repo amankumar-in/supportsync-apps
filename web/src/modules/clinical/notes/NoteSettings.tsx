@@ -73,7 +73,6 @@ function NoteTypes({ adding, onClose }: { adding: boolean; onClose: () => void }
             { title: 'Code', key: 'code', render: (_, r) => String(r.service_code ?? 'Not set') },
             { title: 'Billable', key: 'billable', render: (_, r) => yes(r.billable) },
             { title: 'Times required', key: 'times', render: (_, r) => yes(r.require_times) },
-            { title: 'Member website', key: 'portal', render: (_, r) => yes(r.share_portal) },
           ]} />
       )}
       {(adding || editing) && <RecordForm object="note_type_rule" open record={editing ?? undefined} title={editing ? 'Edit rule' : 'New rule'} onClose={() => { setEditing(null); onClose(); }} />}
@@ -177,7 +176,7 @@ export function NoteSettings() {
   return (
     <Page>
       <Head title="Note settings" back={back} actions={tab === 'general' ? <Button type="primary" disabled={!values} onClick={() => form.submit()}>Save settings</Button>
-        : tab === 'types' ? <><MoreActions items={[{ key: 'types', label: 'Edit note types', onClick: () => void navigate('/setup/picklists') }]} /><Button type="primary" onClick={() => setAdding(true)}>New rule</Button></>
+        : tab === 'types' ? <><MoreActions items={[{ key: 'types', label: 'Edit note types', onClick: () => void navigate('/setup/lists/note_type') }]} /><Button type="primary" onClick={() => setAdding(true)}>New rule</Button></>
         : tab === 'templates' ? <><MoreActions items={[{ key: 'all', label: 'Approve all shipped templates', onClick: () => void approveAll() }]} /><Button type="primary" onClick={() => void navigate('/setup/forms')}>New template</Button></> : null} />
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'general' ? {} : { tab: key }, { replace: true })} className="ss-view-tabs" destroyOnHidden items={tabs} />
     </Page>

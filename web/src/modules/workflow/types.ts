@@ -23,7 +23,9 @@ export interface Action { type: string; onlyIf?: ConditionGroup; [key: string]: 
 export interface Lane { key: string; name: string; description?: string; type: 'agency' | 'system' | 'payer' | 'regulator' | 'member' | 'partner' }
 export type Resolver = Record<string, unknown> & { type?: string };
 export interface Responsibility { key: string; label: string; description?: string; needsSetup?: boolean; resolve: Resolver[] }
-export interface PhaseDef { key: string; n: number; title: string; summary?: string; mode: 'once' | 'ongoing' | 'repeatable'; entry: string[]; startsWith?: string; startTriggers?: Array<Record<string, unknown>>; leadsTo?: string[] }
+/** What starts a phase by itself: a record that is saved, or a date that comes near. */
+export interface PhaseTrigger { type: 'record_event' | 'date_field'; event?: NonNullable<Completion['event']>; path?: string; clock?: string; offsetDays?: number; conditions?: ConditionGroup }
+export interface PhaseDef { key: string; n: number; title: string; summary?: string; mode: 'once' | 'ongoing' | 'repeatable'; entry: string[]; startsWith?: string; startTriggers?: PhaseTrigger[]; leadsTo?: string[] }
 export interface ClockDef { key: string; name: string; amount: number | null; unit: ClockUnit; direction: 'after' | 'before'; anchor: Anchor | null; label: SourceLabel; text: string; sources?: string[]; confirmed: boolean; confirmationNote?: string; party?: 'agency' | 'plan' | 'state'; leadTimes?: number[]; roll?: string }
 export interface Branch { to: string; label?: string; kind: 'flow' | 'loop_back' | 'reference'; when?: ConditionGroup; default?: boolean }
 export interface EvidenceDef { key: string; label: string; type: 'text' | 'date' | 'attachment' | 'record' | 'checkbox' | 'yes_no' | 'choices'; required: boolean; saveTo?: string; help?: string; picklist?: string }
@@ -61,8 +63,8 @@ export interface StepView {
   id: string; key: string; phase: string; title: string; kind: StepDef['kind']; lane: string; laneName: string; laneType: Lane['type']; role: string | null; roleLabel: string | null; status: StepStatus; iteration: number;
   outcome: string | null; outcomes: string[]; owner: { id: string; name: string } | null; ownerNote: string | null; dueDate: string | null; target?: { date: string; basis: string | null; daysLeft: number; overdue: boolean } | null; dueAt: string | null; overdue: boolean; daysLeft: number | null; deadline: DeadlineView | null;
   taskId: string | null; routine: boolean; informational: boolean; labels: SourceLabel[]; confirmed: boolean; humanSignature: boolean; bestPractice: string | null; evidence: EvidenceDef[]; evidenceGiven: Record<string, unknown> | null;
-  allowManual: boolean; open?: { label: string; path: string } | null; completionMode: Completion['mode']; waitingFor: string | null; availableAt: string | null; startedAt: string | null; completedAt: string | null; completedBy: string | null; completedVia: string | null;
-  skipReason: string | null; blockedReason: string | null; note: string | null; next: Array<{ to: string; label?: string; kind: Branch['kind'] }>; layout?: { col: number; row: number };
+  allowManual: boolean; open?: { label: string; path: string } | null; completionMode: Completion['mode']; waitingFor: string | null; availableAt: string | null; startedAt: string | null; completedAt: string | null; completedBy: { id: string; name: string } | null; completedVia: string | null;
+  skipReason: string | null; blockedReason: string | null; note: string | null; next: Array<{ to: string; title: string | null; label?: string | null; kind: Branch['kind'] }>; phaseTitle: string | null; memberId: string | null; layout?: { col: number; row: number };
 }
 export interface PhaseView { key: string; n: number; title: string; summary: string | null; mode: PhaseDef['mode']; status: 'not_started' | 'active' | 'done'; run: number; counts: { total: number; done: number; skipped: number; open: number; overdue: number }; canStart: boolean; leadsTo: string[]; steps: StepView[] }
 export interface DatedItem { stepId: string; stepKey: string; title: string; date: string | null; confirmed: boolean; label: SourceLabel; text: string; party: string | null; overdue: boolean; daysLeft: number | null; owner: { id: string; name: string } | null }
@@ -100,10 +102,10 @@ export interface BuilderOptions {
   stepKinds: string[]; stepStatuses: string[]; sourceLabels: Array<{ key: SourceLabel; description: string; label?: string }>; clockUnits: ClockUnit[]; conditionOps: string[];
   completionModes: Array<{ key: string; label: string }>; anchors: Array<Record<string, string>>; actionTypes: Array<{ key: string; label: string; [key: string]: unknown }>; triggerTypes: Array<{ key: string; label: string; [key: string]: unknown }>;
   assigneeRules: Array<{ key: string; label: string; [key: string]: unknown }>; objects: BuilderObject[]; picklists: Array<{ key: string; label: string; options: Array<{ value: string; label: string }> }>;
-  people: Array<{ id: string; name: string; roleKey: string; teamId: string | null }>; teams: Array<{ id: string; name: string }>; roles: Array<{ key: string; name: string }>; messageTemplates: MessageTemplate[]; mergeFields: string[]; queues: Array<{ id: string; name: string }>;
+  people: Array<{ id: string; name: string; roleKey: string; teamId: string | null }>; teams: Array<{ id: string; name: string }>; roles: Array<{ key: string; name: string }>; messageTemplates: MessageTemplate[]; documentTemplates: Array<{ id: string; name: string }>; workflows: Array<{ key: string; name: string; object: string }>; forms: Array<{ key: string; name: string; group: string }>; queues: Array<{ id: string; name: string }>;
 }
 
 /** Plain words for the source labels. The server sends longer descriptions in `labelDefinitions`. */
 export const SOURCE_LABELS: Record<SourceLabel, { text: string; color: string }> = {
-  LAW: { text: 'Law', color: 'purple' }, PLAN: { text: 'Plan', color: 'blue' }, SS: { text: 'SupportSync design', color: 'default' }, TV: { text: 'To verify', color: 'orange' }, AGENCY: { text: 'Agency setting', color: 'cyan' },
+  LAW: { text: 'Law', color: 'purple' }, PLAN: { text: 'Health plan', color: 'blue' }, SS: { text: 'Product design', color: 'default' }, TV: { text: 'To verify', color: 'orange' }, AGENCY: { text: 'Agency', color: 'cyan' },
 };

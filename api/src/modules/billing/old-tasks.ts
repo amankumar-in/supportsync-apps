@@ -12,3 +12,9 @@ export async function repairOldBillingTasks(): Promise<void> {
   // One open task for each contract.
   await query(`update o_task t set status = 'cancelled', cancel_reason = 'Another task asks for the same contract' where t.status not in ('done', 'cancelled') and t.deleted_at is null and t.subject like 'Finish the payer contract setup%' and exists (select 1 from o_task o where o.agency_id = t.agency_id and o.deleted_at is null and o.status not in ('done', 'cancelled') and split_part(o.subject, ': ', 1) = split_part(t.subject, ': ', 1) and (o.created_at, o.id) > (t.created_at, t.id))`);
 }
+
+/** Claims saved before 23 Dec 2026: a replaced claim kept its balance beside the one of its correction, and a denied claim had a payment date. Runs at start and finds nothing afterwards. */
+export async function repairClaimMoney(): Promise<void> {
+  await query(`update o_claim set balance = 0 where status = 'superseded' and balance <> 0`);
+  await query(`update o_claim c set paid_on = null where c.paid_on is not null and not exists (select 1 from o_billing_transaction x where x.agency_id = c.agency_id and x.claim_id = c.id and x.type = 'payment' and x.deleted_at is null)`);
+}

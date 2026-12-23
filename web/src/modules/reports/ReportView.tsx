@@ -1,219 +1,144 @@
-// A saved report: run it, change the period and other filters without editing it, drill into any
-// number, export, schedule, share, and see its version history. Report packs open here too.
-import { ArrowDownOutlined, ArrowUpOutlined, ClockCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined, ShareAltOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Drawer, Dropdown, Empty, Form, Grid, Input, List, Modal, Result, Select, Skeleton, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+// A saved report: run it, change the period and other filters without editing it, open the records behind any figure, export, schedule and share it.
+// Report packs open here too. Precedent: Salesforce's report run page and Looker's Look.
+import { App, Button, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Navigate, useNavigate, useParams } from 'react-router';
 import { api, download } from '../../lib/api';
-import { formatDateTime, fromNow } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { PERIODS, useReportRun, useReportsHome, useSavedReport, type DashboardFilters, type SavedReport } from './api';
-import { DashboardFilterBar } from './Dashboard';
-import { SaveReportDialog } from './ReportBuilder';
-import { DetailTable, DrillDrawer, isChart, MissingModule, ReportVisual, ResultNotes, SummaryTable, type DrillTarget } from './ResultView';
-import { ScheduleDialog } from './Schedules';
-import { Back } from '../../ui/Page';
+import { DataTable } from '../../platform/DataTable';
+import { searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { PERIODS, useReportRun, useSavedReport, type DashboardFilters, type ReleaseRow, type SavedReport } from './api';
+import { DashboardFilterBar } from './FilterBar';
+import { HowCounted, NoRows } from './HowCounted';
+import { PackActions, PackBody } from './PackPage';
+import { usePrintRecord } from './print';
+import { SaveReportDialog } from './build/forms';
+import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
+import { ScheduleDrawer } from './ScheduleForm';
+import { useShelf } from './shelf';
+import { SaveView, ViewDialog, ViewPicker } from './Views';
+import { VersionHistory } from './VersionHistory';
 
-function VersionHistory({ report, open, onClose }: { report: SavedReport; open: boolean; onClose: () => void }) {
-  const { message, modal } = App.useApp();
-  const client = useQueryClient();
-  const versions = useQuery({ queryKey: ['reports', 'versions', report.id, report.version], queryFn: () => api<{ versions: Array<{ id: string; version: number; name: string; note: string | null; saved_by_name: string | null; saved_at: string }> }>(`/api/reports/${report.id}/versions`), enabled: open });
-  const restore = (version: number) => modal.confirm({
-    title: `Restore version ${version}?`, content: 'This is saved as a new version. Nothing is lost.', okText: 'Restore',
-    onOk: async () => { try { await api(`/api/reports/${report.id}/versions/${version}/restore`, { json: {} }); message.success(`Restored version ${version}`); await client.invalidateQueries({ queryKey: ['reports'] }); onClose(); } catch (error) { message.error((error as Error).message); } },
-  });
-  return (
-    <Drawer open={open} onClose={onClose} title="Version history" size="default">
-      {versions.isLoading ? <Skeleton active /> : (
-        <Timeline items={(versions.data?.versions ?? []).map((v) => ({
-          color: v.version === report.version ? 'green' : 'gray',
-          content: (
-            <div>
-              <Typography.Text strong>Version {v.version}</Typography.Text>{v.version === report.version && <Tag className="ss-rb-dirty" color="green">Current</Tag>}
-              <div><Typography.Text type="secondary">{v.saved_by_name ?? 'SupportSync'} · {formatDateTime(v.saved_at)}</Typography.Text></div>
-              {v.note && <div>{v.note}</div>}
-              {v.version !== report.version && report.canChange && <Button size="small" type="link" className="ss-link-flush" onClick={() => restore(v.version)}>Restore version</Button>}
-            </div>
-          ),
-        }))} />
-      )}
-    </Drawer>
-  );
-}
+export const RELEASE_STATUS: Record<string, [Tone, string]> = { requested: ['info', 'Waiting for approval'], approved: ['good', 'Approved'], declined: ['bad', 'Declined'], withdrawn: ['none', 'Withdrawn'] };
+export const ReleaseStatus = ({ of }: { of: string }) => <Status tone={RELEASE_STATUS[of]?.[0] ?? 'none'}>{RELEASE_STATUS[of]?.[1] ?? of}</Status>;
 
-function OutsideSharing({ report }: { report: SavedReport }) {
-  const { message } = App.useApp();
-  const client = useQueryClient();
-  const { can } = useMeta();
-  const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm();
-  const pending = report.releases.find((r) => r.status === 'requested' && r.report_version === report.version);
-  const latest = report.releases[0];
-  const submit = async (values: { recipient: string; purpose: string }) => {
-    setSaving(true);
-    try { await api(`/api/reports/${report.id}/release-requests`, { json: values }); message.success('Approval requested'); setOpen(false); await client.invalidateQueries({ queryKey: ['reports'] }); } catch (error) { message.error((error as Error).message); } finally { setSaving(false); }
+function ReleaseDialog({ report, open, onClose }: { report: SavedReport; open: boolean; onClose: () => void }) {
+  const { message } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const dated = Boolean(report.dashboardFields.date);
+  const ask = async (v: { recipient: string; purpose: string; date?: string }) => {
+    setBusy(true);
+    try { const made = await api<{ id: string }>(`/api/reports/${report.id}/release-requests`, { json: { recipient: v.recipient, purpose: v.purpose, date: v.date ?? null } }); void message.success('Approval requested'); await client.invalidateQueries({ queryKey: ['reports'] }); onClose(); navigate(`/reports/releases/${made.id}`); }
+    catch (error) { void message.error((error as Error).message); } finally { setBusy(false); }
   };
   return (
-    <>
-      <Alert
-        className="ss-tight" showIcon icon={<SafetyCertificateOutlined />} type={report.approved ? 'success' : pending ? 'info' : 'warning'}
-        title={report.approved ? 'Approved for external release.' : pending ? `Pending approval (${pending.number}). Export is blocked.` : 'External release report. This version needs approval before export.'}
-        description={`Counts from 1 to ${(report.threshold ?? 11) - 1} are hidden. Individual records are never included.${latest && latest.status === 'declined' && latest.report_version === report.version ? ` The last request was denied: ${latest.decision_note ?? 'no reason given'}.` : ''}${latest && latest.report_version !== report.version && !pending && !report.approved ? ' The report changed after its last approval, so it needs a new one.' : ''}`}
-        action={!report.approved && !pending && can('data.export') ? <Button size="small" type="primary" onClick={() => setOpen(true)}>Request approval</Button> : <Link to="/reports/approvals"><Button size="small">Approvals</Button></Link>}
-      />
-      <Modal open={open} title="Request approval to share report" okText="Submit" onCancel={() => setOpen(false)} onOk={() => form.submit()} confirmLoading={saving} destroyOnHidden>
-        <Form form={form} layout="vertical" onFinish={(v) => void submit(v)}>
-          <Form.Item name="recipient" label="Recipient" rules={[{ required: true, min: 2, message: 'Recipient is required.' }]}><Input maxLength={300} /></Form.Item>
-          <Form.Item name="purpose" label="Purpose" rules={[{ required: true, min: 5, message: 'Purpose is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
-        </Form>
-      </Modal>
-    </>
+    <Modal open={open} title="Ask for approval to share" width={640} okText="Ask for approval" onCancel={onClose} onOk={() => form.submit()} confirmLoading={busy} destroyOnHidden>
+      <Form form={form} layout="vertical" initialValues={{ date: dated ? 'last_quarter' : undefined }} onFinish={(v) => void ask(v)}>
+        <Form.Item name="recipient" label="Who receives it" rules={[{ required: true, min: 2, whitespace: true, message: 'Who receives it is required.' }]}><Input maxLength={300} placeholder="Organization and person" /></Form.Item>
+        <Form.Item name="purpose" label="Purpose" rules={[{ required: true, min: 5, whitespace: true, message: 'Purpose is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
+        {dated && <Form.Item name="date" label="Period" rules={[{ required: true, message: 'Period is required.' }]}><Select showSearch={searchBox(PERIODS.length)} options={PERIODS} /></Form.Item>}
+      </Form>
+    </Modal>
   );
 }
 
-function PackBody({ report }: { report: SavedReport }) {
-  const { message } = App.useApp();
-  const client = useQueryClient();
-  const { can } = useMeta();
-  const home = useReportsHome();
-  const [period, setPeriod] = useState<string>(report.definition.period ?? 'last_month');
-  const [busy, setBusy] = useState(false);
-  const items = report.definition.items ?? [];
-  const byId = new Map((home.data?.reports ?? []).map((r) => [r.id, r]));
-  const save = async (next: string[], nextPeriod = report.definition.period ?? 'last_month') => {
-    try { await api(`/api/reports/${report.id}`, { method: 'PATCH', json: { definition: { object: 'pack', period: nextPeriod, items: next } } }); await client.invalidateQueries({ queryKey: ['reports'] }); } catch (error) { message.error((error as Error).message); }
-  };
-  const move = (index: number, to: number) => { const next = [...items]; const [item] = next.splice(index, 1); next.splice(to, 0, item!); void save(next); };
-  const exportPdf = async () => { setBusy(true); try { await download(`/api/reports/${report.id}/export`, { format: 'pdf', dashboard: { date: period } }); } catch (error) { message.error((error as Error).message); } finally { setBusy(false); } };
+/** The period that a report has of its own, by name, for the first entry of the period filter. */
+function usualPeriod(report: SavedReport): string | undefined {
+  const own = report.definition.filters.find((f) => f.field === report.dashboardFields.date); if (!own) return undefined;
+  return (own.op === 'relative' && PERIODS.find((p) => p.value === own.value)?.label) || 'As in the report';
+}
+
+function Releases({ rows }: { rows: ReleaseRow[] }) {
+  if (!rows.length) return null;
   return (
-    <Card>
-      <Space wrap className="ss-gap-bottom">
-        <Select className="ss-pack-period" value={period} onChange={setPeriod} options={PERIODS} aria-label="Period" showSearch={{ optionFilterProp: 'label' }} />
-        {can('data.export') && <Button type="primary" icon={<DownloadOutlined />} loading={busy} onClick={() => void exportPdf()}>Download PDF</Button>}
-        {report.canChange && period !== report.definition.period && <Button onClick={() => void save(items, period)}>Set as default period</Button>}
-      </Space>
-      <List
-        bordered size="small" header={<Typography.Text strong>Reports in pack</Typography.Text>} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No reports" /> }}
-        dataSource={items}
-        renderItem={(id, index) => (
-          <List.Item actions={report.canChange ? [
-            <Button key="up" size="small" type="text" icon={<ArrowUpOutlined />} disabled={index === 0} onClick={() => move(index, index - 1)} aria-label="Move up" />,
-            <Button key="down" size="small" type="text" icon={<ArrowDownOutlined />} disabled={index === items.length - 1} onClick={() => move(index, index + 1)} aria-label="Move down" />,
-            <Button key="remove" size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => void save(items.filter((_, i) => i !== index))} aria-label="Remove from pack" />,
-          ] : undefined}>
-            <span>{index + 1}. {byId.get(id) ? <Link to={`/reports/${id}`}>{byId.get(id)!.name}</Link> : <Typography.Text type="secondary">Report not available</Typography.Text>}</span>
-          </List.Item>
-        )}
-      />
-      {report.canChange && (
-        <Select className="ss-full ss-gap-top" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Add report" suffixIcon={<PlusOutlined />} aria-label="Add report"
-          options={(home.data?.reports ?? []).filter((r) => r.kind === 'report' && !items.includes(r.id)).map((r) => ({ value: r.id, label: r.name }))} onChange={(id: string | null) => id && void save([...items, id])} />
-      )}
-    </Card>
+    <Section title="Copies for sharing" count={rows.length}>
+      <DataTable<ReleaseRow> opens={{ to: (r) => `/reports/releases/${r.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Status', 'Period']}
+        columns={[{ title: 'Number', key: 'n', render: (_, r) => <b>{r.number}</b> }, { title: 'For', dataIndex: 'recipient' }, { title: 'Period', key: 'p', render: (_, r) => r.period_text ?? 'All time' }, { title: 'Version', dataIndex: 'report_version', align: 'right' }, { title: 'Requested', key: 'r', render: (_, r) => formatDate(r.requested_at) }, { title: 'Status', key: 's', render: (_, r) => <ReleaseStatus of={r.status} /> }]} />
+    </Section>
   );
 }
 
-export function ReportViewPage() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  const { message, modal } = App.useApp();
-  const { can } = useMeta();
-  const client = useQueryClient();
-  const screens = Grid.useBreakpoint();
-  const saved = useSavedReport(id);
-  const [filters, setFilters] = useState<DashboardFilters>({});
-  const [paging, setPaging] = useState({ page: 1, pageSize: 50 });
-  const [drill, setDrill] = useState<DrillTarget | null>(null);
-  const [panel, setPanel] = useState<'versions' | 'share' | 'schedule' | null>(null);
-  const [savingShare, setSavingShare] = useState(false);
-  const report = saved.data;
-  const isPack = report?.kind === 'pack';
+/** Each report starts afresh: its own filters, page and panels. */
+export function ReportViewPage() { const { id } = useParams(); return <ReportPage key={id} id={id!} />; }
+
+function ReportPage({ id }: { id: string }) {
+  const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const shelf = useShelf(() => navigate(saved.data?.view_of ? `/reports/${saved.data.view_of}` : '/reports'));
+  const saved = useSavedReport(id, true); const report = saved.data; const isPack = report?.kind === 'pack';
+  const [picked, setFilters] = useState<DashboardFilters | null>(null); const filters = picked ?? report?.preset ?? {}; const [paging, setPaging] = useState({ page: 1, pageSize: 50 }); const [drill, setDrill] = useState<DrillTarget | null>(null); const [period, setPeriod] = useState<string>();
+  const [panel, setPanel] = useState<'versions' | 'share' | 'schedule' | 'how' | 'release' | 'view' | null>(null); const [savingShare, setSavingShare] = useState(false);
   const run = useReportRun({ id: report && !isPack ? report.id : undefined }, { dashboard: filters, page: paging.page, pageSize: paging.pageSize }, { enabled: Boolean(report) && !isPack });
+  usePrintRecord('report', report?.id);
+  const back = { to: '/reports', label: 'Reports' };
+  if (!report) return <Page><Head title="Report" back={back} tab="Report" />{saved.error ? <Nothing title="Report not found">It was deleted, or it is not shared with you.</Nothing> : <Skeleton active paragraph={{ rows: 8 }} />}</Page>;
 
-  if (saved.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 8 }} /></div>;
-  if (saved.error || !report) return <div className="ss-page"><Result status="404" title="Report not found" subTitle="It was deleted or isn't shared with you." extra={<Link to="/reports"><Button type="primary">Back to reports</Button></Link>} /></div>;
+  // An address from before opens the report that took its place.
+  if (report.id !== id) return <Navigate to={`/reports/${report.id}`} replace />;
 
-  const result = run.data;
-  const definition = report.definition;
-  const exportBlocked = report.outside_sharing && !report.approved;
-  const doExport = (format: string) => download(`/api/reports/${report.id}/export`, { format, dashboard: filters }).catch((error: Error) => message.error(error.message));
-  const favorite = async () => { await api(`/api/reports/${report.id}/favorite`, { json: { on: !report.favorite } }); await client.invalidateQueries({ queryKey: ['reports'] }); };
-  const duplicate = async () => { try { const copy = await api<{ id: string }>(`/api/reports/${report.id}/duplicate`, { json: {} }); message.success('Report cloned'); await client.invalidateQueries({ queryKey: ['reports'] }); navigate(`/reports/${copy.id}`); } catch (error) { message.error((error as Error).message); } };
-  const remove = () => modal.confirm({
-    title: `Delete “${report.name}”?`, content: 'Schedules for this report stop, and dashboards that include it lose it.', okText: 'Delete', okButtonProps: { danger: true },
-    onOk: async () => { try { await api(`/api/reports/${report.id}`, { method: 'DELETE' }); message.success('Report deleted'); await client.invalidateQueries({ queryKey: ['reports'] }); navigate('/reports'); } catch (error) { message.error((error as Error).message); } },
-  });
+  const result = run.data; const definition = report.definition; const outside = report.outside_sharing;
+  const doExport = (format: string) => void download(`/api/reports/${report.id}/export`, { format, dashboard: filters }).catch((error: Error) => void message.error(error.message));
+  const item = { kind: report.kind, id: report.id, name: report.name, favorite: report.favorite, archived: Boolean(report.archived_at), official: Boolean(report.official_at), shared: report.visibility === 'shared', library: Boolean(report.library_key), canChange: report.canChange, filtersOnly: Boolean(report.preset) };
   const chartFirst = !isPack && (isChart(definition.chart.type) || definition.chart.type === 'metric' || definition.chart.type === 'gauge');
-  const grouped = (result?.rowGroups.length ?? 0) + (result?.colGroups.length ?? 0) > 0;
-  const filterNames = Object.entries(report.dashboardFields ?? {}).filter(([, field]) => !field).map(([key]) => ({ date: 'period', program: 'program', payer: 'payer', careManager: 'care manager' }[key]));
+  const grouped = (result?.rowGroups.length ?? 0) + (result?.colGroups.length ?? 0) > 0; const groups = result?.rows.filter((r) => r.level === 1 && !r.total).length ?? 0;
+  const things = result ? (result.recordCount === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : '';
+  const schedule = can('reports.build') && can('data.export') && !outside;
+  const status = report.archived_at ? <Status tone="none">Archived</Status> : report.official_at ? <Status tone="good">Official</Status> : outside ? <Status tone="warn">For outside readers</Status> : report.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 
   return (
-    <div className="ss-page ss-report">
-      <header className="ss-page-head ss-no-print-actions">
-        <div className="ss-rb-head">
-          <Back to="/reports" label="Reports" />
-          <div>
-            <Typography.Title level={3} className="ss-page-title">{report.name}</Typography.Title>
-            <Space wrap size={[6, 4]}>
-              {isPack && <Tag color="purple">Report pack</Tag>}
-              <Tag>{report.visibility === 'shared' ? 'Shared' : 'Private'}</Tag>
-              {report.outside_sharing && <Tag color="gold" icon={<SafetyCertificateOutlined />}>External release</Tag>}
-              <Typography.Text type="secondary">Version {report.version} · Modified {fromNow(report.updated_at)}</Typography.Text>
-            </Space>
-            {report.description && <Typography.Paragraph type="secondary" className="ss-report-description">{report.description}</Typography.Paragraph>}
-          </div>
-        </div>
-        <Space wrap className="ss-no-print">
-          <Tooltip title={report.favorite ? 'Remove from favorites' : 'Add to favorites'}><Button icon={report.favorite ? <StarFilled className="ss-star-on" /> : <StarOutlined />} onClick={() => void favorite()} aria-label={report.favorite ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={report.favorite} /></Tooltip>
-          {!isPack && <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void run.refetch()} loading={run.isFetching} aria-label="Refresh" /></Tooltip>}
-          {!isPack && can('data.export') && (
-            <Dropdown disabled={exportBlocked} menu={{ items: [{ key: 'xlsx', label: 'Excel' }, { key: 'csv', label: 'CSV' }, { key: 'pdf', label: 'PDF' }, { type: 'divider' }, { key: 'print', label: 'Print', icon: <PrinterOutlined /> }], onClick: ({ key }) => (key === 'print' ? window.print() : void doExport(key)) }}>
-              <Tooltip title={exportBlocked ? 'Approval required before export' : undefined}><Button icon={<DownloadOutlined />} disabled={exportBlocked}>{screens.md ? 'Export' : null}</Button></Tooltip>
-            </Dropdown>
-          )}
-          {can('reports.build') && can('data.export') && <Button icon={<ClockCircleOutlined />} onClick={() => setPanel('schedule')}>{screens.md ? 'Schedule' : null}</Button>}
-          {report.canChange && !isPack && <Link to={`/reports/${report.id}/edit`}><Button type="primary" icon={<EditOutlined />}>Edit</Button></Link>}
-          <Dropdown trigger={['click']} menu={{ items: [
-            ...(can('reports.build') ? [{ key: 'copy', label: 'Clone', icon: <CopyOutlined />, onClick: () => void duplicate() }] : []),
-            ...(report.canChange ? [{ key: 'share', label: 'Details and sharing', icon: <ShareAltOutlined />, onClick: () => setPanel('share') }] : []),
-            { key: 'versions', label: 'Version history', icon: <HistoryOutlined />, onClick: () => setPanel('versions') },
-            ...(report.canChange ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, icon: <DeleteOutlined />, onClick: remove }] : []),
-          ] }}>
-            <Button icon={<MoreOutlined />} aria-label="More actions" />
-          </Dropdown>
-        </Space>
-      </header>
-      {report.outside_sharing && <OutsideSharing report={report} />}
-      {isPack ? <PackBody report={report} /> : (
+    <Page className="ss-report">
+      <Head title={report.parent_name ?? report.name} back={back} tab="Report" status={status} about={report.description} actions={<>
+        <MoreActions items={shelf.items(item, [
+          ...(report.canChange ? [{ key: 'share', label: 'Name and sharing', onClick: () => setPanel(report.preset ? 'view' : 'share') }] : []),
+          ...(report.preset ? [] : [{ key: 'versions', label: 'Version history', onClick: () => setPanel('versions') }]),
+        ])}>
+          {report.canChange && !isPack && !report.preset && <Button icon={<Icon name="edit" />} onClick={() => navigate(`/reports/${report.id}/edit`)}>Edit</Button>}
+          {schedule && <Button icon={<Icon name="clock" />} onClick={() => setPanel('schedule')}>Schedule</Button>}
+        </MoreActions>
+        {isPack ? <PackActions report={report} period={period ?? definition.period ?? 'last_month'} onPeriod={setPeriod} />
+          : outside ? can('data.export') && <Button type="primary" onClick={() => setPanel('release')}>Ask for approval to share</Button>
+            : can('data.export') && <Dropdown trigger={['click']} menu={{ items: [{ key: 'xlsx', label: 'Excel' }, { key: 'csv', label: 'CSV' }, { key: 'pdf', label: 'PDF' }, { type: 'divider' }, { key: 'print', label: 'Print' }], onClick: ({ key }) => (key === 'print' ? window.print() : doExport(key)) }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>}
+      </>} />
+      <Notice of={[
+        report.archived_at && { tone: 'info', title: 'Archived', why: 'It is out of the lists and its schedules are paused.', action: report.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> },
+        outside && { tone: 'info', title: 'This is what the reader outside would see', why: 'Only an approved copy leaves the agency.' },
+        report.totalsOnly && { tone: 'info', title: 'Totals of the whole agency', why: 'Your role does not open the records behind them.' },
+        ...(result?.warnings ?? []).map((title) => ({ tone: 'warn' as const, title })),
+      ]} />
+      {isPack ? <PackBody report={report} period={period ?? definition.period ?? 'last_month'} /> : (
         <>
-          <div className="ss-report-filters ss-no-print">
-            <DashboardFilterBar value={filters} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />
-            {result && !result.missing && <Typography.Text type="secondary" className="ss-rb-asof">{(result.recordCount ?? 0).toLocaleString('en-US')} {result.recordCount === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()} · as of {formatDateTime(result.asOf)}</Typography.Text>}
+          <div className="rp-bar ss-no-print">
+            <ViewPicker report={report} />
+            {!report.totalsOnly && <DashboardFilterBar value={filters} only={report.dashboardFields} usual={usualPeriod(report)} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
+            <SaveView report={report} filters={filters} />
+            <Button type="text" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
           </div>
-          {filterNames.length > 0 && <Typography.Text type="secondary" className="ss-no-print ss-widget-note">Filter not available: {filterNames.join(', ')}.</Typography.Text>}
-          {run.error ? <Alert type="error" showIcon title="Could not run report" description={(run.error as Error).message} />
-            : !result ? <Card><Skeleton active paragraph={{ rows: 8 }} /></Card>
-              : result.missing ? <Card><MissingModule result={result} /></Card> : (
-                <div className={run.isFetching ? 'ss-rb-preview ss-widget-loading' : 'ss-rb-preview'}>
-                  <ResultNotes result={result} />
-                  {result.notApplied.length > 0 && <Alert className="ss-tight" type="info" showIcon title={`Not filtered by ${result.notApplied.join(', ')}. This report has no such field.`} />}
-                  {chartFirst && <Card size="small" className="ss-rb-chart"><ReportVisual result={result} definition={definition} height={360} onDrill={setDrill} /></Card>}
-                  {grouped && <Card size="small" title={chartFirst ? 'Summary' : undefined} extra={result.groupCount > result.rows.filter((r) => r.level === 1).length ? <Typography.Text type="secondary">Top {result.rows.filter((r) => r.level === 1).length} of {result.groupCount} groups</Typography.Text> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={setDrill} /></Card>}
-                  {result.details && definition.showDetails !== false && <Card size="small" title={grouped ? 'Records' : undefined}><DetailTable result={result} highlights={definition.highlights} loading={run.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} /></Card>}
-                  {!grouped && !result.details && <Card size="small"><ReportVisual result={result} definition={{ ...definition, chart: { ...definition.chart, type: 'metric' } }} height={160} /></Card>}
-                </div>
-              )}
+          {run.error ? <Nothing title={(run.error as { code?: string }).code === 'report_too_slow' ? 'This report takes too long' : 'Could not run the report'} action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing>
+            : !result ? <Skeleton active paragraph={{ rows: 8 }} /> : result.missing ? <MissingModule result={result} /> : (
+              <div className={run.isFetching ? 'rp-result ss-widget-loading' : 'rp-result'}>
+                <p className="rp-asof">{!report.totalsOnly && !outside && result.recordCount !== null && <b>{result.recordCount.toLocaleString('en-US')} {things}, </b>}{formatDateTime(result.asOf)}{result.notApplied.length > 0 && `, all ${result.notApplied.map((x) => (x === 'date range' ? 'dates' : `${x}s`)).join(' and ')}`}</p>
+                {result.recordCount === 0 && !report.totalsOnly && !outside ? <NoRows reportId={report.id} things={things} /> : <>
+                {chartFirst && <ReportVisual result={result} definition={definition} height={320} onDrill={report.totalsOnly || outside ? undefined : setDrill} />}
+                {grouped && <Section title={chartFirst ? 'Figures' : 'Summary'} extra={result.groupCount > groups ? <span className="rp-top">First {groups} of {result.groupCount}</span> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={report.totalsOnly || outside ? undefined : setDrill} /></Section>}
+                <NotShownNote result={result} />
+                {result.details && definition.showDetails !== false && (grouped || chartFirst ? <Section title="Records" count={result.details.total}><DetailTable result={result} highlights={definition.highlights} loading={run.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} /></Section> : <DetailTable result={result} highlights={definition.highlights} loading={run.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} />)}
+                {!grouped && !chartFirst && !result.details && <ReportVisual result={result} definition={{ ...definition, chart: { ...definition.chart, type: 'metric' } }} height={160} />}
+                </>}
+              </div>
+            )}
+          {outside && <Releases rows={report.releases} />}
         </>
       )}
+      {report.preset && <ViewDialog report={report} filters={report.preset} change open={panel === 'view'} onClose={() => setPanel(null)} />}
       <VersionHistory report={report} open={panel === 'versions'} onClose={() => setPanel(null)} />
       <SaveReportDialog open={panel === 'share'} report={report} saving={savingShare} onCancel={() => setPanel(null)} onSave={async (values) => {
         setSavingShare(true);
-        try { await api(`/api/reports/${report.id}`, { method: 'PATCH', json: values }); message.success('Saved'); await client.invalidateQueries({ queryKey: ['reports'] }); setPanel(null); } catch (error) { message.error((error as Error).message); } finally { setSavingShare(false); }
+        try { await api(`/api/reports/${report.id}`, { method: 'PATCH', json: values }); void message.success('Report saved'); await client.invalidateQueries({ queryKey: ['reports'] }); setPanel(null); } catch (error) { void message.error((error as Error).message); } finally { setSavingShare(false); }
       }} />
-      <ScheduleDialog open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.name, isPack, outside: report.outside_sharing }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
+      <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.full_name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
+      {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.full_name} />}
+      {outside && <ReleaseDialog report={report} open={panel === 'release'} onClose={() => setPanel(null)} />}
       <DrillDrawer source={{ id: report.id, dashboard: filters }} target={drill} onClose={() => setDrill(null)} />
-    </div>
+    </Page>
   );
 }

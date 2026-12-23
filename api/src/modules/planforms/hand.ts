@@ -3,9 +3,11 @@
 // signs or sends. It is a plan form like any other (form_set by_hand), so workflows, closings and authorizations read it the same way.
 // The order of the steps and what each needs are the rules of readiness/manual.ts. Precedents: CoverMyMeds' key and status for each
 // request, Asana's task with a due date; research FM-102, PK-R07. CONS-098 to CONS-106.
+import { isEcmSql } from '../casework/program-rules.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -165,7 +167,7 @@ export async function viewByHand(ctx: Ctx, id: string) {
 export async function requestRoute(agencyId: string, payerId: string, what: 'authorization' | 'plan_forms' = 'authorization'): Promise<string | null> { const { chosenRoutes } = await import('../billing/route-register.js'); const type = (await chosenRoutes(agencyId, payerId))[what]?.type; return type === 'paper' ? 'mail' : type ?? null; }
 /** A request form that went out and belongs to no authorization yet. */
 export async function sentRequestForm(agencyId: string, episodeId: string): Promise<{ id: string; number: string; title: string; via: string | null; on: string | null; reference: string | null } | null> { const [f] = await query<{ id: string; number: string; title: string; via: string | null; on: string | null; reference: string | null }>(`select id, number, form_title as title, sent_via as via, to_char(agency_day(agency_id, sent_at), 'YYYY-MM-DD') as "on", sent_reference as reference from o_plan_form where agency_id = $1 and episode_id = $2 and deleted_at is null and form_set = '${BY_HAND}' and form_kind = 'authorization' and authorization_id is null and status in ('sent', 'acknowledged') order by sent_at desc limit 1`, [agencyId, episodeId]); return f ?? null; }
-const isEcm = async (agencyId: string, episodeId: string): Promise<boolean> => Boolean((await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and e.agency_id = $2 and p.type = 'ecm'`, [episodeId, agencyId])).length);
+const isEcm = async (agencyId: string, episodeId: string): Promise<boolean> => Boolean((await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and e.agency_id = $2 and ${isEcmSql('p')}`, [episodeId, agencyId])).length);
 /** An ECM case has its own request with a checklist. Any other case takes the request from the form that carried it. */
 export async function authorizationFromForm(ctx: Ctx, id: string): Promise<{ authorization_id: string }> {
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.'); const r = await load(ctx, id, 'edit'); if (r.authorization_id) return { authorization_id: text(r.authorization_id) }; if (r.form_kind !== 'authorization' || !r.episode_id || !['sent', 'acknowledged'].includes(text(r.status)) || r.answer === 'no_answer') throw badRequest('Only a request form that was sent for a case makes an authorization request.');
@@ -187,8 +189,8 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
 /** Once a day: a plan that is late with its receipt or answer becomes a task that is due, for the person who sent the form. */
 export async function lateByHand(): Promise<number> {
   const { systemCtx } = await import('../workflow/store.js'); let n = 0; const rows = await query<{ id: string; agency_id: string; form_title: string; sent_by: string | null; member_id: string | null; episode_id: string | null; what: string; missed: string }>(`select id, agency_id, form_title, sent_by, member_id, episode_id, case when status = 'sent' then 'receipt' else 'answer' end as what, to_char(case when status = 'sent' then acknowledge_by else answer_by end, 'YYYY-MM-DD') as missed from o_plan_form where deleted_at is null and form_set = '${BY_HAND}' and answer is null and ((status = 'sent' and acknowledge_by < agency_day(agency_id, $1::timestamptz)) or (status = 'acknowledged' and answer is null and answer_by < agency_day(agency_id, $1::timestamptz)))`, [now()]);
-  for (const f of rows) { const ctx = await systemCtx(f.agency_id); const key = `plan_form:${f.id}:late_${f.what}`; // Asked once, and again a week after the last time somebody did it, until the plan answers or a person closes the form.
-    if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and (status not in ('done', 'cancelled') or updated_at > $3)`, [f.agency_id, key, new Date(now().getTime() - 7 * 86_400_000)])).length) continue; await createTask(ctx, { subject: `Ask the plan about ${f.form_title}: its ${f.what} is late`, due_date: f.missed, assignee_id: f.sent_by, member_id: f.member_id, episode_id: f.episode_id, priority: 'high', type: 'follow_up', source: 'Plan form', source_key: key }); n++; } return n;
+  for (const f of rows) await inAgency(f.agency_id, async () => { const ctx = await systemCtx(f.agency_id); const key = `plan_form:${f.id}:late_${f.what}`; // Asked once, and again a week after the last time somebody did it, until the plan answers or a person closes the form.
+    if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and (status not in ('done', 'cancelled') or updated_at > $3)`, [f.agency_id, key, new Date(now().getTime() - 7 * 86_400_000)])).length) return; await createTask(ctx, { subject: `Ask the plan about ${f.form_title}: its ${f.what} is late`, due_date: f.missed, assignee_id: f.sent_by, member_id: f.member_id, episode_id: f.episode_id, priority: 'high', type: 'follow_up', source: 'Plan form', source_key: key }); n++; }); return n;
 }
 
 // ---------- Actions ----------

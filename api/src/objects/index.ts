@@ -7,6 +7,7 @@ import './eligibility.js'; import './coverage-changes.js';
 import './scheduling.js';
 import './clinical.js';
 import './note-rules.js';
+import './health-record.js';
 import './messaging.js';
 import './reports.js';
 import './documents.js';

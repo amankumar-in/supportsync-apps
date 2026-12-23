@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
@@ -7,7 +8,7 @@ import { agencyToday } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
@@ -16,8 +17,9 @@ import { audit } from './audit.js';
 import { keepDraft, noteDraft, noteMarks, readNote, tellMentioned, withFiles } from './notes.js';
 import { changeLines, structureWords } from './readable.js';
 import {
-  aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
+  readsStaffPrivate, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
+  agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
 import { permissionCatalog } from './permissions.js';
@@ -53,7 +55,8 @@ const activityListeners: ActivityListener[] = [];
 /** Modules react to timeline entries (for example to keep "last contact" current). */
 export const onActivityLogged = (listener: ActivityListener) => { activityListeners.push(listener); };
 
-const ownScreenFields = (ctx: Ctx, key: string) => (ctx.can('phi.sensitive') ? [] : (getObject(key)?.fields ?? []).filter((f) => f.ownScreen).map((f) => f.key));
+const ownScreenFields = (ctx: Ctx, key: string) => (getObject(key)?.fields ?? []).filter((f) => (f.ownScreen && !ctx.can('phi.sensitive')) || (f.wholeFile && ctx.role.record_access !== 'all')).map((f) => f.key);
+const privateFields = (ctx: Ctx, key: string) => (readsStaffPrivate(ctx) ? [] : (getObject(key)?.fields ?? []).filter((f) => f.privateOf).map((f) => f.key));
 /** Leaves out the fields whose restricted parts only the record's own screen can hide (the answers of a form). */
 function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[] {
   const hidden = ownScreenFields(ctx, key); if (!hidden.length) return rows;
@@ -72,11 +75,12 @@ export async function platformRoutes(app: FastifyInstance) {
         [ctx.agency.id],
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
-      query(`select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
+      queryAs('sign-in', `select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
     ]);
     return {
       user: ctx.user,
       agency: ctx.agency,
+      words: await agencyWords(ctx.agency.id),
       agencies,
       membership: ctx.membership,
       role: ctx.role,
@@ -86,14 +90,14 @@ export async function platformRoutes(app: FastifyInstance) {
       people,
       teams,
       /** SupportSync staff also get a way into the console. */
-      platformOperator: (await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id])).length > 0,
+      platformOperator: (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1`, [ctx.user.id])).length > 0,
       serverTime: now().toISOString(),
     };
   });
 
   app.get('/api/permissions/catalog', async (request) => {
-    await requireMember(request);
-    return permissionCatalog();
+    const words = await agencyWords((await requireMember(request)).agency.id); const own = <T extends { label: string }>(list: T[]) => list.map((x) => ({ ...x, label: withOwnWords(words, x.label) })); const c = permissionCatalog();
+    return { ...c, objects: own(c.objects), special: own(c.special), recordAccess: own(c.recordAccess) };
   });
 
   app.post<{ Params: { object: string } }>('/api/o/:object/query', async (request) => {
@@ -231,7 +235,8 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/history', async (request) => {
     const ctx = await requireMember(request);
-    const entries = await recordHistory(ctx, request.params.object, request.params.id);
+    const hidden = new Set([...ownScreenFields(ctx, request.params.object), ...privateFields(ctx, request.params.object)]);
+    const entries = (await recordHistory(ctx, request.params.object, request.params.id)).map((e) => (hidden.size && e.changes ? { ...e, changes: Object.fromEntries(Object.entries(e.changes).filter(([k]) => !hidden.has(k))) } : e));
     const lines = await changeLines(ctx, entries.map((e) => ({ object: request.params.object, changes: e.changes })));
     return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })) };
   });

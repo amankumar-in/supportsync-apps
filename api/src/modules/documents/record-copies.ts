@@ -13,6 +13,7 @@ import { createDocumentFromBuffer } from './files.js';
 import { documentToPdf, plainBlocks, type Block, type DocumentPdf } from './doc-pdf.js';
 import { textToPdf } from './pdf.js';
 import type { DocNode } from './signed-doc.js';
+import { letterheadOf } from '../setup/brand.js';
 
 type Row = Record<string, any>;
 /** `body` is plain text for a record that is a form; `document` is a record that is read as a document, and its copy looks like the page. */
@@ -141,7 +142,7 @@ async function fileCopy(ctx: Ctx, object: string, id: string, version: string): 
       const [left] = await query<{ id: string }>(`select d.id from o_document d join doc_link l on l.document_id = d.id and l.record_id::text = $2 where d.agency_id = $1 and d.kind = 'record_copy' and d.deleted_at is null and d.created_at >= $3 and not exists (select 1 from record_copy c where c.document_id = d.id) order by d.created_at limit 1`, [ctx.agency.id, target, claim.first_at]);
       if (left) { await query(`update record_copy set document_id = $5, error = null where agency_id = $1 and object = $2 and record_id = $3 and version = $4`, [...key, left.id]); return; }
     }
-    const c = await KINDS[object]!.make(ctx, id); if (!c) return; const pdf = c.document ? await documentToPdf({ ...c.document, title: c.title, agency: ctx.agency.name, footer: c.footer }) : await textToPdf({ title: c.title, body: `**${ctx.agency.name}**\n# ${c.title}\n${c.body ?? ''}`, agencyName: ctx.agency.name, footer: c.footer, fontSize: 10 });
+    const c = await KINDS[object]!.make(ctx, id); if (!c) return; const pdf = c.document ? await documentToPdf({ ...c.document, title: c.title, agency: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: c.footer }) : await textToPdf({ title: c.title, body: `# ${c.title}\n${c.body ?? ''}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: c.footer, fontSize: 10 });
     const links = object === 'case_closing' ? (await query<{ e: string }>(`select episode_id::text as e from case_closing where id = $1`, [id])).map((x) => ({ object: 'episode', recordId: x.e })) : object === 'required_report' ? [] : [{ object, recordId: id }];
     const doc = await createDocumentFromBuffer(ctx, pdf, { name: `${c.name}.pdf`, mime: 'application/pdf', category: c.category, kind: 'record_copy', source: 'record', locked: true, lockReason: 'This is a fixed copy of a finished record. A change to the record makes a new copy.', memberId: c.member_id, links, sensitive: c.sensitive, documentDate: c.day, description: KINDS[object]!.label });
     const old = await query<{ document_id: string }>(`select document_id from record_copy where agency_id = $1 and object = $2 and record_id = $3 and version <> $4 and document_id is not null`, key); await query(`update record_copy set document_id = $5, error = null where agency_id = $1 and object = $2 and record_id = $3 and version = $4`, [...key, doc.id]);

@@ -38,8 +38,11 @@ export function profileOf(c: Record<string, unknown>): { delimiters?: { element:
 
 export async function partnerFor(ctx: Ctx, payerId: string, transaction: EdiTransaction): Promise<Partner | null> {
   const connection = await connectionFor(ctx, payerId, transaction);
-  if (!connection) return null;
-  const payer = await getRecord(ctx, 'payer', payerId, { system: true }).catch(ifMissing(null));
+  return connection ? partnerOf(ctx, connection, transaction) : null;
+}
+/** One connection as a partner. Without a transaction it answers for the connection as a whole. */
+export async function partnerOf(ctx: Ctx, connection: RecordRow, transaction: EdiTransaction | '' = ''): Promise<Partner> {
+  const payer = connection.payer_id ? await getRecord(ctx, 'payer', String(connection.payer_id), { system: true }).catch(ifMissing(null)) : null;
   const settings = (ctx.agency.settings as { billing?: { edi?: { senderId?: string } } } | null)?.billing?.edi ?? {};
   const usage = connection.usage === 'P' && list(connection.certified).includes(transaction) ? 'P' : 'T';
   return {
@@ -143,7 +146,8 @@ export function inboundKind(text: string): string | null {
 export async function collect(ctx: Ctx, connectionId: string): Promise<Array<{ name: string; kind: string | null; result: string }>> {
   const connection = await getRecord(ctx, 'exchange_connection', connectionId, { system: true });
   if (!['sftp', 'availity'].includes(String(connection.route ?? 'sftp'))) throw badRequest('Only secure file transfer connections have a folder to collect from.');
-  const files = await pullFiles(ctx, connection);
+  // A plan's own file (members, authorizations) stays in the folder for Health plan files, which asks what kind it is and checks each row.
+  const files = await pullFiles(ctx, connection, { only: (data) => /^\s*ISA/.test(data.subarray(0, 40).toString('latin1')) });
   const out: Array<{ name: string; kind: string | null; result: string }> = [];
   for (const f of files) {
     const text = f.data.toString('utf8');
@@ -164,6 +168,8 @@ export async function collect(ctx: Ctx, connectionId: string): Promise<Array<{ n
         result = `Authorization answer: ${r.summary}`;
       }
     } catch (error) { result = `Could not be read: ${(error as Error).message}`; }
+    // A file that could not be read is tried again at the next collection, and has one line in the log.
+    await query(`delete from edi_transfer where agency_id = $1 and connection_id = $2 and direction = 'in' and reference = $3 and not ok`, [ctx.agency.id, connectionId, f.remotePath]);
     await query(`insert into edi_transfer (agency_id, payer_id, connection_id, transaction, direction, route, file_name, sha256, ok, message, reference, at) values ($1,$2,$3,$4,'in',$5,$6,$7,$8,$9,$10,$11)`,
       [ctx.agency.id, connection.payer_id, connectionId, kind ?? 'file', connection.route ?? 'sftp', f.name, createHash('sha256').update(f.data).digest('hex'), !result.startsWith('Could not'), result.slice(0, 1000), f.remotePath, now()]);
     out.push({ name: f.name, kind, result });

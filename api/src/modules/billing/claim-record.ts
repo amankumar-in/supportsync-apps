@@ -1,7 +1,8 @@
 // What stands behind a claim: which record each value came from and its version at approval, where a finding of the checks is fixed,
 // and one history of the claim from the signed service to the last posting. Reading only: nothing here changes a claim.
+import { cellWords, changeLines } from '../../platform/readable.js';
 import { z } from 'zod';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction } from './access.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { picklistOptions } from '../../platform/engine.js';
 import { query } from '../../db/client.js';
@@ -12,6 +13,7 @@ import type { ClaimDoc } from './edi837.js';
 import type { FormBox } from './forms.js';
 import type { ScrubIssue, ScrubResult } from './claim-scrub.js';
 import { get, n, rows, type Row } from './store.js';
+import type { RejectionReason } from './rejection-words.js';
 
 /** The edition of the claim checks. Raise it when a check is added, removed or changes its answer, so that an approval says which checks it passed. */
 export const CHECKER_VERSION = '2026.12.1';
@@ -97,6 +99,17 @@ export function fixPlace(issue: ScrubIssue, claim: Row, doc: ClaimDoc, staff: Ma
   if (issue.field === 'facility') return place('claim', claim.id, 'facility'); if (issue.field === 'payer_claim_number') return place('claim', claim.original_claim_id, 'payer_claim_number');
   return issue.field && CLAIM_FIELDS.includes(issue.field) ? place('claim', claim.id, issue.field) : null;
 }
+/** Why the payer turned the claim back, each reason with the record and field where it is put right. */
+export function placedRejection(submissions: Row[], claim: Row, doc: ClaimDoc): Array<RejectionReason & { fix: FixPlace | null }> {
+  const last = submissions.find((s) => s.status === 'rejected'); if (claim.status !== 'rejected' || !last) return [];
+  const owner = { billing_provider: claim.billing_provider_id, coverage: claim.coverage_id, member: claim.member_id, payer: claim.payer_id, claim: claim.id, original_claim: claim.original_claim_id };
+  return ((last.rejection ?? []) as RejectionReason[]).map((r) => {
+    const p = r.place; if (!p) return { ...r, fix: null };
+    // A rendering provider sent for the whole claim has no line of its own: the first charge carries it.
+    const id = p.object === 'service_line' ? doc.lines[(p.line ?? 1) - 1]?.serviceLineId : owner[p.object];
+    return { ...r, fix: id ? { object: p.object === 'original_claim' ? 'claim' : p.object, id: String(id), field: p.field, ...(p.line ? { line: p.line } : {}) } : null };
+  });
+}
 /** The findings on file, each with the record and field where it is put right. */
 export async function placedFindings(ctx: Ctx, claim: Row, doc: ClaimDoc): Promise<{ passed: boolean; version: string | null; checked_at: string | null; errors: Array<ScrubIssue & { fix: FixPlace | null }>; warnings: Array<ScrubIssue & { fix: FixPlace | null }> } | null> {
   const r = claim.scrub_results as (ScrubResult & { version?: string }) | null; if (!r) return null;
@@ -128,13 +141,21 @@ export interface HistoryItem { at: string; kind: string; text: string; detail: s
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v)); const money = (v: unknown) => `$${n(v).toFixed(2)}`;
 const WAY: Record<string, string> = { edi_837p: 'in an electronic file', portal: 'on the payer’s website', paper: 'on paper', invoice: 'as an invoice' };
 
+/** What a claim says to the payer. A change of these is told with the old and the new value; the rest is told by the step that made it (a payment, an answer, an approval). */
+const CLAIM_SAYS = ['payer_id', 'coverage_id', 'billing_provider_id', 'contract_id', 'form', 'frequency', 'original_claim_id', 'payer_claim_number', 'send_by', 'service_from', 'service_to', 'diagnosis_codes', 'authorization_number', 'place_of_service', 'total_charge', 'total_expected', 'line_count', 'facility', 'delay_reason', 'claim_note',
+  'accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'discharged_on', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program'];
+const LINE_SAYS = ['service_date', 'service_to', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'charge', 'expected', 'non_covered', 'diagnosis_code', 'diagnosis_codes', 'place_of_service', 'rendering_user_id', 'supervising_user_id', 'referring_provider_id', 'staff_classification', 'authorization_id', 'payer_id', 'coverage_id', 'ndc', 'ndc_quantity', 'ndc_unit', 'line_note'];
+/** Taken from the charges while the claim is made: the first value is no change. */
+const FROM_CHARGES = ['service_from', 'service_to', 'diagnosis_codes', 'authorization_number', 'place_of_service', 'total_charge', 'total_expected', 'line_count'];
+const onlyOf = (changes: Row, keys: string[]): Row => Object.fromEntries(Object.entries(changes).filter(([k]) => keys.includes(k)));
+
 export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryItem[]> {
   const claim = await get(ctx, 'claim', claimId); const { linesAsSent } = await import('./claims.js'); const lines = await linesAsSent(ctx, claim); const lineIds = lines.map((l) => l.id); const noteIds = lines.map((l) => l.note_id).filter(Boolean);
   const agency = ctx.agency.id; const items: HistoryItem[] = [];
   const add = (at: unknown, kind: string, text: string, more: Partial<HistoryItem> = {}) => { if (at) items.push({ at: iso(at), kind, text, detail: null, by: null, to: null, hash: null, version: null, ...more }); };
   const [notes, checks, trail, submissions, ledger, followUp, payments, statusOf, holdOf, related, users] = await Promise.all([
     noteIds.length ? rows(ctx, 'note', 't.id = any($2::uuid[])', [noteIds]) : [], query<Row>(`select * from billing_claim_check where agency_id = $1 and claim_id = $2`, [agency, claimId]),
-    query<Row>(`select object, record_id, record_label, action, changes, reason, user_name, at from audit_log where agency_id = $1 and action in ('create', 'update') and ((object = 'claim' and record_id = $2) or (object = 'service_line' and record_id = any($3::text[]) and changes ? 'status'))`, [agency, claimId, lineIds]),
+    query<Row>(`select object, record_id, record_label, action, changes, reason, user_name, at from audit_log where agency_id = $1 and action in ('create', 'update') and ((object = 'claim' and record_id = $2) or (object = 'service_line' and record_id = any($3::text[]) and (changes ? 'status' or (changes ?| $4::text[] and at >= $5))) or (object = 'service_line' and action = 'update' and at >= $5 and $2 in (changes->'claim_id'->>'from', changes->'claim_id'->>'to'))) order by at, id`, [agency, claimId, lineIds, LINE_SAYS, claim.created_at]),
     rows(ctx, 'claim_submission', 't.claim_id = $2', [claimId]), rows(ctx, 'billing_transaction', 't.claim_id = $2', [claimId]), rows(ctx, 'work_item', 't.claim_id = $2', [claimId]),
     query<Row>(`select l.*, r.number as remittance_number, r.issued_on, r.payment_date, r.payment_reference, r.file_sha256 from o_remittance_line l join o_remittance r on r.id = l.remittance_id where l.agency_id = $1 and l.deleted_at is null and l.claim_id = $2`, [agency, claimId]),
     picklistOptions(agency, 'claim_status'), picklistOptions(agency, 'hold_reason'), rows(ctx, 'claim', '(t.original_claim_id = $2 or t.primary_claim_id = $2)', [claimId]),
@@ -142,19 +163,29 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
   ]);
   const who = (id: unknown) => (id ? users.find((u) => u.id === String(id))?.name ?? null : null); const label = (list: Array<{ value: string; label: string }>, v: unknown) => list.find((o) => o.value === v)?.label ?? String(v ?? '').replace(/_/g, ' ');
   for (const x of notes) add(x.signed_at, 'service', `Service of ${usDay(iso(x.service_date).slice(0, 10))} signed`, { by: x.signer_name ?? who(x.signed_by), to: { object: 'note', id: x.id }, detail: x.number ?? null, hash: x.content_hash ?? null });
-  for (const x of trail) {
+  // Totals and prices written before the first check of a new claim are part of making it.
+  const ready = checks.map((x) => new Date(x.at).getTime()).sort((a, b) => a - b)[0] ?? new Date(claim.created_at as string).getTime(); const making = (x: Row) => new Date(x.at).getTime() <= ready;
+  const told = trail.map((x) => (x.action === 'update' && !making(x) ? onlyOf((x.changes ?? {}) as Row, x.object === 'claim' ? CLAIM_SAYS : LINE_SAYS) : {}));
+  const words = await changeLines(ctx, trail.map((x, i) => ({ object: String(x.object), changes: told[i]! })));
+  const said = (x: Row, i: number, what: string, more: Partial<HistoryItem> = {}) => { const list = words[i]!.filter((l) => (l.inside?.length || l.from !== l.to) && !(x.object === 'claim' && l.from === null && FROM_CHARGES.includes(l.field))); if (list.length) add(x.at, 'changed', what, { by: x.user_name, detail: [cellWords(list).replaceAll('\n', '. '), x.reason && `Reason: ${x.reason}`].filter(Boolean).join('. '), ...more }); };
+  for (const [i, x] of trail.entries()) {
     const change = (x.changes ?? {}) as Record<string, { from: unknown; to: unknown }>; const to = { object: String(x.object), id: String(x.record_id) };
     if (x.object === 'service_line') {
       if (change.status?.to === 'held') add(x.at, 'hold', `Charge ${x.record_label} put on hold`, { by: x.user_name, to, detail: String(change.hold_detail?.to ?? '') || label(holdOf, change.hold_reason?.to) });
-      else if (change.status?.from === 'held' && change.hold_detail?.from !== 'Being checked.') add(x.at, 'hold', `Charge ${x.record_label} taken off hold`, { by: x.user_name, to, detail: x.reason ?? null });
+      if (change.claim_id && change.claim_id.to !== change.claim_id.from && !making(x)) add(x.at, 'changed', `Charge ${x.record_label} ${change.claim_id.to === claimId ? 'added to' : 'taken off'} the claim`, { by: x.user_name, to, detail: x.reason ?? null });
+      if (new Date(x.at) >= new Date(claim.created_at as string)) said(x, i, `Charge ${x.record_label} changed`, { to });
+      if (change.status?.from === 'held' && change.hold_detail?.from !== 'Being checked.') add(x.at, 'hold', `Charge ${x.record_label} taken off hold`, { by: x.user_name, to, detail: x.reason ?? null });
       continue;
     }
     if (x.action === 'create') { add(x.at, 'created', claim.frequency === '7' ? 'Correction started' : claim.frequency === '8' ? 'Void prepared' : 'Claim created', { by: x.user_name }); continue; }
+    // The payer's number that comes with a submission or an answer is told by it.
+    const withAnswer = ['submitted', 'accepted', 'rejected'].includes(String(change.status?.to));
+    if (!withAnswer && Object.keys(told[i]!).length && !(change.send_by && Object.keys(told[i]!).length === 1)) said(x, i, 'Claim changed');
     if (change.status) {
       const s = change.status.to; const approved = s === 'approved' && change.status.from === 'draft';
       if (['submitted', 'accepted', 'rejected'].includes(String(s))) continue; // Told by the submission itself, with its file and answer.
       add(x.at, String(s), approved ? 'Approved to send' : s === 'draft' ? 'Returned to draft' : `${label(statusOf, s)}`, { by: x.user_name, detail: x.reason ?? null, version: approved ? String((change.approved_checker?.to as string) ?? '') || null : null });
-    } else if (change.send_by || (x.reason && change.payer_claim_number)) add(x.at, 'changed', x.reason ?? 'Submission method changed', { by: x.user_name });
+    } else if (change.send_by || (x.reason && change.payer_claim_number && !Object.keys(told[i]!).length)) { if (Object.keys(told[i]!).length <= 1) add(x.at, 'changed', x.reason ?? 'Submission method changed', { by: x.user_name, detail: words[i]!.length ? cellWords(words[i]!) : null }); }
   }
   for (const x of checks) add(x.at, 'checked', x.passed ? 'Checks passed' : `Checks found ${count((x.errors as Row[]).length, 'error')}`, { by: x.by_name, version: x.version, detail: [...(x.errors as Row[]), ...(x.warnings as Row[])].map((f) => f.message).join(' ') || null });
   for (const x of submissions) {

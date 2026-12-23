@@ -6,6 +6,7 @@ import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { query, transaction } from '../../db/client.js';
+import { across, enterWay } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { requirePlatformAdmin, type SessionUser } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
@@ -48,6 +49,11 @@ export interface Operator { user: SessionUser; role: string; title: string | nul
 
 /** Signed-in SupportSync staff. Pass a key to require it; the refusal names the missing key in plain words. */
 export async function requireOperator(request: FastifyRequest, key?: string): Promise<Operator> {
+  const operator = await across('sign-in', () => operatorOf(request, key));
+  enterWay('console');
+  return operator;
+}
+async function operatorOf(request: FastifyRequest, key?: string): Promise<Operator> {
   const user = await requirePlatformAdmin(request);
   const [row] = await query<{ role: string; title: string | null; keys: string[] | null; scope_agency_id: string | null; ends_on: string | null }>(
     `select a.role, o.title, o.keys, o.scope_agency_id, o.ends_on from platform_admin a left join pc_operator o on o.user_id = a.user_id where a.user_id = $1`, [user.id]);

@@ -4,7 +4,7 @@ import type { OpenStep } from '../compliance/types';
 export interface Person { id: string; name: string }
 export interface MedSettings {
   on: boolean; programs: string[]; manager_id: string | null; before_minutes: number | null; after_minutes: number | null; follow_up_minutes: number | null; second_check: boolean; community_care: boolean; phone_sign_days: number | null; refill_days: number;
-  results_reviewer_id: string | null; result_release: 'after_review' | 'immediate'; overdue_days: number;
+  results_reviewer_id: string | null; result_release: 'after_review' | 'immediate'; result_release_by_type?: Partial<Record<string, 'after_review' | 'immediate' | null>>; overdue_days: number;
 }
 export interface Dose {
   id: string; order_id: string; due_at: string | null; at: string; outcome: string; given_by_name: string; given_by: string; dose: string; site: string | null; reason: string | null; notified: string | null; observed: string | null; symptoms: string | null; follow_up_at: string | null; effect: string | null; effect_note: string | null;
@@ -17,9 +17,9 @@ export interface PassMember { id: string; name: string; number: string; date_of_
 export interface PassData { day: string; today: string; members: PassMember[]; community_care: boolean; can: { give: boolean; inject: boolean; manage: boolean; order: boolean }; confirm: number }
 export interface MedOrderDetail { record: RecordRow; steps: OpenStep[]; can_change: boolean; manages: boolean; gives: boolean; replaces: Linked | null; replaced_by: Linked | null; doses: Dose[]; supplies: Array<{ id: string; number: string; on_hand: string; unit: string; expires_on: string | null; status: string }> }
 interface Linked { id: string; number: string; status: string }
-export interface Result { id: string; test_name: string; value: string; unit: string | null; reference_range: string | null; flag: string; collected_on: string | null; resulted_on: string | null; lab_name: string | null; result_status: string; review: string | null; reviewed_at: string | null; reviewer: string | null; review_comment: string | null; released_at: string | null; member_comment: string | null; withheld_reason: string | null; replaced_by_id: string | null; lot_number: string | null; document_id: string | null }
+export interface Result { id: string; test_name: string; value: string; unit: string | null; reference_range: string | null; flag: string; collected_on: string | null; resulted_on: string | null; lab_name: string | null; result_status: string; review: string | null; reviewed_at: string | null; reviewer: string | null; review_comment: string | null; released_at: string | null; member_comment: string | null; withheld_reason: string | null; replaced_by_id: string | null; lot_number: string | null; document_id: string | null; sensitive: boolean | null }
 export interface Item { item_id?: string | null; name: string; code?: string | null; loinc_code?: string | null; unit?: string | null; reference_range?: string | null; specimen?: string | null }
-export interface OrderDetail { record: RecordRow; results: Result[]; steps: OpenStep[]; outside: boolean; can_result: boolean; can_review: boolean; signs: boolean; standing: Linked | null; next_orders: Array<Linked & { ordered_on: string }> }
+export interface OrderDetail { lab: { connected: false; agreement: { signed_on: string; signed_by: string } | null } | null; received: Array<{ id: string; number: string; received_at: string; sender: string | null }>; record: RecordRow; results: Result[]; steps: OpenStep[]; outside: boolean; can_result: boolean; can_review: boolean; signs: boolean; standing: Linked | null; next_orders: Array<Linked & { ordered_on: string }> }
 
 export const TAKEN = ['given', 'assisted', 'caregiver', 'away_taken'];
 export const INJECTED = ['injection', 'into_a_vein'];

@@ -1,8 +1,9 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
-import { count } from '../lib/words.js';
+import { count, usDay } from '../lib/words.js';
 import { careTeamClause, emergencyClause } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
@@ -17,6 +18,7 @@ import { sqlText } from './formula.js';
 import { AGENCY_WIDE } from './agency-wide.js';
 import { maySaveBeyond } from './lookup-purposes.js';
 import { nameSignatures } from './signatures.js';
+import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
 import type { FieldDef, Filter, FilterSet, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
 
@@ -52,7 +54,7 @@ export interface ResolvedObject extends Omit<ObjectDef, 'hooks'> {
   locked: boolean;
 }
 
-const cache = new Map<string, { objects: Map<string, ResolvedObject>; picklists: Map<string, PicklistOption[]> }>();
+const cache = new Map<string, { objects: Map<string, ResolvedObject>; picklists: Map<string, PicklistOption[]>; timezone: string; words: OwnWords | null }>();
 export const invalidateAgencySetup = (agencyId: string) => cache.delete(agencyId);
 
 export interface CustomFieldRow { object: string; key: string; label: string; type: FieldDef['type']; config: Record<string, unknown>; section: string | null; position: number }
@@ -73,14 +75,14 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     ),
     query<{ object: string; config: ObjectConfig }>(`select object, config from object_override where agency_id = $1`, [agencyId]),
     query<{ key: string; options: PicklistOption[] }>(`select key, options from picklist_override where agency_id = $1`, [agencyId]),
-    query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]),
+    query<{ timezone: string; care_manager: Noun | null }>(`select timezone, settings #> '{words,care_manager}' as care_manager from agency where id = $1`, [agencyId]),
   ]);
 
-  const customFields = change ? change(stored) : stored;
+  const customFields = change ? change(stored) : stored; const words = wordsFrom(overrides, agencies[0]?.care_manager ?? null); const own = (text: string) => withOwnWords(words, text);
   const picklists = new Map<string, PicklistOption[]>();
-  for (const list of allPicklists()) picklists.set(list.key, list.options);
+  for (const list of allPicklists()) picklists.set(list.key, words ? list.options.map((o) => ({ ...o, label: own(o.label) })) : list.options);
   // An agency's own list keeps what the standard list says about a value (won or lost, its chance) until the agency says something else.
-  for (const o of picklistOverrides) { const base = picklists.get(o.key); picklists.set(o.key, base ? o.options.map((v) => ({ ...base.find((b) => b.value === v.value), ...v })) : o.options); }
+  for (const o of picklistOverrides) { const base = picklists.get(o.key); picklists.set(o.key, base ? o.options.map((v) => { const b = base.find((x) => x.value === v.value); return { ...b, ...v, ...(b && v.label === getPicklist(o.key)?.options.find((x) => x.value === v.value)?.label ? { label: b.label } : {}) }; }) : o.options); }
 
   const objects = new Map<string, ResolvedObject>();
   for (const def of allObjects()) {
@@ -90,8 +92,8 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     const required = new Set(config.requiredFields ?? []);
     const fields: FieldDef[] = def.fields.map((f) => ({
       ...f,
-      label: config.fieldLabels?.[f.key] ?? f.label,
-      help: config.fieldHelp?.[f.key] ?? f.help,
+      label: config.fieldLabels?.[f.key] ?? own(f.label),
+      help: config.fieldHelp?.[f.key] ?? (f.help && own(f.help)),
       required: f.required || required.has(f.key),
       // A default the agency chose is for people who enter the record. What the software makes sets its own values.
       ...Object.fromEntries(STANDARD_SETTINGS.filter((k) => config.fieldSettings?.[f.key]?.[k] !== undefined).flatMap((k) => [[k, config.fieldSettings![f.key]![k]], ...(k === 'default' ? [['defaultForPeople', true]] : [])])),
@@ -100,13 +102,14 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     for (const c of custom) fields.push(customField(c, required.has(c.key)));
     const visibleFields = fields.filter((f) => !hidden.has(f.key) || f.required);
     const known = new Set(visibleFields.map((f) => f.key));
-    let sections = (config.sections ?? def.sections).map((s) => ({ ...s, fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
+    let sections = (config.sections ?? def.sections).map((s) => ({ ...s, ...(words && def.sections.some((x) => x.label === s.label) ? { label: own(s.label) } : {}), fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
     sections = placeRest(sections, custom.filter((c) => known.has(c.key)), config.offPage, visibleFields.filter((f) => !f.custom && !f.readOnly && required.has(f.key) && !off.has(f.key)), def.sections);
     const { hooks: _hooks, ...plain } = def;
     objects.set(def.key, {
       ...plain,
-      label: config.label ?? def.label,
-      plural: config.plural ?? def.plural,
+      label: config.label ?? own(def.label),
+      plural: config.plural ?? own(def.plural),
+      ...(def.description ? { description: own(def.description) } : {}),
       fields: visibleFields,
       sections,
       listColumns: (config.listColumns ?? def.listColumns).filter((k) => known.has(k) || k === 'owner_id' || k === 'created_at' || k === 'updated_at'),
@@ -119,8 +122,25 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
   const inline = { params: [], p: (v: unknown): string => (Array.isArray(v) ? (v.length ? `array[${v.map((x) => sqlText(String(x))).join(',')}]` : `'{}'`) : v === null || v === undefined ? 'null' : sqlText(v instanceof Date ? v.toISOString() : String(v))) } as Sql;
   const nobody = { agency: { id: agencyId, timezone: agencies[0]?.timezone ?? 'America/Los_Angeles' }, user: { id: '' } } as unknown as Ctx;
   linkComputed(objects, (list) => picklists.get(list) ?? [], (o, f, alias) => filterSql(o, f, inline, nobody, true, alias));
-  return { objects, picklists };
+  return { objects, picklists, timezone: nobody.agency.timezone, words };
 }
+
+const NOUN_TYPES = ['member', 'episode', 'site'] as const;
+/** The four nouns are a record type's names, but for the care manager, who is a person. Any other renamed type is changed only where its name stands alone. */
+function wordsFrom(overrides: Array<{ object: string; config: ObjectConfig }>, careManager: Noun | null): OwnWords | null {
+  const nouns: OwnWords['nouns'] = careManager ? { care_manager: careManager } : {}; const labels: Record<string, string> = {};
+  for (const { object, config } of overrides) {
+    const def = getObject(object); if (!def || (!config.label && !config.plural)) continue; const one = config.label ?? def.label; const many = config.plural ?? def.plural;
+    if ((NOUN_TYPES as readonly string[]).includes(object)) nouns[object as (typeof NOUN_TYPES)[number]] = { one, many }; else Object.assign(labels, { [def.label]: one, [def.plural]: many, [`New ${def.label.toLowerCase()}`]: `New ${one.toLowerCase()}` });
+  }
+  return Object.keys(nouns).length || Object.keys(labels).length ? { nouns, labels } : null;
+}
+/** The agency's own words for the nouns of the product (lib/nouns.ts). */
+export const agencyWords = async (agencyId: string): Promise<OwnWords | null> => (await loadAgencySetup(agencyId)).words;
+/** The same for an answer that cannot wait; the standard words while the setup is not read yet. */
+export const knownWords = (agencyId: string | undefined): OwnWords | null => (agencyId ? cache.get(agencyId)?.words ?? null : null);
+/** A sentence the product wrote for this agency's staff, in the agency's words. */
+export const inOwnWords = async (agencyId: string, text: string): Promise<string> => withOwnWords(await agencyWords(agencyId), text, true);
 
 export async function resolveObject(agencyId: string, key: string): Promise<ResolvedObject> {
   const setup = await loadAgencySetup(agencyId);
@@ -136,16 +156,23 @@ export async function agencyObjects(agencyId: string) {
 export const objectsFor = async (ctx: Ctx) => (await agencyObjects(ctx.agency.id)).map((o) => fieldsFor(ctx, o));
 export const objectFor = async (ctx: Ctx, key: string) => fieldsFor(ctx, await resolveObject(ctx.agency.id, key));
 
+/** Whether a value of a list can be chosen for a record of this day. */
+export const openOn = (o: PicklistOption, day: string) => (!o.start_date || day >= o.start_date) && (!o.end_date || day <= o.end_date);
+/** Outside its dates a value reads as not in use, everywhere. `dated` says that only its dates keep it out: a record of an earlier day may still take it. */
+const inDates = (options: PicklistOption[], timezone: string) => {
+  if (!options.some((o) => o.start_date || o.end_date)) return options;
+  const today = todayIn(timezone); return options.map((o) => (o.active !== false && !openOn(o, today) ? { ...o, active: false, dated: true } : o));
+};
 export async function agencyPicklists(agencyId: string) {
   const setup = await loadAgencySetup(agencyId);
-  const standard = allPicklists().map((list) => ({ key: list.key, label: list.label, locked: Boolean(list.locked), options: setup.picklists.get(list.key) ?? list.options }));
+  const standard = allPicklists().map((list) => ({ key: list.key, label: withOwnWords(setup.words, list.label), locked: Boolean(list.locked), options: inDates(setup.picklists.get(list.key) ?? list.options, setup.timezone) }));
   // A field the agency added with its own choices keeps them in a list of its own, called by the field.
   const own = [...setup.objects.values()].flatMap((o) => [...o.fieldMap.values()].filter((f) => f.custom && f.picklist?.startsWith('custom.')).map((f) => ({ key: f.picklist!, label: `${o.label}: ${f.label}` })));
-  return [...standard, ...[...new Map(own.map((x) => [x.key, x])).values()].map((x) => ({ ...x, locked: false, options: setup.picklists.get(x.key) ?? [] }))];
+  return [...standard, ...[...new Map(own.map((x) => [x.key, x])).values()].map((x) => ({ ...x, locked: false, options: inDates(setup.picklists.get(x.key) ?? [], setup.timezone) }))];
 }
 
 export async function picklistOptions(agencyId: string, key: string): Promise<PicklistOption[]> {
-  return (await loadAgencySetup(agencyId)).picklists.get(key) ?? getPicklist(key)?.options ?? [];
+  const setup = await loadAgencySetup(agencyId); return inDates(setup.picklists.get(key) ?? getPicklist(key)?.options ?? [], setup.timezone);
 }
 
 // ---------- SQL helpers ----------
@@ -167,6 +194,8 @@ function fieldFor(object: ResolvedObject, key: string): FieldDef {
 
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
+  if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
+  if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   const col = columnExpr(field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
@@ -452,7 +481,8 @@ async function listOrder(ctx: Ctx, object: ResolvedObject, sort: ListOptions['so
   return new Map((await agencyPicklists(ctx.agency.id)).map((l) => [l.key, l.options.map((o) => o.value)]));
 }
 function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], lists: ListOrder, system = false): string {
-  const list = sort?.length ? sort : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
+  const open = system || readsStaffPrivate(ctx) ? sort : sort?.filter((s) => !object.fields.find((f) => f.key === s.field)?.privateOf);
+  const list = open?.length ? open : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
   const parts = list.map(({ field: key, dir }) => {
     const field = fieldFor(object, key);
     const direction = dir === 'asc' ? 'asc nulls last' : 'desc nulls last';
@@ -468,6 +498,10 @@ function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], l
   parts.push('t.id asc');
   return parts.join(', ');
 }
+
+/** Fields about a staff member that colleagues don't read (`privateOf`). Whoever manages staff, pay or HR reads them for everyone, and only they filter, sort and report by them. */
+export const readsStaffPrivate = (ctx: Pick<Ctx, 'can'>) => ['workforce.manage', 'workforce.hr', 'time.manage'].some((p) => ctx.can(p));
+const keptPrivate = (ctx: Ctx, field: FieldDef, row: Record<string, unknown>) => Boolean(field.privateOf) && row[field.privateOf!] !== ctx.user.id && !readsStaffPrivate(ctx);
 
 const maskSsn = (value: unknown) => (typeof value === 'string' && value.length >= 4 ? `•••-••-${value.slice(-4)}` : value ? '•••••' : null);
 
@@ -500,6 +534,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
         record[field.key] = field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
         masked.push(field.key);
       }
+      if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
       if (field.type === 'lookup' && field.ref && isUuid(value)) {
         if (!lookupIds.has(field.ref)) lookupIds.set(field.ref, new Set());
@@ -793,7 +828,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       const options = await picklistOptions(ctx.agency.id, field.picklist!);
       const option = options.find((o) => o.value === value) ?? options.find((o) => o.label.toLowerCase() === value.toLowerCase());
       if (!option) return fail('choose one of the options.');
-      if (option.active === false && existingValue !== option.value) return fail(`"${option.label}" is no longer in use. Choose another option.`);
+      if (option.active === false && !option.dated && existingValue !== option.value) return fail(`"${option.label}" is no longer in use. Choose another option.`);
       return option.value;
     }
     case 'multipicklist': {
@@ -803,6 +838,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       for (const value of list) {
         const option = options.find((o) => o.value === value) ?? options.find((o) => o.label.toLowerCase() === value.toLowerCase());
         if (!option) return fail(`"${value}" is not one of the options.`);
+        if (option.active === false && !option.dated && !(Array.isArray(existingValue) && existingValue.includes(option.value))) return fail(`"${option.label}" is no longer in use. Choose another option.`);
         if (!out.includes(option.value)) out.push(option.value);
       }
       return out;
@@ -951,6 +987,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
         continue;
       }
+      if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
       if (field.sensitive && !canSensitive) {
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;
@@ -987,6 +1024,13 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         value: (k) => { const f = object.fieldMap.get(k); return f?.custom ? custom[k] : columns[k] !== undefined ? columns[k] : existing?.[k]; }, changed: new Set(Object.keys(changes)), person: !options.system,
         today: todayIn(ctx.agency.timezone), dayOf: (moment) => dayIn(ctx.agency.timezone, new Date(moment)), labelOf: (f, v) => lists.get(f.key)?.find((o) => o.value === v)?.label ?? v,
       }));
+      // A value with a start or an end date goes with records of those days. What a record already has stays.
+      const at = def.dateField ? columns[def.dateField] ?? existing?.[def.dateField] : null; const day = at ? (typeof at === 'string' && at.length === 10 ? at : dayIn(ctx.agency.timezone, new Date(at as string | Date))) : todayIn(ctx.agency.timezone);
+      for (const f of object.fields) if (f.picklist && changes[f.key]) {
+        const had = [currentValue(f)].flat(); const chosen = [f.custom ? custom[f.key] : columns[f.key]].flat().filter((v) => v && !had.includes(v));
+        const wrong = chosen.length ? (await picklistOptions(ctx.agency.id, f.picklist)).find((o) => chosen.includes(o.value) && !openOn(o, day)) : undefined;
+        if (wrong) issues.push({ path: f.key, message: `${f.label}: “${wrong.label}” ${wrong.start_date && day < wrong.start_date ? `can be chosen from ${usDay(wrong.start_date)}` : `could be chosen until ${usDay(wrong.end_date!)}`}. Choose another option.` });
+      }
     }
     if (!options.system && !issues.length) await ownMembers(ctx, object, columns, custom, issues, q);
     if (columns.member_words !== undefined && assistantScope()) await (await import('../modules/assistant/quotes.js')).refuseSummaries(ctx.agency.id, columns.member_id ?? existing?.member_id, [{ label: object.fieldMap.get('member_words')?.label ?? 'Member’s words', text: columns.member_words }]);
@@ -1054,13 +1098,6 @@ function jsonParam(object: ResolvedObject, key: string, value: unknown): unknown
 
 export const createRecord = (ctx: Ctx, key: string, input: Record<string, unknown>, options: WriteOptions = {}) => save(ctx, key, null, input, options);
 export const updateRecord = (ctx: Ctx, key: string, id: string, patch: Record<string, unknown>, options: WriteOptions = {}) => save(ctx, key, id, patch, options);
-
-/** Refuses to delete a record that a legal hold keeps. A document counts for every member it is linked to. */
-export async function refuseHeld(ctx: Ctx, key: string, record: { id: string; member_id?: unknown }): Promise<void> {
-  if (!getObject('legal_hold')) return;
-  const ids = [key === 'member' ? record.id : record.member_id, ...(key === 'document' ? (await query<{ id: string }>(`select record_id::text as id from doc_link where document_id = $1 and object = 'member'`, [record.id])).map((x) => x.id) : [])].filter((x): x is string => typeof x === 'string');
-  if (ids.length && (await query(`select 1 from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and (member_id is null or member_id::text = any($2::text[])) limit 1`, [ctx.agency.id, ids])).length) throw badRequest('This record is under a legal hold and cannot be deleted.');
-}
 
 /** Runs a save with every rule, hook and permission and keeps nothing. Answers with what would change (nothing: the record already matches). */
 export async function checkRecord(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions = {}): Promise<Record<string, { from: unknown; to: unknown }>> {

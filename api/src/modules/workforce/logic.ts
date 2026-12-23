@@ -75,16 +75,30 @@ export function reminderDue(expiry: string | null | undefined, today: string, le
 
 export interface CredentialLike {
   id?: string; type: string | null; name?: string | null; expiry_date?: string | null; essential?: boolean | null;
-  verification_status?: string | null; document_id?: string | null; evidence_note?: string | null;
+  license_type?: string | null; license_standing?: string | null; verification_status?: string | null; document_id?: string | null; evidence_note?: string | null;
 }
-export type CredentialState = ExpiryStatus | 'missing_evidence' | 'pending_verification';
+export type CredentialState = ExpiryStatus | 'missing_evidence' | 'pending_verification' | 'missing_expiry' | 'not_verified' | 'missing_type' | 'missing_standing';
+
+export interface LicenseDates { name: string; issued_on: string | null; expires_on: string | null; verified: boolean }
+/** Why a license is not valid on a day, or nothing when it is: somebody verified it, and the day lies between its dates. Without an expiration date nobody can tell. */
+export function licenseProblem(l: LicenseDates, on: string): string | null {
+  if (!l.expires_on) return `The expiration date of ${l.name} is not on file.`;
+  if (l.expires_on < on) return `${l.name} expired on ${readableDay(l.expires_on)}.`;
+  if (l.issued_on && l.issued_on > on) return `${l.name} starts on ${readableDay(l.issued_on)}.`;
+  return l.verified ? null : `${l.name} has not been verified.`;
+}
 
 /** The one word shown for a credential: expiry first, then whether proof is on file and checked. */
 export function credentialState(cred: CredentialLike, today: string, leadDays: number[] = DEFAULT_LEAD_DAYS): { state: CredentialState; expiry: ExpiryResult } {
   const expiry = expiryStatus(cred.expiry_date, today, leadDays);
   if (expiry.status === 'expired') return { state: 'expired', expiry };
+  // A license stops counting without these (license.ts), so the list says what is missing before somebody is stopped.
+  const license = cred.type === 'professional_license'; if (license && !cred.expiry_date) return { state: 'missing_expiry', expiry };
   if (cred.verification_status === 'pending') return { state: 'pending_verification', expiry };
   if (cred.verification_status !== 'verified' && !cred.document_id && !cred.evidence_note) return { state: 'missing_evidence', expiry };
+  if (license && cred.verification_status !== 'verified') return { state: 'not_verified', expiry };
+  if (license && !['due_30', 'due_60', 'due_90'].includes(expiry.status) && !cred.license_type) return { state: 'missing_type', expiry };
+  if (license && !['due_30', 'due_60', 'due_90'].includes(expiry.status) && !cred.license_standing) return { state: 'missing_standing', expiry };
   return { state: expiry.status, expiry };
 }
 
@@ -145,8 +159,8 @@ export function requirementStatus(req: Partial<RequirementLike>): 'confirmed' | 
   return 'confirmed';
 }
 
-/** A confirmed Required row blocks access only when an administrator chose that and the Privacy Officer approved it. */
-export const blocksAccess = (req: Partial<RequirementLike>) => requirementStatus(req) === 'confirmed' && req.gate_blocking === true && Boolean(req.gate_approved_by);
+/** Whoever assigns a case hears that this training is missing. Only a Required row with a confirmed source counts. */
+export const neededFirst = (req: Partial<RequirementLike>) => requirementStatus(req) === 'confirmed' && req.gate_blocking === true;
 
 export interface PersonScope { roleKey: string; programIds: string[] }
 export function requirementApplies(req: Pick<RequirementLike, 'roles' | 'program_id' | 'active'>, person: PersonScope): boolean {
@@ -200,7 +214,7 @@ export function evaluateTrainingGate(requirements: RequirementLike[], completion
   const grace: TrainingGateResult['grace'] = [];
   const scope = programId ? { ...person, programIds: [...new Set([...person.programIds, programId])] } : person;
   for (const req of requirements) {
-    if (!blocksAccess(req)) continue;
+    if (!neededFirst(req)) continue;
     if (programId && req.program_id && req.program_id !== programId) continue;
     if (!requirementApplies(req, scope)) continue;
     const done = currentCompletion(completions, req.course_id, today);

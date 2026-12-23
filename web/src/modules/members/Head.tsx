@@ -16,7 +16,7 @@ import { Status } from '../../ui/Page';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
-import { useCase } from './case';
+import { useCase, useHolds } from './case';
 import { MemberCoverageFacts } from './CoverageFacts';
 import { AddStickyNote, MemberPhoto } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
@@ -40,8 +40,7 @@ function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
   const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
-  // Coverage is left to the notice over the page, which reports it with the button that fixes it.
-  const holds = (current?.holds ?? []).filter((h) => h.kind !== 'Coverage');
+  const holds = useHolds(member);
   const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;

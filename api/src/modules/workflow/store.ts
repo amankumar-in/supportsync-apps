@@ -4,14 +4,16 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
+import { registerTables } from '../../platform/ddl.js';
 import { makeCalendar, type BusinessCalendar } from './calendar.js';
 
 /** The actor recorded when the software acts by itself (a rule fired, a deadline passed). It cannot sign in. */
 export const SYSTEM_USER_ID = 'system-automation';
 export const SYSTEM_USER_NAME = 'SupportSync automation';
 
-let ready: Promise<void> | null = null;
-export const ensureWorkflowTables = (): Promise<void> => (ready ??= createTables().catch((error) => { ready = null; throw error; }));
+// Made at start-up with all other tables (platform/ddl.ts). The running application may not make tables, so there is nothing left to do later.
+registerTables(createTables);
+export const ensureWorkflowTables = (): Promise<void> => Promise.resolve();
 
 async function createTables(): Promise<void> {
   const statements = [

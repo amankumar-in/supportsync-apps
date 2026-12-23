@@ -2,9 +2,11 @@
 // per kind of event, whether it shows in the app, arrives by email (at once or in a daily or weekly
 // summary) and as a browser notification. Email and browser notifications never carry details:
 // they say that something is waiting and link back to SupportSync.
+import { inOwnWords } from '../../platform/engine.js';
 import { usDays } from '../../lib/words.js';
 import { createPrivateKey, createSign } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { localParts, quietHours } from './rules.js';
@@ -23,8 +25,11 @@ registerNotificationEvent({ key: 'message.assigned', group: 'Conversations', lab
 registerNotificationEvent({ key: 'message.reply', group: 'Conversations', label: 'Someone replies in my conversation', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in a note', defaults: { email: 'daily', push: true } });
 registerNotificationEvent({ key: 'message.sla', group: 'Conversations', label: 'A reply is nearly due or overdue', defaults: { push: true } });
+registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'A member of my team’s caseload waits past the reply target', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label: 'A message I sent could not be delivered or was stopped' });
 registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
+registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording waits for my approval' });
+registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.mention', group: 'Staff chat', label: 'Someone mentions me in a channel', defaults: { push: true } });
 registerNotificationEvent({ key: 'broadcast.finished', group: 'Broadcasts', label: 'A broadcast I started finishes' });
@@ -56,6 +61,7 @@ export async function notify(agencyId: string, userId: string | null | undefined
     const member = await query<{ email: string; timezone: string; agency: string }>(
       `select u.email, a.timezone, a.name as agency from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
     if (!member[0]) return nothing;
+    input = { ...input, title: await inOwnWords(agencyId, input.title), ...(input.body ? { body: await inOwnWords(agencyId, input.body) } : {}) };
     const setting = await userSetting(agencyId, userId);
     const event = input.event ?? 'general';
     const pref = prefFor(setting.notify.events, event);
@@ -102,24 +108,24 @@ export async function sendDigests(): Promise<number> {
        from msg_user_setting s join membership m on m.agency_id = s.agency_id and m.user_id = s.user_id and m.status = 'active' join "user" u on u.id = s.user_id join agency a on a.id = s.agency_id
       where s.notify::text like '%"daily"%' or s.notify::text like '%"weekly"%'`);
   let sent = 0;
-  for (const row of rows) {
+  for (const row of rows) await inAgency(row.agency_id, async () => {
     const local = localParts(at, row.timezone);
-    if (local.hour < (row.notify.digestHour ?? 8)) continue;
+    if (local.hour < (row.notify.digestHour ?? 8)) return;
     const last = row.digest_sent_at ? new Date(row.digest_sent_at) : null;
-    if (last && at.getTime() - last.getTime() < 20 * 3600_000) continue;
+    if (last && at.getTime() - last.getTime() < 20 * 3600_000) return;
     const events = row.notify.events ?? {};
     const wanted = notificationEvents().filter((e) => { const p = prefFor(events, e.key).email; return p === 'daily' || (p === 'weekly' && local.weekday === 1); });
     await query(`update msg_user_setting set digest_sent_at = $3 where agency_id = $1 and user_id = $2`, [row.agency_id, row.user_id, at]);
-    if (!wanted.length) continue;
+    if (!wanted.length) return;
     const since = last ?? new Date(at.getTime() - 7 * 86400_000);
     const counts = await query<{ event: string; count: number }>(
       `select coalesce(event, 'general') as event, count(*)::int as count from notification where agency_id = $1 and user_id = $2 and read_at is null and archived_at is null and created_at > $3 group by 1`, [row.agency_id, row.user_id, since]);
     const lines = wanted.map((e) => ({ label: e.label, count: counts.filter((c) => c.event === e.key || (e.key === 'general' && !notificationEvents().some((k) => k.key === c.event))).reduce((n, c) => n + c.count, 0) })).filter((l) => l.count > 0);
-    if (!lines.length) continue;
+    if (!lines.length) return;
     await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
       `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThis summary leaves out the details on purpose.`, 'digest');
     sent += 1;
-  }
+  });
   return sent;
 }
 

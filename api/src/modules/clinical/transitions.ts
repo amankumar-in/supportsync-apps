@@ -4,8 +4,10 @@
 // the backup and the supervisors when it is not, a prompt to review the care plan, and, where the change may end ECM
 // with this agency, the rule shown as information and a person's decision. A recorded death stops every message to
 // the member at once. Nothing here creates an authorization, switches a payer or tells a plan anything.
+import { isEcmType } from '../casework/program-rules.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -38,7 +40,7 @@ export const DEFAULT_TASKS: Record<string, TemplateTask[]> = {
 /** What the state's guidance says about a change that may end ECM here. Shown as information; it creates nothing. */
 const INFORMATION: Record<string, string[]> = {
   plan_change: [
-    'State guidance: a new plan must automatically authorize ECM for a member who received ECM in the last 90 days of enrollment in the previous plan, under the conditions in the ECM Policy Guide. SupportSync creates no authorization for the new plan.',
+    'The new plan must automatically authorize ECM for a member who had it in the last 90 days with the old plan (DHCS ECM Policy Guide).',
     'A change of plan is a person’s decision to record: the payer on the case is never switched automatically, and nothing is copied from one plan’s forms to another’s.',
   ],
   provider_change: ['State guidance: plans are expected to put a requested change of ECM provider in place within 30 days.', 'A warm handoff shares information only with the member’s permission.'],
@@ -96,7 +98,7 @@ onRecordEvent(async (event) => {
   const today = todayOf(ctx);
   const made: string[] = [];
   // What is said about ECM goes only to a case in ECM.
-  const [caseProgram] = base.episode_id ? await query<{ type: string | null }>(`select p.type from o_episode e join o_program p on p.id = e.program_id where e.id = $1`, [base.episode_id]) : []; const ecm = caseProgram?.type === 'ecm';
+  const [caseProgram] = base.episode_id ? await query<{ type: string | null }>(`select p.type from o_episode e join o_program p on p.id = e.program_id where e.id = $1`, [base.episode_id]) : []; const ecm = isEcmType(caseProgram?.type);
   const about = (s: string) => (ecm ? s : s.replace('what happens to their ECM with the new plan', 'what happens to their services with the new plan').replace('which ECM provider now serves', 'who now serves').replace('whether ECM with this agency ends', 'whether the case ends').replace(' If ECM ends, start', ' If it ends, start'));
   const facts = (INFORMATION[type] ?? []).filter((x) => ecm || !/\bECM\b/.test(x));
   // The custody stay owns the dates of a release and asks for the first meeting (programs/reentry.ts), so the contact is not asked for a second time here.
@@ -135,7 +137,7 @@ onRecordEvent(async (event) => {
 export async function escalateUnacknowledged(): Promise<number> {
   const late = await query<{ id: string; agency_id: string; number: string; owner_user_id: string | null; backup_user_id: string | null }>(
     `select id, agency_id, number, owner_user_id, backup_user_id from o_transition_event where deleted_at is null and acknowledged_at is null and escalated_at is null and ack_due_at is not null and ack_due_at < $1`, [now()]);
-  for (const t of late) {
+  for (const t of late) await inAgency(t.agency_id, async () => {
     const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [t.agency_id]);
     const people = new Set([t.backup_user_id, ...supervisors.map((s) => s.user_id)].filter((id): id is string => Boolean(id) && id !== t.owner_user_id));
     for (const userId of people) await notify(t.agency_id, userId, { title: `Transition ${t.number} was not acknowledged in time`, body: 'Its owner has not acknowledged it. Open it and take it over, or check with the owner.', link: `/clinical/hospital-follow-ups/${t.id}`, kind: 'action' });
@@ -143,7 +145,7 @@ export async function escalateUnacknowledged(): Promise<number> {
     const ctx = await systemCtx(t.agency_id);
     const { audit } = await import('../../platform/audit.js');
     await audit({ agencyId: t.agency_id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'transition_event', recordId: t.id, recordLabel: t.number, summary: `Not acknowledged in time: escalated to ${people.size} ${people.size === 1 ? 'person' : 'people'} (the backup and the supervisors)` });
-  }
+  });
   return late.length;
 }
 

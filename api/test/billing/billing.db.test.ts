@@ -467,7 +467,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const isa = `ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261210*1200*^*00501*000000077*0*P*:~`; const ta1 = (code: string, note: string, n: string) => `${isa.replace('000000077', n)}TA1*${icn}*261210*1200*${code}*${note}~IEA*0*${n}~`;
     expect((await inbound.importEdi(ctx, ta1('A', '000', '000000076'))).summary).toMatchObject({ accepted: 1, rejected: 0 }); expect((await read('claim', s.claimId)).status).toBe('submitted');
     const r = await inbound.importEdi(ctx, ta1('R', '006', '000000077')); expect(r.kind).toBe('ta1'); expect(r.summary.results[0].message).toBe('Envelope rejected: The sender ID is not valid'); expect(await read('claim', s.claimId)).toMatchObject({ status: 'approved', batch_id: null });
-    expect(await read('billing_batch', s.batch.id)).toMatchObject({ status: 'failed', ack_ta1_result: 'Envelope rejected: The sender ID is not valid' }); expect((await sql(`select 1 from o_task where agency_id = $1 and source_key = $2 and status = 'open'`, [ctx.agency.id, `billing_batch:${s.batch.id}:failed`])).length).toBe(1);
+    expect(await read('billing_batch', s.batch.id)).toMatchObject({ status: 'rejected', ack_ta1_result: 'Envelope rejected: The sender ID is not valid' }); expect((await sql(`select 1 from o_task where agency_id = $1 and source_key = $2 and status = 'open'`, [ctx.agency.id, `billing_batch:${s.batch.id}:failed`])).length).toBe(1);
     expect((await claims.createBatch(approver, { claimIds: [s.claimId] })).id).not.toBe(s.batch.id);
   });
 
@@ -478,8 +478,8 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await read('claim', s.claimId)).status).toBe('rejected');
     const [item] = await sql(`select * from o_work_item where claim_id = $1`, [s.claimId]);
     expect(item).toMatchObject({ type: 'rejection', status: 'open', amount: 75, payer_reason_codes: 'NM1:8' });
-    expect(String(item!.payer_reason_text)).toContain('Rejected');
-    expect((await sql(`select errors from o_claim_submission where id = $1`, [submission!.id]))[0]!.errors).toContain('NM1 segment (number 15 in the claim)');
+    expect(String(item!.payer_reason_text)).toContain('could not read');
+    expect((await sql(`select errors from o_claim_submission where id = $1`, [submission!.id]))[0]!.errors).not.toMatch(/NM1|segment/);
     const draft = await claims.returnToDraft(approver, s.claimId, 'Fix the member ID');
     expect(draft).toMatchObject({ status: 'draft', snapshot: null });
     // Nothing was corrected, so it does not go again as it was, unless the payer fixed its own side.
@@ -595,6 +595,9 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(form['What to correct']).toEqual(expect.arrayContaining([{ Where: 'Line 1', What: 'Units', Was: '3', Now: '2' }]));
     expect(form['Corrected lines']).toEqual([expect.objectContaining({ Line: 1, Units: 2, Charge: '$50.00' })]);
     await expect(claims.correctionForm(ctx, s.claimId)).rejects.toThrow('Only a replacement or a void');
+    // Units typed by hand that the contract's rule does not give wait until billing confirms them.
+    await expect(claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST' })).rejects.toThrow('is on hold');
+    const [typed] = await sql(`select id from o_service_line where claim_id = $1 and deleted_at is null`, [replacement.id]); await claims.acceptCheck(ctx, typed!.id, 'units_changed', 'ZZTEST: checked against the note');
     await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     expect(String(batch.file_content)).toContain(`CLM*${replacement.number}*50***12:B:7*Y*A*Y*Y~`);
@@ -773,20 +776,15 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await read('remittance', rb.summary.remittances[0].remittanceId))).toMatchObject({ status: 'posted', deposit_amount: null });
   });
 
-  it('puts charges entered by hand in a charge batch per person and day, closed against the day’s count and total', async () => {
-    const m = await member();
-    const before = await lines.recountChargeBatch(ctx, String((await lines.openChargeBatch(ctx)).id));
+  it('saves a charge entered by hand without a charge batch, and keeps the batches already made', async () => {
+    const m = await member(); const batch = await lines.openChargeBatch(ctx);
     const one = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-12', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
-    const two = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-13', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
-    expect(one.charge_batch_id).toBeTruthy();
-    expect(two.charge_batch_id).toBe(one.charge_batch_id);
-    const batch = await lines.recountChargeBatch(ctx, String(one.charge_batch_id));
-    expect(batch).toMatchObject({ id: before.id, status: 'open', charge_count: n2(before.charge_count) + 2, charge_total: n2(before.charge_total) + n2(one.charge) + n2(two.charge) });
-    await expect(lines.closeChargeBatch(ctx, String(batch.id), { controlCount: n2(batch.charge_count) + 1, controlTotal: 0 })).rejects.toThrow('does not match');
-    const closed = await lines.closeChargeBatch(ctx, String(batch.id), { controlCount: n2(batch.charge_count), controlTotal: Number(batch.charge_total) });
-    expect(closed).toMatchObject({ matches: true, batch: { status: 'closed', control_count: n2(batch.charge_count) } });
-    const three = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-14', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
-    expect(three.charge_batch_id).not.toBe(one.charge_batch_id);
+    expect(one.charge_batch_id ?? null).toBeNull();
+    await engine.updateRecord(ctx, 'service_line', String(one.id), { charge_batch_id: batch.id, [SYSTEM]: true }, { system: true });
+    const counted = await lines.recountChargeBatch(ctx, String(batch.id));
+    expect(counted).toMatchObject({ charge_count: 1, charge_total: n2(one.charge) });
+    await expect(lines.closeChargeBatch(ctx, String(batch.id), { controlCount: 2, controlTotal: 0 })).rejects.toThrow('does not match');
+    expect(await lines.closeChargeBatch(ctx, String(batch.id), { controlCount: 1, controlTotal: n2(one.charge) })).toMatchObject({ matches: true, batch: { status: 'closed' } });
     expect((await lines.reopenChargeBatch(ctx, String(batch.id), 'Found one more form')).status).toBe('open');
   });
 
@@ -1732,7 +1730,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(dar.outstanding).toBeGreaterThan(0);
     expect(dar.daysInAr).toBeGreaterThan(0);
     const clean = await reports.cleanClaimRate(ctx, { from: '2020-01-01', to: '2030-01-01' });
-    expect(clean.submitted).toBeGreaterThan(5);
+    expect(clean.sent).toBeGreaterThan(5);
     expect(clean.cleanClaimRate).toBeGreaterThan(0);
     expect(clean.cleanClaimRate).toBeLessThan(100);
     const activity = await reports.activityByPeriod(ctx, { from: '2026-11-01', to: '2030-01-01' });
@@ -1898,7 +1896,8 @@ describe.skipIf(!url)('billing with a database', () => {
     await make('coverage', { member_id: m.id, payer_id: plan.id, member_number_text: 'ZZF1', effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'active' });
     const charge = await lines.createCharge(ctx, { member_id: m.id, service_date: '2026-11-03', revenue_code: '1001', units: 2, payer_id: plan.id, diagnoses: ['F32.9'], place_of_service: '11', rendering_user_id: clinicianId } as any);
     expect(charge).toMatchObject({ service_code: null, revenue_code: '1001' });
-    expect(findings(charge as RecordRow)).toEqual([]);
+    // Two units on one day under a per-day rule wait for billing.
+    expect(findings(charge as RecordRow)).toEqual(['units_changed']); expect(findings(await claims.acceptCheck(ctx, charge.id, 'units_changed', 'ZZTEST two stays') as RecordRow)).toEqual([]);
     expect(n2(charge.charge)).toBe(600);
 
     const claim = (await claims.buildClaims(ctx, { lineIds: [charge.id] })).claims[0]!;

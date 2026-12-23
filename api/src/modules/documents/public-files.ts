@@ -1,6 +1,7 @@
 // The two pages a person outside the agency can reach: a shared document, and an upload request. A link is a long random
 // code of which only the hash is kept. Nothing on these pages names a member, and an upload page shows no contents.
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
@@ -18,6 +19,7 @@ export async function openLink(token: string, kind: 'view' | 'request'): Promise
   const [link] = await query<PublicLink>(
     `select l.*, a.name as agency_name, a.timezone, a.settings from doc_public_link l join agency a on a.id = l.agency_id where l.token_hash = $1 and l.kind = $2 and l.revoked_at is null and l.expires_at > $3`, [tokenHash(token), kind, now()]);
   if (!link) throw gone;
+  enterAgency(link.agency_id);
   const settings = librarySettings(link);
   if (kind === 'view' ? !settings.public_links : !settings.upload_links) throw gone;
   return link;

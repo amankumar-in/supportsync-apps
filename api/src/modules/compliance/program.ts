@@ -1,15 +1,19 @@
 // The compliance program: corrective actions, recurring duties, policies and their acknowledgments, legal holds, the
 // retention schedule and access reviews.
+import { randomUUID } from 'node:crypto';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
-import { query } from '../../db/client.js';
-import { getRecord } from '../../platform/engine.js';
+import { badRequest, conflict, fieldError, forbidden } from '../../lib/errors.js';
+import { query, queryAs } from '../../db/client.js';
+import { createRecord, getRecord } from '../../platform/engine.js';
+import { aboutRow, covers } from '../../platform/holds.js';
+import { allObjects } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
-import { area, date } from '../../objects/helpers.js';
+import { area, bool, date, num, pick, text } from '../../objects/helpers.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
-import { manages, tell, type Step } from './flow.js';
+import { manages, tell, type Ask, type Step } from './flow.js';
+import { classOf, periodText, type Term, type Unit } from './keeping.js';
 import { nextDuty } from './rules.js';
 import { officerFor } from './settings.js';
 
@@ -20,7 +24,7 @@ const officer = (ctx: Ctx) => must(manages(ctx), 'Your role cannot do this.');
 export const actionSteps: Step[] = [
   {
     key: 'done', label: 'Mark done', primary: true, open: (r, ctx) => r.status === 'open' && (r.assignee_id === ctx.user.id || manages(ctx)), asks: (_r, ctx) => [{ ...date('done_on', 'Completed date', { required: true, max: 0 }), initial: agencyToday(ctx) }, { ...area('evidence', 'Evidence of completion', { required: true }), rows: 4 }],
-    run: async (ctx, r, v) => { await closeTask(ctx, `corrective_action:${r.id}:do`); const who = await officerFor(ctx.agency.id, [r.assignee_id as string]); await notify(ctx, who, 'A compliance item needs your attention', 'Open it to see what is needed.', '/compliance?tab=program&list=corrective_action'); return { patch: { ...v, status: 'done' } }; },
+    run: async (ctx, r, v) => { await closeTask(ctx, `corrective_action:${r.id}:do`); const who = await officerFor(ctx.agency.id, [r.assignee_id as string]); await notify(ctx, who, 'A compliance item needs your attention', 'Open it to see what is needed.', '/compliance/program?tab=actions'); return { patch: { ...v, status: 'done' } }; },
   },
   {
     key: 'verify', label: 'Verify', primary: true, open: (r, ctx) => r.status === 'done' && manages(ctx) && r.assignee_id !== ctx.user.id, asks: () => [area('verify_note', 'Verification note', { required: true })],
@@ -80,32 +84,67 @@ export async function retirePolicy(ctx: Ctx, id: string): Promise<RecordRow> {
 }
 
 // ---------- Legal holds ----------
-export async function placeHold(ctx: Ctx, input: { matter: string; member_id?: string | null; reason: string }): Promise<RecordRow> {
-  must(ctx.can('compliance.legal_hold'), 'Your role cannot place a legal hold.');
-  return sysCreate(ctx, 'legal_hold', { matter: input.matter, member_id: input.member_id ?? null, reason: input.reason, placed_on: agencyToday(ctx), placed_by: ctx.user.id });
+export const placeHold = async (ctx: Ctx, input: Record<string, unknown>): Promise<RecordRow> => { must(ctx.can('compliance.legal_hold'), 'Your role cannot place a legal hold.'); return createRecord(ctx, 'legal_hold', input); };
+/** How many records of each type a hold covers, deleted ones included: they are still on file. */
+export async function heldCounts(agencyId: string, holdId: string): Promise<Array<{ object: string; label: string; records: number }>> {
+  const out: Array<{ object: string; label: string; records: number }> = [];
+  for (const def of allObjects()) {
+    if (!classOf(def.key) && def.key !== 'document') continue;
+    const [n] = await query<{ n: number }>(`select count(*)::int as n from o_${def.key} t join o_legal_hold h on h.agency_id = t.agency_id and h.id = $2 where t.agency_id = $1 and ${covers('h', aboutRow(def.key))}`, [agencyId, holdId]);
+    if (n!.n) out.push({ object: def.key, label: def.plural, records: n!.n });
+  }
+  return out.sort((a, b) => b.records - a.records);
 }
-export async function releaseHold(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {
-  must(ctx.can('compliance.legal_hold'), 'Your role cannot release a legal hold.');
-  const r = await getRecord(ctx, 'legal_hold', id);
-  if (r.released_on) throw conflict('This legal hold was already released.');
-  return sysUpdate(ctx, 'legal_hold', id, { released_on: agencyToday(ctx), released_by: ctx.user.id, release_reason: reason }, reason);
-}
+/** The figure on the list, worked out when a hold is placed and once a day after that. */
+export async function countHeld(agencyId: string, holdId: string, today: string): Promise<void> { const total = (await heldCounts(agencyId, holdId)).reduce((n, r) => n + r.records, 0); await query(`update o_legal_hold set record_count = $3, counted_on = $4 where agency_id = $1 and id = $2`, [agencyId, holdId, total, today]); }
+export const holdSteps: Step[] = [{
+  key: 'release', label: 'Release hold', danger: true, warning: 'The records go back to the retention schedule. None can be deleted permanently before the schedule is reviewed again.',
+  open: (r, ctx) => !r.released_on && ctx.can('compliance.legal_hold'), asks: () => [area('reason', 'Reason', { required: true })],
+  run: async (ctx, _r, v) => ({ patch: { status: 'released', released_on: agencyToday(ctx), released_by: ctx.user.id, release_reason: v.reason }, note: String(v.reason) }),
+}];
+
 // ---------- Retention ----------
-export const STARTER_RETENTION: Array<{ record_kind: string; years: number; counted_from: string; requirement_source: string }> = [
-  { record_kind: 'Member service records', years: 10, counted_from: 'Latest of contract end, audit completion or date of service', requirement_source: 'Proposed: confirm with counsel and the health plan contract' },
-  { record_kind: 'Audit trail and disclosure log', years: 6, counted_from: 'Date of the entry', requirement_source: '45 CFR 164.316(b)(2)(i)' },
-  { record_kind: 'Compliance records: incidents, grievances, policies', years: 6, counted_from: 'Date closed or last in effect', requirement_source: '45 CFR 164.316(b)(2)(i)' },
+const same = (list: Term[], name: string) => list.find((t) => t.name.toLowerCase() === name.toLowerCase());
+const period = (v: Record<string, unknown>) => { if (v.keep_unit === 'permanent') return { keep_for: null, keep_unit: 'permanent' as const, period: periodText(null, 'permanent') }; if (!v.keep_for) throw fieldError('keep_for', 'Keep for is required.'); return { keep_for: Number(v.keep_for), keep_unit: v.keep_unit as Unit, period: periodText(Number(v.keep_for), v.keep_unit as Unit) }; };
+const periodAsks = (r?: RecordRow): Ask[] => [{ ...pick('keep_unit', 'Period', 'keep_unit', { required: true }), initial: r?.keep_unit ?? 'years' }, { ...num('keep_for', 'Keep for', { min: 1, visibleWhen: { field: 'keep_unit', in: ['years', 'months', 'days'] } }), initial: r?.keep_for ?? undefined, required: true }];
+const service = (r: RecordRow) => r.record_class === 'member_service';
+/** Any change to a period, its source or a contract term needs a new approval. */
+const reset = (ctx: Ctx) => ({ status: 'unconfirmed', approved_by: null, approved_on: null, approval_file_id: null, changed_by: ctx.user.id });
+export const retentionSteps: Step[] = [
+  {
+    key: 'approve', label: 'Approve', primary: true, open: (r, ctx) => manages(ctx) && r.status !== 'approved' && r.changed_by !== ctx.user.id,
+    asks: () => [{ ...text('file', 'Signed approval', { required: true, help: 'The page or minutes with the approver’s signature.' }), file: true }],
+    run: async (ctx, r, v) => ({ patch: { status: 'approved', approved_by: ctx.user.id, approved_on: agencyToday(ctx), approval_file_id: v.file, reviewed_on: agencyToday(ctx), reviewed_by: ctx.user.id }, note: `${String(r.period)}, counted from: ${String(r.counted_from)}` }),
+  },
+  {
+    key: 'change', label: 'Change period', open: (_r, ctx) => manages(ctx),
+    asks: (r) => [...periodAsks(r), { ...text('counted_from', 'Counted from', { required: true }), initial: r.counted_from }, ...(service(r) ? [{ ...num('minor_age', 'For minors, at least until age', { min: 18, max: 30, help: String(r.minor_rule ?? '') }), initial: r.minor_age }] : []), { ...text('requirement_source', 'Source', { required: true }), initial: r.requirement_source }, area('reason', 'Reason', { required: true })],
+    run: async (ctx, r, v) => { const next = period(v); return { patch: { ...next, counted_from: v.counted_from, requirement_source: v.requirement_source, ...(service(r) ? { minor_age: v.minor_age } : {}), ...reset(ctx) }, note: `${r.period === next.period ? String(r.period) : `From ${String(r.period).toLowerCase()} to ${next.period.toLowerCase()}`}. ${String(v.reason)}` }; },
+  },
+  {
+    key: 'term', label: 'Add contract term', open: (_r, ctx) => manages(ctx),
+    asks: () => [text('name', 'County, funder or contract', { required: true }), ...periodAsks(), text('source', 'Section', { required: true, placeholder: 'Exhibit E, section 12' }), { ...text('file', 'Contract page'), file: true }],
+    run: async (ctx, r, v) => { const list = (r.terms as Term[] | null) ?? []; if (same(list, String(v.name))) throw fieldError('name', 'This contract is already on the list. Remove its term first.'); const p = period(v); return { patch: { terms: [...list, { id: randomUUID(), name: String(v.name), keep_for: p.keep_for ?? 0, keep_unit: p.keep_unit, source: String(v.source), document_id: (v.file as string | null) ?? null, added_by: ctx.user.name, added_on: agencyToday(ctx) }], ...reset(ctx) }, note: `${String(v.name)}: ${p.period.toLowerCase()}, ${String(v.source)}` }; },
+  },
+  {
+    key: 'remove_term', label: 'Remove contract term', open: (r, ctx) => manages(ctx) && ((r.terms as Term[] | null) ?? []).length > 0,
+    asks: (r) => [{ ...text('term', 'Contract', { required: true }), type: 'picklist', options: ((r.terms as Term[] | null) ?? []).map((t) => ({ value: t.id, label: `${t.name}, ${periodText(t.keep_for, t.keep_unit).toLowerCase()}` })) }, area('reason', 'Reason', { required: true })],
+    run: async (ctx, r, v) => { const list = r.terms as Term[]; const gone = list.find((t) => t.id === v.term)!; return { patch: { terms: list.filter((t) => t !== gone), ...reset(ctx) }, note: `${gone.name}: ${periodText(gone.keep_for, gone.keep_unit).toLowerCase()}. ${String(v.reason)}` }; },
+  },
+  {
+    key: 'audit', label: 'Record audit', open: (r, ctx) => manages(ctx) && service(r),
+    asks: (r) => [{ ...bool('audit_open', 'An audit is in progress'), initial: r.audit_open === true }, { ...date('audit_completed_on', 'Last audit completed', { max: 0 }), initial: r.audit_completed_on }, area('note', 'Audit', { required: true, placeholder: 'Who audited, and what' })],
+    run: async (_ctx, r, v) => { if (r.audit_completed_on && (!v.audit_completed_on || String(v.audit_completed_on) < String(r.audit_completed_on).slice(0, 10))) throw fieldError('audit_completed_on', 'Last audit completed cannot be earlier than the audit on file.'); return { patch: { audit_open: v.audit_open === true, audit_completed_on: v.audit_completed_on }, note: String(v.note) }; },
+  },
+  {
+    key: 'review', label: 'Record review', open: (r, ctx) => manages(ctx) && r.status === 'approved', asks: () => [area('note', 'What was reviewed', { required: true })],
+    run: async (ctx, _r, v) => ({ patch: { reviewed_on: agencyToday(ctx), reviewed_by: ctx.user.id }, note: String(v.note) }),
+  },
 ];
-export async function addStarterRetention(ctx: Ctx): Promise<{ added: number }> {
-  officer(ctx); let added = 0;
-  for (const rule of STARTER_RETENTION) { if ((await query(`select 1 from o_retention_rule where agency_id = $1 and record_kind = $2 and deleted_at is null`, [ctx.agency.id, rule.record_kind])).length) continue; await sysCreate(ctx, 'retention_rule', { ...rule }); added += 1; }
-  return { added };
-}
-export async function approveRetention(ctx: Ctx, id: string): Promise<RecordRow> {
-  officer(ctx); const r = await getRecord(ctx, 'retention_rule', id);
-  if (r.approved_on) throw conflict('This rule is already approved.');
-  if (r.updated_by === ctx.user.id) throw badRequest('You wrote this rule, so another person must approve it.');
-  return sysUpdate(ctx, 'retention_rule', id, { approved_by: ctx.user.id, approved_on: agencyToday(ctx) }, 'Retention rule approved');
+/** What stands beside a line of the schedule: the health plans' own periods, which are kept with their other requirements, and whether the person may approve. */
+export async function retentionExtras(ctx: Ctx, r: RecordRow) {
+  const plans = service(r) ? await query<{ id: string; name: string; years: number; source: string | null; confirmed: boolean }>(`select q.id, p.name, q.retention_years::int as years, concat_ws(', ', q.source, q.retention_source) as source, q.contract_reference is not null as confirmed from o_plan_requirement q join o_payer p on p.id = q.payer_id where q.agency_id = $1 and q.deleted_at is null and q.retention_years is not null order by p.name`, [ctx.agency.id]) : [];
+  return { retention_plans: plans.map((p) => ({ ...p, period: periodText(p.years, 'years') })), problem: r.status !== 'approved' && r.changed_by === ctx.user.id ? 'You changed this line, so another person must approve it.' : null };
 }
 
 // ---------- Access reviews ----------
@@ -113,7 +152,7 @@ export interface ReviewedPerson { user_id: string; name: string; role: string; s
 export async function startAccessReview(ctx: Ctx): Promise<RecordRow> {
   must(ctx.can('privacy.access_review'), 'Your role cannot review staff access.');
   if ((await query(`select 1 from o_access_review where agency_id = $1 and deleted_at is null and signed_at is null`, [ctx.agency.id])).length) throw conflict('An access review is already open.');
-  const rows = await query<{ user_id: string; name: string; role: string; permissions: string[]; last_seen: Date | null }>(
+  const rows = await queryAs<{ user_id: string; name: string; role: string; permissions: string[]; last_seen: Date | null }>('sign-in', 
     `select m.user_id, u.name, r.name as role, r.permissions, (select max(s.updated_at) from session s where s.user_id = m.user_id) as last_seen from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
   const watched = ['phi.sensitive', 'phi.break_glass', 'data.export', 'compliance.manage', 'audit.view'];
   const people: ReviewedPerson[] = rows.map((p) => ({ user_id: p.user_id, name: p.name, role: p.role, special: watched.filter((w) => p.permissions.includes(w)), last_seen: p.last_seen?.toISOString() ?? null, decision: null, note: null }));

@@ -17,7 +17,7 @@ import { systemCtx } from '../workflow/store.js';
 import { credentialGate } from '../workforce/checks.js';
 import { logRx } from './log.js';
 import { network, type HistoryLine } from './network.js';
-import { accessOf, controlledCredentials, twoStepOn } from './prescribers.js';
+import { accessOf, controlledCredentials, prescriberProblem, twoStepOn } from './prescribers.js';
 import { chartChecks, directionsOf, refillProblem, seriesProblem, weightDose, type TaperStep, type Warning } from './rules.js';
 import { assertRxOn, type RxSettings } from './settings.js';
 
@@ -210,6 +210,8 @@ export async function approveRx(ctx: Ctx, id: string, input: { route: string; ov
   if (r.prescriber_id !== ctx.user.id) throw forbidden('Only the prescriber named on this prescription can approve it, in their own session.');
   if (!OPEN_DRAFT.includes(String(r.status))) throw badRequest('This prescription is not waiting for approval.');
   const gate = await credentialGate(ctx.agency.id, ctx.user.id, 'sign'); if (!gate.allowed) throw badRequest(gate.message ?? 'Your license on file does not allow you to sign.');
+  const unlicensed = await prescriberProblem(ctx, ctx.user.id);
+  if (unlicensed) { await logRx(ctx, { kind: 'sign_refused', detail: `${r.number}: ${unlicensed}`, prescriber_id: ctx.user.id, prescription_id: id, member_id: String(r.member_id), controlled: Boolean(r.controlled_schedule), incident: Boolean(r.controlled_schedule) }); throw badRequest(unlicensed); }
   const refill = refillProblem(Number(r.refills), r.controlled_schedule as string | null); if (refill) throw badRequest(refill);
   const warnings = await rxWarnings(ctx, settings, r as unknown as Parameters<typeof rxWarnings>[2]);
   const reason = input.override_reason?.trim() || null;

@@ -1,5 +1,6 @@
 // The calendar trash. Entries about a member are part of the record and are never erased; other entries can be, and are after 30 days.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, notFound } from '../../lib/errors.js';
@@ -31,6 +32,6 @@ export async function purgeEntry(ctx: Ctx, id: string): Promise<{ deleted: true 
 /** Called by the background job: entries nobody restored within 30 days, except those that must be kept. */
 export async function emptyOldTrash(at: Date = now()): Promise<number> {
   const rows = await query<{ agency_id: string; n: number }>(`with gone as (delete from ${TABLE} where deleted_at < $1 and not ${KEPT} returning agency_id) select agency_id, count(*)::int as n from gone group by agency_id`, [new Date(at.getTime() - TRASH_DAYS * 86_400_000)]);
-  for (const r of rows) await audit({ agencyId: r.agency_id, action: 'delete', object: 'calendar_event', summary: `Emptied from the calendar trash after ${TRASH_DAYS} days: ${r.n}` });
+  for (const r of rows) await inAgency(r.agency_id, async () => { await audit({ agencyId: r.agency_id, action: 'delete', object: 'calendar_event', summary: `Emptied from the calendar trash after ${TRASH_DAYS} days: ${r.n}` }); });
   return rows.reduce((sum, r) => sum + r.n, 0);
 }

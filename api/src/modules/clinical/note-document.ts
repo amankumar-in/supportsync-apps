@@ -7,6 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { internal } from '../documents/internal.js';
 import { fingerprint, signedText, type DocNode } from '../documents/signed-doc.js';
 import { block, checkPart, documentKind, keepPart, wordsOf, withoutComments, type Words } from '../documents/words.js';
 import { createTask } from './common.js';
@@ -50,7 +51,7 @@ export async function noteHead(ctx: Ctx, note: RecordRow) {
 
 /** When the visit was booked, to be offered and never filled in: how long a visit took is what staff write. */
 export async function bookedTime(ctx: Ctx, note: RecordRow): Promise<{ start: string; end: string } | null> {
-  if (note.status !== 'draft' || note.start_time) return null; const [e] = await query<{ start: string; end: string }>(`select to_char(start_at at time zone $3, 'HH24:MI') as start, to_char(end_at at time zone $3, 'HH24:MI') as "end" from o_calendar_event where agency_id = $1 and deleted_at is null and all_day is not true and (note_id = $2 or roster @> jsonb_build_array(jsonb_build_object('note_id', $2::text))) limit 1`, [ctx.agency.id, note.id, ctx.agency.timezone]); return e ?? null;
+  if (note.status !== 'draft' || note.start_time) return null; const [e] = await query<{ start: string; end: string }>(`select to_char(start_at at time zone $3, 'HH24:MI') as start, to_char(end_at at time zone $3, 'HH24:MI') as "end" from o_calendar_event where agency_id = $1 and deleted_at is null and all_day is not true and (note_id = $2 or id::text = $4 or roster @> jsonb_build_array(jsonb_build_object('note_id', $2::text))) limit 1`, [ctx.agency.id, note.id, ctx.agency.timezone, note.appointment_id ?? null]); return e ?? null;
 }
 
 // ----- What billing will make of it -----
@@ -114,7 +115,7 @@ export async function checkAttached(ctx: Ctx, memberId: unknown, value: unknown,
     const r = await getRecord(ctx, a.object, a.id); if (r.member_id !== memberId) throw badRequest('Only files and assessments of this member can be attached.');
     if (a.object === 'form_response' && r.status === 'draft') throw badRequest('Finish the assessment before you attach it.');
     // A file shares the privacy of the note it was put on.
-    if (a.object === 'document' && restricted && r.sensitive !== true) await updateRecord(ctx, 'document', a.id, { sensitive: true }, { system: true });
+    if (a.object === 'document' && restricted && r.sensitive !== true) await updateRecord(ctx, 'document', a.id, internal({ sensitive: true }), { system: true });
     out.push({ ...a, label: a.object === 'document' ? String(r.name) : `${String(r.form_name)} ${String(r.number)}` });
   }
   return out.length ? out : null;

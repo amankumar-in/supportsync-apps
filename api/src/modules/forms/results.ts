@@ -9,12 +9,14 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { deleteRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition, type FormField } from '../clinical/forms-eval.js';
+import { allFields, dayWords, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition, type FormField } from '../clinical/forms-eval.js';
 import { formContext, sys, todayOf } from '../clinical/common.js';
 import { finalAnswers, keepGiven } from '../clinical/forms.js';
 import { writeXlsx } from '../exchange/table.js';
 import { toCsv } from '../workforce/service.js';
 import { checkLookups, hideLookups } from './lookup.js';
+import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
+import { plain, wrap } from './pdf.js';
 import { rulesOf } from './rules.js';
 
 export interface ResultsQuery { from?: string; to?: string; programId?: string; status?: string }
@@ -92,23 +94,54 @@ export async function formSummary(ctx: Ctx, formId: string, q: ResultsQuery = {}
 }
 
 /** A file of the responses, with labels as read or the stored codes. Every export is written down. */
-export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & { format: 'csv' | 'xlsx'; values: 'labels' | 'codes' }): Promise<{ name: string; mime: string; bytes: Buffer }> {
+export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & { format: 'csv' | 'xlsx' | 'pdf'; values: 'labels' | 'codes' }): Promise<{ name: string; mime: string; bytes: Buffer }> {
   assertCan(ctx, 'data.export');
   const form = await getRecord(ctx, 'form_definition', formId);
   const fields = [...(await fieldsOf(ctx, formId)).values()];
   const rows = await rowsOf(ctx, formId, q);
   const answers = await answersOf(ctx, rows);
   const sensitive = ctx.can('phi.sensitive');
-  const cell = (f: FormField, v: unknown) => (isEmpty(v) ? '' : f.sensitive && !sensitive ? 'Restricted' : q.values === 'labels' ? displayValue(f, v) : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  // A file of data: choices read as their labels, while dates and numbers stay in the form a spreadsheet can sort and add up.
+  const AS_STORED = ['date', 'time', 'datetime', 'timestamp', 'number', 'currency'];
+  const cell = (f: FormField, v: unknown) => (isEmpty(v) ? '' : f.sensitive && !sensitive ? 'Restricted' : q.values === 'labels' && (q.format === 'pdf' || !AS_STORED.includes(f.type)) ? displayValue(f, v) : typeof v === 'object' ? JSON.stringify(v) : String(v));
   const table = [
     ['Form number', 'Member', 'Date given', 'Status', 'Version', 'Score', ...fields.map((f) => (q.values === 'labels' ? tr(f.label, 'en') || f.key : f.key))],
-    ...rows.map((r) => [String(r.number), String((r._labels as Record<string, string> | undefined)?.member_id ?? ''), String(r.administered_on ?? '').slice(0, 10), String(r.status), String(r.version), r.total_score == null ? '' : String(r.total_score), ...fields.map((f) => cell(f, answers.get(r.id)?.[f.key]))]),
+    ...rows.map((r) => [String(r.number), String((r._labels as Record<string, string> | undefined)?.member_id ?? ''), q.format === 'pdf' ? dayWords(r.administered_on) : String(r.administered_on ?? '').slice(0, 10), q.values === 'labels' ? STATUS_WORDS[String(r.status)] ?? String(r.status) : String(r.status), String(r.version), r.total_score == null ? '' : String(r.total_score), ...fields.map((f) => cell(f, answers.get(r.id)?.[f.key]))]),
   ];
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'form_response', recordId: formId, recordLabel: String(form.name), summary: `Exported ${rows.length} responses as ${q.format.toUpperCase()} with ${q.values}`, ip: ctx.ip, userAgent: ctx.userAgent });
   const name = `${String(form.key)}-${agencyToday(ctx)}.${q.format}`;
+  // On paper a column nobody has anything in only takes room from the answers.
+  const paper = () => { const score = table[0]!.indexOf('Score'); return table.slice(1).some((row) => row[score]) ? table : table.map((row) => row.filter((_, i) => i !== score)); };
+  if (q.format === 'pdf') return { name, mime: 'application/pdf', bytes: await tablePdf(`${ctx.agency.name} · ${String(form.name)}`, paper()) };
   return q.format === 'csv'
     ? { name, mime: 'text/csv; charset=utf-8', bytes: Buffer.from(`\uFEFF${toCsv(table)}`) }
     : { name, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: await writeXlsx([{ name: 'Responses', rows: table }]) };
+}
+
+/** The table on landscape pages: the first columns that name the response repeat, the questions follow a few at a time, and long words wrap. */
+/** How a response's status reads on the screen (the form_response_status list). */
+const STATUS_WORDS: Record<string, string> = { draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' };
+
+async function tablePdf(title: string, table: string[][]): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica); const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const [head = [], ...body] = table; const KEEP = 2; const PER = 7; const WIDE = 792; const HIGH = 612; const EDGE = 36; const SIZE = 8;
+  const groups: number[][] = [];
+  for (let i = KEEP; i < head.length; i += PER) groups.push([...Array.from({ length: KEEP }, (_, k) => k), ...Array.from({ length: Math.min(PER, head.length - i) }, (_, k) => i + k)]);
+  for (const columns of groups.length ? groups : [head.map((_, i) => i)]) {
+    const width = (WIDE - EDGE * 2) / columns.length;
+    let page = doc.addPage([WIDE, HIGH]); let y = HIGH - EDGE;
+    page.drawText(plain(title), { x: EDGE, y, size: 11, font: bold }); y -= 20;
+    const line = (cells: string[], face: typeof font) => {
+      const wrapped = columns.map((c) => wrap(plain(cells[c] ?? ''), face, SIZE, width - 6).slice(0, 12));
+      const tall = Math.max(1, ...wrapped.map((w) => w.length)) * (SIZE + 2) + 4;
+      if (y - tall < EDGE) { page = doc.addPage([WIDE, HIGH]); y = HIGH - EDGE; if (face !== bold) line(head, bold); }
+      wrapped.forEach((words, i) => words.forEach((w, n) => page.drawText(w, { x: EDGE + i * width, y: y - n * (SIZE + 2), size: SIZE, font: face })));
+      y -= tall;
+    };
+    line(head, bold); for (const row of body) line(row, font);
+  }
+  return Buffer.from(await doc.save());
 }
 
 // ---------- Comments ----------

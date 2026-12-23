@@ -8,6 +8,8 @@ import { forbidden, notFound } from '../../lib/errors.js';
 import { createRecord } from '../../platform/engine.js';
 import { specialPermissions } from '../../platform/permissions.js';
 import type { Reminder } from './event-rules.js';
+import { workforceSettings } from '../workforce/settings.js';
+import type { AgencyRow } from '../../lib/context.js';
 
 export type Level = 'none' | 'free_busy' | 'details' | 'edit' | 'manage';
 const RANK: Record<Level, number> = { none: 0, free_busy: 1, details: 2, edit: 3, manage: 4 };
@@ -195,7 +197,6 @@ export interface SchedulingSettings {
   /** Reminders every member appointment gets unless the appointment says otherwise. */
   member_reminders: Reminder[];
   /** Wording by language code; "en" is the fallback. Merge fields: {first_name} {date} {time} {staff} {location} {agency} {link}. */
-  reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>;
   /** Whether titles and details may leave the product (invitations to outside guests, published links, outside calendars).
    *  Off until an administrator records the agreement with the outside calendar provider that covers it. */
   outside_detail: { allowed: boolean; agreement: string | null; by: string | null; at: string | null };
@@ -243,21 +244,6 @@ export interface SchedulingSettings {
   not_confirmed: string[];
 }
 
-export const DEFAULT_TEMPLATES = {
-  sms: '{agency}: reminder of your appointment on {date} at {time}. To confirm or cancel: {link}',
-  email_subject: 'Appointment reminder from {agency}',
-  email_body: 'Hello {first_name},\n\nThis is a reminder of your appointment with {agency} on {date} at {time}.\n\nTo confirm or cancel, open this link: {link}\n\nThank you.',
-  confirm_sms: '{agency}: please confirm your appointment on {date} at {time}: {link}',
-};
-
-/** Spanish wording shipped with the product (Spanish is a Medi-Cal threshold language across California). Agencies can change it in Setup. */
-export const DEFAULT_TEMPLATES_ES = {
-  sms: '{agency}: le recordamos su cita el {date} a las {time}. Para confirmar o cancelar: {link}',
-  email_subject: 'Recordatorio de cita de {agency}',
-  email_body: 'Hola {first_name}:\n\nLe recordamos su cita con {agency} el {date} a las {time}.\n\nPara confirmar o cancelar, abra este enlace: {link}\n\nGracias.',
-  confirm_sms: '{agency}: por favor confirme su cita el {date} a las {time}: {link}',
-};
-
 /** Statuses an agency may choose to lock an appointment at. */
 export const LOCKABLE = ['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'];
 
@@ -265,10 +251,11 @@ const positive = (v: unknown): number | null => (typeof v === 'number' && v > 0 
 
 export function schedulingSettings(agency: { settings: Record<string, unknown> }): SchedulingSettings {
   const saved = ((agency.settings ?? {}).scheduling ?? {}) as Partial<SchedulingSettings>;
-  const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true, class_capacity: 15, class_no_reply_hours: 48, map_links: false };
+  const defaults = { late_cancel_hours: 24, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true, class_capacity: 15, class_no_reply_hours: 48, map_links: false };
   const notify = (saved.notify_member ?? {}) as Partial<SchedulingSettings['notify_member']>;
   return {
-    ...defaults,
+    // One setting for calendar and Staff: Staff settings, "Time off needs approval".
+    time_off_needs_approval: workforceSettings(agency as Pick<AgencyRow, 'settings'>).timeOffNeedsApproval, ...defaults,
     ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => k in defaults && v !== null && v !== undefined)),
     locked_statuses: Array.isArray(saved.locked_statuses) ? saved.locked_statuses.filter((s) => LOCKABLE.includes(s)) : ['checked_in', 'in_session', 'completed', 'no_show'],
     missed_alert_count: positive(saved.missed_alert_count), missed_alert_days: positive(saved.missed_alert_days), no_show_fee: positive(saved.no_show_fee), late_cancel_fee: positive(saved.late_cancel_fee),
@@ -279,7 +266,6 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     agency_statuses: Array.isArray(saved.agency_statuses) ? saved.agency_statuses : [], status_rules: saved.status_rules && typeof saved.status_rules === 'object' ? saved.status_rules : {},
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
     member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
-    reminder_templates: { ...(saved.reminder_templates ?? {}), en: { ...DEFAULT_TEMPLATES, ...(saved.reminder_templates?.en ?? {}) }, es: { ...DEFAULT_TEMPLATES_ES, ...(saved.reminder_templates?.es ?? {}) } },
     outside_detail: (() => { const o = (saved.outside_detail ?? {}) as Partial<SchedulingSettings['outside_detail']>; const agreement = typeof o.agreement === 'string' && o.agreement.trim() ? o.agreement.trim() : null; return { allowed: o.allowed === true && Boolean(agreement), agreement, by: o.by ?? null, at: o.at ?? null }; })(),
     not_confirmed: ['late_cancel_hours', 'missing_note_days', 'contact_from', 'feed_refresh_minutes'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
   };
@@ -292,5 +278,9 @@ export const neutralTitle = (row: { kind?: string | null }) => (row.kind === 'ap
 
 /** The title for anything that leaves the calendar: notifications, emails, outside calendars. A domestic violence group is never named there. */
 export const titleOutside = (row: { kind?: string | null; title?: unknown; group_service?: unknown }): string => (isDvService(row.group_service) ? neutralTitle(row) : String(row.title ?? ''));
+
+/** The title in an email to staff. An entry about a person says only what kind it is: its title may hold a name, and a mailbox is outside the product. The link opens the rest. */
+export const titleInEmail = (row: { kind?: string | null; title?: unknown; group_service?: unknown; member_id?: unknown; member_ids?: unknown[] | null; roster?: unknown[] | null; lead_id?: unknown }): string => (aboutPerson(row) ? (row.kind === 'appointment' ? 'Appointment' : 'Calendar entry') : titleOutside(row));
+export const aboutPerson = (row: { kind?: string | null; member_id?: unknown; member_ids?: unknown[] | null; roster?: unknown[] | null; lead_id?: unknown }): boolean => row.kind === 'appointment' || Boolean(row.member_id) || Boolean(row.lead_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
 
 export const publicBaseUrl = () => (process.env.PUBLIC_WEB_URL || process.env.WEB_ORIGINS?.split(',')[0]?.trim() || 'http://localhost:5183').replace(/\/$/, '');

@@ -16,6 +16,11 @@ describe.skipIf(!url)('disclosure log', () => {
   }, 180_000);
   afterAll(async () => { await f?.end(); });
 
+  it('never sends an abortion or gender-affirming care record without the member’s own release for that recipient, whatever the state', async () => {
+    for (const recipientState of ['CA', 'NV', null]) for (const kind of ['reproductive_health', 'gender_affirming_care'] as const) await expect(say({ recipientName: 'ZZTEST Clinic', recipientState, categories: [kind], purpose: 'treatment', description: 'Visit' })).rejects.toThrow(/cannot be shared/);
+    expect(await db.query(`select distinct categories from o_disclosure_refusal where agency_id = $1`, [agencyId])).toHaveLength(2); await db.query(`delete from o_disclosure_refusal where agency_id = $1`, [agencyId]);
+  });
+
   it('keeps a refused try with its reason, and counts the same try once', async () => {
     const ask = { recipientName: 'ZZTEST Clinic', categories: ['sud_part2' as const], description: 'Treatment dates' };
     await expect(say(ask)).rejects.toThrow(/cannot be shared/); await expect(say(ask)).rejects.toThrow(/cannot be shared/);
@@ -35,6 +40,15 @@ describe.skipIf(!url)('disclosure log', () => {
     expect(disclosure).toMatchObject({ consent_id: release, part2_notice: true, recipient_state: 'NV', out_of_state: true, recipient_address: '10 Test St, Reno, NV 89501' });
     const words = await log.part2Statement(officer, member, release);
     expect(words).toContain('42 CFR part 2 prohibits unauthorized use or disclosure of these records.'); expect(words).toContain('May be shared with: ZZTEST Clinic'); expect(words).toMatch(/Information: .*Part 2/);
+  });
+
+  it('records what already left without a consent as it was, and lists it for the member', async () => {
+    const ask = { recipientName: 'ZZTEST Landlord', recipientOrganizationId: null, categories: ['sud_part2' as const], purpose: 'treatment', description: 'Treatment dates' };
+    await expect(say({ ...ask, happened: true, at: new Date('2027-01-05T18:00:00Z') })).rejects.toThrow(/future/);
+    const { disclosure } = await say({ ...ask, happened: true, at: new Date('2026-12-20T18:00:00Z') });
+    expect(disclosure).toMatchObject({ legal_basis: 'none', consent_id: null, part2_notice: false }); expect(String(disclosure.basis_detail)).toMatch(/\S/);
+    const { rows } = await log.accountingRows(officer, member, { leaveOut: true }); expect(rows.map((r) => r.recipient_name)).toEqual(['ZZTEST Landlord']);
+    await log.correctDisclosure(officer, disclosure.id, { reason: 'Test entry', entered_in_error: true });
   });
 
   it('puts the notice into every format of a health summary', async () => {
@@ -67,16 +81,23 @@ describe.skipIf(!url)('disclosure log', () => {
     await expect(log.suspendAccounting(officer, d.id, { asked_by: 'ZZTEST Police', form: 'oral', stated_on: today, until: addDays(today, 31) })).rejects.toThrow(/30 days/);
     await log.suspendAccounting(officer, d.id, { asked_by: 'ZZTEST Police', form: 'oral', stated_on: today, until: addDays(today, 30) });
     expect(await log.accountingRows(officer, member, { leaveOut: true })).toMatchObject({ rows: [], suspended: 1 });
+    expect(await db.query(`select due_date::text as due from o_task where agency_id = $1 and source_key = $2`, [agencyId, `disclosure:${d.id}:suspended`])).toEqual([{ due: addDays(today, 31) }]);
     const { disclosure: care } = await say({ purpose: 'treatment' });
     await expect(log.suspendAccounting(officer, care.id, { asked_by: 'ZZTEST Police', form: 'written', stated_on: today, until: addDays(today, 90) })).rejects.toThrow(/oversight or law enforcement/);
   });
 
   it('answers a request for an accounting with the address, the purpose in words and nothing left out in silence', async () => {
-    await say({ requiredByLaw: 'Welfare and Institutions Code 15630' });
+    const { disclosure: listed } = await say({ requiredByLaw: 'Welfare and Institutions Code 15630' }); const { disclosure: kept } = await say({ requiredByLaw: 'Penal Code 11166', recipientName: 'ZZTEST Protective Services', recipientOrganizationId: null });
     const r = await engine.createRecord(officer, 'records_request', { member_id: member, kind: 'accounting', requester: 'member', received_on: '2026-12-22', method: 'mail' });
-    const done = await f.steps(officer, 'records_request', r.id, 'accounting', { delivery: 'pickup', released_on: '2026-12-22' });
-    const [doc] = await db.query<{ text: string }>(`select x.text from document_text x where x.document_id = $1`, [done.packet_id]).catch(() => [{ text: '' }]);
-    expect(done.status).toBe('completed'); if (doc?.text) { expect(doc.text).toContain('Address: 10 Test St, Reno, NV 89501'); expect(doc.text).toContain('Purpose: Required by law'); }
+    const accounting = () => f.steps(officer, 'records_request', r.id, 'accounting', { delivery: 'pickup', released_on: '2026-12-22' });
+    // A report required by law can be a report of abuse: a person decides on each one before the letter exists.
+    await expect(accounting()).rejects.toThrow(/privacy officer still has to decide on 2 entries/); const answers = { [`entry_${listed.id}`]: 'list', [`entry_${kept.id}`]: 'leave_out' };
+    await expect(f.steps(officer, 'records_request', r.id, 'entries', answers)).rejects.toThrow(/Reason is required/); await f.steps(officer, 'records_request', r.id, 'entries', { ...answers, entries_reason: 'ZZTEST the member could be at risk' });
+    const done = await accounting();
+    const [doc] = await db.query<{ text: string }>(`select content as text from doc_text where document_id = $1`, [done.packet_id]);
+    expect(done.status).toBe('completed'); expect(doc!.text).toContain('Address: 10 Test St, Reno, NV 89501'); expect(doc!.text).toContain('Why: Required by law'); expect(doc!.text).not.toMatch(/Protective Services|at risk|left out/); expect(doc!.text).toMatch(/Legal basis: .*Welfare and Institutions Code 15630/);
+    // The person to call and the way to complain, 45 CFR 164.528 and 164.530(d).
+    expect(doc!.text).toContain('Zztest Officer, Privacy Officer, (805) 555-0100'); expect(doc!.text).toContain('Office for Civil Rights'); expect(doc!.text).not.toMatch(/\[|required_by_law|undefined/);
     expect(await f.get('disclosure', String(done.disclosure_id))).toMatchObject({ route: 'in_person', legal_basis: 'member_request' });
   });
 });

@@ -64,25 +64,27 @@ export interface Remittance extends RecordRow {
   deposit_date: string | null; deposit_amount: number | null; deposit_reference: string | null; claims_paid: number | null; provider_adjustment_total: number | null; interest: number | null; provider_adjustments: ProviderAdjustment[] | null;
   balanced: boolean | null; issues: string[] | null; payer_name_on_file: string | null; notes: string | null;
 }
-export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
+export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; hidden: number; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
 export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
 /** The institutional details of a claim: the values in use and which level each came from (claim, contract, site, agency, charges, episode, member). */
 export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>>; /** Types of bill, by their first three digits, that need an admission date or an admitting diagnosis. */ needed_for?: { admission: string[]; diagnosis: string[] } }
 export type ClaimFinding = ScrubIssue & { fix: { object: string; id: string; field: string | null; line?: number } | null };
+/** Why the payer turned the claim back: in words, with the field it is about, and what its file says. */
+export interface RejectionReason { text: string; detail: string; fix: ClaimFinding['fix'] }
 export interface ClaimFindings { passed: boolean; version: string | null; checked_at: string | null; errors: ClaimFinding[]; warnings: ClaimFinding[] }
 export interface ClaimSource { object: string; id: string; name: string; version: string | null; lines?: number[]; changed: boolean }
 export interface ClaimAttachment { id: string; document_id: string; name: string | null; control: string; kind: string; way: string; sent_on: string | null; sent_by_name: string | null; reference: string | null; proof_document_id: string | null; by_name: string | null }
-export interface ClaimDetail { /** The payer's name when no approved entry of the route register lets this claim go. */ route_missing?: string | null; /** How the claim goes to the payer, and why it goes another way than the payer's others. */ way: { way: 'edi_837p' | 'portal' | 'paper' | 'invoice'; because: string | null }; findings: ClaimFindings | null; sources: ClaimSource[]; attachments: ClaimAttachment[]; claim: Claim; document: ClaimDoc; facility: FacilityForm | null; lines: Charge[]; difference: { against: { id: string; number: string }; changes: ClaimDifference[] } | null; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
+export interface ClaimDetail { rejection: RejectionReason[]; /** The payer's name when no approved entry of the route register lets this claim go. */ route_missing?: string | null; /** How the claim goes to the payer, and why it goes another way than the payer's others. */ way: { way: 'edi_837p' | 'portal' | 'paper' | 'invoice'; because: string | null }; findings: ClaimFindings | null; sources: ClaimSource[]; attachments: ClaimAttachment[]; claim: Claim; document: ClaimDoc; facility: FacilityForm | null; lines: Charge[]; difference: { against: { id: string; number: string }; changes: ClaimDifference[] } | null; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
 export interface Batch extends RecordRow {
   number: string; payer_id: string | null; route: string | null; transport: string | null; status: string; claim_count: number | null; total_charge: number | null; usage_indicator: string | null; file_name: string | null; file_sha256: string | null;
-  interchange_control: string | null; group_control: string | null; sent_at: string | null; sent_by: string | null; transport_reference: string | null; ack_ta1_result?: string | null; ack_999_result: string | null; error: string | null;
+  interchange_control: string | null; group_control: string | null; sent_at: string | null; sent_by: string | null; transport_reference: string | null; ack_ta1_result?: string | null; ack_999_result: string | null; error: string | null; accepted_count?: number | null; rejected_count?: number | null;
 }
 
 export interface Transport { key: string; label: string; ok: boolean; message: string }
 export interface SinglePersonException { status: 'off' | 'requested' | 'on'; reason: string | null; requestedBy: string | null; requestedByName: string | null; requestedAt: string | null; approvedBy: string | null; approvedByName: string | null; approvedAt: string | null }
 export interface BillingSettings {
   separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; denialCategoryMap: Record<string, string>; chargePolicy: 'contract' | 'fee_schedule'; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'service_date' | 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
-  filingWarnDays: number; holdEscalationDays: number; claimTargetDays: number; chargeApproval: boolean; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; facility: FacilityValues; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
+  filingWarnDays: number; holdEscalationDays: number; claimTargetDays: number; chargeApproval: boolean; confirmNoteUnits: boolean; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; facility: FacilityValues; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
   edi: { senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null; usageIndicator: 'T' | 'P'; transport: string };
 }
 export interface SettingsResponse { settings: BillingSettings; transports: Transport[]; unitRules: string[] }
@@ -98,7 +100,7 @@ export interface Dashboard {
   followUp: Array<{ type: string; count: number; amount: number; due_soon: number; overdue: number }>;
   remittancesToFinish: Array<{ status: string; count: number; unposted: number }>;
   writeOffsWaiting: { count: number; amount: number }; filingRisk: { charges: number; amount: number; withinDays: number }; noResponse: { claims: number; amount: number; afterDays: number };
-  aging: Aging; daysInAr: number | null; daysToPayment: { median: number | null; p90: number | null; claims: number }; cleanClaimRate: number | null; firstPassAcceptanceRate: number | null; denialRate: number | null;
+  aging: Aging; daysInAr: number | null; daysToPayment: { median: number | null; p90: number | null; claims: number }; cleanClaimRate: number | null; firstPassRate: number | null; denialRate: number | null;
   topDenialReasons: Array<{ code: string; meaning: string; lines: number; amount: number }>; ediMode: 'test' | 'production' | string;
 }
 export interface ActivityRow { period?: string; services: number; charges: number; expected: number; payments: number; memberPayments: number; adjustments: number; writeOffs: number; interest: number; providerAdjustments: number }

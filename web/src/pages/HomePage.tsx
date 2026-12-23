@@ -1,5 +1,6 @@
 // Home: the day first (what is late, the schedule, the tasks), then what the person's role works from: My work for care staff and
-// intake, the supervisor's figures, or the dashboard they pinned (else their role's). Billers land on the billing work queue.
+// intake, the supervisor's figures, the dashboard they pinned (else their role's), or what waits for them by what their role may do (nurse, prescriber,
+// privacy officer and roles an agency made). Billers land on the billing work queue. Nothing the role may not see is asked for or shown.
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Skeleton } from 'antd';
 import dayjs from 'dayjs';
@@ -12,9 +13,10 @@ import { OnboardingHomeLine } from '../modules/onboarding/HomeCard';
 import type { SavedDashboard } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
 import { MyDayAgenda, useMyDay, type Day } from '../modules/tasks/MyDay';
-import { Head, Lead, Nothing, Page, Section } from '../ui/Page';
+import { Head, Lead, Page, Section } from '../ui/Page';
 import { MyWeek, MyWork } from './MyWork';
 import { SupervisorHome } from './SupervisorHome';
+import { Waiting } from './Waiting';
 import '../styles/home.css';
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -43,7 +45,7 @@ export function HomePage() {
   const day = useMyDay(schedule || tasks); const c = day.data?.counts;
   // Billers land on the billing work queue (research BL-S01), which is Billing home.
   if (meta.role.key === 'billing_specialist') return <Navigate to="/billing" replace />;
-  const dashboard = home.data?.dashboard; const all = <Link to="/reports?view=dashboards"><Button>Dashboards</Button></Link>;
+  const dashboard = home.data?.dashboard; const all = <Link to="/reports?tab=dashboards"><Button>Dashboards</Button></Link>;
   return (
     <Page>
       <Head
@@ -58,12 +60,12 @@ export function HomePage() {
         </div>
       )}
       <DraftsCard />
-      {workHome ? <MyWork /> : supervisorHome ? <SupervisorHome /> : canReports && (
+      {workHome ? <MyWork /> : supervisorHome ? <SupervisorHome /> : !canReports ? <Waiting /> : (
         <div className="hm-figures">
           {home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
           {home.error && <Alert type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}
           {dashboard && <DashboardView dashboard={dashboard} embedded extraActions={all} onChanged={() => void home.refetch()} />}
-          {!home.isLoading && !home.error && !dashboard && <Nothing title="No home dashboard" action={<Link to="/reports?view=dashboards"><Button>Select dashboard</Button></Link>} />}
+          {!home.isLoading && !home.error && !dashboard && <Waiting />}
         </div>
       )}
       {can('setup.agency') && <OnboardingHomeLine />}

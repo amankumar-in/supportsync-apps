@@ -137,12 +137,56 @@ describe.skipIf(!url)('forms', () => {
     expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: '', name: 'Restricted' } } })).s).toBe(200);
     expect((await read('form_response', one.id)).answers.rel.id).toBe(hidden.id);
 
+    // Service codes: found by code or by name, read with the name and never a price, and only by a role that may see them.
+    const code = await make('service_code', { code: 'H2015', name: 'ZZTEST community support', status: 'active' });
+    for (const q of ['H2015', 'community support']) {
+      const found = (await request('admin', 'GET', `/api/forms/lookup/service_code?q=${encodeURIComponent(q)}`)).b.options;
+      expect(found.find((o: { id: string }) => o.id === code.id)?.name).toBe('H2015 · ZZTEST community support');
+      expect(JSON.stringify(found)).not.toMatch(/rate|amount|price/);
+    }
+    expect((await request('toni', 'GET', '/api/forms/lookup/service_code?q=H2015')).s).toBe(403);
+
     // Through a link: no search, no record types, and nothing sent can name a record.
     const two = (await start(id)).b.response; const { token } = await link(two.id);
     const view = await open('GET', token); expect(JSON.stringify(view.b.definition)).not.toContain('"object"');
     expect((await app.inject({ method: 'GET', url: '/api/forms/lookup/member?q=ZZ' })).statusCode).toBe(401);
     expect((await open('POST', token, { answers: { rel: { id: hidden.id, name: 'x' } }, submit: true })).s).toBe(200);
     expect((await read('form_response', two.id)).answers.rel).toBeUndefined();
+  });
+
+  it('holds a form that needs a license until someone records it, whether it came so or was set so in the builder', async () => {
+    const made = await newForm(name, { license: { status: 'permission_needed', holder: 'ZZTEST owner' } });
+    expect((await read('form_definition', made)).license_confirm_needed).toBe(true);
+    const later = await newForm(name);
+    const def = (await request('admin', 'GET', `/api/clinical/forms/${later}`)).b.form.draft as FormDefinition;
+    expect((await request('admin', 'PUT', `/api/clinical/forms/${later}/draft`, { definition: { ...def, license: { status: 'agency_owned', confirmBeforeUse: true } } })).s).toBe(200);
+    expect((await publish(later)).b.message).toMatch(/Confirm the license/);
+    expect((await request('admin', 'POST', `/api/clinical/forms/${later}/confirm-license`, { reference: 'ZZTEST letter 1' })).s).toBe(200);
+    expect((await publish(later)).b.form.status).toBe('published');
+  });
+
+  it('asks an initials question as initials: a box of that kind beside its words on the page to be signed', async () => {
+    const id = await published([{ key: 'rights', type: 'initials', label: 'I was told my rights', signer: 'member' }, { key: 'privacy', type: 'initials', label: 'I got the privacy notice', signer: 'member' }]);
+    const r = (await start(id)).b.response; const done = await complete(r.id, {}); const request_id = done.b.response.signature_request_id;
+    expect(request_id, JSON.stringify(done.b)).toBeTruthy();
+    const fields = await db.query<{ type: string; page: number; x: number; y: number }>(`select type, page, x, y from sig_field where request_id = $1 order by y`, [request_id]);
+    const initials = fields.filter((f) => f.type === 'initials');
+    expect(initials).toHaveLength(2);
+    expect(Number(initials[0]!.y)).toBeLessThan(Number(initials[1]!.y));
+    expect(fields.filter((f) => f.type === 'signature')).toHaveLength(1);
+  });
+
+  it('hands the device to the second signer after the first has signed', async () => {
+    await db.query(`insert into o_member_contact (agency_id, owner_id, created_at, updated_at, member_id, first_name, last_name, may_sign, authority_basis, authority_verified_on, valid_from, email) values ($1,$2,now(),now(),$3,'ZZTEST','Conservator',true,'Conservator, court order',current_date - 10,current_date - 30,'zz-cons@example.test')`, [agencyId, people.ana!.id, member.id]);
+    const id = await published([{ key: 'note', type: 'short_text', label: 'Note' }, { key: 'one', type: 'signature', label: 'Member', signer: 'member' }, { key: 'two', type: 'signature', label: 'Conservator', signer: 'helper' }]);
+    const r = (await start(id)).b.response; const done = await complete(r.id, { note: 'x' }); expect(done.b.response.signature_request_id, JSON.stringify(done.b)).toBeTruthy();
+    const request_id = done.b.response.signature_request_id;
+    expect((await act('ana', 'sign_form_in_person', { response_id: r.id })).s).toBe(200);
+    await db.query(`update sig_signer set status = 'signed' where request_id = $1 and kind = 'member'`, [request_id]);
+    const second = await act('ana', 'sign_form_in_person', { response_id: r.id }); expect(second.s, JSON.stringify(second.b)).toBe(200);
+    await db.query(`update sig_signer set status = 'signed' where request_id = $1`, [request_id]);
+    expect((await act('ana', 'sign_form_in_person', { response_id: r.id })).b.message).toMatch(/Everyone has signed/);
+    await db.query(`delete from o_member_contact where agency_id = $1 and first_name = 'ZZTEST' and last_name = 'Conservator'`, [agencyId]);
   });
 
   it('asks for the date of birth, locks after five tries, takes a file and never a drawn signature', async () => {
@@ -259,6 +303,34 @@ describe.skipIf(!url)('forms', () => {
     const file = await request('admin', 'GET', `/api/forms/${id}/questions-file?format=csv`);
     const { pagesFromDictionary } = await import('../../src/modules/forms/library.js'); const { parseCsv } = await import('../../src/modules/exchange/table.js');
     expect(pagesFromDictionary(parseCsv(String(file.b).replace(/^\uFEFF/, '')))[0]!.sections[0]!.fields.map((f) => f.key)).toEqual(['mood', 'age', 'secret']);
+  });
+
+  it('shows a file of the agency’s own, tells them it arrived without any answer, and prints the table', async () => {
+    const { createDocumentFromBuffer } = await import('../../src/modules/documents/files.js');
+    const { PDFDocument } = await import('@cantoo/pdf-lib'); const blank = await PDFDocument.create(); blank.addPage();
+    const bytes = Buffer.from(await blank.save());
+    const own = await createDocumentFromBuffer(sys, bytes, { name: 'ZZTEST rights.pdf', mime: 'application/pdf' });
+    const theirs = await createDocumentFromBuffer(sys, bytes, { name: 'ZZTEST theirs.pdf', mime: 'application/pdf', memberId: member.id });
+    const fields = (doc: string): FormField[] => [{ key: 'born', type: 'date', label: 'Date of birth', showAge: true }, { key: 'read', type: 'pdf', label: 'Your rights', document: { id: doc, name: 'ZZTEST' } }, { key: 'worry', type: 'short_text', label: 'ZZTEST private worry' }];
+    const refused = await newForm(fields(theirs.id)); expect((await publish(refused)).b.message).toMatch(/belongs to no record/);
+    const id = await published(fields(own.id));
+    expect((await act('admin', 'save_form_rules', { form_id: id, rules: { receipt: true } })).s).toBe(200);
+    // A member who agreed to email, so that the receipt may leave.
+    const who = await make('member', { first_name: 'ZZTEST', last_name: 'Receipt', date_of_birth: '1981-04-04', email: `zz-receipt-${Date.now()}@example.test`, ok_email: true, care_manager_id: people.ana!.id });
+    const episodeOf = await make('episode', { member_id: who.id, program_id: program.id, care_manager_id: people.ana!.id });
+    const [at] = await db.query<{ email: string }>(`select email from o_member where id = $1`, [who.id]);
+    await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, at!.email.toLowerCase(), who.id]);
+    const forThem = () => request('ana', 'POST', '/api/clinical/responses', { formId: id, memberId: who.id, episodeId: episodeOf.id });
+    const one = (await forThem()).b.response; const { token } = await link(one.id);
+    const shown = await app.inject({ method: 'GET', url: `/api/public/forms/${token}/pdf/read` }); expect(shown.statusCode).toBe(200); expect(shown.headers['content-type']).toBe('application/pdf');
+    expect((await app.inject({ method: 'GET', url: `/api/public/forms/${token}/pdf/born` })).statusCode).toBe(404);
+    expect((await open('POST', token, { answers: { worry: 'ZZTEST rent' }, submit: true })).s).toBe(200);
+    const [sent] = await db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where agency_id = $1 and kind = 'form_request' and related_id = $2`, [agencyId, one.id]);
+    const [blocked] = sent ? [] : [await (await import('../../src/modules/messaging/send.js')).sendToPerson({ agencyId, userId: people.ana!.id, to: { memberId: who.id }, channel: 'either', use: 'form_request', words: { en: 'x' }, subject: { en: 'x' }, ask: true })];
+    expect(sent, JSON.stringify(blocked ?? 'no receipt queued')).toBeTruthy();
+    expect(`${sent!.subject ?? ''} ${sent!.body}`).not.toMatch(/rent|worry|ZZTEST form/);
+    const pdf = await app.inject({ method: 'GET', url: `/api/forms/${id}/export?format=pdf`, headers: { cookie: people.admin!.cookie, 'x-agency-id': agencyId } });
+    expect(pdf.statusCode, pdf.body.slice(0, 200)).toBe(200); expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
   });
 
   it('keeps one agency’s forms from another', async () => {

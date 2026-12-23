@@ -8,7 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { SYSTEM_WRITE } from '../../objects/clinical.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, inOwnWords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { addDays, ageOn, dayIn, resolveClinicalSettings, toDay, type ClinicalSettings } from './rules.js';
 
@@ -58,7 +58,7 @@ export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {
 
 /** In-app notification. Text must be neutral: no member name and no health detail. */
 export async function notify(ctx: Ctx, userId: string | null | undefined, title: string, body: string, link?: string): Promise<void> {
-  if (!userId || userId === ctx.user.id) return; [title, body] = [usDays(title), usDays(body)]; plainWords('A notification', title, body);
+  if (!userId || userId === ctx.user.id) return; [title, body] = [usDays(title), usDays(body)]; plainWords('A notification', title, body); [title, body] = [await inOwnWords(ctx.agency.id, title), await inOwnWords(ctx.agency.id, body)];
   const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, userId]);
   if (!member.length) return;
   await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, title, body, link ?? null, now()]);

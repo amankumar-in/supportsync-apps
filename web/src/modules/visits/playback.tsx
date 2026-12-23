@@ -19,7 +19,7 @@ export function usePlayback(): Playback {
   }, []);
   const play = useCallback(async (next: string, from = 0, to?: number) => {
     const a = audio.current!; setProblem(null); wanted.current = next; let url = urls.current.get(next);
-    if (!url) { setBusy(true); try { const f = await fetchBytes(next); url = URL.createObjectURL(new Blob([f.data], { type: f.type })); urls.current.set(next, url); } catch (e) { setProblem(errorText(e, 'The sound could not be loaded.')); return; } finally { setBusy(false); } }
+    if (!url) { setBusy(true); try { const f = await fetchBytes(next); url = URL.createObjectURL(new Blob([f.data], { type: f.type })); urls.current.set(next, url); } catch (e) { setProblem(errorText(e, 'The audio could not be loaded.')); return; } finally { setBusy(false); } }
     if (wanted.current !== next) return; if (a.src !== url) { a.src = url; setLength(0); setPath(next); } until.current = to ?? null; a.currentTime = from; a.playbackRate = rate.current; await a.play().catch(() => setProblem('This browser could not play the sound.'));
   }, []);
   const toggle = useCallback(() => { const a = audio.current!; until.current = null; if (a.paused) void a.play().catch(() => undefined); else a.pause(); }, []); const seek = useCallback((x: number) => { until.current = null; audio.current!.currentTime = x; setAt(x); }, []); const setSpeed = useCallback((x: number) => { rate.current = x; setSpeedState(x); if (audio.current) audio.current.playbackRate = x; }, []);
@@ -32,7 +32,7 @@ export function Player({ p, path, seconds }: { p: Playback; path: string; second
   return (
     <div className="vv-player">
       <Button shape="circle" loading={p.busy} icon={<Icon name={here && p.playing ? 'pause' : 'play'} on />} aria-label={here && p.playing ? 'Pause' : 'Play'} onClick={() => (here ? p.toggle() : void p.play(path))} />
-      <input type="range" min={0} max={Math.max(1, total)} step={1} value={Math.min(at, Math.max(1, total))} aria-label="Place in the recording" aria-valuetext={clock(at)} onChange={(e) => (here ? p.seek(Number(e.target.value)) : void p.play(path, Number(e.target.value)))} />
+      <input type="range" min={0} max={Math.max(1, total)} step={1} value={Math.min(at, Math.max(1, total))} aria-label="Position" aria-valuetext={clock(at)} onChange={(e) => (here ? p.seek(Number(e.target.value)) : void p.play(path, Number(e.target.value)))} />
       <span>{clock(at)} / {total ? clock(total) : '?'}</span>
       <Select aria-label="Speed" size="small" value={p.speed} onChange={p.setSpeed} options={[0.75, 1, 1.25, 1.5, 2].map((x) => ({ value: x, label: `${x}×` }))} />
       {p.problem && <p className="vv-late" role="alert">{p.problem}</p>}
@@ -62,6 +62,6 @@ function Marked({ text, word }: { text: string; word: string }) {
 /** The passages behind one sentence, each with a button that plays exactly that part. */
 export function Evidence({ passages, from, p, pathOf }: { passages: DraftPassage[]; from: string[]; p: Playback; pathOf: (x: DraftPassage) => string | null }) {
   const list = from.map((id) => passages.find((x) => x.id === id)).filter((x): x is DraftPassage => Boolean(x));
-  if (!list.length) return <p className="vv-quiet">The words behind this are no longer kept.</p>;
+  if (!list.length) return <p className="vv-quiet">The source transcript was deleted.</p>;
   return <ul className="vv-evidence">{list.map((x) => { const path = pathOf(x); const now = path !== null && p.path === path && p.playing && p.at >= x.at - 0.3 && p.at <= x.end + 0.3; return <li key={x.id} lang={x.language ?? undefined}>{path && <Button size="small" type="text" loading={p.busy && p.path !== path} icon={<Icon name={now ? 'pause' : 'play'} />} aria-label={now ? 'Pause' : `Play from ${clock(x.at)}`} onClick={() => (now ? p.toggle() : void p.play(path, x.at, x.end + 0.5))} />}<div><small>{x.speaker}, {clock(x.at)}</small><q>{x.text}</q></div></li>; })}</ul>;
 }

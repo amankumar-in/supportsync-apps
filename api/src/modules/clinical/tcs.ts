@@ -3,12 +3,14 @@
 // medication reconciliations and a reviewed closing. A pregnancy has its own record and clocks (section F.5).
 // Precedents: PointClickCare Care Transitions and Epic Compass Rose (one page per transition, outreach log, deadline per contact);
 // research TCS steps TC01 to TC15 and maternal steps MT01 to MT10. No payment is inferred from any of this.
+import { isEcmType } from '../casework/program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, fieldError } from '../../lib/errors.js';
 import { area, bool, date, datetime, pick, text, user } from '../../objects/helpers.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord, onRecordEvent } from '../../platform/engine.js';
@@ -57,7 +59,7 @@ async function shown(ctx: Ctx, memberId: string, r: Record<string, unknown> | nu
     query<{ number: string; type: string; populations: string[] | null }>(`select e.number, p.type, e.populations from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed'`, [ctx.agency.id, memberId]),
     query<{ number: string; ended_on: string | null }>(`select number, to_char(ended_on, 'YYYY-MM-DD') as ended_on from o_pregnancy where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'open') = 'open'`, [ctx.agency.id, memberId]),
   ]);
-  const managed = cases.find((c) => ['ecm', 'ccm'].includes(c.type)); if (managed) out.ecm_ccm = `Case ${managed.number} is open in ${managed.type === 'ecm' ? 'ECM' : 'Complex Care Management'}.`;
+  const managed = cases.find((c) => (isEcmType(c.type) || c.type === 'ccm')); if (managed) out.ecm_ccm = `Case ${managed.number} is open in ${isEcmType(managed.type) ? 'ECM' : 'Complex Care Management'}.`;
   const has = (...keys: string[]) => cases.find((c) => (c.populations ?? []).some((p) => keys.includes(p)));
   if (has('smi_sud_adult', 'smi_sud_child')) out.bh_need = `Case ${has('smi_sud_adult', 'smi_sud_child')!.number} names serious mental health or substance use needs.`;
   if (has('nf_transition')) out.snf = `Case ${has('nf_transition')!.number} names a nursing facility transition.`;
@@ -161,6 +163,8 @@ async function saveContact(ctx: Ctx, kind: Kind, r: RecordRow, purpose: 'member'
   if (from && on < from) throw badRequest(kind === STAY ? 'Date: enter a day on or after the event.' : 'Date: enter a day on or after the pregnancy was identified.');
   if (purpose === 'member' && !CONTACT_OUTCOMES.includes(String(v.outcome))) throw badRequest('Outcome: choose what happened with the contact.');
   if (LIVE.includes(String(v.outcome)) && !LIVE_METHODS.includes(String(v.method))) throw badRequest('Contact method: choose in person, phone or video for a conversation.');
+  // The same rule as for outreach: a voicemail left without the member's yes is recorded with the reason.
+  if (v.outcome === 'voicemail' && !String(v.details ?? '').trim()) { const [m] = await query<{ ok: boolean | null }>(`select ok_voicemail as ok from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, r.member_id]); if (m?.ok !== true) throw fieldError('details', 'The member has not agreed to voicemail. Say why one was left.'); }
   return sysCreate(ctx, 'transition_contact', { member_id: r.member_id, [kind === STAY ? 'transition_event_id' : 'pregnancy_id']: r.id, purpose, happened_on: on, outcome: v.outcome, method: v.method ?? null, booked_for: v.booked_for ?? null, provider_name: v.provider_name ?? null, provider_role: v.provider_role ?? null, note_id: noteId, staff_id: ctx.user.id, details: v.details ?? null });
 }
 /** Reads the log again and sets what it proves. A correction can take a completed clock back. */
@@ -400,19 +404,19 @@ export async function pregnancyWorklist(ctx: Ctx) {
 /** Deadlines that passed: the owner and the supervisor hear about each one once, and the day is kept on the record. */
 export async function escalateMissed(): Promise<number> {
   let told = 0; const agencies = await query<{ id: string; timezone: string | null }>(`select id, timezone from agency`);
-  for (const a of agencies) {
+  for (const a of agencies) await inAgency(a.id, async () => {
     const today = dayIn(a.timezone, now());
     const late = await query<{ id: string; number: string; kind: Kind; clock: 'contact' | 'visit'; owner: string | null; episode_id: string | null; due: string }>(
       `select id, number, '${STAY}' as kind, 'contact' as clock, owner_user_id as owner, episode_id, to_char(follow_up_due, 'YYYY-MM-DD') as due from o_transition_event where agency_id = $1 and deleted_at is null and status = 'open' and care_path in ('high', 'review', 'maternal_high') and follow_up_done_on is null and contact_missed_on is null and discharge_date is not null and follow_up_due < $2::date
        union all select id, number, '${STAY}', 'visit', owner_user_id, episode_id, to_char(visit_due, 'YYYY-MM-DD') from o_transition_event where agency_id = $1 and deleted_at is null and status = 'open' and care_path in ('high', 'review', 'lower') and pcp_visit_on is null and visit_moved_to_id is null and visit_missed_on is null and visit_due < $2::date
        union all select id, number, '${PREG}', 'contact', owner_user_id, episode_id, to_char(contact_due, 'YYYY-MM-DD') from o_pregnancy where agency_id = $1 and deleted_at is null and status = 'open' and contact_on is null and contact_missed_on is null and contact_due < $2::date`, [a.id, today]);
-    if (!late.length) continue; const ctx = await systemCtx(a.id);
+    if (!late.length) return; const ctx = await systemCtx(a.id);
     for (const l of late) {
       await sysUpdate(ctx, l.kind, l.id, { [l.clock === 'visit' ? 'visit_missed_on' : 'contact_missed_on']: today }, l.clock === 'visit' ? 'The provider visit deadline passed' : 'The contact deadline passed');
       const people = new Set([l.owner, l.owner ? await supervisorOf(ctx, l.owner, l.episode_id) : null].filter((x): x is string => Boolean(x)));
       for (const p of people) await notifyFrom(a.id, p, { title: `${l.number}: ${l.clock === 'visit' ? 'the provider visit' : 'the live contact'} is overdue`, body: `It was due ${l.due.slice(5, 7)}/${l.due.slice(8, 10)}/${l.due.slice(0, 4)}. Keep trying, and record each attempt.`, link: carePath(l.kind, l.id), kind: 'action' });
       told += 1;
     }
-  }
+  });
   return told;
 }

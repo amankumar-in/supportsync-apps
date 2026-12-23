@@ -169,7 +169,8 @@ async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClai
   if (['submitted', 'accepted', 'approved', 'rejected'].includes(String(claim.status))) patch.status = 'adjudicated';
   if (!claim.adjudicated_at) patch.adjudicated_at = now().toISOString();
   if (payerClaimNumber && !claim.payer_claim_number) patch.payer_claim_number = payerClaimNumber;
-  patch.paid_on = isoDate(remit.payment_date);
+  // The payment date is the day money came. A denial has a remittance, but no payment.
+  if ((await rows(ctx, 'remittance_line', `t.claim_id = $2 and t.remittance_id = $3 and t.posted and t.paid > 0`, [claimId, remit.id], 'limit 1')).length) patch.paid_on = isoDate(remit.payment_date);
   await update(ctx, 'claim', claimId, patch);
   const saved = await recomputeClaim(ctx, claimId);
   // Claim status 19, 20 or 21 on the remittance: the payer forwarded the claim to the next payer. Wait for that payer's remittance.

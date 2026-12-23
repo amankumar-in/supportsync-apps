@@ -23,10 +23,12 @@ import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask } from '../clinical/common.js';
+import { NOT_A_CONTACT } from '../clinical/note-rules.js';
+import { isMemberContact } from './standing.js';
 import { dueDatePatch, renewedPlanDue } from './due-dates.js';
 import { firstEcmService } from './gates.js';
 import { rulesFor } from './program-rules.js';
-import { outreachMade, outreachMet, outreachRule } from '../programs/outreach.js';
+import { attemptCountsSql, outreachMade, outreachMet, outreachRule } from '../programs/outreach.js';
 
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 const NEXT_CONTACT_DAYS = 30;
@@ -205,6 +207,15 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   }
 }
 
+/** A no ends the calls and visits still to make and the member's open to-dos for this case, without saying why to them; a wish to hear about other programs becomes a task (MEMB-210, 212). */
+async function afterDecline(ctx: Ctx, episode: RecordRow, attempt: RecordRow) {
+  const tasks = await query<{ id: string }>(`select id from o_task where agency_id = $1 and episode_id = $2 and deleted_at is null and type in ('outreach_attempt', 'call') and status not in ('done', 'cancelled')`, [ctx.agency.id, episode.id]);
+  for (const t of tasks) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The member declined' }, { system: true, reason: 'The member declined' });
+  await query(`update portal_todo set status = 'cancelled', cancel_reason = 'No longer needed', updated_at = $3 where agency_id = $1 and episode_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, episode.id, now()]);
+  const lead = (episode.care_manager_id as string | null) ?? (attempt.staff_id as string | null) ?? ctx.user.id;
+  if (attempt.wants_other_programs === true) await createTask(ctx, { subject: 'Offer other programs, and start a referral out if wanted', assignee_id: lead, due_date: addDays(todayIn(ctx), 7), member_id: String(attempt.member_id), episode_id: String(episode.id), source: 'outreach_attempt', source_key: `decline:${String(episode.id)}:other-programs` });
+}
+
 export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const episode = await episodeFor(ctx, attempt);
   if (!episode) return;
@@ -213,16 +224,20 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const [stats] = await query<{ first: string | null; reached: string | null }>(
     `select to_char(min(attempted_at at time zone $3), 'YYYY-MM-DD') as first,
             to_char(max(attempted_at at time zone $3) filter (where outcome in ('reached', 'reached_helper', 'booked')), 'YYYY-MM-DD') as reached
-       from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and deleted_at is null and coalesce(not_billable_reason, '') <> 'no_contact_consent' and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)`, [ctx.agency.id, episode.id, ctx.agency.timezone]);
+       from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')}`, [ctx.agency.id, episode.id, ctx.agency.timezone]);
   const { made, patch: standing } = await outreachState(ctx, episode);
   const patch: Record<string, unknown> = { outreach_attempts: made.n, outreach_in_person: made.in_person, ...standing, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
-  if (String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
-  if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';
+  // A correction may take back the very contact the case shows as its last one. What is on file then says which day it is.
+  if (attempt.corrects_id) { const wrong = await getRecord(ctx, 'outreach_attempt', String(attempt.corrects_id), SYS); if (agencyDay(ctx, wrong.attempted_at) === day(episode.last_contact_on)) patch.last_contact_on = await (await import('./next-step.js')).lastContact(ctx, { ...episode, last_contact_on: null }); }
+  // A mass mailing, or a contact without consent, does not begin the outreach.
+  if (made.n && String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
+  if (made.n && (!episode.engagement_status || episode.engagement_status === 'pending')) patch.engagement_status = 'outreach_initiated';
   if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
   // The member said no before enrollment: the case goes to closing with the reason they gave.
   const said = String(attempt.comment ?? '').trim();
+  if (attempt.outcome === 'declined') await afterDecline(ctx, episode, attempt);
   if (attempt.outcome === 'declined' && said && !attempt.corrects_id && ['referral', 'outreach'].includes(String(episode.stage ?? 'referral'))) await (await import('./care-rules.js')).closeAfterDecline(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), said);
 }
 
@@ -235,11 +250,12 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   const served = day(note.service_date) ?? todayIn(ctx);
   const last = maxDay(day(episode.last_contact_on), served)!;
   const due = maxDay(day(episode.next_contact_due), addDays(last, NEXT_CONTACT_DAYS));
-  // A contact only with other people (a discharge planner, family) is not a contact with the member.
-  const withMember = note.member_present !== false && note.contact_method !== 'collateral';
-  if (withMember) await patchEpisode(ctx, episode, { last_contact_on: last, next_contact_due: due, ...(String(episode.stage ?? 'referral') === 'referral' ? await leaveReferral(ctx, episode) : {}) }, 'Signed note recorded a contact');
+  // A contact only with other people (a discharge planner, family), a missed visit and paperwork are not a contact with the member. A visit that was tried still starts the outreach.
+  const withMember = isMemberContact(note); const tried = note.member_present !== false && note.contact_method !== 'collateral' && !NOT_A_CONTACT.includes(String(note.type ?? ''));
+  const patch = { ...(withMember ? { last_contact_on: last, next_contact_due: due } : {}), ...(tried && String(episode.stage ?? 'referral') === 'referral' ? await leaveReferral(ctx, episode) : {}) };
+  if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, withMember ? 'Signed note recorded a contact' : 'Signed note recorded an attempt');
   // A completed service that is not outreach, after the member agreed, is the first ECM service.
-  const service = withMember && note.type !== 'outreach' && note.billable !== false && !['no_show', 'cancelled', 'failed', 'attempted'].includes(String(note.encounter_status ?? 'completed'));
+  const service = withMember && note.type !== 'outreach' && note.billable !== false;
   if (service) await enrollFromService(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), served, String(note.number ?? 'the note'));
 }
 

@@ -1,7 +1,7 @@
 // Workforce rules with no database. All people and numbers are fictional.
 import { describe, expect, it } from 'vitest';
 import {
-  blocksAccess, buildOrgTree, credentialState, evaluateCredentialGate, evaluateTrainingGate, expiryStatus, matchLeie, matrixCell, missingSource, nextDue,
+  neededFirst, buildOrgTree, credentialState, evaluateCredentialGate, evaluateTrainingGate, expiryStatus, matchLeie, matrixCell, missingSource, nextDue,
   normalizeLeadDays, parseLeie, reminderDue, requirementApplies, requirementStatus, supervisionWeeks, weekStart, type RequirementLike,
 } from '../../src/modules/workforce/logic.js';
 
@@ -36,7 +36,8 @@ describe('credential expiry', () => {
   it('shows missing proof and waiting for verification before the expiry window', () => {
     expect(credentialState({ type: 'professional_license', expiry_date: '2028-01-01' }, today).state).toBe('missing_evidence');
     expect(credentialState({ type: 'professional_license', expiry_date: '2028-01-01', document_id: 'd1', verification_status: 'pending' }, today).state).toBe('pending_verification');
-    expect(credentialState({ type: 'professional_license', expiry_date: '2028-01-01', verification_status: 'verified' }, today).state).toBe('current');
+    const full = { type: 'professional_license', expiry_date: '2028-01-01', verification_status: 'verified', license_type: 'rn', license_standing: 'licensed' }; expect(credentialState(full, today).state).toBe('current');
+    expect(credentialState({ ...full, expiry_date: null }, today).state).toBe('missing_expiry'); expect(credentialState({ ...full, verification_status: 'not_verified', document_id: 'd1' }, today).state).toBe('not_verified'); expect(credentialState({ ...full, license_type: null }, today).state).toBe('missing_type'); expect(credentialState({ ...full, license_standing: null }, today).state).toBe('missing_standing'); expect(credentialState({ type: 'certification', expiry_date: null, verification_status: 'verified' }, today).state).toBe('no_expiry');
     expect(credentialState({ type: 'professional_license', expiry_date: '2026-01-01', verification_status: 'verified' }, today).state).toBe('expired');
   });
 });
@@ -82,10 +83,10 @@ describe('training requirements', () => {
     expect(requirementStatus(req({ source_changed: true }))).toBe('to_confirm_source_changed');
     expect(requirementStatus(req({ label: 'recommended' }))).toBe('not_required');
   });
-  it('blocks access only when confirmed, chosen and approved by the Privacy Officer', () => {
-    expect(blocksAccess(req({ gate_blocking: true, gate_approved_by: 'u-po' }))).toBe(true);
-    expect(blocksAccess(req({ gate_blocking: true }))).toBe(false);
-    expect(blocksAccess(req({ gate_blocking: true, gate_approved_by: 'u-po', source_verified_by: null }))).toBe(false);
+  it('is needed first only when chosen and its source is confirmed', () => {
+    expect(neededFirst(req({ gate_blocking: true }))).toBe(true);
+    expect(neededFirst(req())).toBe(false);
+    expect(neededFirst(req({ gate_blocking: true, source_verified_by: null }))).toBe(false);
   });
   it('applies by role and program', () => {
     const person = { roleKey: 'care_manager', programIds: ['p-ecm'] };

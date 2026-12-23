@@ -10,10 +10,11 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { refuseHeld } from '../../platform/engine.js';
+
 import { notifyUsers } from '../scheduling/notify.js';
 import { assertLevel, folderAccess } from './access.js';
 import { allFolders, assertChangeable, assertFileLevel, createDocument, createDocumentFromBuffer, freeName, getDocument, logAccess, type DocumentRow } from './files.js';
+import { refuseKept } from '../compliance/keeping.js';
 import { librarySettings } from './library-settings.js';
 import { blobPath, readBlob } from './storage.js';
 
@@ -98,7 +99,7 @@ export async function deleteVersion(ctx: Ctx, id: string, version: number): Prom
   await assertChangeable(ctx, doc, 'delete a version of');
   await assertFileLevel(ctx, doc, 'editor');
   if (version === doc.version) throw badRequest('The current version cannot be deleted. Restore an earlier one first.');
-  await refuseHeld(ctx, 'document', doc);
+  await refuseKept(ctx, 'document', id);
   const [old] = await query<{ sha256: string }>(`select sha256 from doc_version where agency_id = $1 and document_id = $2 and version = $3`, [ctx.agency.id, id, version]);
   if (!old) throw notFound('Version');
   await query(`delete from doc_version where agency_id = $1 and document_id = $2 and version = $3`, [ctx.agency.id, id, version]);
@@ -112,7 +113,7 @@ export async function purgeDocument(ctx: Ctx, id: string): Promise<void> {
   const doc = await getDocument(ctx, id, { deleted: true });
   if (!doc.deleted_at) throw badRequest('Move the document to Trash first.');
   if (doc.locked) throw badRequest('Signed copies and finished forms are never deleted.');
-  await refuseHeld(ctx, 'document', doc);
+  await refuseKept(ctx, 'document', id);
   const days = librarySettings(ctx.agency).trash_days;
   const free = new Date(new Date(doc.deleted_at).getTime() + days * 86400_000);
   if (free > now()) throw badRequest(`This document stays in Trash for ${days} days. It can be deleted permanently from ${free.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium' })}.`);

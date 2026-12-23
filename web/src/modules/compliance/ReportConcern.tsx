@@ -10,7 +10,9 @@ import { Choose } from '../../ui/Choose';
 import { Fold } from '../../ui/Page';
 
 const must = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }];
-export function ReportConcern({ onClose, memberId }: { onClose: () => void; /** Opened from a member's record. */ memberId?: string }) {
+/** What the screen it was opened from already knows. */
+export interface ConcernFacts { category?: string; what_happened?: string; member_ids?: string[]; occurred_on?: string; phi_involved?: string }
+export function ReportConcern({ onClose, memberId, facts }: { onClose: () => void; /** Opened from a member's record. */ memberId?: string; facts?: ConcernFacts }) {
   const { can } = useMeta(); const { modal } = App.useApp(); const [form] = Form.useForm(); const from = Form.useWatch('reported_from', form) as string | undefined;
   const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [opened] = useState(() => new Date().toISOString());
   const send = async (v: Record<string, unknown>) => {
@@ -21,7 +23,7 @@ export function ReportConcern({ onClose, memberId }: { onClose: () => void; /** 
   const close = () => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose());
   return (
     <Drawer open title="Report a concern" size={640} onClose={close} className="ss-form-drawer" footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Send report</Button></div>}>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ discovered_at: opened, reported_from: 'staff', member_ids: memberId ? [memberId] : undefined }} onValuesChange={() => setDirty(true)} onFinish={(v) => void send(v as Record<string, unknown>)}>
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ discovered_at: opened, reported_from: 'staff', member_ids: memberId ? [memberId] : undefined, ...facts }} onValuesChange={() => setDirty(true)} onFinish={(v) => void send(v as Record<string, unknown>)}>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form.Item name="category" label="Category" rules={[{ required: true, message: 'Category is required.' }]}><PicklistInput picklist="privacy_category" /></Form.Item>
         <Form.Item name="what_happened" label="What happened" extra="No names, birth dates or ID numbers." rules={must('What happened')}><Input.TextArea autoSize={{ minRows: 4, maxRows: 12 }} maxLength={4000} /></Form.Item>
@@ -33,7 +35,7 @@ export function ReportConcern({ onClose, memberId }: { onClose: () => void; /** 
         {from === 'member' && <Form.Item name="reporter_member_id" label="Member who reported it" rules={[{ required: true, message: 'Member who reported it is required.' }]}><LookupInput object="member" /></Form.Item>}
         {(from === 'family' || from === 'outside') && <Form.Item name="reporter_name" label="Reporter name"><Input maxLength={200} /></Form.Item>}
         {from && from !== 'staff' && <Form.Item name="report_method" label="How it was received"><PicklistInput picklist="compliance_method" /></Form.Item>}
-        <Fold title="People and records" summary="Optional" open={Boolean(memberId)}>
+        <Fold title="People and records" summary="Optional" open={Boolean(memberId ?? facts?.member_ids?.length)}>
           <Form.Item name="subject_user_id" label="Staff member involved" extra="This person cannot open the report."><UserInput /></Form.Item>
           {can('member.view') && <Form.Item name="member_ids" label="Members affected"><ListInput listOf="member" placeholder="Search members" /></Form.Item>}
           {can('document.view') && <Form.Item name="document_ids" label="Documents"><ListInput listOf="document" placeholder="Search documents" /></Form.Item>}

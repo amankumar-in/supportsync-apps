@@ -6,6 +6,7 @@ import {
   type PDFFont, type PDFPage,
 } from 'pdf-lib';
 import { badRequest } from '../../lib/errors.js';
+import { drawFoot, drawHead, footLines, type Letterhead } from './letterhead.js';
 import { evaluateCondition, evaluateSource } from './template.js';
 
 const LETTER: [number, number] = [612, 792];
@@ -48,6 +49,8 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 
 export interface LetterOptions {
   title: string; body: string; agencyName: string; footer?: string; fontSize?: number;
+  /** The head and foot of the agency's paper. Without it the page starts with its text. */
+  letterhead?: Letterhead;
   /** One labelled signature line (with a date box) is drawn after the text for each entry. */
   signatureLines?: string[];
   /** Questions the signer answers on the page: each is printed with one box per answer, after the text. */
@@ -74,6 +77,13 @@ export async function textToPdf(options: LetterOptions): Promise<Uint8Array> {
 export interface AnswerAnchor { key: string; answer: number; page: number; x: number; y: number; w: number; h: number }
 
 export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ bytes: Uint8Array; anchors: SignatureAnchor[]; answers: AnswerAnchor[] }> {
+  const first = await layOut(options);
+  // Signature lines that would stand alone on a page take the last words with them.
+  return first.alone ? layOut(options, true) : first;
+}
+
+/** `keepTogether` starts a new page before the closing words (or the last paragraph), so that they stand above the signatures. */
+async function layOut(options: LetterOptions, keepTogether = false): Promise<{ bytes: Uint8Array; anchors: SignatureAnchor[]; answers: AnswerAnchor[]; alone: boolean }> {
   const doc = await PDFDocument.create();
   doc.setTitle(options.title);
   doc.setProducer('SupportSync');
@@ -84,7 +94,9 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
   const size = Math.min(Math.max(options.fontSize ?? 11, 9), 18);
   const width = LETTER[0] - MARGIN * 2;
   let page = doc.addPage(LETTER);
-  let y = LETTER[1] - MARGIN;
+  const pen = { regular, bold, safe, edge: MARGIN, width };
+  let y = options.letterhead ? await drawHead(doc, page, options.letterhead, pen, LETTER[1] - 40) : LETTER[1] - MARGIN;
+  const foot = footLines(options.letterhead, pen);
   const newPage = () => { page = doc.addPage(LETTER); y = LETTER[1] - MARGIN; };
   const draw = (line: string, font: PDFFont, fontSize: number, indent = 0) => {
     if (y - fontSize < MARGIN + 18) newPage();
@@ -117,7 +129,10 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
     }
     for (const l of wrap(line, regular, size, width)) draw(l, regular, size);
   } };
-  write(options.body);
+  // Where the last paragraph of the text begins, for a page that would otherwise hold only signatures.
+  const paragraphs = options.body.trim().split(/\n\s*\n/);
+  if (keepTogether && !options.closing && paragraphs.length > 1) { write(paragraphs.slice(0, -1).join('\n\n')); newPage(); write(paragraphs.at(-1)!); }
+  else write(options.body);
   const answers: AnswerAnchor[] = [];
   for (const question of options.questions ?? []) {
     const text = wrap(safe(question.text), bold, size, width);
@@ -137,29 +152,36 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
       y = bottom - 6;
     });
   }
-  if (options.closing) { y -= size * 0.7; write(options.closing); }
+  if (options.closing) { if (keepTogether) newPage(); else y -= size * 0.7; write(options.closing); }
   const captions = options.captions ?? { signature: 'Signature', date: 'Date' };
   const anchors: SignatureAnchor[] = [];
-  for (const caption of options.signatureLines ?? []) {
-    if (y - 84 < MARGIN + 18) newPage();
-    y -= 22;
+  const lines = options.signatureLines ?? [];
+  // The room below the text: the usual spacing where all the lines fit with it, else a tighter one that keeps them on the page.
+  const room = y - MARGIN;
+  const tight = lines.length * 88 > room && lines.length * 66 <= room;
+  const [lead, high, after] = tight ? [13, 34, 14] : [22, 44, 16];
+  const textEndsOn = doc.getPageCount();
+  for (const caption of lines) {
+    if (y - (tight ? 62 : 84) < MARGIN) newPage();
+    y -= lead;
     page.drawText(safe(caption), { x: MARGIN, y, size: 9, font: regular, color: rgb(0.35, 0.35, 0.4) });
-    const top = y - 6;
-    const bottom = top - 44;
+    const top = y - (tight ? 3 : 6);
+    const bottom = top - high;
     page.drawLine({ start: { x: MARGIN, y: bottom }, end: { x: MARGIN + 300, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
     page.drawLine({ start: { x: MARGIN + 324, y: bottom }, end: { x: MARGIN + 464, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
     page.drawText(safe(captions.signature), { x: MARGIN, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
     page.drawText(safe(captions.date), { x: MARGIN + 324, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
-    const fraction = (x: number, w: number) => ({ x: x / LETTER[0], y: (LETTER[1] - top) / LETTER[1], w: w / LETTER[0], h: 44 / LETTER[1] });
+    const fraction = (x: number, w: number) => ({ x: x / LETTER[0], y: (LETTER[1] - top) / LETTER[1], w: w / LETTER[0], h: high / LETTER[1] });
     anchors.push({ page: doc.getPageCount(), signature: fraction(MARGIN, 300), date: fraction(MARGIN + 324, 140) });
-    y = bottom - 16;
+    y = bottom - after;
   }
   const pages = doc.getPages();
   if (!options.noFooter) pages.forEach((p, index) => {
     const footer = safe(`${options.agencyName}${options.footer ? ` · ${options.footer}` : ''} · Page ${index + 1} of ${pages.length}`);
+    drawFoot(p, foot, pen, 36);
     p.drawText(footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
   });
-  return { bytes: await doc.save(), anchors, answers };
+  return { bytes: await doc.save(), anchors, answers, alone: !keepTogether && anchors.some((a) => a.page > textEndsOn) };
 }
 
 /** A picture becomes a one-page PDF so it can be signed or sent. The original picture is kept as it was. */
@@ -485,6 +507,8 @@ export interface SealField {
 export interface CertificateSigner {
   name: string; role: string; method: string; signedAt: string | null; ip: string | null; identity: string; email?: string | null;
   status: string; note?: string | null; meaning?: string | null; attachments?: string[];
+  /** On what basis they consented, as kept when they signed. */
+  basis?: string | null;
 }
 export interface Certificate {
   agencyName: string; requestNumber: string; title: string; documentHash: string; createdBy: string; createdAt: string; completedAt: string; timezone: string;
@@ -565,6 +589,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   line('People who signed', { font: bold, size: 12, gap: 6 });
   for (const signer of certificate.signers) {
     line(`${signer.name} (${signer.role})`, { font: bold });
+    if (signer.basis) line(`Consent basis: ${signer.basis}`, { indent: 12 });
     line(`Result: ${signer.status}${signer.signedAt ? ` on ${signer.signedAt}` : ''}`, { indent: 12 });
     line(`How: ${signer.method}`, { indent: 12 });
     line(`How we checked who they are: ${signer.identity}`, { indent: 12 });

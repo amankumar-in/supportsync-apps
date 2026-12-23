@@ -50,7 +50,7 @@ list('booking_access', 'Who can open it', [c('public', 'Anyone with the link'), 
 list('waitlist_status', 'Waitlist status', [c('waiting', 'Waiting', 'blue'), c('offered', 'Slot offered', 'gold'), c('booked', 'Booked', 'green', true), c('removed', 'Removed', 'default', true)], true);
 list('time_off_type', 'Time off type', ['Vacation', 'Sick', 'Training', 'Personal', 'Jury duty', 'Bereavement', 'Other']);
 list('time_off_approval', 'Approval', [c('not_needed', 'No approval needed'), c('pending', 'Pending approval', 'gold'), c('approved', 'Approved', 'green'), c('declined', 'Declined', 'red')], true);
-list('appointment_confirmation', 'Confirmation', [c('not_requested', 'Not asked'), c('requested', 'Asked, no answer yet', 'gold'), c('confirmed', 'Confirmed', 'green'), c('declined', 'Said they cannot come', 'red')], true);
+list('appointment_confirmation', 'Confirmation', [c('not_requested', 'Not asked'), c('requested', 'Asked, no answer yet', 'gold'), c('confirmed', 'Confirmed', 'green'), c('no_reply', 'No reply'), c('declined', 'Said they cannot come', 'red')], true);
 list('group_attendance', 'Attendance', [c('attended', 'Attended', 'green'), c('late', 'Arrived late', 'gold'), c('left_early', 'Left early', 'gold'), c('absent', 'Absent', 'red'), c('excused', 'Excused', 'default')]);
 list('booking_mode', 'Booking mode', [c('instant', 'Confirm right away'), c('request', 'Send a request that staff approve')], true);
 list('booking_assignment', 'Assignment', [c('one', 'The staff member on the page'), c('round_robin_availability', 'Whoever is free, in the order listed'), c('round_robin_equal', 'Whoever is free and has the fewest bookings'), c('collective', 'Everyone listed must be free')], true);
@@ -271,7 +271,7 @@ defineObject({
     text('conflict_override_reason', 'Conflict override reason', { maxLength: 500 }), user('conflict_override_by', 'Conflict overridden by', { readOnly: true }),
     text('confirm_token', 'Confirmation token', { readOnly: true, maxLength: 100 }), pick('confirmation_status', 'Confirmation status', 'appointment_confirmation', { default: 'not_requested' }),
     datetime('confirmation_requested_at', 'Confirmation requested', { readOnly: true }), datetime('confirmed_at', 'Confirmation date', { readOnly: true }), text('confirmed_via', 'Confirmation method', { readOnly: true }),
-    pick('time_off_type', 'Time off type', 'time_off_type'), pick('approval_status', 'Approval status', 'time_off_approval'), user('approved_by', 'Decided by', { readOnly: true }),
+    pick('time_off_type', 'Time off type', 'time_off_type', { privateOf: 'staff_id' }), pick('approval_status', 'Approval status', 'time_off_approval'), user('approved_by', 'Decided by', { readOnly: true }),
     bool('auto_decline', 'Auto-decline invitations'), text('out_of_office_message', 'Out-of-office message', { maxLength: 500 }),
     // An agency's own status sits on top of one of the fixed ones, which drive the steps.
     text('agency_status', 'Agency status', { readOnly: true, maxLength: 60 }),

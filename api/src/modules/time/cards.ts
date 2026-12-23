@@ -2,7 +2,7 @@
 // submit, approve, return and reopen. Following BambooHR's timesheet and approval pages. Totals are worked out from the entries each
 // time; an approved card keeps the totals that were approved.
 import { query } from '../../db/client.js';
-import { addDays, agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -10,8 +10,11 @@ import { audit } from '../../platform/audit.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
 import { isBusinessDay } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
+import { expandRows, INACTIVE_STATUSES, loadRows } from '../scheduling/events.js';
+import { dropFromCard, putFromCard, unsplit } from './staff-time.js';
 import { entriesOf, historyOf, segmentOf, type Entry } from './entries.js';
 import { daysOf, mealFindings, minutesByDay, overtimeWeek, periodOf, weekStart, type Hours, type MealFinding, type Range, type TimeSettings } from './rules.js';
+import { zonedTime } from '../clinical/rules.js';
 import { approverFor, assertMaySee, mayApprove, setupOf, staffRows, teamOf, timeSettings, type PersonSetup, type StaffRow } from './settings.js';
 
 export interface Off { kind: 'time_off' | 'holiday'; type: string; name: string | null; minutes: number }
@@ -70,6 +73,19 @@ const personRow = async (ctx: Ctx, userId: string): Promise<StaffRow> => { const
 const periodFor = async (ctx: Ctx, day?: string | null): Promise<{ s: TimeSettings; period: Range }> => { const s = await timeSettings(ctx.agency.id); if (!s.on) throw badRequest('The time clock is off for this agency.'); return { s, period: periodOf(s, day ?? agencyToday(ctx)) }; };
 async function one(ctx: Ctx, userId: string, day?: string | null): Promise<Card> { const { period } = await periodFor(ctx, day); return (await cardsFor(ctx, [await personRow(ctx, userId)], period))[0]!; }
 
+export interface Visits { count: number; start: string; end: string }
+/** Days with visits but no hours: from the first visit to the end of the last, for the person to add as worked. It says nothing about days without visits. */
+async function visitsWithoutHours(ctx: Ctx, card: Card): Promise<Record<string, Visits>> {
+  const today = agencyToday(ctx); const empty = new Set(card.days.filter((d) => !d.entries.length && d.day <= today).map((d) => d.day)); if (!empty.size) return {};
+  const zone = ctx.agency.timezone; const from = zonedTime(card.period.start, '00:00', zone); const to = zonedTime(addDays(card.period.end, 1), '00:00', zone);
+  const rows = await loadRows(ctx.agency.id, from, to, { staffIds: [card.user_id], where: `t.kind = 'appointment'` }); const { instances } = await expandRows(ctx.agency.id, rows, from, to, zone); const out: Record<string, Visits> = {};
+  for (const i of instances) {
+    if (i.end > now() || i.row.all_day || [...INACTIVE_STATUSES, 'requested', 'no_show'].includes(i.row.status)) continue; const day = dayIn(zone, i.start.getTime()); if (!empty.has(day)) continue;
+    const v = out[day]; const start = i.start.toISOString(); const end = i.end.toISOString(); out[day] = v ? { count: v.count + 1, start: start < v.start ? start : v.start, end: end > v.end ? end : v.end } : { count: 1, start, end };
+  }
+  return out;
+}
+
 /** One card as its page shows it: the days, the history of each entry, corrections waiting, and what this person may do. */
 export async function openCard(ctx: Ctx, userId: string, day?: string | null) {
   await assertMaySee(ctx, userId);
@@ -77,12 +93,12 @@ export async function openCard(ctx: Ctx, userId: string, day?: string | null) {
   const voided = (await entriesOf(ctx.agency.id, [userId], period.start, period.end, true)).filter((e) => e.status === 'void');
   const [history, requests] = await Promise.all([
     historyOf(ctx, [...card.days.flatMap((d) => d.entries), ...voided].map((e) => e.id)),
-    query<Record<string, unknown>>(`select id, entry_id, action, day::text as day, kind, start_at, end_at, place, reason, status, decided_by_name, note, created_at from time_request where agency_id = $1 and user_id = $2 and day between $3 and $4 and status <> 'withdrawn' order by created_at desc`, [ctx.agency.id, userId, period.start, period.end]),
+    query<Record<string, unknown>>(`select id, entry_id, action, day::text as day, kind, start_at, end_at, reason, status, decided_by_name, note, created_at from time_request where agency_id = $1 and user_id = $2 and day between $3 and $4 and status <> 'withdrawn' order by created_at desc`, [ctx.agency.id, userId, period.start, period.end]),
   ]);
   const approver = await mayApprove(ctx, userId); const mine = userId === ctx.user.id; const over = agencyToday(ctx) > period.end; const editable = card.status !== 'approved';
-  const problem = submitProblem(card, agencyToday(ctx));
+  const problem = submitProblem(card, agencyToday(ctx)); const visits = editable && (mine || approver) ? await visitsWithoutHours(ctx, card) : {};
   return {
-    card, voided, history, requests, clock: setup.clock, today: agencyToday(ctx), zone: ctx.agency.timezone, mine,
+    card, visits, not_split: editable ? await unsplit(ctx, userId, card.days) : 0, voided, history, requests, clock: setup.clock, today: agencyToday(ctx), zone: ctx.agency.timezone, mine,
     previous: periodOf(s, addDays(period.start, -1)), next: periodOf(s, addDays(period.end, 1)), approver: await approverName(ctx, userId),
     can: { edit: editable && (approver || (mine && s.staff_edit)), request: editable && mine && !approver && !s.staff_edit, comment: true, submit: mine && ['open', 'returned'].includes(card.status), withdraw: mine && card.status === 'submitted', approve: approver && (card.status === 'submitted' || (over && ['open', 'returned'].includes(card.status))), send_back: approver && card.status === 'submitted', reopen: approver && card.status === 'approved', decide: approver && editable },
     submit_problem: problem,
@@ -91,7 +107,7 @@ export async function openCard(ctx: Ctx, userId: string, day?: string | null) {
 const approverName = async (ctx: Ctx, userId: string) => { const id = await approverFor(ctx.agency.id, userId); return id ? (await query<{ name: string }>(`select name from "user" where id = $1`, [id]))[0]?.name ?? null : null; };
 function submitProblem(card: Card, today: string): string | null {
   if (card.days.some((d) => d.entries.some((e) => e.status === 'open'))) return 'Clock out before you submit this time card.';
-  if (card.requests) return 'A correction is waiting for an approver.';
+  if (card.requests) return 'Some hours are waiting for an approver.';
   if (today < card.period.start) return 'This pay period has not started.';
   return null;
 }
@@ -130,10 +146,11 @@ export async function approveCard(ctx: Ctx, userId: string, day: string, note?: 
   if (!(await mayApprove(ctx, userId))) throw forbidden('This person’s supervisor or a time card manager approves this.');
   const card = await one(ctx, userId, day); if (card.status === 'approved') throw conflict('This time card is already approved.');
   if (card.days.some((d) => d.entries.some((e) => e.status === 'open'))) throw badRequest('This person is still clocked in, or a clock-out is missing.');
-  if (card.requests) throw badRequest('Decide the waiting corrections first.');
+  if (card.requests) throw badRequest('Approve or deny the waiting hours first.');
   if (card.undecided) throw badRequest('Decide each meal period finding first.');
   if (card.status !== 'submitted') { if (agencyToday(ctx) <= card.period.end) throw badRequest('This pay period has not ended and the card was not submitted.'); if (!note?.trim()) throw badRequest('The staff member did not submit this card. Enter a reason to approve it.'); }
   await save(ctx, card, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString(), return_note: null }, 'approve', 'Approved the time card', note?.trim() || undefined);
+  await putFromCard(ctx, userId, card.days);
   await settle(ctx, card); await closeTask(ctx, `time_card:${card.period.start}:${userId}`); await notify(ctx, userId, 'Your time card was approved', 'Open it to see the approved hours.', link(card));
 }
 export async function returnCard(ctx: Ctx, userId: string, day: string, note: string) {
@@ -142,6 +159,7 @@ export async function returnCard(ctx: Ctx, userId: string, day: string, note: st
   if (!['submitted', 'approved'].includes(card.status)) throw conflict('This time card is not waiting for approval.');
   const reopened = card.status === 'approved';
   await save(ctx, card, { status: 'returned', submitted_at: null, approved_by: null, approved_at: null, return_note: note.trim(), reopened: reopened ? Boolean(card.exported_at) : card.reopened }, reopened ? 'reopen' : 'return', reopened ? 'Reopened the time card' : 'Returned the time card', note);
+  if (reopened) await dropFromCard(ctx, userId, card.period);
   await settle(ctx, card); await notify(ctx, userId, 'Your time card was returned', 'Open it to see the comments.', link(card));
 }
 export async function decideMeal(ctx: Ctx, input: { user_id: string; day: string; premium: boolean; note?: string | null }) {
@@ -160,7 +178,7 @@ export async function teamCards(ctx: Ctx, day?: string | null) {
   const withTime = new Set((await query<{ user_id: string }>(`select distinct user_id from o_time_entry where agency_id = $1 and day between $2 and $3 and deleted_at is null and status <> 'void'`, [ctx.agency.id, period.start, period.end])).map((r) => r.user_id));
   const people = team.filter((t) => withTime.has(t.user_id) || (setup.get(t.user_id)!.clock && t.status === 'active')); const cards = await cardsFor(ctx, people, period); const ids = team.map((t) => t.user_id);
   const [working, requests] = await Promise.all([
-    query<Record<string, unknown>>(`select e.id, e.user_id, u.name, e.kind, e.start_at, e.place, (select min(x.start_at) from o_time_entry x where x.agency_id = e.agency_id and x.user_id = e.user_id and x.day = e.day and x.deleted_at is null and x.status <> 'void') as shift_start from o_time_entry e join "user" u on u.id = e.user_id where e.agency_id = $1 and e.user_id = any($2::text[]) and e.status = 'open' and e.deleted_at is null order by u.name`, [ctx.agency.id, ids]),
+    query<Record<string, unknown>>(`select e.id, e.user_id, u.name, e.kind, e.start_at, (select min(x.start_at) from o_time_entry x where x.agency_id = e.agency_id and x.user_id = e.user_id and x.day = e.day and x.deleted_at is null and x.status <> 'void') as shift_start from o_time_entry e join "user" u on u.id = e.user_id where e.agency_id = $1 and e.user_id = any($2::text[]) and e.status = 'open' and e.deleted_at is null order by u.name`, [ctx.agency.id, ids]),
     query<Record<string, unknown>>(`select r.id, r.user_id, u.name, r.action, r.day::text as day, r.kind, r.start_at, r.end_at, r.reason, r.created_at, e.start_at as old_start, e.end_at as old_end, e.kind as old_kind from time_request r join "user" u on u.id = r.user_id left join o_time_entry e on e.id = r.entry_id where r.agency_id = $1 and r.user_id = any($2::text[]) and r.user_id <> $3 and r.status = 'pending' order by r.created_at`, [ctx.agency.id, ids, ctx.user.id]),
   ]);
   const late = now().getTime() - s.max_hours * 3_600_000;

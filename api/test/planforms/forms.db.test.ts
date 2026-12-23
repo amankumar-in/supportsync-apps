@@ -253,6 +253,14 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
       expect(legal.controls.filter((x) => /Zzcara/.test(x.text ?? ''))).toEqual([]);
       await db.query(`update o_member_contact set may_discuss = false where member_id = $1`, [c.member]); expect(texts(await forms.view(intake, await start(c)))[0]).toBe('');
     });
+    it('names no representative whose power of attorney is for money only', async () => {
+      const c = await adultCase(); const member = String(c.member.id);
+      const held = await kin(member, { relationship: 'other', is_guardian: false, authority_basis: 'Power of attorney', authority_covers: 'money' });
+      const named = async () => (await facts.loadSubject(intake, { referralId: String(c.referral.id) })).facts['representative.name']!;
+      expect(await named()).toMatchObject({ ok: false, why: expect.stringMatching(/money only/) });
+      await db.query(`update o_member_contact set authority_covers = 'health_care' where id = $1`, [held.id]);
+      expect(await named()).toMatchObject({ ok: true, value: 'Zzpat Parent' });
+    });
     it('keeps a confidential phone off the form, whoever’s record it stands on', async () => {
       const c = await child(); await kin(c.member); const id = await start(c);
       await db.query(`update o_member set phone = '8055550177', confidential_phone = true where id = $1`, [c.member]);
@@ -396,7 +404,8 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     // Only the person who sent it can take it back.
     await expect(forms.withdrawReview(supervisor, id)).rejects.toThrow(/Only the person who sent it/);
     expect((await forms.withdrawReview(intake, id)).review).toMatchObject({ status: null });
-    await forms.save(intake, id, { checks: answers(10) });
+    // The boxes under one “choose one” are one question as well.
+    const lonely = maps.formDef('cencal_ecm', 'FORM-C-EN')!.controls.find((c) => c.one)!; await forms.save(intake, id, { checks: { ...answers(10), [lonely.name]: lonely.on! } });
     expect((await forms.requestReview(intake, id, supervisor.user.id)).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake', unansweredReason: null });
     await expect(forms.save(intake, id, { text: { Text623: 'Changed while waiting' } })).rejects.toThrow(/with its reviewer/);
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/waiting for its reviewer/);
@@ -511,7 +520,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const id = (await forms.start(intake, { formId: 'ASCMI-NON-AB133', memberId: member.id })).id;
     let v = await forms.view(intake, id);
     expect(control(v, /^Client Name$/).text).toBe(`Nora ${String(member.last_name)}`);
-    expect(v.controls.filter((c) => c.mode === 'never').map((c) => c.label)).toEqual(expect.arrayContaining(['Your Name', 'ParentGuardianLegal Representative Name']));
+    expect(v.controls.filter((c) => c.mode === 'never').map((c) => c.label)).toEqual(expect.arrayContaining(['Your Name', 'Parent/Guardian/Legal Representative Name']));
     // Nothing is pre-selected: every permission starts unmarked.
     expect(v.controls.filter((c) => c.type === 'check' && c.checked)).toEqual([]);
     const set = maps.formSet('dhcs_ascmi')!.forms.find((f) => f.id === 'ASCMI-NON-AB133')!;
@@ -582,6 +591,39 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     // The Spanish edition prints one row fewer for oral health and is read the same way.
     const careplan = await import('../../src/modules/planforms/careplan.js');
     expect(careplan.goalRows(maps.formSet('cencal_ecm')!.forms.find((f) => f.id === 'FORM-D-ES')!)).toHaveLength(25);
+  });
+  it('lets one reason stand where the form says choose one, and writes a date as the form does', async () => {
+    const { member, referral } = await adultCase(); const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
+    await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W4444444', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
+    const id = (await forms.start(intake, { formId: 'FORM-E', episodeId: episode.id })).id; const form = maps.formDef('cencal_ecm', 'FORM-E')!; const box = (title: string) => form.controls.find((c) => c.one && c.title === title)!.name; const ticked = (v: View) => v.controls.filter((c) => c.one && c.checked).map((c) => c.label);
+    expect(ticked(await forms.save(intake, id, { checks: { [box('Deceased')]: 'Yes' } }))).toEqual(['Deceased']); expect(ticked(await forms.save(intake, id, { checks: { [box('Incarcerated')]: 'Yes' } }))).toEqual(['Incarcerated']);
+    const death = form.controls.find((c) => /date of death/.test(c.title ?? ''))!.name; const at = (v: View) => v.controls.find((c) => c.name === death)!; expect(at(await forms.save(intake, id, { text: { [death]: '1/9/27' } })).text).toBe('01/09/2027');
+    expect((await forms.save(intake, id, { text: { [death]: '01/09/2028' } })).todo.find((t) => t.control === death)?.message).toMatch(/not come yet/);
+    // The assistant may write what happened, never who represents the member or what was covered (FORM-129).
+    const { asAssistant } = await import('../../src/modules/assistant/scope.js'); const named = (t: RegExp) => form.controls.find((c) => c.type === 'text' && t.test(c.title ?? ''))!.name; const bot = (text: Record<string, string>) => asAssistant({ runId: '00000000-0000-0000-0000-000000000000' }, () => forms.save(intake, id, { text }));
+    await expect(bot({ [named(/^Parent\/Guardian.*name$/)]: 'Zzpat Parent' })).rejects.toThrow(/Only a person may fill in this box/); expect((await bot({ [named(/how the Provider learned/)]: 'ZZTEST a call from the family' })).controls.some((c) => c.text === 'ZZTEST a call from the family')).toBe(true);
+    const odd = await forms.save(intake, id, { text: { [death]: 'last week' } }); expect(at(odd).text).toBe('last week'); expect(odd.todo.find((t) => t.control === death)?.message).toMatch(/not a date/);
+  });
+  it('gives the plan’s ECM forms to ECM after a release from custody, and not to care before the release', async () => {
+    const offered = async (type: string) => { const { member, referral } = await adultCase(); const p = await engine.createRecord(intake, 'program', { name: `ZZTEST ${type}`, type }, { system: true }); await db.query(`update o_referral set program_id = $2 where id = $1`, [referral.id, p.id]);
+      const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: p.id, payer_id: cencal.id, referral_id: referral.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
+      const list = async (ref: Record<string, string>) => new Map((await forms.options(intake, ref)).forms.map((f) => [f.id, f.refusal])); return { byCase: await list({ episodeId: String(episode.id) }), byMember: await list({ memberId: String(member.id) }) }; };
+    const after = await offered('reentry'); for (const id of ['FORM-B', 'REF-ADULT']) { expect(after.byCase.get(id), id).toBeNull(); expect(after.byMember.get(id), id).toBeNull(); }
+    const before = await offered('prerelease'); expect(before.byCase.get('FORM-B') ?? 'not offered').toMatch(/This form is for|not offered/);
+  });
+  it('keeps clinical approval, billing readiness and the plan’s answer as three statuses, none set from another (CLIN-098)', async () => {
+    const actions = await import('../../src/platform/actions.js'); await import('../../src/modules/planforms/steps.js'); const biller = await people('Bo Biller', 'billing_specialist');
+    const record = (who: Ctx, input: Record<string, unknown>) => actions.runAction(who, 'record_billing_readiness', input) as Promise<any>;
+    const { member, referral } = await adultCase(); const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'outreach', care_manager_id: intake.user.id }, { system: true });
+    await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W3333333', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
+    const id = (await forms.start(intake, { formId: 'FORM-C-EN', episodeId: episode.id })).id; const three = async () => { const v = await forms.view(intake, id); return [v.review?.status ?? null, v.billing?.status ?? null, v.answer?.value ?? null]; };
+    expect(await three()).toEqual([null, null, null]); expect((await forms.view(biller, id)).can.billing).toBe(true); expect((await forms.view(readOnly, id)).can.billing).toBe(false);
+    await expect(record(readOnly, { form_id: id, status: 'ready' })).rejects.toThrow(); await expect(record(biller, { form_id: id, status: 'not_ready' })).rejects.toThrow(/what is missing/);
+    expect((await record(biller, { form_id: id, status: 'not_ready', note: 'No visit date' })).billing).toMatchObject({ status: 'not_ready', by: 'Bo Biller', note: 'No visit date' }); expect(await three()).toEqual([null, 'not_ready', null]);
+    await db.query(`update o_plan_form set review_status = 'approved' where id = $1`, [id]); expect(await three()).toEqual(['approved', 'not_ready', null]);
+    await db.query(`update o_plan_form set status = 'rejected', answer = 'rejected', answered_on = '2027-01-20' where id = $1`, [id]); expect(await three()).toEqual(['approved', 'not_ready', 'rejected']);
+    await record(biller, { form_id: id, status: 'ready' }); expect(await three()).toEqual(['approved', 'ready', 'rejected']);
+    const other = (await forms.start(intake, { formId: 'FORM-D-EN', episodeId: episode.id })).id; await expect(record(biller, { form_id: other, status: 'ready' })).rejects.toThrow(/assessments only/);
   });
   it('one assessment: the plan’s form is the assessment where the plan has one, set per payer', async () => {
     const assessment = await import('../../src/modules/planforms/assessment.js');
