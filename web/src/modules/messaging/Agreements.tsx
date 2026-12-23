@@ -1,13 +1,14 @@
 // What a member or helper agreed to by text and email: one line for each number, what it covers, the proof, and everything before it.
 // Precedent: the contact permissions panel of care CRMs (one row per channel and number) and the consent ledger of texting platforms (basis, date, proof, history).
-import { App, Button, Checkbox, Form, Input, Modal, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal } from 'antd';
+import { Notice, Status } from '../../ui/Page';
 import { useState } from 'react';
 import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { act } from '../cards/data';
 import { FileField, ProofLink, type ProofFile } from '../planforms/ProofFields';
-import type { CommunicationLog } from './Details';
+import type { CommunicationLog } from './Permissions';
 import { errorText } from './data';
 
 export interface Agreement {
@@ -29,7 +30,7 @@ export function AgreementLines({ log, channel, canEdit, who, onChanged }: { log:
         const number = numbers.find((n) => n.address === a.address);
         return (
           <div key={a.id} className="msg-agreement">
-            <div><strong>{a.basis === 'written' ? 'Written agreement' : 'No written agreement'}</strong> <span className="msg-quiet">{shownAddress(channel, a.address)}{number ? ` · ${number.label}` : ''}</span>{!number && <Tag color="warning" variant="filled">No longer on file</Tag>}</div>
+            <div><strong>{a.basis === 'written' ? 'Written agreement' : 'No written agreement'}</strong> <span className="msg-quiet">{shownAddress(channel, a.address)}{number ? ` · ${number.label}` : ''}</span>{!number && <Status tone="warn">No longer on file</Status>}</div>
             {channel === 'sms' && <div>Texts allowed: {covers(log, a) || 'None'}</div>}
             <div className="msg-quiet">{[HOW[a.how] ?? null, formatDate(a.agreed_on), a.by_name, a.note].filter(Boolean).join(' · ')}{a.document_id && <ProofLink id={a.document_id} label="Signed agreement" />}</div>
             {canEdit && <Button size="small" type="link" onClick={() => setEnding(a)}>End agreement</Button>}
@@ -57,7 +58,8 @@ function RecordAgreement({ log, channel, who, onClose, onDone }: { log: Communic
   };
   return (
     <Modal open title="Record agreement" okText="Record agreement" confirmLoading={busy} onOk={() => void save()} onCancel={onClose} destroyOnHidden width={640}>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ address: numbers.length === 1 ? numbers[0]!.address : undefined, agreed_on: agencyToday() }}>
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ address: numbers.length === 1 ? numbers[0]!.address : undefined, agreed_on: agencyToday() }}>
         <Form.Item name="address" label={channel === 'sms' ? 'Phone number' : 'Email address'} rules={[{ required: true, message: channel === 'sms' ? 'Phone number is required.' : 'Email address is required.' }]}><Choose options={numbers.map((n) => ({ value: n.address, label: `${shownAddress(channel, n.address)} (${n.label.toLowerCase()})` }))} /></Form.Item>
         <Form.Item name="how" label="How the person agreed" rules={[{ required: true, message: 'Choose how the person agreed.' }]}><Choose options={[{ value: 'told', label: 'Told staff' }, { value: 'paper', label: 'Signed on paper' }]} /></Form.Item>
         {how === 'paper' && <>
@@ -66,7 +68,6 @@ function RecordAgreement({ log, channel, who, onClose, onDone }: { log: Communic
         </>}
         <Form.Item name="agreed_on" label="Date agreed" rules={[{ required: true, message: 'Date agreed is required.' }]}><DateInput /></Form.Item>
         <Form.Item name="note" label="Note"><Input maxLength={500} /></Form.Item>
-        {problem && <Typography.Text type="danger" role="alert">{problem}</Typography.Text>}
       </Form>
     </Modal>
   );
@@ -77,8 +78,8 @@ function EndAgreement({ agreement: a, who, onClose, onDone }: { agreement: Agree
   const end = async () => { if (!why.trim()) { setMissing(true); return; } setBusy(true); setProblem(null); try { await act('end_message_agreement', { ...who, agreement_id: a.id, why }); message.success('Agreement ended'); await onDone(); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); } };
   return (
     <Modal open title="End agreement" okText="End agreement" okButtonProps={{ danger: true }} confirmLoading={busy} onOk={() => void end()} onCancel={onClose} destroyOnHidden width={480}>
-      <Typography.Paragraph>{a.channel === 'sms' ? 'Texts' : 'Emails'} to {shownAddress(a.channel, a.address)} stop. The agreement stays in the history.</Typography.Paragraph>
-      <Form layout="vertical"><Form.Item label="Reason" validateStatus={missing && !why.trim() ? 'error' : undefined} help={missing && !why.trim() ? 'Reason is required.' : problem ?? undefined}><Input value={why} maxLength={300} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>
+      <p>{a.channel === 'sms' ? 'Texts' : 'Emails'} to {shownAddress(a.channel, a.address)} stop. The agreement stays in the history.</p>
+      <Form layout="vertical"><Form.Item required label="Reason" validateStatus={missing && !why.trim() ? 'error' : undefined} help={missing && !why.trim() ? 'Reason is required.' : problem ?? undefined}><Input value={why} maxLength={300} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>
     </Modal>
   );
 }

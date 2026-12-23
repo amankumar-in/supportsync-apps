@@ -27,7 +27,7 @@ export interface ContactContext {
 interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; consentException?: string; agreed?: 'yes' | 'not_yet'; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
 
 const METHODS = ['phone', 'text', 'email', 'in_person', 'street', 'video', 'mail', 'collateral'];
-const OUTCOMES = ['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'booked', 'deceased'];
+const OUTCOMES = ['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'do_not_call', 'booked', 'deceased'];
 const NOT_REACHED = ['left_message', 'no_answer', 'not_home'];
 /** Two working days on, skipping the weekend: a reasonable next try that the person can change. */
 const nextTry = (from: Dayjs) => { let d = from; let left = 2; while (left > 0) { d = d.add(1, 'day'); if (d.day() !== 0 && d.day() !== 6) left -= 1; } return d; };
@@ -48,6 +48,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const declinedBy = Form.useWatch('declinedBy', form);
   const chosenMethod = Form.useWatch('method', form);
   const outcome = Form.useWatch('outcome', form);
+  // The usual ones in the order of a call, then what the agency added to its list.
+  const listed = (picklist('outreach_outcome')?.options ?? []).filter((o) => o.active !== false).map((o) => o.value); const outcomes = [...OUTCOMES.filter((v) => listed.includes(v)), ...listed.filter((v) => !OUTCOMES.includes(v))];
   const d = q.data;
   // Meeting in person can be at the office, at home, at a shelter or on the street: the place is asked, never guessed, because the charge needs it.
   const inPerson = ['in_person', 'street'].includes(String(chosenMethod ?? ''));
@@ -172,7 +174,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 <Radio.Group optionType="button" className="cs-choices" options={METHODS.map((value) => ({ value, disabled: !happened && Boolean(unavailable[value]), label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
               </Form.Item>
               <Form.Item name="outcome" label="Outcome" extra={!happened && voicemailGap ? 'Left message: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Outcome is required.' }]}>
-                <Radio.Group optionType="button" className="cs-choices" options={OUTCOMES.filter((value) => !(value === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
+                <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(value === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
               {cannot && (
                 <Form.Item>

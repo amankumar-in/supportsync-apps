@@ -15,6 +15,13 @@
       "when": 1797757965846,
       "tag": "0001_two_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798036352161,
+      "tag": "0002_passkey",
+      "breakpoints": true
     }
   ]
 }

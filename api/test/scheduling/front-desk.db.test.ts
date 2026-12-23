@@ -27,6 +27,8 @@ describe.skipIf(!url)('front desk', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
     const slug = `zztest-desk-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Desk Agency', slug, timezone: LA });
+    // This agency texts the day and time to everybody; who must agree first is tested with the templates.
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{messaging}', '{"textDetails": "all"}') where id = $1`, [agency.id]);
     const [a] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const person = async (name: string, key: string, recordAccess: 'team' | 'all'): Promise<Ctx> => {
       const email = `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`;

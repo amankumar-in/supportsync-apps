@@ -469,7 +469,7 @@ describe.skipIf(!url)('member app journey', () => {
     const send = async (over: Record<string, unknown> = {}) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: english.subject, question: english.body, template_id: id, ...over })).json().id as string;
     const shown = async (todo: string, lang = 'es') => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': lang })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === todo);
     expect(await shown(await send())).toMatchObject({ title: 'Your phone number', not_translated: true });
-    expect((await call('POST', `/api/messaging/templates/${es}/approve`, staff, { approved: true })).statusCode).toBe(200);
+    expect((await call('POST', '/api/actions/decide_message_template', staff, { template_id: es, decision: 'approve', translator_name: 'ZZTEST Translator', translator_qualification: 'ATA certified' })).statusCode).toBe(200);
     const sent = await send();
     expect(await shown(sent)).toMatchObject({ title: 'Su teléfono', question: '¿Cuál es el mejor teléfono para llamarle?', not_translated: false });
     expect(await shown(sent, 'en')).toMatchObject({ title: 'Your phone number', not_translated: false });
@@ -864,6 +864,77 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('POST', '/api/actions/end_note_hold', staff, { note_id: note.id })).statusCode).toBe(200);
     expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
     });
+  it('lets a member see where they are signed in, sign out everywhere, and ask to stop a service', async () => {
+    const list = (await call('GET', '/api/portal/security', member)).json();
+    expect(list.sessions.some((s: { current: boolean }) => s.current)).toBe(true);
+    expect((await call('POST', '/api/portal/service/stop', member, {})).statusCode).toBe(200);
+    const [task] = await db.query<{ n: number }>(`select count(*)::int as n from o_task where source_key = $1 and deleted_at is null`, [`stop_service:${memberId}`]);
+    expect(task!.n).toBe(1);
+  });
+
+  it('offers passkeys to members and helpers only, never to staff', async () => {
+    // Even just after signing in, adding a way in asks for the password first.
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).json().code).toBe('prove_again_strong');
+    expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+    const options = (await call('GET', '/api/auth/passkey/generate-register-options', member)).json();
+    expect(options.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' });
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', staff)).statusCode).toBe(403);
+    expect((await call('GET', '/api/auth/passkey/list-user-passkeys', member)).json()).toEqual([]);
+    expect((await call('GET', '/api/auth/passkey/generate-authenticate-options', {})).statusCode).toBe(200);
+    // A new one is recorded and the member is told, by the messaging rules.
+    const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    await (await import('../../src/modules/portal/security.js')).passkeyChanged(account!.user_id, 'added');
+    const [event] = await db.query<{ n: number }>(`select count(*)::int as n from portal_event where account_id = $1 and action = 'passkey_added'`, [account!.id]);
+    expect(event!.n).toBe(1);
+  });
+
+  it('lets staff give a one-time code only after checking who the person is', async () => {
+    const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    expect((await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: '' })).statusCode).toBe(400);
+    const given = (await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: 'photo_id' })).json();
+    expect(given.code).toMatch(/^\d{6}$/);
+    expect((await (await import('../../src/modules/portal/recovery.js')).checkCode(account!.user_id, given.code))?.channel).toBe('staff');
+  });
+
+  it('asks again before signing or sending once the proof is old, and takes the password', async () => {
+      // As if the sign-in and the last proof were more than half an hour ago.
+      const [account] = await db.query<{ user_id: string }>(`select user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+      await db.query(`delete from portal_step_up where session_id in (select id from session where user_id = $1)`, [account!.user_id]);
+      await db.query(`update session set created_at = created_at - interval '31 minutes' where user_id = $1`, [account!.user_id]);
+      // Reading is never asked for; a new phone number is.
+      expect((await call('GET', '/api/portal/profile', member)).statusCode).toBe(200);
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again_strong');
+      // Sending records out asks too; reading what was asked for does not.
+      expect((await call('POST', '/api/portal/health/codes', member, { shared_with: 'ZZTEST Clinic' })).json().code).toBe('prove_again');
+      expect((await call('POST', '/api/portal/releases', member, {})).json().code).not.toBe(undefined);
+      expect((await call('GET', '/api/portal/releases', member)).statusCode).toBe(200);
+      // Refusing an app is never asked for; allowing it is.
+      const connect = async (allow: boolean) => (await call('POST', '/api/connect/00000000-0000-4000-8000-000000000000/member', member, { allow, resources: [] })).json().code;
+      expect(await connect(true)).toBe('prove_again'); expect(await connect(false)).not.toBe('prove_again');
+      // A texted code does for signing or sending, not for a way in or a way to reach them.
+      const { env } = await import('../../src/env.js'); expect(env.STEP_UP_MINUTES).toBe(30);
+      await db.query(`insert into portal_step_up (session_id, proven_at, method) select id, $2, 'text' from session where user_id = $1`, [account!.user_id, (await import('../../src/lib/clock.js')).now()]);
+      expect((await call('POST', '/api/portal/health/codes', member, { shared_with: 'ZZTEST Clinic' })).json().code).not.toBe('prove_again');
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again_strong');
+      expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).json().code).toBe('prove_again_strong');
+      expect((await call('POST', '/api/portal/prove', member, { password: 'not-the-password-1' })).statusCode).toBe(400);
+      expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).statusCode).toBe(200);
+  });
+
+  it('keeps a waiting sign-in code out of staff sight, and gives it ten minutes', async () => {
+    const [a] = await db.query<{ agency_id: string; user_id: string }>(`select agency_id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    // A code asked for when proving who one is works as long as its text says, not as long as one staff give by hand.
+    const { newCode } = await import('../../src/modules/portal/recovery.js');
+    for (const [channel, minutes] of [['step', 10], ['text', 10], ['staff', 60]] as const) {
+      await newCode(a!.user_id, a!.agency_id, channel, null, null);
+      const [code] = await db.query<{ minutes: number }>(`select round(extract(epoch from (expires_at - created_at)) / 60)::int as minutes from portal_recovery where user_id = $1 and channel = $2 order by created_at desc limit 1`, [a!.user_id, channel]);
+      expect([channel, code!.minutes]).toEqual([channel, minutes]);
+    }
+    await db.query(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, member_id, kind, meta, created_at) values ($1,'sms','+18055550123','+18055550123','Your code is 918273.','queued',$2,'sign_in_code','{"secret": true}', now())`, [a!.agency_id, memberId]);
+    const log = (await call('GET', `/api/messaging/log/member/${memberId}`, staff)).body;
+    expect(log).toContain('Sign-in code (not shown)'); expect(log).not.toContain('918273');
+  });
 
   it('shows Bills to a Medi-Cal member only when there is something to show', async () => {
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);

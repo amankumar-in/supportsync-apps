@@ -1,5 +1,7 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { callFacts } from '../messaging/call-instead.js';
+import { noticeRows, withChoices, type NoticeChoices } from '../messaging/notices.js';
 import { teamRole } from './team.js';
 import { memberLink, memberPath } from './links.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -139,11 +141,11 @@ const clip = (value: unknown, max: number) => String(value ?? '').trim().slice(0
 
 export interface MemberRow extends MemberFacts {
   agency_id: string; first_name: string; last_name: string; preferred_name: string | null; phone: string | null; email: string | null;
-  care_manager_id: string | null; backup_care_manager_id: string | null; safe_phone: string | null; unsafe_to_text: boolean | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null;
+  care_manager_id: string | null; backup_care_manager_id: string | null; safe_phone: string | null; unsafe_to_text: boolean | null; discreet_notices: boolean | null; staff_assisted: boolean | null; notices_off: string[] | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null;
   quiet_start: string | null; quiet_end: string | null; spoken_language: string | null; written_language: string | null; preferred_contact: string | null; best_time: string | null;
 }
 const MEMBER_COLUMNS = `id, agency_id, first_name, last_name, preferred_name, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent,
-  phone, email, care_manager_id, backup_care_manager_id, safe_phone, unsafe_to_text, ok_voicemail, ok_text, ok_email, ok_mail, quiet_start::text as quiet_start, quiet_end::text as quiet_end, spoken_language, written_language, preferred_contact, best_time`;
+  phone, email, care_manager_id, backup_care_manager_id, safe_phone, unsafe_to_text, discreet_notices, staff_assisted, notices_off, ok_voicemail, ok_text, ok_email, ok_mail, quiet_start::text as quiet_start, quiet_end::text as quiet_end, spoken_language, written_language, preferred_contact, best_time`;
 
 export async function loadMember(agencyId: string, id: string): Promise<MemberRow | null> {
   if (!isUuid(id)) return null;
@@ -327,18 +329,11 @@ const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : '
 export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
-/** What staff need before they dial: the number, the language, the hours the member set and whether a voicemail may be left. */
-async function callFacts(member: MemberRow): Promise<string> {
-  const spoken = member.spoken_language ? (await picklistOptions(member.agency_id, 'language')).find((o) => o.value === member.spoken_language)?.label ?? member.spoken_language : 'Not recorded';
-  const quiet = member.quiet_start && member.quiet_end ? `Do not call between ${member.quiet_start.slice(0, 5)} and ${member.quiet_end.slice(0, 5)}` : 'No quiet hours set';
-  return [`Phone: ${member.safe_phone || member.phone || 'Not on file'}`, `Spoken language: ${spoken}`, `Hours: ${quiet}`, `Voicemail: ${member.ok_voicemail === true ? 'Allowed' : 'Do not leave one'}`].join('\n');
-}
-
 export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null): Promise<string | null> {
   try {
     const who = view.self ? 'the member' : `${view.actorName} (helper), for the member`;
     if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
-    const facts = type === 'call' ? `\n\n${await callFacts(view.member)}` : '';
+    const facts = type === 'call' ? `\n\n${await callFacts(view.agency.id, view.member.id)}` : '';
     const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null,
@@ -642,18 +637,17 @@ async function textTopics(view: View): Promise<string[]> {
 export async function getPrefs(view: View) {
   if (!view.self) throw neutral();
   const m = view.member;
-  const [prefs] = view.account ? await query<{ discreet: boolean; notify: Record<string, boolean> }>(`select discreet, notify from portal_prefs where account_id = $1`, [view.account.id]) : [];
   return {
     calls_voicemail: m.ok_voicemail === true, texts: m.ok_text === true, email: m.ok_email === true, mail: m.ok_mail === true,
     quiet_start: m.quiet_start?.slice(0, 5) ?? null, quiet_end: m.quiet_end?.slice(0, 5) ?? null,
     reading_language: m.written_language ?? 'english', spoken_language: m.spoken_language ?? 'english', app_language: view.account?.lang ?? 'en',
-    discreet: prefs?.discreet ?? false, unsafe_to_text: m.unsafe_to_text === true, safe_number: m.safe_phone ?? null, text_topics: await textTopics(view), text_form: Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english')),
+    discreet: m.discreet_notices === true, unsafe_to_text: m.unsafe_to_text === true, safe_number: m.safe_phone ?? null, text_topics: await textTopics(view), text_form: Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english')),
     phone_on_file: m.phone ? `•••-•••-${m.phone.replace(/\D/g, '').slice(-4)}` : null, email_on_file: m.email ? m.email.replace(/^(.).*(@.*)$/, '$1•••$2') : null,
-    safety_hold_note: null, languages: await languageChoices(view.agency.id),
+    notices: noticeRows(m.notices_off, view.lang), safety_hold_note: null, languages: await languageChoices(view.agency.id),
   };
 }
 
-export interface PrefsInput { calls_voicemail?: boolean; texts?: boolean; email?: boolean; mail?: boolean; quiet_start?: string | null; quiet_end?: string | null; reading_language?: string; spoken_language?: string; app_language?: string; discreet?: boolean; unsafe_to_text?: boolean; safe_number?: string | null }
+export interface PrefsInput { calls_voicemail?: boolean; texts?: boolean; email?: boolean; mail?: boolean; quiet_start?: string | null; quiet_end?: string | null; reading_language?: string; spoken_language?: string; app_language?: string; discreet?: boolean; unsafe_to_text?: boolean; safe_number?: string | null; /** Per kind of notice, by text and by email. What is left out stays as it is. */ notices?: NoticeChoices }
 
 /** Only the member changes their own contact choices here; a helper is refused. No reason is ever asked. */
 export async function savePrefs(view: View, input: PrefsInput) {
@@ -670,15 +664,14 @@ export async function savePrefs(view: View, input: PrefsInput) {
   if (input.reading_language && /^[a-z_]{2,40}$/.test(input.reading_language)) patch.written_language = input.reading_language;
   if (input.spoken_language && /^[a-z_]{2,40}$/.test(input.spoken_language)) patch.spoken_language = input.spoken_language;
   if (typeof input.unsafe_to_text === 'boolean') patch.unsafe_to_text = input.unsafe_to_text;
+  if (input.notices) patch.notices_off = withChoices(m.notices_off, input.notices);
+  if (typeof input.discreet === 'boolean') patch.discreet_notices = input.discreet;
   if (input.unsafe_to_text === true) patch.ok_text = false;
   if (input.safe_number !== undefined) { const phone = input.safe_number ? normalizePhone(input.safe_number) : null; if (input.safe_number && !phone) throw badRequest(view.lang === 'es' ? 'Escriba un número de teléfono de 10 dígitos.' : 'Enter a 10-digit phone number.'); patch.safe_phone = phone; }
   if ((input.app_language === 'en' || input.app_language === 'es') && !patch.written_language) patch.written_language = readingWith(input.app_language, m.written_language);
   if (Object.keys(patch).length) await updateRecord(portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id), 'member', view.member.id, patch, { system: true, reason: 'Changed by the member in the member website' });
   const lang = input.app_language && LANGUAGE_CODES[input.app_language] ? input.app_language : view.account.lang;
   if (lang !== view.account.lang) await query(`update portal_account set lang = $2 where id = $1`, [view.account.id, lang]);
-  await query(
-    `insert into portal_prefs (account_id, agency_id, discreet, updated_at) values ($1,$2,coalesce($3,false),$4) on conflict (account_id) do update set discreet = coalesce($3, portal_prefs.discreet), updated_at = $4`,
-    [view.account.id, view.agency.id, input.discreet ?? null, now()]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account.id, actorKind: 'member', actorName: view.actorName, action: 'contact_choices_changed', detail: { fields: Object.keys(input) } });
   return getPrefs({ ...view, member: (await loadMember(view.agency.id, view.member.id))!, account: { ...view.account, lang } });
 }
@@ -1103,13 +1096,15 @@ async function helpersFor(agency: AgencyRow, member: MemberRow, todo: TodoRow): 
 }
 const NO_ACCOUNT = 'The member has no account on the member website yet, so no text or email was sent.';
 const hasAccount = async (agencyId: string, memberId: string) => (await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active' limit 1`, [agencyId, memberId])).length > 0;
+/** Without an account there is nothing to open, so no notice goes. A staff-assisted member has none either, but the step still becomes a task to tell them. */
+const toldBySending = async (agencyId: string, memberId: string) => (await hasAccount(agencyId, memberId)) || (await query(`select 1 from o_member where agency_id = $1 and id = $2 and staff_assisted = true`, [agencyId, memberId])).length > 0;
 
 /** Tells the member that something waits, in the product's neutral words (PORT-099), through the one send function and all its
  *  rules. What happened is kept on the to-do, so staff see when they need to call instead. A failed notice never undoes the to-do. */
 async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: string): Promise<TodoNotice> {
   let notice: TodoNotice;
   try {
-    if (!(await hasAccount(ctx.agency.id, memberId))) notice = { sent: false, channel: null, reasons: [NO_ACCOUNT], at: now().toISOString() };
+    if (!(await toldBySending(ctx.agency.id, memberId))) notice = { sent: false, channel: null, reasons: [NO_ACCOUNT], at: now().toISOString() };
     else {
       const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `todo:${todoId}:${key}` });
       notice = { sent: answer.sent, channel: answer.sent ? answer.channel : null, reasons: answer.sent ? (answer.waits ? [answer.waits] : []) : answer.reasons, at: now().toISOString() };
@@ -1136,7 +1131,7 @@ async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: st
 /** What a new to-do would send this member, asked before it is made (PORT-098). Nothing is queued or logged. */
 async function noticePreview(ctx: Ctx, memberId: string, language: string | null) {
   const words = itemWords(memberLink(ctx.agency), langOf(language));
-  if (!(await hasAccount(ctx.agency.id, memberId))) return { sent: false, channel: null, reasons: [NO_ACCOUNT], words };
+  if (!(await toldBySending(ctx.agency.id, memberId))) return { sent: false, channel: null, reasons: [NO_ACCOUNT], words };
   const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', ask: true }).catch((error: unknown) => { logFailure('Member website: could not ask what a to-do notice would do')(error); return null; });
   return { sent: answer?.sent === true, channel: answer?.sent ? answer.channel : null, reasons: answer && !answer.sent ? answer.reasons : [], words };
 }

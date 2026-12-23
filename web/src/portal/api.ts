@@ -1,6 +1,7 @@
 // The member website talks only to /api/portal. It never sends an agency header: the server works out whose app this is
 // from the sign-in. When a helper helps several people, the chosen person travels in a header.
 import { API_URL } from '../config';
+import { activityHeader } from '../lib/activity';
 
 export class PortalError extends Error {
   status: number; code: string;
@@ -10,19 +11,31 @@ export class PortalError extends Error {
 /** The language the screen is set to. Every request says so, and the server answers in it. */
 let screenLanguage: 'en' | 'es' = 'en';
 export const setScreenLanguage = (lang: 'en' | 'es') => { screenLanguage = lang; };
-const standing = () => ({ 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
+const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
 
 let actingMember: string | null = sessionStorage.getItem('ss-portal-member');
 export const acting = { get: () => actingMember, set: (id: string | null) => { actingMember = id; if (id) sessionStorage.setItem('ss-portal-member', id); else sessionStorage.removeItem('ss-portal-member'); } };
 
+/** The "confirm it is you" dialog (prove.tsx) while the website is open. A step refused until then is sent again after it. */
+let prover: ((strong: boolean) => Promise<boolean>) | null = null;
+export const setProver = (ask: (strong: boolean) => Promise<boolean>) => { prover = ask; return () => { prover = null; }; };
+async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
+  const response = await send();
+  if (response.status !== 403 || !prover) return response;
+  const body = await response.clone().json().catch(() => null);
+  // `strong`: a texted code will not do (changing how one is reached or signs in).
+  const strong = body?.code === 'prove_again_strong';
+  return (strong || body?.code === 'prove_again') && await prover(strong) ? send() : response;
+}
+
 export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await sendingAgain(() => fetch(`${API_URL}${path}`, {
       credentials: 'include', method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
       headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing() },
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
-    });
+    }));
   } catch { throw new PortalError(0, 'offline', ''); }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? '');
@@ -30,7 +43,7 @@ export async function papi<T>(path: string, init: { method?: string; json?: unkn
 }
 
 export async function portalDownload(path: string): Promise<void> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() });
+  const response = await sendingAgain(() => fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() }));
   if (!response.ok) { const body = await response.json().catch(() => null); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   const header = response.headers.get('content-disposition') ?? '';
   const name = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1];
@@ -78,7 +91,7 @@ export interface Choice { value: string; label: string }
 export interface MyConsent { id: string; type: string; name: string; status: string; signed_on: string | null; ends_on: string | null; ended_on: string | null; signed_by: string | null; answers: Array<{ question: string; answer: string }>; recipient: string | null; copy_id: string | null; can_stop: 'now' | 'sign' | null; revocation_waiting: boolean; translated: boolean }
 export interface MyConsents { consents: MyConsent[]; electronic: { on: boolean; since: string | null; terms: { title: string; body: string } | null } }
 export interface Profile { checking: string[]; declined: string | null; name: string; date_of_birth: string | null; preferred_name: string | null; pronouns: string | null; phone: string | null; email: string | null; street: string | null; unit: string | null; city: string | null; state: string | null; zip: string | null; mailing_street: string | null; mailing_unit: string | null; mailing_city: string | null; mailing_state: string | null; mailing_zip: string | null; emergency: { first_name: string; last_name: string; relationship: string | null; phone: string | null } | null; choices: { pronouns: Choice[]; relationships: Choice[] } }
-export interface Prefs { calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; spoken_language: string; languages: Choice[]; phone_on_file: string | null; email_on_file: string | null; text_topics: string[]; /** The agency has a texting agreement the member can sign. */ text_form: boolean; safe_number: string | null; unsafe_to_text: boolean }
+export interface Prefs { discreet: boolean; calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; spoken_language: string; languages: Choice[]; phone_on_file: string | null; email_on_file: string | null; text_topics: string[]; /** The agency has a texting agreement the member can sign. */ text_form: boolean; safe_number: string | null; unsafe_to_text: boolean }
 export interface Helper { id: string; name: string; relationship: string | null; can_see_words: string[]; ends_on: string | null }
 export interface RecordsRequest { id: string; number: string; kind: string; stage: string; requested_on: string; due_on: string | null; done_on: string | null; in_documents: boolean; some_withheld: boolean; second_review: 'can_ask' | 'asked' | 'decided' | null; correction: 'accepted' | 'can_disagree' | 'answered' | null }
 export interface Grievance { id: string; number: string; appeal: boolean; filed_on: string; words: string; stage: string; answered_on: string | null; answer: string | null; can_appeal: boolean }

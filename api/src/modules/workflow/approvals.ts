@@ -16,6 +16,7 @@ import { executeActions, supervisorOf, type ActionEnv } from './actions.js';
 import { dateInZone } from './calendar.js';
 import { evaluate, explain, type Scope } from './conditions.js';
 import { agencyPeople, agencySetup, notify, SYSTEM_USER_ID, systemCtxFor } from './store.js';
+import { templateProblems } from './messages.js';
 import { approvalBodySchema, messageProblems, type Action, type ApprovalBody, type ApproverRule } from './types.js';
 
 export interface ProcessRow { id: string; agency_id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body: ApprovalBody & { gate?: Gate }; created_at: Date; updated_at: Date }
@@ -62,7 +63,7 @@ export function checkProcess(object: string, raw: unknown, gate?: Gate | null): 
 }
 
 export async function saveProcess(ctx: Ctx, id: string | null, input: { key?: string; name: string; description?: string | null; object: string; enabled?: boolean; body: unknown; gate?: Gate | null }): Promise<ProcessRow> {
-  const body = checkProcess(input.object, input.body, input.gate);
+  const body = checkProcess(input.object, input.body, input.gate); const wording = (await templateProblems(ctx.agency.id, input.object, [...(body.onSubmit ?? []), ...(body.onApprove ?? []), ...(body.onReject ?? [])]))[0]; if (wording) throw badRequest(wording);
   const at = now();
   let row: ProcessRow | undefined;
   if (id) {

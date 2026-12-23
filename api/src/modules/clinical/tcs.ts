@@ -10,7 +10,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, fieldError } from '../../lib/errors.js';
 import { area, bool, date, datetime, pick, text, user } from '../../objects/helpers.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord, onRecordEvent } from '../../platform/engine.js';
@@ -163,6 +163,8 @@ async function saveContact(ctx: Ctx, kind: Kind, r: RecordRow, purpose: 'member'
   if (from && on < from) throw badRequest(kind === STAY ? 'Date: enter a day on or after the event.' : 'Date: enter a day on or after the pregnancy was identified.');
   if (purpose === 'member' && !CONTACT_OUTCOMES.includes(String(v.outcome))) throw badRequest('Outcome: choose what happened with the contact.');
   if (LIVE.includes(String(v.outcome)) && !LIVE_METHODS.includes(String(v.method))) throw badRequest('Contact method: choose in person, phone or video for a conversation.');
+  // The same rule as for outreach: a voicemail left without the member's yes is recorded with the reason.
+  if (v.outcome === 'voicemail' && !String(v.details ?? '').trim()) { const [m] = await query<{ ok: boolean | null }>(`select ok_voicemail as ok from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, r.member_id]); if (m?.ok !== true) throw fieldError('details', 'The member has not agreed to voicemail. Say why one was left.'); }
   return sysCreate(ctx, 'transition_contact', { member_id: r.member_id, [kind === STAY ? 'transition_event_id' : 'pregnancy_id']: r.id, purpose, happened_on: on, outcome: v.outcome, method: v.method ?? null, booked_for: v.booked_for ?? null, provider_name: v.provider_name ?? null, provider_role: v.provider_role ?? null, note_id: noteId, staff_id: ctx.user.id, details: v.details ?? null });
 }
 /** Reads the log again and sets what it proves. A correction can take a completed clock back. */

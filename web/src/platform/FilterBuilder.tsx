@@ -69,10 +69,11 @@ export function filterIsComplete(filter: Filter): boolean {
   return filter.value !== undefined && filter.value !== null && filter.value !== '';
 }
 
-export function FilterBuilder({ object, filters, match, onChange }: { object: string; filters: Filter[]; match: 'and' | 'or'; onChange: (filters: Filter[], match: 'and' | 'or') => void }) {
+/** `only`: the fields that may be chosen here, for a list that must not depend on the others. */
+export function FilterBuilder({ object, only, filters, match, onChange }: { object: string; only?: string[]; filters: Filter[]; match: 'and' | 'or'; onChange: (filters: Filter[], match: 'and' | 'or') => void }) {
   const { object: getObject } = useMeta();
   const def = getObject(object)!;
-  const fields = filterableFields(def);
+  const fields = filterableFields(def).filter((f) => !only || only.includes(f.key));
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const update = (index: number, patch: Partial<Filter>) => onChange(filters.map((f, i) => (i === index ? { ...f, ...patch } : f)), match);
   const add = () => {
