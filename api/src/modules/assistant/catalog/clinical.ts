@@ -31,7 +31,6 @@ route('POST /api/clinical/responses/:id/review', 'review_form_response', 'Approv
 route('POST /api/clinical/responses/:id/reassess', 'start_reassessment', 'Start a reassessment', 'draft', 'Starts a new draft assessment following an earlier one. id: the earlier form response.');
 route('POST /api/clinical/responses/:id/override', 'override_screening_result', 'Override a screening result', 'final', 'Records a clinical override of a DHCS screening tool result and sends it for review. The screening must be completed and the user must have a verified license of a type the state lists. id: the form response.', { fields: { reason: 'HIGHER or LOWER level of care', rationale: 'at least 10 characters' } });
 route('GET /api/clinical/override-license', 'get_my_override_license', 'Check my license for a screening override', 'read', 'Returns the verified license on the staff record that allows overriding a screening result, or none.');
-route('POST /api/clinical/responses/:id/delivery', 'record_how_form_was_given', 'Record how a screening was given', 'change', 'Records whether an open form was given in person, by telephone or video, online or offline. id: the form response.', { fields: { givenBy: 'in_person, telephone, video, member_online or offline_field' } });
 route('POST /api/clinical/responses/:id/substance-referral', 'record_substance_referral_offer', 'Record the substance use referral offer', 'change', 'Records that the substance use assessment referral was offered, accepted or declined. id: the screening.', { fields: { state: 'offered, accepted or declined' } });
 route('POST /api/clinical/responses/:id/attach-referral', 'attach_screening_to_referral', 'Attach a screening to a referral', 'change', 'Puts a completed screening and any override on an outgoing referral. id: the screening.', { fields: { referralId: 'id of the outgoing referral' } });
 route('GET /api/clinical/assessment-compliance', 'list_reassessments_and_plan_reviews', 'List reassessments and plan reviews due', 'read', 'Lists reassessments and care plan reviews due, each with where its date comes from.');
@@ -113,3 +112,15 @@ route('GET /api/clinical/supervision-log/:userId', 'get_supervision_log', 'Get a
 
 skip('the person signs on the screen', 'POST /api/clinical/responses/:id/sign', 'POST /api/clinical/notes/:id/sign', 'POST /api/clinical/notes/:id/cosign', 'POST /api/clinical/group-sessions/:id/sign-notes', 'POST /api/clinical/care-plans/:id/member-signature', 'POST /api/clinical/supervision-sessions/:id/sign', 'POST /api/clinical/supervision-sessions/:id/acknowledge');
 skip('makes a signing link', 'POST /api/clinical/responses/:id/member-link');
+
+// Forms: packets, assigned forms, time points, responses and the library. Changes are named actions (modules/forms/routes.ts).
+route('GET /api/forms/packets', 'list_form_packets', 'List form packets', 'read', 'Lists packets of forms and consents with what each holds.');
+route('GET /api/forms/assignments', 'list_assigned_forms', 'List assigned forms', 'read', 'Lists forms asked of members and whether each is done. Give memberId for one member.', { fields: { memberId: 'id of the member' } });
+route('GET /api/forms/:id/grid', 'get_form_time_points', 'Get a form’s time points', 'read', 'For a form that repeats at set months: which points are done, due or missed. id: the form.', { fields: { memberId: 'id of one member', programId: 'id of one program' } });
+route('GET /api/forms/:id/responses', 'list_form_answers', 'List a form’s responses', 'read', 'The responses to one form with their answers. id: the form.', { fields: { from: 'first date', to: 'last date', programId: 'program', status: 'draft, completed, signed or amended' } });
+route('GET /api/forms/:id/summary', 'summarize_form_answers', 'Summarize a form’s answers', 'read', 'Counts and averages for each question of one form. id: the form.', { fields: { from: 'first date', to: 'last date', programId: 'program' } });
+route('GET /api/forms/responses/:id/comments', 'list_form_comments', 'List comments on a form', 'read', 'Staff comments on a completed form. id: the form response.');
+route('GET /api/forms/blocks', 'list_form_library', 'List the form library', 'read', 'Saved questions, sections and form templates.', { fields: { kind: 'field, section or form' } });
+skip('a file download the person starts', 'GET /api/forms/:id/export', 'GET /api/forms/:id/questions-file', 'GET /api/forms/:id/blank-pdf', 'GET /api/forms/responses/:id/pdf');
+skip('the person picks the file on the screen', 'POST /api/forms/questions-file', 'POST /api/forms/scan-code', 'GET /api/forms/pdf-questions/:id', 'POST /api/forms/qr');
+skip('only the form screens read this', 'GET /api/forms/settings');

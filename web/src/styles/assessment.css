@@ -90,3 +90,8 @@
 @media (max-width: 600px) { .rs-filters > * { width: 100%; } .rs-one { max-width: none; } }
 .rs-popover { display: grid; gap: var(--ss-8); width: 15rem; }
 .rs-alert-cell { display: inline-grid; justify-items: start; gap: var(--ss-4); max-width: 34ch; font-size: var(--ss-text-small); }
+
+/* Comments are a plain place under the paper, not a card. */
+.rs-comments { margin-top: var(--ss-32); }
+.rs-comments .ant-card { border: 0; background: none; }
+.rs-comments .ant-card-head, .rs-comments .ant-card-body { padding-inline: 0; }

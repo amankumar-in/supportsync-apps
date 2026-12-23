@@ -29,7 +29,7 @@ import { StartFormModal } from '../clinical/forms/StartForm';
 import { RecordForm } from '../../platform/RecordForm';
 import type { ActionResult } from './types';
 import { act } from '../cards/data';
-import { NewChargeDrawer } from '../billing/chargeShared';
+import { NewChargeDrawer } from '../billing/ChargeForm';
 import { PaymentModal } from '../billing/MemberPayment';
 import { usePrintRecord } from './print';
 import type { Attendee, CalEvent } from './types';
@@ -277,6 +277,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           <Row icon={<TeamOutlined />}>
             <Space wrap>
               <span>Group · {(event.roster ?? []).filter((r) => r.status === 'enrolled').length}{event.capacity ? ` of ${event.capacity}` : ''} enrolled{(event.roster ?? []).some((r) => r.status === 'waitlisted') ? ` · ${(event.roster ?? []).filter((r) => r.status === 'waitlisted').length} waitlisted` : ''}</span>
+              {event.group_service && <Typography.Text type="secondary">{option('plan_service', event.group_service)?.label}</Typography.Text>}
               <Button size="small" onClick={() => setRosterOpen(true)}>{event.can_edit ? 'Roster and roll call' : 'View roster'}</Button>
             </Space>
           </Row>
@@ -416,7 +417,7 @@ function InviteGuests({ event }: { event: CalEvent }) {
       <Button size="small" className="cal-invite" onClick={() => setOpen(true)}>Invite</Button>
       <Modal open={open} title="Invite guests" okText="Invite" okButtonProps={{ disabled: !staff.length && !emails.length, loading: busy }} onCancel={() => setOpen(false)} onOk={() => void invite()} width={440} zIndex={2200} destroyOnHidden>
         <Form layout="vertical">
-          <Form.Item label="Staff" htmlFor="inv-staff"><StaffSelect id="inv-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} exclude={(event.attendees ?? []).map((a) => a.user_id!).filter(Boolean)} /></Form.Item>
+          <Form.Item required={!emails.length} label="Staff" htmlFor="inv-staff"><StaffSelect id="inv-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} exclude={(event.attendees ?? []).map((a) => a.user_id!).filter(Boolean)} /></Form.Item>
           <Form.Item label="Outside guests" htmlFor="inv-mail"><Select id="inv-mail" mode="tags" value={emails} onChange={setEmails} tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Email addresses" /></Form.Item>
         </Form>
       </Modal>

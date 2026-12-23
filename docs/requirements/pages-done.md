@@ -8,7 +8,24 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/care-plans/:id` (draft, approved, returned, reading along) | 2026-12-23 | 29 on web, 30 on phone, and 11 dialogs in both themes | Word selection, comments and accents also on an iPhone in the simulator. A real phone and a screen reader are not tried yet. |
 | `/care-plans/:id/thread` | 2026-12-23 | nothing opens on it | |
 | `/care-plans/library`, both tabs | 2026-12-23 | 14 and 5 on phone | |
-| `/forms/responses/:id` (in progress, completed, signed, pending review, returned, member-reported, another window writes, not found, could not load) | 2026-12-23 | 5 and 2 and 2 on web, 6 and 2 and 2 on phone (menu, dialogs, drop-downs, confirmations) | Returned, pending review, level of care, substance referral and override were looked at with a changed server answer, not with records. The signing password dialog is shared and was not opened. |
-| `/forms`, both tabs | 2026-12-23 | 6 and 7 on web and on phone | Owner of a reassessment or plan review needs the new server answer. |
-| `/forms/responses` | 2026-12-23 | 4 on web, 4 on phone | |
-| `/forms/responses/:id/print`, `/form/:token` (link for a member) | 2026-12-23 | looked at by hand at 1440 and 390 | The member link was not looked at in Spanish. |
+| Charges `/billing/charges` with its tabs, charge panel, correction, entry, step dialogs | 2026-12-23 | 16, 21 | tabs To approve, Ready, On hold, Missing, Filing deadline, On claim, Finished, Not billable, All |
+| Enter charges, Charge batches, Holds on groups, Staff service review, Billing rules (`/billing/charges?tab=…`) | 2026-12-23 | holds 6, rules 11 on web; the rest looked at by hand on web and phone | |
+| My billing fixes `/billing/fixes` | 2026-12-23 | nothing opens on it; looked at on web and phone | |
+| `/plan-forms/:id` (completed on the screen) | 2026-12-23 | 1 menu, 9 dialogs by a walk from draft to rejection | `e2e/open-all.mjs` opens only what the state offers; the dialogs were opened one by one |
+| `/plan-forms/for`, the list of plan forms on a case and a referral | 2026-12-23 | 1 menu, 1 folded list | |
+| `/console/plan-forms`, `/console/plan-forms/:id` | 2026-12-23 | 1 menu, 2 side panels, 2 dialogs | Boxes are decided on web and tablet; a phone only reads |
+| Documents (`/documents`, list, grid, Unfiled, Trash) | Dec 23, 2026 | Filter, New, row menus, Share, Details, dialogs, preview, page tools, scan (web, phone; dark on web) | Files list, folders, and sharing |
+| Admin, Document settings (`/admin/documents`) | Dec 23, 2026 | Drop-downs and category panel (web, phone) | |
+| Document templates (`/documents/templates` and one template) | Dec 23, 2026 | New template, field menu, PDF field mapping (web, phone list) | Template editor seen on web only |
+| `/forms` (Due, Assigned, Time points), `/forms/packets` | 2026-12-23 | Menus, assign panel, start dialog, new and edit packet; a packet saved with time points (web, phone; light, dark) | Forms tab not looked at |
+| `/forms/responses`, one form’s responses and summary | 2026-12-23 | Drop-downs, Filter, export menu, columns, calendar (web, phone; light, dark) | |
+| One completed or draft form, and its print view | 2026-12-23 | Menu, sign confirmation, send dialog with QR; Confirm and Confirm all; print view (web, phone, dark) | |
+| `/setup/forms` and the form builder | 2026-12-23 | All six tabs with real rules and two versions; publish; form settings; import CSV, XLSX, PDF (web, phone) | Dragging, question library and templates not used |
+| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | One question at a time to Thank you, offline and back, file and photo, five wrong dates, expired, closed, already sent, hand-over list and return to staff (web, phone, dark) | Access code not tried; recording audio only as a file |
+| `/my` to-do list and `/my/forms/:id` | 2026-12-23 | Signed in, opened, carried answers marked, sent (phone; web and dark earlier) | |
+| Member, Care, Assessments | 2026-12-23 | Assigned by hand, by booking and by time point; three groups (web light, phone dark) | |
+
+| `/documents/signing` | 2026-12-23 | Menu, send to many, my signature, settings, request signature and their drop-downs (web, phone) | Dark seen on the phone list only |
+| `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
+| `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
+| `/sign/:token`, handed-over device | 2026-12-23 | Hand-over, consent, explain, text, choice, tap, done, unlock (phone, Spanish and English) | Code, birth date and password checks, approver, witness, attachments, questions and the open link not looked at |

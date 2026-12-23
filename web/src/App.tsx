@@ -21,6 +21,8 @@ const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ defaul
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
 const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
+const SharedFilePage = lazy(() => import('./modules/documents/public/SharedFilePage').then((m) => ({ default: m.SharedFilePage })));
+const UploadRequestPage = lazy(() => import('./modules/documents/public/UploadRequestPage').then((m) => ({ default: m.UploadRequestPage })));
 const AfterHoursPage = lazy(() => import('./pages/AfterHoursPage').then((m) => ({ default: m.AfterHoursPage })));
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
 const BookingPublicPage = lazy(() => import('./modules/calendar/public/BookingPublicPage').then((m) => ({ default: m.BookingPublicPage })));
@@ -96,8 +98,8 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
 }
 
 export function App() {
-  // The member website has no appearance setting: it follows the member's device.
-  const [appearance, setAppearanceState] = useState<Appearance>(() => (localStorage.getItem(APPEARANCE_KEY) as Appearance) ?? (location.pathname.startsWith('/my') ? 'system' : 'light'));
+  // The member website and the signing page have no appearance setting: they follow the person's device.
+  const [appearance, setAppearanceState] = useState<Appearance>(() => (localStorage.getItem(APPEARANCE_KEY) as Appearance) ?? (/^\/(my|sign)(\/|$)/.test(location.pathname) ? 'system' : 'light'));
   const [compact, setCompactState] = useState(() => localStorage.getItem(DENSITY_KEY) === '1');
   const [brand, setBrand] = useState<string | undefined>();
   const systemDark = useSystemDark(); const size = useSize();
@@ -126,6 +128,8 @@ export function App() {
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
+            <Route path="/shared/:token" element={<SharedFilePage />} />
+            <Route path="/upload/:token" element={<UploadRequestPage />} />
             <Route path="/book/:agency/:slug" element={<BookingPublicPage />} />
             <Route path="/appointment/:token" element={<AppointmentPublicPage />} />
             <Route path="/visit/:room" element={<VisitJoinPage />} />

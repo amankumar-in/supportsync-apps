@@ -6,6 +6,7 @@ import { todayAt } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { badRequest, conflict } from '../lib/errors.js';
 import { takeInternal } from '../modules/documents/internal.js';
+import { signableProblem } from '../modules/documents/signable.js';
 import { checkMapping } from '../modules/documents/pdf.js';
 import { parseTemplate } from '../modules/documents/template.js';
 import { checkQuestions } from '../modules/consents/standard.js';
@@ -16,7 +17,9 @@ import { area, bool, date, datetime, json, num, pick, ref, tags, text, user } fr
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 /** A change to any of these makes a new version of a template. */
-const TEMPLATE_VERSIONED = ['body', 'font_size', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_allowed', 'verbal_script', 'signer_roles', 'blank_document_id', 'mapping', 'flatten_on_finalize', 'questions'];
+const TEMPLATE_VERSIONED = ['body', 'font_size', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_allowed', 'verbal_script', 'signer_roles', 'placed_fields', 'signing_message', 'blank_document_id', 'mapping', 'flatten_on_finalize', 'questions'];
+/** The words a lawyer or translator read. Changing one withdraws their review. */
+const REVIEWED = ['body', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_script'];
 
 // Agencies change this list to match how they file things.
 definePicklist('document_category', 'Document category', [
@@ -37,7 +40,7 @@ definePicklist('document_template_kind', 'Template type', [
 definePicklist('document_template_status', 'Template status', [c('draft', 'Draft', 'default'), c('active', 'Active', 'green'), c('retired', 'Retired', 'default', true)], true);
 definePicklist('signature_status', 'Signature status', [
   c('draft', 'Draft', 'default'), c('sent', 'Sent', 'blue'), c('viewed', 'Opened', 'blue'), c('partly_signed', 'Partly signed', 'orange'),
-  c('completed', 'Completed', 'green', true), c('declined', 'Declined', 'red', true), c('expired', 'Expired', 'default', true), c('voided', 'Canceled', 'default', true),
+  c('completed', 'Completed', 'green', true), c('declined', 'Declined', 'red', true), c('expired', 'Expired', 'default', true), c('voided', 'Voided', 'default', true),
 ], true);
 definePicklist('signing_order', 'Signing order', [c('sequential', 'One after another, in order'), c('parallel', 'Everyone at the same time')], true);
 definePicklist('signer_identity_check', 'Identity check', [
@@ -57,10 +60,12 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Folder name', { required: true, searchable: true, maxLength: 120 }), ref('parent_id', 'Parent folder', 'document_folder'), area('description', 'Description'),
-    text('color', 'Color'), json('allowed_roles', 'Allowed roles', { }), json('allowed_users', 'Allowed users', { listOf: 'user' }),
+    text('color', 'Color'), bool('starred', 'Starred'), bool('restricted', 'Limited access', { readOnly: true }),
+    // The earlier way of limiting a folder. Start-up moves what is here into sharing (modules/documents/sharing.ts); nothing writes it now.
+    json('allowed_roles', 'Allowed roles', { readOnly: true }), json('allowed_users', 'Allowed users', { readOnly: true, listOf: 'user' }),
     num('position', 'Order'),
   ],
-  sections: [{ key: 'main', label: 'Folder', columns: 2, fields: ['name', 'parent_id', 'description', 'color', 'allowed_roles', 'allowed_users'] }],
+  sections: [{ key: 'main', label: 'Folder', columns: 2, fields: ['name', 'parent_id', 'description', 'color', 'restricted'] }],
   listColumns: ['name', 'parent_id', 'description', 'updated_at'],
   hooks: {
     async beforeSave(ctx, next, existing) {
@@ -146,7 +151,8 @@ defineObject({
     area('summary', 'Summary'), area('what_it_means', 'Signing meaning'),
     text('check_question', 'Comprehension question'), json('check_options', 'Answer options'), text('check_answer', 'Correct answer'),
     bool('verbal_allowed', 'Verbal consent allowed'), area('verbal_script', 'Verbal consent script'),
-    json('signer_roles', 'Signer roles'),
+    json('signer_roles', 'Signer roles'), json('placed_fields', 'Placed fields'), area('signing_message', 'Message to signers'),
+    text('lawyer_approval', 'Lawyer approval reference', { maxLength: 300 }), text('translator_review', 'Translator review', { maxLength: 300 }),
     pick('consent_type', 'Consent type', 'consent_type'), num('valid_months', 'Ends after (months)', { min: 1, max: 120 }), json('questions', 'Questions for the signer'), area('wording_source', 'Wording source'),
     ref('blank_document_id', 'Blank form', 'document'), text('blank_sha256', 'Blank form hash', { readOnly: true }),
     json('mapping', 'Form mapping'), num('mapping_version', 'Mapping version', { readOnly: true }), bool('flatten_on_finalize', 'Flatten on finalize', { default: true }),
@@ -182,11 +188,17 @@ defineObject({
       }
       const kind = String(value('kind') ?? 'letter');
       if (value('status') === 'active') {
-        if (kind === 'pdf_form' ? !value('blank_document_id') || !Array.isArray(value('mapping')) || !(value('mapping') as unknown[]).length : !String(value('body') ?? '').trim()) {
+        if (kind === 'pdf_form' ? !value('blank_document_id') || !Array.isArray(value('mapping')) || !(value('mapping') as unknown[]).length : !String(value('body') ?? '').trim() && !(kind === 'signable' && value('blank_document_id'))) {
           throw badRequest(kind === 'pdf_form' ? 'Add the blank form and its mapping before putting this template in use.' : 'Write the text before putting this template in use.');
         }
       }
       const changed = (keys: string[]) => keys.some((key) => next[key] !== undefined && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing?.[key] ?? null));
+      // A document to sign is put in use only when it is complete (FORM-188, FORM-189). Consent forms are held to this when their words are approved.
+      if (kind === 'signable' && !value('consent_type') && value('status') === 'active' && existing?.status !== 'active') {
+        const problem = signableProblem({ title: String(value('name') ?? ''), body: value('body') as string, file: Boolean(value('blank_document_id')), summary: value('summary') as string, what_it_means: value('what_it_means') as string, check_question: question, check_options: value('check_options'), check_answer: value('check_answer') as string, font_size: Number(value('font_size') ?? 11), release: value('category') === 'release' });
+        if (problem) throw badRequest(problem);
+      }
+      if (existing && changed(REVIEWED)) for (const key of ['lawyer_approval', 'translator_review']) if (next[key] === undefined || next[key] === existing[key]) next[key] = null;
       if (!existing) {
         next.version = 1;
         next.mapping_version = Array.isArray(next.mapping) && next.mapping.length ? 1 : 0;
@@ -221,6 +233,7 @@ defineObject({
     ref('signed_document_id', 'Signed copy', 'document', { readOnly: true }), text('progress', 'Progress', { readOnly: true }),
     datetime('sent_at', 'Date sent', { readOnly: true }), datetime('completed_at', 'Completion date', { readOnly: true }), datetime('voided_at', 'Void date', { readOnly: true }),
     text('void_reason', 'Void reason', { readOnly: true }), datetime('last_reminded_at', 'Last reminder date', { readOnly: true }),
+    json('parts', 'Documents in the request', { readOnly: true }), num('first_reminder_days', 'First reminder (days)', { min: 0, max: 60 }), num('expiry_warning_days', 'Expiry warning (days before)', { min: 0, max: 60 }), bool('may_pass_on', 'Signer may pass it on'), datetime('expiry_warned_at', 'Expiry warning sent', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Request', columns: 2, fields: ['number', 'title', 'status', 'progress', 'document_id', 'template_id', 'member_id', 'episode_id', 'owner_id'] },
@@ -235,7 +248,7 @@ defineObject({
       if (!existing && !own) throw badRequest('Start a signature request from a document or a template.');
       if (existing && !own && existing.status !== 'draft') {
         const allowed = new Set(['remind_every_days', 'owner_id', 'category']);
-        if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, cancel it and send a new one.');
+        if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, void it and send a new one.');
       }
     },
   },
@@ -253,6 +266,7 @@ defineObject({
     text('destination_detail', 'Destination detail'), pick('route', 'Submission method', 'send_route', { required: true }),
     pick('status', 'Result', 'send_status', { default: 'sent', required: true }), user('sent_by', 'Sent by', { default: '$me', required: true }), datetime('sent_at', 'Date sent', { default: '$now', required: true }),
     text('idempotency_key', 'Idempotency key', { readOnly: true }),
+    ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }),
     text('ack_reference', 'Confirmation number'), date('ack_date', 'Confirmation date'), user('ack_recorded_by', 'Confirmation recorded by', { readOnly: true }),
     area('outcome_reason', 'Outcome reason'), ref('retry_of_id', 'Retry of', 'document_send'), area('retry_reason', 'Retry reason'),
     area('note', 'Note', { }), text('transmission_ref', 'Transmission reference', { readOnly: true }),
@@ -273,6 +287,8 @@ defineObject({
           `select sha256, version, kind, member_id, name from o_document where id = $1 and agency_id = $2 and deleted_at is null`, [next.document_id, ctx.agencyId]);
         if (!doc) throw badRequest('Choose the document that was sent.');
         if (doc.kind === 'form_draft') throw badRequest('This is a draft that nobody has checked yet. Finish the form before sending it.');
+        // A member's document leaves only with its disclosure on file (documents/sharing.ts, sendOutside).
+        if (doc.member_id && !next.disclosure_id) throw badRequest('This is a member’s document. Record the send from the document with its recipient, purpose, and information shared, so the disclosure is logged.');
         if (!String(next.destination ?? '').trim()) throw badRequest('Say where it was sent.');
         next.file_sha256 = doc.sha256;
         next.document_version = doc.version;

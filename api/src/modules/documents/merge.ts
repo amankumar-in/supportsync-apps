@@ -2,13 +2,14 @@
 // family and helpers and coverage), an episode (with its program and authorizations) and the record
 // the document is being made from. Values are read with the person's own access, so a template can
 // never show someone a fact their role hides.
-import { memberReach } from '../members/contact-use.js';
+import { memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, listRecords, resolveObject, type ResolvedObject } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
+import { resolveCoverage } from '../billing/lines.js';
 import { todayIn } from './files.js';
 
 type Lists = Map<string, Map<string, string>>;
@@ -56,24 +57,58 @@ async function loadList(ctx: Ctx, object: string, field: string, id: string, lis
   return records.map((record) => friendly(resolved, record, lists));
 }
 
-export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null }
+/** `date` is the day the document is dated, when that is not today (a form finished after it was drafted). */
+export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; date?: string }
 
-/** A letter or form leaves the desk: a confidential address or phone number, or a safety hold, blanks what may not be printed. */
-function keepPrivate(member: Record<string, unknown>): void {
-  const reach = memberReach(member, 'print'); const a = reach.address;
-  Object.assign(member, { street: a?.street ?? '', unit: a?.unit ?? '', city: a?.city ?? '', state: a?.state ?? '', zip: a?.zip ?? '', phone: reach.phone ?? '', phone_alt: reach.phoneAlt ?? '' });
-  if (member.safety_hold === true) Object.assign(member, { email: '', mailing_street: '', mailing_unit: '', mailing_city: '', mailing_state: '', mailing_zip: '' });
+const ADDRESS_KEYS = ['street', 'unit', 'city', 'state', 'zip', 'location_notes'];
+/** A referral keeps its own copy of the person's contact details, and a visit's location may be their home. */
+const COPIES: Record<string, Array<[string, 'phone' | 'address' | 'email']>> = { referral: [['person_phone', 'phone'], ['person_email', 'email'], ['person_address', 'address']], calendar_event: [['location', 'address']] };
+
+/**
+ * Takes the member's held-back contact details out of the merge data and notes why under `_held`, by merge path.
+ * The flags are read from the table: a role that cannot see a flag must not print what the flag holds back.
+ */
+async function withhold(ctx: Ctx, data: Record<string, unknown>, memberId: string, object: string | null | undefined): Promise<void> {
+  const [flags] = await query<Record<string, unknown>>(
+    `select safety_hold, confidential_address, confidential_phone, no_fixed_address, ok_email, email, phone, phone_alt, street, unit, city, state, zip, mailing_street, mailing_unit, mailing_city, mailing_state, mailing_zip from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId]);
+  if (!flags) return;
+  // The one rule for every paper that leaves the desk. A confidential home address is replaced by the mailing address where there is one.
+  const reach = memberReach(flags, 'print'); const hold = flags.safety_hold === true; const held: { phone?: string; address?: string; email?: string } = {};
+  if (reach.phoneWhy) held.phone = reach.phoneWhy;
+  if (hold || (flags.confidential_address === true && !reach.address)) held.address = reach.addressWhy ?? SAFETY_HOLD_WHY;
+  if (hold) held.email = SAFETY_HOLD_WHY; else if (flags.email && flags.ok_email !== true) held.email = 'The member has not agreed to contact by email, so the email address is not printed.';
+  if (reach.address?.from === 'mailing') { const a = reach.address; for (const at of [data.member, ...(object === 'member' ? [data.record] : [])] as Array<Record<string, unknown> | undefined>) if (at) Object.assign(at, { street: a.street, unit: a.unit, city: a.city, state: a.state, zip: a.zip, location_notes: '' }); }
+  const why = (data._held ?? {}) as Record<string, string>;
+  const take = (prefix: string, key: string, reason: string) => {
+    const at = data[prefix] as Record<string, unknown> | undefined;
+    if (at) at[key] = '';
+    why[`${prefix}.${key}`] = reason;
+  };
+  // By field type, so phone and email fields the agency added are held too.
+  const fields = (await resolveObject(ctx.agency.id, 'member')).fields;
+  const keys: Array<[string, 'phone' | 'address' | 'email']> = fields.flatMap((f): Array<[string, 'phone' | 'address' | 'email']> => {
+    if (f.type === 'phone') return [[f.key, 'phone']];
+    if (f.type === 'email') return [[f.key, 'email']];
+    return ADDRESS_KEYS.includes(f.key) || ADDRESS_KEYS.some((k) => f.key === `mailing_${k}`) ? [[f.key, 'address']] : [];
+  });
+  for (const [key, kind] of keys) if (held[kind]) { take('member', key, held[kind]!); if (object === 'member') take('record', key, held[kind]!); }
+  for (const [key, kind] of COPIES[object ?? ''] ?? []) if (held[kind]) { take(object!, key, held[kind]!); take('record', key, held[kind]!); }
+  if (Object.keys(why).length) data._held = why;
 }
+
+
+/** An address on one line, without the commas of the parts that are missing. */
+const oneLine = (a: Record<string, unknown>): string => { const t = (k: string) => String(a[k] ?? '').trim(); return [[t('street'), t('unit')].filter(Boolean).join(' '), t('city'), [t('state'), t('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', '); };
 
 export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<Record<string, unknown>> {
   const lists = await picklistLabels(ctx);
-  const today = todayIn(ctx.agency.timezone);
+  const today = subject.date ?? todayIn(ctx.agency.timezone);
   const address = ctx.agency.address ?? {};
   // The system has no membership: a document it starts for a member carries no staff phone number.
   const [staff] = ctx.membership.id ? await query<{ phone: string | null }>(`select phone from staff_account where id = $1`, [ctx.membership.id]) : [];
   const data: Record<string, unknown> = {
     today,
-    agency: { name: ctx.agency.name, legal_name: ctx.agency.legal_name ?? ctx.agency.name, npi: ctx.agency.npi ?? '', tax_id: ctx.agency.tax_id ?? '', phone: ctx.agency.phone ?? '', street: address.street ?? '', unit: address.unit ?? '', city: address.city ?? '', state: address.state ?? '', zip: address.zip ?? '' },
+    agency: { name: ctx.agency.name, legal_name: ctx.agency.legal_name ?? ctx.agency.name, npi: ctx.agency.npi ?? '', tax_id: ctx.agency.tax_id ?? '', phone: ctx.agency.phone ?? '', street: address.street ?? '', unit: address.unit ?? '', city: address.city ?? '', state: address.state ?? '', zip: address.zip ?? '', address: oneLine(address as Record<string, unknown>) },
     staff: { name: ctx.user.name, email: ctx.user.email, title: ctx.membership.title ?? '', credentials: ctx.membership.credentials ?? '', phone: staff?.phone ?? '' },
   };
   let memberId = subject.memberId ?? null;
@@ -101,12 +136,16 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
     const member = await load(ctx, 'member', memberId, lists);
     if (member) {
       member.full_name = [member.first_name, member.middle_name, member.last_name, member.suffix].filter(Boolean).join(' ');
-      keepPrivate(member);
       member.contacts = await loadList(ctx, 'member_contact', 'member_id', memberId, lists);
       member.coverages = await loadList(ctx, 'coverage', 'member_id', memberId, lists, { field: 'rank', dir: 'asc' });
-      member.coverage = (member.coverages as Array<Record<string, unknown>>)[0] ?? {};
+      // The plan in force on the document's date, not simply the first in billing order.
+      const current = ctx.can('coverage.view') ? await resolveCoverage(ctx, memberId, today) : null;
+      member.coverage = (current ? await load(ctx, 'coverage', String(current.id), lists) : null) ?? {};
       data.member = member;
     }
+    await withhold(ctx, data, memberId, subject.object);
+    // After what may not be printed is taken out, so the whole address never says more than its parts.
+    if (member) { member.address = oneLine(member); const held = data._held as Record<string, string> | undefined; if (held?.['member.street']) held['member.address'] = held['member.street']; }
   }
   return data;
 }
@@ -126,7 +165,7 @@ const pathsFor = (prefix: string, fields: FieldDef[]): MergeField[] => fields.fi
 export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<MergeGroup[]> {
   const groups: MergeGroup[] = [
     { key: 'general', label: 'General', fields: [{ path: 'today | longdate', label: 'Today’s date (January 5, 2027)', type: 'date' }, { path: 'today | date', label: 'Today’s date (01/05/2027)', type: 'date' }] },
-    { key: 'agency', label: 'Your agency', fields: [['name', 'Name'], ['legal_name', 'Legal name'], ['phone | phone', 'Phone'], ['street', 'Street'], ['unit', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['npi', 'NPI']].map(([p, label]) => ({ path: `agency.${p}`, label: label!, type: 'text' })) },
+    { key: 'agency', label: 'Your agency', fields: [['name', 'Name'], ['legal_name', 'Legal name'], ['phone | phone', 'Phone'], ['address', 'Full address'], ['street', 'Street'], ['unit', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['npi', 'NPI']].map(([p, label]) => ({ path: `agency.${p}`, label: label!, type: 'text' })) },
     { key: 'staff', label: 'The person making the document', fields: [['name', 'Name'], ['title', 'Job title'], ['credentials', 'Credentials'], ['email', 'Email'], ['phone | phone', 'Phone']].map(([p, label]) => ({ path: `staff.${p}`, label: label!, type: 'text' })) },
   ];
   const add = async (key: string, objectKey: string, label: string, prefix: string, list = false, extra: MergeField[] = []) => {
@@ -134,7 +173,7 @@ export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<Me
     const resolved = await resolveObject(ctx.agency.id, objectKey);
     groups.push({ key, label, list, fields: [...extra, ...pathsFor(prefix, resolved.fields.filter((f) => !f.sensitive))] });
   };
-  await add('member', 'member', 'Member', 'member.', false, [{ path: 'member.full_name', label: 'Full name', type: 'text' }, { path: 'member.date_of_birth | age', label: 'Age', type: 'number' }]);
+  await add('member', 'member', 'Member', 'member.', false, [{ path: 'member.full_name', label: 'Full name', type: 'text' }, { path: 'member.address', label: 'Full address', type: 'text' }, { path: 'member.date_of_birth | age', label: 'Age', type: 'number' }]);
   await add('member.contacts', 'member_contact', 'Member’s family and helpers (a list)', '', true);
   await add('member.coverage', 'coverage', 'Member’s main coverage', 'member.coverage.');
   await add('member.coverages', 'coverage', 'All of the member’s coverage (a list)', '', true);
@@ -142,4 +181,11 @@ export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<Me
   await add('episode.authorizations', 'authorization', 'Episode’s authorizations (a list)', '', true);
   if (object && !['member', 'episode'].includes(object) && getObject(object)) await add(object, object, `This ${getObject(object)!.label.toLowerCase()}`, `${object}.`);
   return groups;
+}
+
+/** The names people know merge fields by, for messages about what is not on file or not printed. */
+export async function fieldNames(ctx: Ctx, paths: string[]): Promise<string[]> {
+  if (!paths.length) return []; const bare = (path: string) => path.split('|')[0]!.trim();
+  const names = new Map((await mergeCatalog(ctx)).filter((g) => !g.list).flatMap((g) => g.fields.map((f): [string, string] => [bare(f.path), g.key === 'general' ? f.label : `${g.key === 'agency' ? 'Agency' : g.key === 'staff' ? 'Staff' : g.label}: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}`])));
+  return [...new Set(paths.map((p) => names.get(bare(p)) ?? bare(p).split('.').at(-1)!.replaceAll('_', ' ')))];
 }

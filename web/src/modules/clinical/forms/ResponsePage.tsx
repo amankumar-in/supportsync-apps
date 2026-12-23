@@ -1,14 +1,15 @@
 // One filled-in form, read and written as a document: the answers are filled in where they stand, the sections and what each still misses are beside the
 // paper, and the one solid button leads to the next missing answer, then to signing. It is also where a member's answers are checked, a signed form is
 // corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
-// addendum) and its flowsheets (required and incomplete). The owner approved the picture of this page on 2026-12-23.
+// addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
+// page on 2026-12-23.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { ApiError } from '../../../lib/api';
+import { api, ApiError, download } from '../../../lib/api';
 import { listRecords } from '../../../lib/records';
 import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
@@ -19,15 +20,16 @@ import { act as runAction } from '../../cards/data';
 import { RecordFiles } from '../../documents/files/RecordFiles';
 import { MemberFacts } from '../../members/Head';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
-import { displayValue, isEmpty, isInput, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
+import { displayValue, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
 import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { Phrases } from '../notes/phrases';
 import { MemberLink, SeverityTag, useAsk } from '../shared';
 import { OpenQuestions } from './OpenQuestions';
+import { Comments, SendDialog } from './ResponseParts';
 import { ResponseStatus } from './status';
 import '../../../styles/assessment.css';
 
-const DELIVERY = [{ value: 'in_person', label: 'In person' }, { value: 'telephone', label: 'Telephone' }, { value: 'video', label: 'Video' }, { value: 'member_online', label: 'Member online' }, { value: 'offline_field', label: 'Offline in the field' }];
+const SOURCES = [{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }, { value: 'video', label: 'By video' }, { value: 'paper', label: 'From paper' }];
 const FILLED_BY: Record<string, string> = { member: 'Member', staff_assisted: 'Staff with member' };
 const answers_ = (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`;
 
@@ -65,7 +67,11 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const [view, setView] = useState<ResponseView>(initial);
   const r = view.response;
   const def = view.definition;
-  const editable = r.status === 'draft' && can('form_response.edit') && !reading;
+  const [correcting, setCorrecting] = useState(false);
+  const drafting = r.status === 'draft' && can('form_response.edit') && !reading;
+  const editable = drafting || correcting;
+  const extra = r as unknown as { signature_status?: string | null; signature_request_id?: string | null; answer_source?: string | null; carried?: { from: string; values: Answers } | null };
+  const correctable = Boolean((view as unknown as { correctable?: boolean }).correctable) && can('form_response.edit');
   const [answers, setAnswers] = useState<Answers>(r.answers ?? {});
   const [lang, setLang] = useState<Lang>((r.language as Lang) ?? 'en');
   const [showErrors, setShowErrors] = useState(false);
@@ -101,6 +107,8 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   }, [r.id, message]);
   const onChange = (next: Answers) => {
     setAnswers(next);
+    // A correction is saved as one step, with its reason.
+    if (correcting) return;
     pending.current = next;
     setSaveState('unsaved');
     window.clearTimeout(timer.current);
@@ -119,7 +127,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const goTo = (field: string) => {
     const key = field.split('.')[0]!;
     window.setTimeout(() => {
-      const el = document.getElementById(fieldDomId('ff', key)) ?? document.querySelector<HTMLElement>(`.rs-paper [data-field="${CSS.escape(key)}"]`);
+      const el = document.getElementById(key === 'answer_source' ? 'rs-given' : fieldDomId('ff', key)) ?? document.querySelector<HTMLElement>(`.rs-paper [data-field="${CSS.escape(key)}"]`);
       if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       window.setTimeout(() => el.querySelector<HTMLElement>('input, textarea, select, [tabindex], button')?.focus({ preventScroll: true }), 250);
     }, 60);
@@ -129,7 +137,8 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     try {
       window.clearTimeout(timer.current); await flush();
       const next = await work();
-      if (next) { setView((old) => ({ ...next, definition: next.definition ?? old.definition })); setAnswers(next.response.answers ?? answers); versionRef.current = next.response.updated_at as string | undefined; }
+      // Only a read of the response says whether it may be corrected; the answer to a step does not.
+      if (next) { setView((old) => ({ correctable: (old as unknown as { correctable?: boolean }).correctable, ...next, definition: next.definition ?? old.definition })); setAnswers(next.response.answers ?? answers); versionRef.current = next.response.updated_at as string | undefined; }
       if (done) void message.success(done);
       refresh();
       return next;
@@ -141,8 +150,11 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   };
 
   // ----- What is still missing -----
-  const needed = editable ? evaluation?.errors ?? [] : [];
-  const missing = needed.filter((e) => isEmpty(answers[e.field.split('.')[0]!])).length;
+  const toldHow = Boolean(extra.answer_source) && extra.answer_source !== 'paper';
+  // The state's screening tools are not completed without how the answers were given.
+  const needsHow = drafting && r.form_key.startsWith('dhcs_8765_') && r.fill_source !== 'member' && !toldHow;
+  const needed = editable ? [...(needsHow ? [{ field: 'answer_source', message: 'Say how the answers were given: in person, by phone or by video.' }] : []), ...(evaluation?.errors ?? [])] : [];
+  const missing = needed.filter((e) => e.field === 'answer_source' || isEmpty(answers[e.field.split('.')[0]!])).length;
   const last = useRef<string | null>(null);
   const nextMissing = () => {
     setShowErrors(true); if (!needed.length) return;
@@ -151,6 +163,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const [listing, setListing] = useState(false); const open = evaluation && r.category === 'assessment' && r.fill_source !== 'member' ? openQuestions(def, evaluation, lang) : [];
   const complete = async (unanswered?: Unanswered[]) => {
     setShowErrors(true);
+    if (needsHow) { goTo('answer_source'); void message.warning('Say how the answers were given: in person, by phone or by video.'); return; }
     if (!unanswered && r.category === 'assessment' && evaluation && (open.length > 0 || !evaluation.complete)) { setListing(true); return; }
     if (evaluation && !evaluation.complete) {
       if (evaluation.errors[0]) goTo(evaluation.errors[0].field);
@@ -183,17 +196,47 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     if (comment === null) return;
     await act('decide', async () => { await cPost(`/responses/${r.id}/review`, { decision, comment }); return cGet<ResponseView>(`/responses/${r.id}`); }, decision === 'approved' ? 'Approved' : 'Returned');
   };
+  const saveCorrection = async () => {
+    const reason = await ask({ title: 'Save correction', label: 'Reason', required: true, okText: 'Save correction' });
+    if (!reason) return;
+    const done = await act('correct', async () => { await api('/api/actions/correct_form_response', { json: { response_id: r.id, answers, reason } }); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Correction saved');
+    if (done) setCorrecting(false);
+  };
+  const remove = async () => {
+    const reason = await ask({ title: 'Delete this response?', label: 'Reason', required: true, okText: 'Delete response', danger: true, intro: 'It is removed from the member’s record.' });
+    if (!reason) return;
+    try { await api('/api/actions/delete_form_response', { json: { response_id: r.id, reason } }); refresh(); void message.success('Response deleted'); navigate('/forms/responses'); }
+    catch (e) { void message.error(errorText(e)); }
+  };
+  const signHere = async () => {
+    try { const x = await api<{ url: string }>('/api/actions/sign_form_in_person', { json: { response_id: r.id } }); window.location.assign(x.url); }
+    catch (e) { void message.error(errorText(e)); }
+  };
+  const giveSource = (answerSource: string) => void act('source', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, answerSource, version: versionRef.current }));
+  /** A carried answer keeps its mark until a person confirms or changes it. */
+  const [toConfirm, confirm] = useState<string[]>([]);
+  useEffect(() => {
+    if (!toConfirm.length) return;
+    confirm([]);
+    void act('confirm', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, confirmed: toConfirm, version: versionRef.current }));
+    // Runs once for each press.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toConfirm]);
+  const stillCarried = Object.entries(extra.carried?.values ?? {}).filter(([k, v]) => JSON.stringify(answers[k] ?? null) === JSON.stringify(v)).map(([k]) => k);
   const patched = (next: Record<string, unknown>) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); };
 
   const written = useAssistantAnswers('form_response', r.status === 'signed' ? undefined : r.id, r.updated_at as string);
-  const marks = Object.fromEntries([...written].map((k) => [k, ASSISTANT_MARK]));
+  const marks = Object.fromEntries([
+    ...stillCarried.map((k) => [k, <span key={k}>Carried from {extra.carried!.from}{drafting && <Button type="link" size="small" onClick={() => confirm([k])}>Confirm</Button>}</span>] as const),
+    ...[...written].map((k) => [k, ASSISTANT_MARK] as const),
+  ]);
   const words = new Map(((r.unanswered as Unanswered[] | null) ?? []).map((u) => [u.field, unansweredWords(u)]));
   const memberName = (r._labels as Record<string, string> | undefined)?.member_id;
 
   // ----- The sections: the form's pages, or the titled sections of its only page -----
   const units = useMemo<Unit[]>(() => {
     const shown = def.pages.filter((p) => { const s = evaluation?.pages.find((x) => x.key === p.key); return s?.reachable !== false && s?.visible !== false; });
-    const inputs = (fields: FormField[]) => fields.filter((f) => isInput(f) && !f.wordingPending && evaluation?.visible[f.key] !== false);
+    const inputs = (fields: FormField[]) => fields.filter((f) => isInput(f) && !isSignature(f) && !f.wordingPending && evaluation?.visible[f.key] !== false);
     const all: Unit[] = shown.length > 1
       ? shown.map((p) => ({ key: p.key, title: tr(p.title, lang) || 'Page', attr: 'page', fields: inputs(p.sections.flatMap((s) => s.fields)) }))
       : (shown[0]?.sections ?? []).filter((s) => tr(s.title, lang)).map((s) => ({ key: s.key, title: tr(s.title, lang), attr: 'section', fields: inputs(s.fields) }));
@@ -209,21 +252,26 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const pendingReview = r.review_status === 'pending';
   const maySign = r.status === 'completed' && view.needsSignature !== false && can('notes.sign');
   const mayApprove = pendingReview && can('notes.cosign');
-  const step = editable ? (needed.length ? 'missing' : 'complete') : isMemberReported && can('form_response.edit') ? 'verify' : mayApprove ? 'approve' : maySign ? 'sign' : null;
+  const waiting = extra.signature_status === 'waiting';
+  const step = correcting ? 'correct' : drafting ? (needed.length ? 'missing' : 'complete') : isMemberReported && can('form_response.edit') ? 'verify' : mayApprove ? 'approve' : maySign ? 'sign' : null;
   const main = step === 'missing' ? <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
     : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>
       : step === 'verify' ? <Button type="primary" onClick={() => setVerifying(true)}>Verify answers</Button>
         : step === 'approve' ? <Button type="primary" loading={busy === 'decide'} onClick={() => void decide('approved')}>Approve</Button>
-          : step === 'sign' ? <Button type="primary" loading={busy === 'sign'} onClick={sign}>Sign form</Button> : null;
+          : step === 'sign' ? <Button type="primary" loading={busy === 'sign'} onClick={sign}>Sign form</Button>
+            : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
   const menu = [
     ...(step === 'missing' ? [{ key: 'complete', label: 'Complete form', onClick: () => void complete() }] : []),
-    ...(editable ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
+    ...(drafting && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
+    ...(correctable && !correcting ? [{ key: 'correct', label: 'Correct answers', onClick: () => setCorrecting(true) }] : []),
     ...(maySign && step !== 'sign' ? [{ key: 'sign', label: 'Sign form', onClick: sign }] : []),
+    { key: 'pdf', label: 'Download PDF', onClick: () => void download(`/api/forms/responses/${r.id}/pdf`).catch((e: unknown) => void message.error(errorText(e))) },
     { key: 'print', label: 'Print', onClick: () => void navigate(`/forms/responses/${r.id}/print`) },
     ...(['signed', 'amended'].includes(r.status) && !pendingReview && can('form_response.edit') ? [{ key: 'review', label: 'Submit for review', onClick: () => void submitReview() }] : []),
     ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', label: 'Amend form', onClick: () => void amend() }] : []),
     ...(r.status !== 'draft' ? [{ key: 'reassess', label: 'Reassess', onClick: () => void reassess() }] : []),
     { key: 'history', label: 'Audit trail', onClick: () => void navigate(`/o/form_response/${r.id}`) },
+    ...(!['signed', 'amended'].includes(r.status) && extra.signature_status !== 'signed' && can('form_response.delete') ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete response', danger: true, onClick: () => void remove() }] : []),
   ];
 
   const alerts = evaluation?.alerts ?? []; const grave = alerts.filter((a) => a.severity === 'critical' || a.severity === 'high'); const mild = alerts.filter((a) => !grave.includes(a));
@@ -235,41 +283,45 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     ...grave.map((a): Situation => ({ tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
     isMemberReported && { tone: 'warn', title: 'Member-reported answers. Verify them before use.' },
+    drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button onClick={() => confirm(stillCarried)}>Confirm all</Button> },
+    waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button onClick={() => void signHere()}>Sign in person</Button><Button type="link" onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
+    extra.signature_status === 'declined' && { tone: 'bad', title: 'The signature was declined' },
     view.watermark && { tone: 'info', title: view.watermark, why: 'Practice mode until the agency is designated to use this tool for referrals.' },
   ];
 
   const saved = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState];
   const languages = def.languages.length > 1 && <ConfigProvider componentDisabled={false}><Segmented size="small" value={lang} onChange={(v) => setLang(v as Lang)} options={def.languages.map((l) => ({ value: l, label: l === 'es' ? 'Español' : 'English' }))} aria-label="Language" /></ConfigProvider>;
-  const locked = r.status === 'signed' || r.status === 'amended' ? `Locked since it was signed on ${formatDateTime(r.signed_at)}.` : r.status === 'completed' ? `Completed${r.completed_at ? ` ${formatDateTime(r.completed_at as string)}` : ''}. The answers can’t be changed.` : null;
+  const locked = correcting ? null : r.status === 'signed' || r.status === 'amended' ? `Locked since it was signed on ${formatDateTime(r.signed_at)}.` : r.status === 'completed' ? `Completed${r.completed_at ? ` ${formatDateTime(r.completed_at as string)}` : ''}. The answers can’t be changed.` : null;
   const bar = (
     <div className={`rs-bar${needed.length && showErrors ? ' is-bad' : ''}`} role="status">
       {locked ? <><Icon name="lock" /><span>{locked}</span></> : <>
         <Icon name={needed.length ? 'warning' : done >= total ? 'check' : 'info'} />
-        {editable && needed.length > 0 && <b>{missing === needed.length ? `${needed.length} required ${needed.length === 1 ? 'answer is' : 'answers are'} missing` : `${answers_(needed.length)} to correct or add`}</b>}
+        {correcting && <b>Correcting answers</b>}
+        {drafting && needed.length > 0 && <b>{missing === needed.length ? `${needed.length} required ${needed.length === 1 ? 'answer is' : 'answers are'} missing` : `${answers_(needed.length)} to correct or add`}</b>}
         <span className="rs-count">{done} of {total} answered</span>
       </>}
       <span className="rs-bar-end">
-        {editable && <span className={saveState === 'failed' ? 'rs-unsaved' : undefined}>{saved}</span>}
+        {drafting && <span className={saveState === 'failed' ? 'rs-unsaved' : undefined}>{saved}</span>}
         {saveState === 'failed' && <Button size="small" onClick={() => void flush()}>Try again</Button>}
         {languages}
       </span>
     </div>
   );
 
-  const givenBy = (r as { given_by_method?: string | null }).given_by_method;
+  const howShown = r.category !== 'note_template' && r.fill_source !== 'member' && (drafting || Boolean(extra.answer_source));
   const facts: Array<[string, ReactNode] | false> = [
     ['Date administered', formatDate(r.administered_on)],
     ['Completed by', FILLED_BY[String(r.fill_source)] ?? 'Staff'],
-    r.category !== 'note_template' && ['How it was given', editable
-      ? <Select className="ss-full" placeholder="Select" aria-label="How it was given" value={givenBy ?? undefined} options={DELIVERY} onChange={(v) => void act('delivery', async () => { await cPost(`/responses/${r.id}/delivery`, { givenBy: v }); return cGet<ResponseView>(`/responses/${r.id}`); })} />
-      : DELIVERY.find((d) => d.value === givenBy)?.label ?? 'Not recorded'],
+    howShown && ['Answers given', drafting
+      ? <Select id="rs-given" className="ss-full" placeholder="Select" aria-label="Answers given" status={needsHow && showErrors ? 'error' : undefined} value={extra.answer_source ?? undefined} options={SOURCES} onChange={giveSource} />
+      : SOURCES.find((x) => x.value === extra.answer_source)?.label ?? 'Not recorded'],
     ['Language', r.language === 'es' ? 'Spanish' : 'English'],
     Boolean(r.prior_response_id) && ['Earlier response', <Link key="p" to={`/forms/responses/${String(r.prior_response_id)}`}>Open the earlier one</Link>],
     Boolean(r.link_expires_at) && ['Member link', r.link_used_at ? `Used ${formatDateTime(r.link_used_at)}` : `Expires ${formatDateTime(r.link_expires_at)}`],
   ];
   const source = def.source ? [def.source.name, def.source.edition].filter(Boolean).join(', ') : null;
 
-  const next = step === 'verify' ? 'Verify the member’s answers' : step === 'approve' ? 'Approve or return it' : step === 'sign' ? 'Sign the form' : pendingReview ? 'A reviewer approves or returns it' : null;
+  const next = step === 'correct' ? 'Correct what is wrong, then save with the reason' : waiting ? 'Waiting for the signature' : step === 'verify' ? 'Verify the member’s answers' : step === 'approve' ? 'Approve or return it' : step === 'sign' ? 'Sign the form' : pendingReview ? 'A reviewer approves or returns it' : null;
   const level = (r as unknown as { level_of_care?: LevelOfCare | null }).level_of_care;
   const sud = r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer');
   const side = (
@@ -295,7 +347,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
         <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={{ to: '/forms/responses', label: 'Form responses' }}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
-          actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' && <Button onClick={() => void decide('returned')}>Return</Button>}</MoreActions>{main}</ConfigProvider>} />
+          actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
         <Notice of={notices} />
         <Columns document side={side}>
           {bar}
@@ -326,8 +378,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
               <RecordFiles object="form_response" id={r.id} label={`${r.number} ${r.form_name}`} />
             </section>
           )}
+          <div className="rs-comments"><Comments responseId={r.id} /></div>
         </Columns>
-        {linkOpen && <MemberLinkDialog responseId={r.id} onClose={() => { setLinkOpen(false); if (params.get('send')) { params.delete('send'); setParams(params, { replace: true }); } void client.invalidateQueries({ queryKey: ['clinical', 'response', r.id] }); }} />}
+        {linkOpen && <SendDialog responseId={r.id} onClose={() => { setLinkOpen(false); if (params.get('send')) { params.delete('send'); setParams(params, { replace: true }); } void client.invalidateQueries({ queryKey: ['clinical', 'response', r.id] }); }} />}
         {verifying && <VerifyDialog view={view} onClose={() => setVerifying(false)} onDone={(next) => { setView(next); setVerifying(false); refresh(); }} />}
       </Page>
     </ConfigProvider>
@@ -356,27 +409,6 @@ function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (
       <Checkbox.Group value={accept} onChange={(v) => setAccept(v as string[])} className="rs-verify">
         {fields.map((f) => <Checkbox key={f.key} value={f.key}><span className="rs-quiet">{tr(f.label)}</span><b>{displayValue(f, view.response.answers?.[f.key]) || 'Not answered'}</b></Checkbox>)}
       </Checkbox.Group>
-    </Modal>
-  );
-}
-
-/** A single-use link for the member to fill the form on their own phone or computer. */
-function MemberLinkDialog({ responseId, onClose }: { responseId: string; onClose: () => void }) {
-  const { message } = App.useApp();
-  const [days, setDays] = useState(7);
-  const [link, setLink] = useState<{ path: string; expiresAt: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const make = async () => { setBusy(true); try { setLink(await cPost(`/responses/${responseId}/member-link`, { days })); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
-  const url = link ? `${location.origin}${link.path}` : '';
-  return (
-    <Modal open title="Send form to member" onCancel={onClose} footer={link ? <Button onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void make()}>Create link</Button></>} destroyOnHidden>
-      <p className="rs-quiet">Single-use link, no sign-in. Answers are marked member-reported until verified.</p>
-      {link ? (
-        <>
-          <Input.Search readOnly value={url} enterButton="Copy" onSearch={() => { void navigator.clipboard.writeText(url); void message.success('Link copied'); }} aria-label="Member link" />
-          <p className="rs-quiet">Expires {formatDateTime(link.expiresAt)}. The link is shown once.</p>
-        </>
-      ) : <Space><span>Link expires in</span><Select value={days} onChange={setDays} options={[1, 3, 7, 14, 30].map((d) => ({ value: d, label: `${d} ${d === 1 ? 'day' : 'days'}` }))} aria-label="Link expiry" /></Space>}
     </Modal>
   );
 }

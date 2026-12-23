@@ -181,7 +181,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
       title: '', key: 'actions', fixed: 'right' as const, width: 130,
       render: (_: unknown, r: Rate) => (isEditing(r) ? (
         <span className="bl-row bl-nowrap">
-          <Tooltip title="Save (Enter)"><Button type="primary" size="small" icon={<CheckOutlined />} loading={busy} aria-label="Save rate" onClick={() => void save(false)} /></Tooltip>
+          <Tooltip title="Save (Enter)"><Button size="small" icon={<CheckOutlined />} loading={busy} aria-label="Save rate" onClick={() => void save(false)} /></Tooltip>
           <Tooltip title="Cancel (Esc)"><Button size="small" icon={<CloseOutlined />} aria-label="Cancel" onClick={cancel} /></Tooltip>
         </span>
       ) : (

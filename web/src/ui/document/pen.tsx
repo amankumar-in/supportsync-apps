@@ -1,12 +1,13 @@
 // Who writes a draft now. One window holds the pen; every other window reads along, sees the name, and may take it over (modules/clinical/pen.ts).
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, ConfigProvider, Input } from 'antd';
+import { App, Button, ConfigProvider, Input } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { API_URL } from '../../config';
 import { WINDOW_ID } from '../../lib/activity';
 import { activeAgency, api } from '../../lib/api';
+import { Notice, type Situation } from '../Page';
 
-export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing';
+export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing' | 'form_definition';
 export interface Pen { state: 'checking' | 'mine' | 'other' | 'reading'; holder: { id: string; name: string; since: string } | null; tab: string; take: () => void; taking: boolean }
 const EVERY = 15_000;
 
@@ -30,13 +31,15 @@ export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
 /** Why a button is off while another window writes. */
 export const penReason = (pen: Pen, me: string): string | undefined => pen.state !== 'other' ? undefined : pen.holder?.id === me ? 'You are writing this in another window' : `${pen.holder?.name ?? 'Somebody else'} is writing this now`;
 
-/** Shown over a draft that somebody else is writing. */
-export function PenNotice({ pen, me }: { pen: Pen; me: string }) {
+/** That somebody else is writing, as one line of the page's one notice. Null while this window writes. */
+export function usePenSituation(pen: Pen, me: string): Situation | null {
   const { modal } = App.useApp(); if (pen.state !== 'other') return null;
   const self = pen.holder?.id === me; const name = self ? 'You are writing this in another window' : pen.holder ? `${pen.holder.name} is writing this` : 'Somebody else is writing this';
   const ask = () => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${pen.holder?.name ?? 'The other person'} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take });
-  return <Alert type="info" showIcon className="ss-gap-bottom" title={name} description="You can read along. New words appear as they are saved." action={<Button loading={pen.taking} onClick={ask}>Take over</Button>} />;
+  return { tone: 'info', title: name, why: 'You can read along. New words appear as they are saved.', action: <Button size="small" disabled={false} loading={pen.taking} onClick={ask}>Take over</Button> };
 }
+/** Shown over a draft that somebody else is writing, on a page without a notice of its own. */
+export function PenNotice({ pen, me }: { pen: Pen; me: string }) { const situation = usePenSituation(pen, me); return <Notice of={[situation]} />; }
 
 /** What a person typed and could not save, so that it is never lost: read it, copy it, then look at the saved version. */
 export function useKeptWords() {

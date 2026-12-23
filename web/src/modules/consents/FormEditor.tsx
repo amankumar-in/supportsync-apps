@@ -6,7 +6,9 @@ import { useMeta } from '../../lib/meta';
 import { ApiError } from '../../lib/api';
 import { act } from '../cards/data';
 import { errorText } from '../clinical/api';
-import type { FormView } from './data';
+import { CONSENT_FIELDS, type FormView } from './data';
+import { MergeEditor } from '../documents/merge/MergeEditor';
+
 
 interface Values {
   name: string; consent_type: string; valid_months: number | null; body: string; summary?: string; what_it_means?: string; questions: Array<{ key?: string; text: string; answers: string[]; yes: number; consent_type?: string | null }>;
@@ -39,6 +41,8 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
   const [problem, setProblem] = useState<string | null>(null);
   const start = useMemo(() => startValues(view), [view]);
   const checkOptions = Form.useWatch('check_options', form) ?? [];
+  // Needed before the wording can be approved, except for the agreement to electronic records, which nobody signs.
+  const needsExplaining = Form.useWatch('consent_type', form) !== 'electronic_records';
   const verbal = Form.useWatch('verbal_allowed', form);
   const types = (picklist('consent_type')?.options ?? []).filter((o) => o.active !== false && !/^ascmi/.test(o.value)).map((o) => ({ value: o.value, label: o.label }));
   const save = async (v: Values) => {
@@ -63,7 +67,7 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
           <Form.Item name="consent_type" label="Consent type" rules={[{ required: true, message: 'Consent type is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={types} /></Form.Item>
           <Form.Item name="valid_months" label="Consent ends after (months)" extra="Leave empty for no end date."><InputNumber min={1} max={120} precision={0} className="ss-full" /></Form.Item>
         </div>
-        <Form.Item name="body" label="Text" extra="Start a heading with ## and a list item with a hyphen. Merge fields: {{agency.name}}, {{agency.phone}}, {{member.full_name}}." rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea autoSize={{ minRows: 10, maxRows: 24 }} maxLength={60000} /></Form.Item>
+        <Form.Item name="body" label="Text" rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><MergeEditor groups={CONSENT_FIELDS} label="Text" /></Form.Item>
 
         <Typography.Title level={5}>Questions on the form</Typography.Title>
         <Form.List name="questions">
@@ -75,8 +79,8 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
                     <Form.Item name={[item.name, 'key']} hidden><Input /></Form.Item>
                     <Form.Item name={[item.name, 'text']} label="Question" rules={[{ required: true, whitespace: true, message: 'Question is required.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} maxLength={1000} /></Form.Item>
                     <div className="cn-two">
-                      <Form.Item name={[item.name, 'answers']} label="Answers" rules={[{ validator: (_, v: string[] | undefined) => ((v?.length ?? 0) >= 2 ? Promise.resolve() : Promise.reject(new Error('Enter at least two answers.'))) }]}><Select mode="tags" open={false} suffixIcon={null} placeholder="Type an answer and press Enter" /></Form.Item>
-                      <Form.Item noStyle shouldUpdate>{() => <Form.Item name={[item.name, 'yes']} label="Answer that means yes"><Select options={((form.getFieldValue(['questions', item.name, 'answers']) as string[] | undefined) ?? []).map((a, i) => ({ value: i, label: a }))} /></Form.Item>}</Form.Item>
+                      <Form.Item name={[item.name, 'answers']} required label="Answers" rules={[{ validator: (_, v: string[] | undefined) => ((v?.length ?? 0) >= 2 ? Promise.resolve() : Promise.reject(new Error('Enter at least two answers.'))) }]}><Select mode="tags" open={false} suffixIcon={null} placeholder="Type an answer and press Enter" /></Form.Item>
+                      <Form.Item noStyle shouldUpdate>{() => <Form.Item name={[item.name, 'yes']} required label="Answer that means yes"><Select options={((form.getFieldValue(['questions', item.name, 'answers']) as string[] | undefined) ?? []).map((a, i) => ({ value: i, label: a }))} /></Form.Item>}</Form.Item>
                     </div>
                     <Form.Item name={[item.name, 'consent_type']} label="Records a consent of its own" tooltip="Use this when one form asks for several consents."><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={types} /></Form.Item>
                   </div>
@@ -89,12 +93,12 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
         </Form.List>
 
         <Typography.Title level={5}>Explanation before the form</Typography.Title>
-        <Form.Item name="summary" label="Summary"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
-        <Form.Item name="what_it_means" label="What signing means"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
-        <Form.Item name="check_question" label="Comprehension question"><Input maxLength={300} /></Form.Item>
+        <Form.Item name="summary" required={needsExplaining} label="Summary"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
+        <Form.Item name="what_it_means" required={needsExplaining} label="What signing means"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
+        <Form.Item name="check_question" required={needsExplaining} label="Comprehension question"><Input maxLength={300} /></Form.Item>
         <div className="cn-two">
-          <Form.Item name="check_options" label="Answer options"><Select mode="tags" open={false} suffixIcon={null} placeholder="Type an option and press Enter" /></Form.Item>
-          <Form.Item name="check_answer" label="Correct answer"><Select allowClear options={checkOptions.map((o) => ({ value: o, label: o }))} /></Form.Item>
+          <Form.Item name="check_options" required label="Answer options"><Select mode="tags" open={false} suffixIcon={null} placeholder="Type an option and press Enter" /></Form.Item>
+          <Form.Item name="check_answer" required label="Correct answer"><Select allowClear options={checkOptions.map((o) => ({ value: o, label: o }))} /></Form.Item>
         </div>
 
         <Form.Item name="verbal_allowed" label="Allow verbal consent" valuePropName="checked"><Switch /></Form.Item>

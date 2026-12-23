@@ -7,8 +7,9 @@ const en = {
   language: 'Language', english: 'English', spanish: 'Español',
   loading: 'Opening your document…',
   askedBy: (agency: string) => `${agency} asked you to sign a document.`,
-  problemTitle: { not_found: 'This link does not work', expired: 'This link has expired', voided: 'This request was canceled', declined: 'This request is closed', not_your_turn: 'It is not your turn yet', not_sent: 'This request is not ready yet', locked: 'This link is locked' } as Record<string, string>,
+  problemTitle: { not_found: 'This link does not work', expired: 'This link has expired', voided: 'This request was canceled', declined: 'This request is closed', not_your_turn: 'It is not your turn yet', not_sent: 'This request is not ready yet', locked: 'This link is locked', paper: 'You asked for paper' } as Record<string, string>,
   problemText: {
+    paper: 'This cannot be signed on a screen. We will give you a paper copy to sign.',
     not_found: 'Check that you opened the whole link. If it still does not work, ask the person who sent it for a new one.',
     expired: 'Ask the person who sent it for a new link.',
     voided: 'You do not need to do anything.',
@@ -41,7 +42,7 @@ const en = {
     ['What you need', 'A phone, tablet or computer with a current web browser and an internet connection. To keep a copy you need to be able to open or print a PDF file.'],
   ] as Array<[string, string]>,
   consentAgree: (lasting: boolean): string => (lasting ? 'I have read this and I agree to read and sign documents on a screen.' : 'I have read this and I agree to read and sign this document on a screen.'),
-  consentPaper: 'I want paper instead',
+  consentPaper: 'I want paper instead', openSample: 'Open the sample record', sampleName: 'Sample record.pdf',
   paperAskedTitle: 'You asked to sign on paper', paperAskedText: (agency: string) => `${agency} will give you a paper copy. You do not need to do anything else here.`, signHereInstead: 'Sign on this screen instead',
   callMe: 'Call me about this document', callAsked: (agency: string) => `${agency} will call you.`,
   otherLanguage: 'This document is in Spanish.', callInMine: 'Call me in English',
@@ -70,6 +71,16 @@ const en = {
   handBack: 'Please hand the device back to staff', handBackHelp: 'Your signature is saved. Ask staff for your copy.', staffBack: 'Staff: back to SupportSync', backInbox: 'Back to my signing inbox',
   others: 'Others signing', zoomIn: 'Larger', zoomOut: 'Smaller', page: 'Page',
   message: 'Message from the sender',
+  // Added: the other kinds of box, other ways to finish, questions and files.
+  passwordTitle: 'Enter your password again', passwordHelp: 'This document gives a permission, so we check it is you.', password: 'Your password',
+  tap: 'Tap to agree', tapHelp: 'Tapping the button below counts as your signature.', tapAgree: 'I agree', tapped: 'Agreed', saved: 'My saved signature', savedHelp: 'Enter your password or signing PIN to place it.', secret: 'Password or signing PIN',
+  meaning: 'What your signature means', meanings: { author: 'I wrote it', reviewer: 'I reviewed it', approver: 'I approve it' } as Record<string, string>,
+  approve: 'Approve', approveHelp: 'Read the document, then approve it or decline.', approveValues: ['Approve', 'Do not approve'] as [string, string], seen: 'I have read it', seenHelp: 'Read the document, then confirm that you read it.',
+  choose: 'Choose an answer', calculated: 'Worked out when you finish', attach: 'Add a file', attachHelp: 'A PDF or a picture, up to 5 MB.', attached: 'Added', replace: 'Change file', attachments: 'Files to add', optionalMark: '(optional)',
+  questions: 'Your questions', ask: 'Ask a question', askTitle: 'Ask a question', askHelp: 'We will answer here. Open this link again to read the answer.', yourQuestion: 'Your question', send: 'Send', asked: 'Question sent', noAnswer: 'Not answered yet',
+  passOn: 'Someone else should sign', passOnTitle: 'Give this to another person', passOnHelp: 'We will send them their own link. Yours stops working.', passOnDone: 'Sent. You can close this page.', theirName: 'Their name', theirEmail: 'Their email',
+  staffUnlock: 'Staff: enter your password or PIN', unlock: 'Unlock', lockedTitle: 'This device was handed to a signer', lockedHelp: 'Staff enter their password or signing PIN to go on.',
+  linkStart: 'Start', linkHelp: 'Enter your name to read and sign this document.', yourEmail: 'Your email (optional, to get your copy)', linkDead: 'This link does not work', agreedBy: (name: string) => `Agreed by ${name}`,
 };
 export type Strings = typeof en;
 
@@ -78,8 +89,9 @@ const es: Strings = {
   language: 'Idioma', english: 'English', spanish: 'Español',
   loading: 'Abriendo su documento…',
   askedBy: (agency) => `${agency} le pide que firme un documento.`,
-  problemTitle: { not_found: 'Este enlace no funciona', expired: 'Este enlace ha vencido', voided: 'Esta solicitud fue cancelada', declined: 'Esta solicitud está cerrada', not_your_turn: 'Todavía no es su turno', not_sent: 'Esta solicitud aún no está lista', locked: 'Este enlace está bloqueado' },
+  problemTitle: { not_found: 'Este enlace no funciona', expired: 'Este enlace ha vencido', voided: 'Esta solicitud fue cancelada', declined: 'Esta solicitud está cerrada', not_your_turn: 'Todavía no es su turno', not_sent: 'Esta solicitud aún no está lista', locked: 'Este enlace está bloqueado', paper: 'Usted pidió papel' },
   problemText: {
+    paper: 'Esto no se puede firmar en pantalla. Le daremos una copia en papel para firmar.',
     not_found: 'Revise que abrió el enlace completo. Si aún no funciona, pida uno nuevo a quien se lo envió.',
     expired: 'Pida un enlace nuevo a quien se lo envió.',
     voided: 'No necesita hacer nada.',
@@ -112,7 +124,7 @@ const es: Strings = {
     ['Lo que necesita', 'Un teléfono, tableta o computadora con un navegador actualizado y conexión a internet. Para guardar una copia debe poder abrir o imprimir un archivo PDF.'],
   ],
   consentAgree: (lasting) => (lasting ? 'Leí esto y acepto leer y firmar documentos en pantalla.' : 'Leí esto y acepto leer y firmar este documento en pantalla.'),
-  consentPaper: 'Prefiero papel',
+  consentPaper: 'Prefiero papel', openSample: 'Abrir el documento de muestra', sampleName: 'Documento de muestra.pdf',
   paperAskedTitle: 'Usted pidió firmar en papel', paperAskedText: (agency) => `${agency} le dará una copia en papel. No necesita hacer nada más aquí.`, signHereInstead: 'Firmar en esta pantalla',
   callMe: 'Quiero que me llamen sobre este documento', callAsked: (agency) => `${agency} le llamará.`,
   otherLanguage: 'Este documento está en inglés.', callInMine: 'Quiero que me llamen en español',
@@ -141,6 +153,15 @@ const es: Strings = {
   handBack: 'Por favor devuelva el dispositivo al personal', handBackHelp: 'Su firma está guardada. Pida su copia al personal.', staffBack: 'Personal: volver a SupportSync', backInbox: 'Volver a mi bandeja de firmas',
   others: 'Otras personas que firman', zoomIn: 'Más grande', zoomOut: 'Más pequeño', page: 'Página',
   message: 'Mensaje de quien lo envía',
+  passwordTitle: 'Escriba su contraseña otra vez', passwordHelp: 'Este documento da un permiso, así que revisamos que es usted.', password: 'Su contraseña',
+  tap: 'Tocar para aceptar', tapHelp: 'Tocar el botón de abajo cuenta como su firma.', tapAgree: 'Acepto', tapped: 'Aceptado', saved: 'Mi firma guardada', savedHelp: 'Escriba su contraseña o PIN de firma para ponerla.', secret: 'Contraseña o PIN de firma',
+  meaning: 'Qué significa su firma', meanings: { author: 'Yo lo escribí', reviewer: 'Yo lo revisé', approver: 'Yo lo apruebo' },
+  approve: 'Aprobar', approveHelp: 'Lea el documento y luego apruébelo o rechácelo.', approveValues: ['Aprobar', 'No aprobar'], seen: 'Ya lo leí', seenHelp: 'Lea el documento y luego confirme que lo leyó.',
+  choose: 'Elija una respuesta', calculated: 'Se calcula al terminar', attach: 'Agregar un archivo', attachHelp: 'Un PDF o una foto, hasta 5 MB.', attached: 'Agregado', replace: 'Cambiar archivo', attachments: 'Archivos que se piden', optionalMark: '(opcional)',
+  questions: 'Sus preguntas', ask: 'Hacer una pregunta', askTitle: 'Hacer una pregunta', askHelp: 'Le contestaremos aquí. Abra este enlace otra vez para leer la respuesta.', yourQuestion: 'Su pregunta', send: 'Enviar', asked: 'Pregunta enviada', noAnswer: 'Todavía sin respuesta',
+  passOn: 'Otra persona debe firmar', passOnTitle: 'Dar esto a otra persona', passOnHelp: 'Le enviaremos su propio enlace. El suyo dejará de funcionar.', passOnDone: 'Enviado. Puede cerrar esta página.', theirName: 'Nombre de la persona', theirEmail: 'Correo de la persona',
+  staffUnlock: 'Personal: escriba su contraseña o PIN', unlock: 'Desbloquear', lockedTitle: 'Este dispositivo se entregó a una persona que firma', lockedHelp: 'El personal escribe su contraseña o PIN de firma para continuar.',
+  linkStart: 'Empezar', linkHelp: 'Escriba su nombre para leer y firmar este documento.', yourEmail: 'Su correo (opcional, para recibir su copia)', linkDead: 'Este enlace no funciona', agreedBy: (name) => `Aceptado por ${name}`,
 };
 
 export const STRINGS: Record<Lang, Strings> = { en, es };

@@ -15,6 +15,7 @@ import { calendarLevel, eventAccess, loadCalendars, neutralTitle, outsideDetailA
 import { findOccurrence, loadEventRow, overrideKey, TABLE, type EventRow } from './events.js';
 import { buildIcs, parseIcs, type IcsEvent, type ParsedIcsEvent } from './ics.js';
 import { toIcsEvent } from './notify.js';
+import { isDvService } from '../programs/services-list.js';
 import { fromLocal, parseLocalKey } from './tz.js';
 
 /** One event (or one occurrence of a series) as a calendar file, for a person who may see its details. */
@@ -78,7 +79,7 @@ export async function feedIcs(token: string, ip?: string): Promise<string | null
   for (const row of rows) {
     const isPrivate = row.visibility === 'private';
     // A published link needs no sign-in, so a member's appointment is only ever "Appointment" in it, whatever is switched on.
-    const withMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
+    const withMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0 || isDvService(row.group_service);
     const open = details && !isPrivate && !withMember;
     const title = open ? row.title : neutralTitle(row);
     const master = row.series_id ? byId.get(row.series_id) : undefined;

@@ -31,7 +31,7 @@ export function LogContact({ about, name, phone, onClose }: { about: { recall_id
   return (
     <Modal open title="Log contact" okText="Log contact" okButtonProps={{ loading: busy }} onCancel={onClose} onOk={() => void save()} width={480} destroyOnHidden>
       <Typography.Paragraph>{name}{phone ? <> · <a href={`tel:${phone}`}>{formatPhone(phone)}</a></> : null}</Typography.Paragraph>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ method: 'phone' }}>
+      <Form form={form} layout="vertical" initialValues={{ method: 'phone' }}>
         <Form.Item name="method" label="Method" rules={[{ required: true, message: 'Method is required.' }]}><Select options={options('schedule_contact_method')} /></Form.Item>
         <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Outcome is required.' }]}><Select options={options('schedule_contact_outcome')} placeholder="Select outcome" /></Form.Item>
         <Form.Item name="note" label="Comments"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>

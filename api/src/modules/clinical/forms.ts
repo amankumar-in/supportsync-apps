@@ -1,5 +1,6 @@
 // Forms: definitions with draft and published versions, the standard library, and responses
 // (start, save, complete, verify, sign, amend, review, member link).
+import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -8,14 +9,19 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, listRecords, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import {
-  allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, missingTranslations, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
+  allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered,
 } from './forms-eval.js';
 import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
+import { picklistOptions } from '../../platform/engine.js';
+import '../forms/tables.js';
+import { linkRow, splitToken } from '../forms/access.js';
+import { closedReason, refuseRepeats, rulesOf } from '../forms/rules.js';
+import { formSettings, translationHash, type TranslationReview } from '../forms/governance.js';
 import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
@@ -29,6 +35,14 @@ import { transitionTool } from './transition-tool-form.js';
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments, { definition: transitionTool, category: 'other' }];
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+/** The one check of a form's license, before it is published, copied or printed blank. An instrument needs a license on record; one whose owner sets terms needs a person's confirmation of them. */
+export function assertLicensed(form: RecordRow, use: 'publish' | 'copy' | 'print'): void {
+  const status = String(form.license_status ?? ''); const confirmed = Boolean(form.license_confirmed_at);
+  if (use === 'copy' && status === 'permission_needed') throw badRequest('This form’s owner requires permission for each use. It cannot be copied.');
+  if (form.category === 'instrument' && !confirmed && !['public_domain', 'free_with_attribution', 'government_form', 'agency_owned', 'permission_needed'].includes(status)) throw badRequest('No license is recorded for this instrument. Record the license or permission first.');
+  if (use !== 'copy' && !confirmed && (form.license_confirm_needed === true || status === 'permission_needed')) throw badRequest(use === 'publish' ? 'Confirm the license of this form before publishing.' : 'Confirm the license of this form before printing it.');
+}
+
 const licenseText = (def: FormDefinition) => [def.license?.attribution, def.license?.terms].filter(Boolean).join(' ');
 
 // ----- Standard library -----
@@ -69,17 +83,11 @@ async function newEditions(ctx: Ctx): Promise<void> {
   }
 }
 
-/** An instrument is switched on only with a license on record: public domain, free with credit, a government or agency form, or a permission a person recorded. */
-function assertLicensed(form: RecordRow): void {
-  if (form.category !== 'instrument' || form.license_confirmed_at) return;
-  if (!['public_domain', 'free_with_attribution', 'government_form', 'agency_owned'].includes(String(form.license_status ?? ''))) throw badRequest('No license is recorded for this instrument. Record the license or permission first.');
-}
-
-async function publishVersion(ctx: Ctx, form: RecordRow, def: FormDefinition, changeNote: string | null): Promise<RecordRow> {
+async function publishVersion(ctx: Ctx, form: RecordRow, def: FormDefinition, changeNote: string | null, effectiveOn: string | null = null): Promise<RecordRow> {
   const version = Number(form.published_version ?? 0) + 1;
   const at = now().toISOString();
-  const saved = await sysCreate(ctx, 'form_version', { form_id: form.id, version, definition: def, published_at: at, published_by: ctx.user.id, change_note: changeNote, checksum: hashOf(def) });
-  await sysUpdate(ctx, 'form_definition', form.id, { status: 'published', published_version: version, published_at: at, published_by: ctx.user.id, languages: def.languages, who_may_fill: def.settings?.whoMayFill ?? ['staff'], wording_pending: false });
+  const saved = await sysCreate(ctx, 'form_version', { form_id: form.id, version, definition: def, published_at: at, published_by: ctx.user.id, change_note: changeNote, checksum: hashOf(def), effective_on: effectiveOn });
+  await sysUpdate(ctx, 'form_definition', form.id, { publish_request: null, status: 'published', published_version: version, published_at: at, published_by: ctx.user.id, languages: def.languages, who_may_fill: def.settings?.whoMayFill ?? ['staff'], wording_pending: false });
   return saved;
 }
 
@@ -100,10 +108,14 @@ export async function listForms(ctx: Ctx, options: { category?: string; status?:
 
 export async function getForm(ctx: Ctx, id: string) {
   const form = await getRecord(ctx, 'form_definition', id);
-  const versions = await query(`select id, version, published_at, published_by, change_note, retired_on, checksum from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null order by version desc`, [ctx.agency.id, id]);
+  const versions = await query(`select id, version, published_at, published_by, change_note, retired_on, effective_on, checksum from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null order by version desc`, [ctx.agency.id, id]);
   const draft = form.draft as FormDefinition | null;
   return {
     form, versions,
+    // Whether there is anything to publish. Saving a form's settings moves its date without changing what people fill in.
+    changed: Boolean(draft) && (versions[0] as { checksum?: string } | undefined)?.checksum !== hashOf(draft!),
+    // The draft as it stands is already waiting for someone's approval.
+    requested: Boolean(draft) && (form.publish_request as { checksum?: string } | null)?.checksum === hashOf(draft!),
     problems: draft ? checkDefinition(draft) : ['This form has no content yet.'],
     wordingPending: draft ? pendingWording(draft) : [],
     missingTranslations: draft ? Object.fromEntries(draft.languages.filter((l) => l !== 'en').map((l) => [l, missingTranslations(draft, l)])) : {},
@@ -120,19 +132,19 @@ export async function getFormByKey(ctx: Ctx, key: string): Promise<RecordRow> {
 const blank = (key: string, title: string): FormDefinition => ({ schema: 1, key, title, languages: ['en'], pages: [{ key: 'page_1', title: 'Page 1', sections: [{ key: 'section_1', fields: [] }] }], settings: { whoMayFill: ['staff'] }, license: { status: 'agency_owned' } });
 
 export async function createForm(ctx: Ctx, input: { key: string; name: string; category?: string; description?: string | null; definition?: FormDefinition; note_types?: string[]; program_id?: string | null; copyFromId?: string }) {
-  assertCan(ctx, 'setup.customize');
+  assertCan(ctx, 'forms.build');
   let def: FormDefinition;
   if (input.copyFromId) {
     const source = await getRecord(ctx, 'form_definition', input.copyFromId);
     const sourceDef = source.draft as FormDefinition;
-    if (source.license_status === 'not_recorded') throw badRequest('No license is recorded for this instrument. It cannot be copied.');
-    if (source.license_status === 'permission_needed') throw badRequest('This form’s owner requires permission for each use. It cannot be copied.');
+    assertLicensed(source, 'copy');
     // A copy is the agency's own form: the wording is no longer locked, and it says so.
     def = { ...structuredClone(sourceDef), key: input.key, title: input.name, settings: { ...sourceDef.settings, lockedContent: false }, license: { status: 'agency_owned', attribution: sourceDef.license?.attribution ? `Adapted from: ${sourceDef.license.attribution}` : undefined } };
     input.category ??= String(source.category);
   } else {
     def = input.definition ? { ...input.definition, key: input.key } : blank(input.key, input.name);
   }
+  if (input.category && !(await picklistOptions(ctx.agency.id, 'form_category')).some((o) => o.value === input.category)) throw badRequest('Category: choose one from the list.');
   const record = await createRecord(ctx, 'form_definition', {
     key: input.key, name: input.name, category: input.category ?? 'other', description: input.description ?? tr(def.description) ?? null, draft: def, languages: def.languages,
     who_may_fill: def.settings?.whoMayFill ?? ['staff'], note_types: input.note_types ?? [], program_id: input.program_id ?? null, license_status: def.license?.status ?? 'agency_owned',
@@ -142,42 +154,60 @@ export async function createForm(ctx: Ctx, input: { key: string; name: string; c
 }
 
 export async function saveFormDraft(ctx: Ctx, id: string, definition: FormDefinition, version?: string) {
-  assertCan(ctx, 'setup.customize');
+  assertCan(ctx, 'forms.build');
   const form = await getRecord(ctx, 'form_definition', id);
   await updateRecord(ctx, 'form_definition', id, { draft: { ...definition, key: form.key }, name: tr(definition.title) || form.name }, { version });
   return getForm(ctx, id);
 }
 
-export async function publishForm(ctx: Ctx, id: string, changeNote?: string | null) {
-  assertCan(ctx, 'setup.customize');
+/** Publishes the working copy. Where the agency asks for a second person, the first press asks and another person's press publishes. */
+export async function publishForm(ctx: Ctx, id: string, changeNote?: string | null, effectiveOn?: string | null) {
+  assertCan(ctx, 'forms.publish');
   const form = await getRecord(ctx, 'form_definition', id);
   const def = form.draft as FormDefinition | null;
   if (!def) throw badRequest('This form has no content yet.');
-  assertLicensed(form);
   const problems = checkDefinition(def);
   if (problems.length) throw badRequest(`Fix these before publishing: ${problems.join(' ')}`);
   if (!allFields(def).length) throw badRequest('Add at least one question before publishing.');
   const pending = pendingWording(def);
   if (pending.length) throw badRequest('The wording of this form is not loaded. Record the license and load the wording before publishing.');
+  assertLicensed(form, 'publish');
+  const reviews = (form.translation_reviews ?? {}) as Record<string, TranslationReview>;
+  if (def.languages.includes('es') && !form.standard) {
+    if (missingTranslations(def, 'es').length) throw badRequest('Some text has no Spanish yet. Add it, or remove Spanish from the form’s languages.');
+    // A shipped standard form keeps the wording it came with; an agency's own words need a named reader.
+    if (reviews.es?.hash !== translationHash(def, 'es')) throw badRequest(reviews.es ? 'The Spanish wording changed after its review. Record a new translator review.' : 'Record who reviewed the Spanish translation before publishing it.');
+  }
   const latest = await query<{ checksum: string }>(`select checksum from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null order by version desc limit 1`, [ctx.agency.id, id]);
   if (latest[0]?.checksum === hashOf(def) && form.status === 'published') throw conflict('Nothing has changed since the last published version.');
-  const version = await publishVersion(ctx, form, def, changeNote ?? null);
+  if (formSettings(ctx.agency.settings).requireApproval) {
+    const asked = form.publish_request as { by: string; checksum: string; changeNote: string | null; effectiveOn: string | null } | null;
+    if (!asked || asked.checksum !== hashOf(def)) {
+      await sysUpdate(ctx, 'form_definition', id, { publish_request: { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), checksum: hashOf(def), changeNote: changeNote ?? null, effectiveOn: effectiveOn ?? null } });
+      await logEvent(ctx, 'form_definition', form, 'publish_requested', 'Asked for approval to publish');
+      return getForm(ctx, id);
+    }
+    if (asked.by === ctx.user.id) throw forbidden('Another person must approve this form before it is published.');
+    changeNote = asked.changeNote; effectiveOn = asked.effectiveOn;
+  }
+  if (effectiveOn && effectiveOn < todayOf(ctx)) throw badRequest('Effective date: choose today or a later day.');
+  const version = await publishVersion(ctx, form, def, changeNote ?? null, effectiveOn ?? null);
   await logEvent(ctx, 'form_definition', form, 'publish', `Published version ${version.version}`);
   return getForm(ctx, id);
 }
 
 export async function retireForm(ctx: Ctx, id: string, retire: boolean) {
-  assertCan(ctx, 'setup.customize');
+  assertCan(ctx, 'forms.publish');
   const form = await getRecord(ctx, 'form_definition', id);
   if (!retire && !form.published_version) throw badRequest('This form was never published.');
-  if (!retire) assertLicensed(form);
+  if (!retire) assertLicensed(form, 'publish');
   await sysUpdate(ctx, 'form_definition', id, { status: retire ? 'retired' : 'published' });
   return getForm(ctx, id);
 }
 
 /** Records that a person checked the licence terms (and holds any permission needed) before the form is used with members. */
 export async function confirmLicense(ctx: Ctx, id: string, reference: string) {
-  assertCan(ctx, 'setup.customize');
+  assertCan(ctx, 'forms.publish');
   if (reference.trim().length < 3) throw badRequest('Say where the licence or permission is recorded.');
   const form = await getRecord(ctx, 'form_definition', id);
   await sysUpdate(ctx, 'form_definition', id, { license_confirmed_at: now().toISOString(), license_confirmed_by: ctx.user.id, license_reference: reference.trim().slice(0, 250) });
@@ -190,7 +220,7 @@ export async function confirmLicense(ctx: Ctx, id: string, reference: string) {
  * the questions, their order, the answer values and the scoring must stay exactly as shipped.
  */
 export async function loadWording(ctx: Ctx, id: string, definition: FormDefinition) {
-  assertCan(ctx, 'setup.customize');
+  assertCan(ctx, 'forms.build');
   const form = await getRecord(ctx, 'form_definition', id);
   if (!form.locked_content) throw badRequest('This form is not locked. Edit it in the form builder.');
   if (form.license_confirm_needed && !form.license_confirmed_at) throw badRequest('Record the license or permission first.');
@@ -222,8 +252,8 @@ interface PublishedForm { form: RecordRow; versionId: string; version: number; d
 export async function publishedForm(ctx: Ctx, formId: string, version?: number): Promise<PublishedForm> {
   const form = await getRecord(ctx, 'form_definition', formId, { system: true });
   const rows = await query<{ id: string; version: number; definition: FormDefinition }>(
-    `select id, version, definition from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null ${version ? 'and version = $3' : ''} order by version desc limit 1`,
-    version ? [ctx.agency.id, formId, version] : [ctx.agency.id, formId],
+    `select id, version, definition from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null and ${version ? 'version = $3' : '(effective_on is null or effective_on <= $3::date)'} order by version desc limit 1`,
+    [ctx.agency.id, formId, version ?? todayOf(ctx)],
   );
   if (!rows[0]) throw badRequest(form.wording_pending ? 'This form cannot be used yet: its wording is not loaded. Record the license and load the wording first.' : 'This form is not published yet.');
   return { form, versionId: rows[0].id, version: rows[0].version, definition: rows[0].definition };
@@ -259,6 +289,9 @@ function maskAnswers(ctx: Ctx, def: FormDefinition, answers: Answers): Answers {
 function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation | null) {
   const { link_token_hash: _hash, ...rest } = response;
   const shown: RecordRow = { ...(rest as RecordRow), answers: maskAnswers(ctx, def, (response.answers ?? {}) as Answers) };
+  // The answers carried from an earlier copy are answers too, and are hidden the same way.
+  const carried = response.carried as { from: string; values: Answers } | null;
+  if (carried) shown.carried = { from: carried.from, values: maskAnswers(ctx, def, carried.values) };
   return {
     response: shown, definition: def, evaluation, crisisProtocol: evaluation?.stop?.outcome === 'crisis' ? settingsOf(ctx).crisisProtocol.trim() || null : null,
     watermark: response.practice_mode ? 'NOT FOR REFERRAL' : null,
@@ -267,7 +300,7 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
 
 /** The product's own comprehensive assessment. Where a plan's form is the assessment, this one is not offered. */
 const COMPREHENSIVE_KEYS = new Set(['ecm_comprehensive_assessment']);
-export interface StartResponseInput { formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; givenBy?: string | null; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean }
+export interface StartResponseInput { answerSource?: string | null; formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean }
 export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   assertCan(ctx, 'form_response.create');
   const formRecord = input.formId ? await getRecord(ctx, 'form_definition', input.formId) : await getFormByKey(ctx, String(input.formKey ?? ''));
@@ -293,30 +326,80 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   // The state's transition tool starts from a clinician's recorded decision, and from nothing else.
   const decision = def.key === toc.TOOL_KEY ? await toc.openDecision(ctx, input.memberId) : null;
   if (def.key === toc.TOOL_KEY && !decision) throw badRequest('Record the clinician’s decision to transition or add services first, on the member’s assessments.');
+  // The plan's own answer on who may run the state's screening tools comes before the agency's general setting (PROG-074).
+  const designated = practiceSetting === 'screeningDesignated' ? await ruleFor(query, ctx.agency.id, facts.episode as Record<string, unknown>, 'mh_screening_designated', todayOf(ctx)) : null;
+  const rules = rulesOf(formRecord);
+  const closed = input.priorResponseId ? null : await closedReason(ctx.agency.id, formRecord.id, rules, input.memberId, todayOf(ctx));
+  if (closed) throw conflict(closed);
   const answers = decision ? await toc.startingAnswers(ctx, decision) : resolvePrefill(def, facts, todayOf(ctx));
+  const carried = rules.carryForward && !input.priorResponseId ? await carryForward(ctx, def, formRecord.id, input.memberId, answers) : null;
+  await serverValues(ctx, def, formRecord.id, answers);
   const response = await createRecord(ctx, 'form_response', sys({
     form_id: formRecord.id, form_version_id: published.versionId, version: published.version, form_key: def.key, form_name: tr(def.title), category: formRecord.category,
-    member_id: input.memberId, episode_id: input.episodeId ?? (decision?.episode_id as string | null | undefined) ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff', given_by_method: input.givenBy ?? null,
+    member_id: input.memberId, episode_id: input.episodeId ?? (decision?.episode_id as string | null | undefined) ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff', answer_source: input.answerSource ?? null, carried,
     due_date: input.dueDate ?? null, answers, note_id: input.noteId ?? null, prior_response_id: input.priorResponseId ?? null, is_reassessment: Boolean(input.priorResponseId),
-    practice_mode: practiceSetting ? settings[practiceSetting] !== true : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
+    practice_mode: practiceSetting ? !(designated?.value ? designated.value === 'yes' && designated.confirmed : settings[practiceSetting] === true) : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
   }), { system: true });
   if (decision) await toc.started(ctx, decision, response);
   return presentResponse(ctx, response, def, evaluateResponse(ctx, def, answers, facts, language));
 }
 
+/** Numbers and IDs the server gives, once. */
+async function serverValues(ctx: Ctx, def: FormDefinition, formId: string, answers: Answers) {
+  for (const field of allFields(def)) {
+    if (field.type === 'unique_id') answers[field.key] = randomBytes(5).toString('hex').toUpperCase();
+    if (field.type === 'sequence') { const [n] = await query<{ n: number }>(`select count(*)::int + 1 as n from o_form_response where agency_id = $1 and form_id = $2`, [ctx.agency.id, formId]); answers[field.key] = n!.n; }
+  }
+}
+/** The member's last completed copy of this form, put into the questions that are still empty, so that only what changed needs typing. */
+async function carryForward(ctx: Ctx, def: FormDefinition, formId: string, memberId: string, answers: Answers): Promise<{ from: string; values: Answers } | null> {
+  const [last] = await query<{ number: string; answers: Answers }>(`select number, answers from o_form_response where agency_id = $1 and form_id = $2 and member_id = $3 and deleted_at is null and status <> 'draft' order by completed_at desc nulls last limit 1`, [ctx.agency.id, formId, memberId]);
+  if (!last) return null;
+  const values: Answers = {};
+  for (const field of allFields(def)) if (!isSignature(field) && !['file', 'terms', 'hidden', 'unique_id', 'sequence', 'timestamp'].includes(field.type) && !(field.key in answers) && last.answers?.[field.key] !== undefined) {
+    values[field.key] = answers[field.key] = last.answers[field.key];
+    // The words of an "Other" answer belong to it.
+    const words = last.answers[otherKey(field.key)];
+    if (words !== undefined) answers[otherKey(field.key)] = words;
+  }
+  return { from: last.number, values };
+}
+/** A carried answer stays marked until a person changes it or confirms it. */
+function stillCarried(response: RecordRow, next: Answers, confirmed: string[] = []): { carried?: { from: string; values: Answers } | null } {
+  const carried = response.carried as { from: string; values: Answers } | null;
+  if (!carried) return {};
+  const values = Object.fromEntries(Object.entries(carried.values).filter(([k, v]) => !confirmed.includes(k) && JSON.stringify(next[k] ?? null) === JSON.stringify(v)));
+  return { carried: Object.keys(values).length ? { from: carried.from, values } : null };
+}
+/** Signatures and server-given values are never typed: what a save sends for them is ignored. */
+export function keepGiven(def: FormDefinition, current: Answers, next: Answers): Answers {
+  const out = { ...next };
+  for (const field of allFields(def)) if (isSignature(field) || ['unique_id', 'sequence', 'timestamp', 'hidden'].includes(field.type)) { if (current[field.key] === undefined) delete out[field.key]; else out[field.key] = current[field.key]; }
+  return out;
+}
+/** What is stored once a form is sent in: an answer to a question a rule hid is dropped unless the form keeps it, and the time is stamped. */
+export function finalAnswers(def: FormDefinition, answers: Answers, evaluation: FormEvaluation): Answers {
+  const fields = new Map(allFields(def).map((f) => [f.key, f]));
+  const kept = def.settings?.keepHidden ? { ...answers } : Object.fromEntries(Object.entries(answers).filter(([k]) => { const f = fields.get(k.split('__')[0]!); return !f || evaluation.visible[f.key] || f.hidden || f.type === 'hidden'; }));
+  for (const [k, f] of fields) { if (f.type === 'timestamp') kept[k] = now().toISOString(); if (f.valueIf && evaluation.readOnly[k] && evaluation.values[k] !== undefined) kept[k] = evaluation.values[k]; }
+  return kept;
+}
+
 export async function getResponse(ctx: Ctx, id: string) {
   const { response, def, facts } = await loadResponse(ctx, id);
-  return presentResponse(ctx, response, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language));
+  // Whether staff may still correct it: its form's setting, asked here so that the screen offers only what will be accepted.
+  const correctable = response.status === 'completed' && !response.signature_request_id && Boolean(rulesOf(await getRecord(ctx, 'form_definition', String(response.form_id), { system: true })).editAfterSubmit);
+  return { ...presentResponse(ctx, response, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
 }
 
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };
 /** Saves answers on a draft (autosave). A copy is kept in the version history every few minutes. */
-export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string } = {}) {
+export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string; answerSource?: string | null; confirmed?: string[] } = {}) {
   assertCan(ctx, 'form_response.edit');
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
   const current = (response.answers ?? {}) as Answers;
-  const next = keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers);
+  const next = keepGiven(def, current, keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers));
   if (def.key === toc.TOOL_KEY) toc.checkAnswers(current, next, ((facts.member as Record<string, unknown>).cin as string | null) ?? null);
   if (assistantScope()) await refuseSummaries(ctx.agency.id, response.member_id, allFields(def).filter((f) => ownWords(f.key, tr(f.label, 'en')) && JSON.stringify(next[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => ({ label: tr(f.label, 'en'), text: next[f.key] })));
   const history = ((response.history ?? []) as Snapshot[]).slice(-49);
@@ -325,17 +408,9 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   if (JSON.stringify(current) !== JSON.stringify(next) && Object.keys(current).length && (!last || now().getTime() - Date.parse(last.at) >= minutes * 60_000)) {
     history.push({ at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current });
   }
-  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next) }), { system: true, version: options.version });
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
   return presentResponse(ctx, saved, def, evaluateResponse(ctx, def, next, facts, response.language));
 }
-/** How a screening or assessment was given: in person, by telephone or video, by the member online, or offline in the field. Recorded while the form is open. */
-export async function setDelivery(ctx: Ctx, id: string, givenBy: string) {
-  assertCan(ctx, 'form_response.edit');
-  const { response } = await loadResponse(ctx, id);
-  if (response.status !== 'draft') throw badRequest('This form is completed and locked.');
-  return updateRecord(ctx, 'form_response', id, sys({ given_by_method: givenBy }), { system: true });
-}
-
 /** A form that asks for the day of the assessment was given on that day, not on the day it was typed or signed. */
 const givenOn = (ctx: Ctx, def: FormDefinition, answers: Answers): { administered_on?: string } => { const f = allFields(def).find((x) => x.key === 'assessment_date' && x.type === 'date'); const d = f ? toDay(answers[f.key]) : null; return d && d <= todayOf(ctx) ? { administered_on: d } : {}; };
 /** People who cannot see sensitive answers send back masked text; their copy must not overwrite the real answers. */
@@ -366,7 +441,8 @@ async function inRole(ctx: Ctx, roleKey: string, episodeId: string | null): Prom
   return row?.user_id ?? null;
 }
 
-async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string) {
+/** The follow-up tasks and supervisor notice a form's rules ask for. Raised once, when the answers arrive. */
+export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string) {
   const practice = response.practice_mode === true;
   const episodeId = response.episode_id as string | null;
   const items = [
@@ -436,28 +512,32 @@ async function reassessMonths(ctx: Ctx, response: RecordRow, general: number | n
   return response.category === 'assessment' && program?.type !== 'ecm' ? general : null;
 }
 
-export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, unanswered: Unanswered[] = [], givenBy?: string) {
+export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, unanswered: Unanswered[] = []) {
   assertCan(ctx, 'form_response.edit');
   if (answers) await saveResponse(ctx, id, answers);
-  if (givenBy) await setDelivery(ctx, id, givenBy);
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is already completed.');
   const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
   assertComplete(evaluation);
-  if (String(response.form_key).startsWith('dhcs_8765_') && !response.given_by_method) throw badRequest('How it was given is required: in person, telephone, or video.');
+  if (String(response.form_key).startsWith('dhcs_8765_') && (!response.answer_source || response.answer_source === 'paper') && response.fill_source !== 'member') throw badRequest('Say how the answers were given: in person, by phone or by video.');
   const open = unansweredOf(response, def, evaluation, unanswered);
+  await refuseRepeats(ctx.agency.id, response.form_id, id, def, evaluation.values);
+  const final = finalAnswers(def, (response.answers ?? {}) as Answers, evaluation);
   const at = now().toISOString();
   const verified = response.fill_source !== 'member';
   const writeback = await applyWriteback(ctx, response, def, evaluation, verified);
   const settings = settingsOf(ctx);
-  const months = response.category === 'assessment' || response.category === 'instrument' ? await reassessMonths(ctx, response, settings.reassessmentMonths) : null;
+  // The plan's own interval first, else the agency's reminder.
+  const [caseOf] = response.category === 'assessment' && response.episode_id ? await query<{ program_id: string; payer_id: string | null }>(`select program_id, payer_id from o_episode where id = $1 and agency_id = $2`, [response.episode_id, ctx.agency.id]) : [];
+  const months = (caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'reassess_months', todayOf(ctx))) : null) ?? (['assessment', 'instrument'].includes(String(response.category)) ? await reassessMonths(ctx, response, settings.reassessmentMonths) : null);
   const next_due = months && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), months) : undefined;
   const saved = await sysUpdate(ctx, 'form_response', id, {
-    ...resultFields(def, evaluation), status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
-    writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}), level_of_care: recommendedLevel(def.settings?.levelOfCare === true, resultFields(def, evaluation).score_band, resultFields(def, evaluation).outcome),
+    level_of_care: recommendedLevel(def.settings?.levelOfCare === true, resultFields(def, evaluation).score_band, resultFields(def, evaluation).outcome), ...resultFields(def, evaluation), answers: final, status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
+    writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),
   });
   const tasks = await raiseFollowUps(ctx, saved, evaluation, ctx.user.id);
-  return { ...presentResponse(ctx, saved, def, evaluation), tasks, needsSignature: Boolean(def.settings?.requireSignature) };
+  const after = await (await import('../forms/after.js')).afterComplete(ctx, saved, def, evaluation);
+  return { ...presentResponse(ctx, after, def, evaluation), tasks, needsSignature: Boolean(def.settings?.requireSignature) };
 }
 
 /** Staff check answers a member sent through a link, then choose which ones are saved to the member's record. */
@@ -465,12 +545,15 @@ export async function verifyResponse(ctx: Ctx, id: string, acceptFields: string[
   assertCan(ctx, 'form_response.edit');
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status === 'draft') throw badRequest('This form is not completed yet.');
-  if (response.verified) throw badRequest('These answers were already checked.');
+  const earlier = (response.writeback ?? []) as Array<{ field: string; mode: string; apply: boolean; decided?: boolean }>;
+  if (response.verified && !earlier.some((c) => c.mode === 'review' && !c.apply && !c.decided)) throw badRequest('These answers were already checked.');
   const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
   const at = now().toISOString();
-  const writeback = await applyWriteback(ctx, response, def, evaluation, true, acceptFields);
+  const writeback = (await applyWriteback(ctx, response, def, evaluation, true, acceptFields)).map((c) => ({ ...c, decided: true }));
   const saved = await sysUpdate(ctx, 'form_response', id, { verified: true, verified_by: ctx.user.id, verified_at: at, writeback });
-  const tasks = await raiseFollowUps(ctx, saved, evaluation, ctx.user.id);
+  // A member's form raised its follow-ups when they sent it: checking their answers raises nothing again.
+  const tasks: RecordRow[] = [];
+  if (!response.verified) await closeTask(ctx, `form_response:${id}:verify`);
   return { ...presentResponse(ctx, saved, def, evaluation), tasks };
 }
 
@@ -523,6 +606,7 @@ export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' 
   assertCan(ctx, 'notes.cosign');
   const { response } = await loadResponse(ctx, id);
   if (response.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
+  if (response.completed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (response.signed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
   const saved = await sysUpdate(ctx, 'form_response', id, { review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null });
@@ -556,9 +640,10 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
        from o_episode e join o_member m on m.id = e.member_id
       where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date ${mine}
      union all
-     select e.id, e.number, e.member_id, m.first_name, m.last_name, e.care_manager_id, e.next_reassessment_due, 'reassessment', null::uuid
-       from o_episode e join o_member m on m.id = e.member_id
-      where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.next_reassessment_due is not null and e.next_reassessment_due <= $2::date ${mine}
+     select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.next_due, 'reassessment', r.id
+       from o_form_response r join o_member m on m.id = r.member_id join o_episode e on e.id = r.episode_id
+      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status <> 'draft' and r.next_due <= $2::date and e.stage not in ('closed') ${mine}
+        and not exists (select 1 from o_form_response x where x.agency_id = r.agency_id and x.member_id = r.member_id and x.form_id = r.form_id and x.deleted_at is null and x.created_at > r.created_at)
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.due_date, 'in_progress', r.id
        from o_form_response r join o_member m on m.id = r.member_id left join o_episode e on e.id = r.episode_id
@@ -567,9 +652,11 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
     params,
   );
   const undated = await (await import('../casework/due-dates.js')).undatedCases(ctx, 'assessment_due', Boolean(options.mine));
+  const points = await (await import('../forms/schedule.js')).duePoints(ctx, { mine: options.mine });
   return { today, items: [
     ...undated.map((row): Record<string, unknown> & { overdue: boolean } => ({ ...row, due_date: null, kind: 'initial', response_id: null, overdue: false })),
     ...episodes.map((row): Record<string, unknown> & { overdue: boolean } => ({ ...row, overdue: String(row.due_date) < today })),
+    ...(points as Array<Record<string, unknown> & { overdue: boolean }>),
   ] };
 }
 
@@ -669,7 +756,7 @@ export async function printResponse(ctx: Ctx, id: string) {
 
 // ----- Member link (portal) -----
 export async function createMemberLink(ctx: Ctx, id: string, days = 7) {
-  assertCan(ctx, 'form_response.edit');
+  assertCan(ctx, 'forms.assign');
   const { response, def } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is already completed.');
   if (!def.settings?.whoMayFill?.includes('member')) throw badRequest('This form is filled in by staff. It cannot be sent to a member.');
@@ -678,43 +765,83 @@ export async function createMemberLink(ctx: Ctx, id: string, days = 7) {
   await sysUpdate(ctx, 'form_response', id, { link_token_hash: sha(token), link_expires_at: expires.toISOString(), fill_source: 'member', link_used_at: null });
   await logEvent(ctx, 'form_response', response, 'member_link', 'Created a link for the member to fill in this form');
   // The token is shown once. Only its hash is stored. It goes in the path of the link, never with member details.
-  return { token, path: `/form/${token}`, expiresAt: expires.toISOString() };
+  const check = rulesOf(await getRecord(ctx, 'form_definition', String(response.form_id), { system: true })).linkCheck ?? 'none';
+  const code = await (await import('../forms/access.js')).openLink(ctx, { token, kind: 'response', targetId: id, check, memberId: String(response.member_id), expires });
+  return { token, path: `/form/${token}`, expiresAt: expires.toISOString(), check, code };
 }
 
-interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }
-async function byToken(token: string): Promise<{ row: LinkRow; def: FormDefinition }> {
+interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; carried?: { from: string; values: Answers } | null; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }
+export interface FillRow extends LinkRow { form_id: string }
+export async function byToken(given: string): Promise<{ row: FillRow; def: FormDefinition }> {
+  const { token, item } = splitToken(given);
   if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) throw notFound('Form');
-  const rows = await query<LinkRow>(`select * from o_form_response where link_token_hash = $1 and deleted_at is null`, [sha(token)]);
+  let rows: FillRow[]; let expires: Date | string | null = null;
+  if (item === null) rows = await query<FillRow>(`select * from o_form_response where link_token_hash = $1 and deleted_at is null`, [sha(token)]);
+  else {
+    // One form of a list: the list's own link opens it.
+    const link = await linkRow(token);
+    if (link?.kind !== 'assignment') throw notFound('Form');
+    expires = link.expires_at;
+    rows = await query<FillRow>(`select r.* from o_form_assignment a, jsonb_array_elements(a.items) with ordinality i(item, n) join o_form_response r on r.id = (i.item->>'response_id')::uuid
+      where a.id = $1 and a.agency_id = $2 and a.status <> 'cancelled' and a.deleted_at is null and i.n = $3 and r.agency_id = $2 and r.deleted_at is null`, [link.target_id, link.agency_id, item + 1]);
+  }
   const row = rows[0];
   if (!row) throw notFound('Form');
-  if (row.link_used_at || row.status !== 'draft') throw new HttpError(410, 'already_submitted', 'This form was already sent in. Thank you.');
-  if (new Date(row.link_expires_at).getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
-  const versions = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [row.agency_id, row.form_version_id]);
-  if (!versions[0]) throw notFound('Form');
-  return { row, def: versions[0].definition };
+  if ((item === null && row.link_used_at) || row.status !== 'draft') throw new HttpError(410, 'already_submitted', 'This form was already sent in. Thank you.');
+  if (new Date((expires ?? row.link_expires_at) as string).getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
+  return { row, def: await openVersion(row) };
+}
+/** The version this copy was started on. A form past its closing date takes nothing more. */
+export async function openVersion(row: FillRow): Promise<FormDefinition> {
+  const [v] = await query<{ definition: FormDefinition; closes: string | null; timezone: string }>(`select v.definition, f.rules->>'closesOn' as closes, a.timezone from o_form_version v join o_form_definition f on f.id = v.form_id join agency a on a.id = v.agency_id where v.agency_id = $1 and v.id = $2`, [row.agency_id, row.form_version_id]);
+  if (!v) throw notFound('Form');
+  if (v.closes && dayIn(v.timezone, now()) > v.closes) throw new HttpError(410, 'form_closed', 'This form is closed. Ask your care team if you still need to send it.');
+  return v.definition;
 }
 // What the member typed through the link is kept apart from what staff prefilled, so the link never shows record data.
 const memberAnswers = (row: LinkRow): Answers => [...(row.history ?? [])].reverse().find((h) => h.source === 'member')?.answers ?? {};
 
-/** The form as the member sees it through a link. No sign-in; nothing from the member's record is shown. */
-export async function publicForm(token: string) {
-  const { row, def } = await byToken(token);
+/** Answers carried from the member's last copy that this person may be shown: never a sensitive one, a file or a signature. */
+function carriedFor(row: FillRow, def: FormDefinition, shown: boolean): Answers {
+  if (!shown || !row.carried) return {};
+  const fields = new Map(allFields(def).map((f) => [f.key, f]));
+  return Object.fromEntries(Object.entries(row.carried.values).filter(([k]) => { const f = fields.get(k); return f && !f.sensitive && !f.hidden && f.type !== 'file' && !isSignature(f); }));
+}
+/**
+ * The form as the member sees it through a link or on their own sign-in. Nothing from their record is shown beyond what they sent, except
+ * what was carried from their last copy, and that only to someone who has shown who they are (`known`): signed in, or past the link's check.
+ */
+export function formFor(row: FillRow, def: FormDefinition, known = false) {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
-  const answers = memberAnswers(row);
+  const carried = carriedFor(row, def, known);
+  const own = memberAnswers(row);
+  const words = Object.fromEntries(Object.keys(carried).flatMap((k) => (row.answers[otherKey(k)] !== undefined ? [[otherKey(k), row.answers[otherKey(k)]]] : [])));
+  const answers = { ...carried, ...words, ...own };
+  // Marked until they change it or say it is still right.
+  const marked = Object.fromEntries(Object.entries(carried).filter(([k, v]) => JSON.stringify(answers[k] ?? null) === JSON.stringify(v)));
   const { alerts: _alerts, stops: _stops, scoring: _scoring, writeback: _writeback, prefill: _prefill, ...shown } = def;
   const evaluation = evaluateForm({ ...def, alerts: [], scoring: [] }, answers, { lang });
-  return { title: tr(def.title, lang), language: lang, definition: shown, answers, visible: evaluation.visible, required: evaluation.required, expiresAt: row.link_expires_at };
+  return { title: tr(def.title, lang), language: lang, definition: shown, answers, carried: marked, visible: evaluation.visible, required: evaluation.required, expiresAt: row.link_expires_at };
 }
+export async function publicForm(token: string) { const { row, def } = await byToken(token); return formFor(row, def); }
+export async function publicSave(token: string, answers: Answers, submit: boolean) { const { row, def } = await byToken(token); return saveFor(row, def, answers, submit, 'link'); }
 
-export async function publicSave(token: string, answers: Answers, submit: boolean) {
-  const { row, def } = await byToken(token);
+export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[] } = {}) {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
   const at = now();
   const known = new Set(allFields(def).map((f) => f.key));
-  const clean: Answers = Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key)));
+  const before = memberAnswers(row);
+  const clean: Answers = keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!))));
+  // A file answer may only name files sent with this form: never another record's.
+  const mine = new Set((await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id])).map((l) => l.document_id));
+  for (const f of allFields(def)) if (f.type === 'file' && Array.isArray(clean[f.key])) clean[f.key] = (clean[f.key] as Array<{ id?: string }>).filter((x) => x.id && mine.has(x.id));
   const history = [...(row.history ?? []).filter((h) => h.source !== 'member'), { at: at.toISOString(), by: 'member', by_name: 'Member', answers: clean, source: 'member' }];
+  // What they were shown from last time and changed or confirmed loses its mark.
+  const shown = carriedFor(row, def, options.known ?? false);
+  const carried = row.carried ? Object.fromEntries(Object.entries(row.carried.values).filter(([k, v]) => !(k in shown) || (!options.confirmed?.includes(k) && JSON.stringify(clean[k] ?? null) === JSON.stringify(v)))) : null;
+  const carriedNow = carried && Object.keys(carried).length ? JSON.stringify({ from: row.carried!.from, values: carried }) : null;
   if (!submit) {
-    await query(`update o_form_response set history = $3, updated_at = $4 where id = $1 and agency_id = $2`, [row.id, row.agency_id, JSON.stringify(history), at]);
+    await query(`update o_form_response set history = $3, updated_at = $4, carried = $5 where id = $1 and agency_id = $2`, [row.id, row.agency_id, JSON.stringify(history), at, carriedNow]);
     return { saved: true, submitted: false };
   }
   // Age and record facts are needed for some rules; they are read here and never sent back.
@@ -724,29 +851,34 @@ export async function publicSave(token: string, answers: Answers, submit: boolea
   const dob = members[0]?.date_of_birth ? String(members[0].date_of_birth).slice(0, 10) : null;
   let age: number | null = null;
   if (dob) { age = Number(today.slice(0, 4)) - Number(dob.slice(0, 4)); if (today.slice(5) < dob.slice(5)) age--; }
-  const merged = { ...row.answers, ...clean };
+  // An answer carried from last time counts only as the member sent it back: one they were never shown is not theirs.
+  const base = Object.fromEntries(Object.entries(row.answers ?? {}).filter(([k]) => !(row.carried && k.split('__')[0]! in row.carried.values)));
+  const merged = { ...base, ...clean };
   const evaluation = evaluateForm(def, merged, { ctx: { member: { age, sex_at_birth: members[0]?.sex_at_birth ?? null } }, today, lang });
   if (!evaluation.complete) {
     const error = new HttpError(400, 'invalid_input', 'Some answers need attention.');
     (error as HttpError & { fields?: unknown }).fields = evaluation.errors.map((e) => ({ path: e.field, message: e.message }));
     throw error;
   }
+  await refuseRepeats(row.agency_id, row.form_id, row.id, def, evaluation.values);
+  const final = finalAnswers(def, merged, evaluation);
   const result = resultFields(def, evaluation);
   await query(
-    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', given_by_method = 'member_online', verified = false,
-            scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $12, updated_at = $5
+    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', answer_source = null, verified = false, carried = $12,
+            scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $13, updated_at = $5
       where id = $1 and agency_id = $2 and status = 'draft' and link_used_at is null`,
-    [row.id, row.agency_id, JSON.stringify(merged), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, result.stop_reason],
+    [row.id, row.agency_id, JSON.stringify(final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, carriedNow, result.stop_reason],
   );
-  await audit({ agencyId: row.agency_id, userName: 'Member (form link)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: 'The member sent in the form through a link' });
+  await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : 'The member sent in the form on the member website', changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.
   const urgent = evaluation.alerts.some((a) => a.severity === 'critical') || evaluation.stop?.severity === 'critical';
   await query(
     `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
      values ($1,$2,$3,$2,$3,$2,$4,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
     [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Check the form the member sent in (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
-      'The member completed this form through a link. Check the answers, then choose what is saved to their record.', `form_response:${row.id}:verify`],
+      'The member completed this form. Check the answers, then choose what is saved to their record.', `form_response:${row.id}:verify`],
   );
   if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action','A form a member sent in needs your attention today','Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at]);
-  return { saved: true, submitted: true };
+  const after = await (await import('../forms/after.js')).afterMember(row.agency_id, row.id, def, evaluation);
+  return { saved: true, submitted: true, closing: evaluation.closing, sign: after.sign };
 }

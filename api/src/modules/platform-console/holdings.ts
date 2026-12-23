@@ -34,7 +34,7 @@ const OBJECT: Record<string, string> = { destination_contact: 'clinical', assess
   coverage: 'eligibility', coverage_change: 'eligibility', authorization: 'eligibility', auth_flag: 'eligibility', eligibility_check: 'eligibility', eligibility_batch: 'eligibility', plan_form: 'documents',
   consent: 'safety', disclosure: 'safety', records_request: 'safety', legal_hold: 'safety', privacy_incident: 'safety', grievance: 'safety', incident_report: 'safety', access_review: 'safety', retention_rule: 'safety', corrective_action: 'safety', compliance_duty: 'safety',
 };
-const PERMISSION: Array<[RegExp, string]> = [[/^scheduling\./, 'scheduling'], [/^(notes|meds|orders|rx)\./, 'clinical'], [/^billing\./, 'billing'], [/^eligibility\./, 'eligibility'], [/^reports\./, 'reports'], [/^(workforce|time|credentialing|training|grants)\./, 'workforce'], [/^foster\./, 'foster']];
+const PERMISSION: Array<[RegExp, string]> = [[/^scheduling\./, 'scheduling'], [/^(notes|meds|orders|rx|forms)\./, 'clinical'], [/^billing\./, 'billing'], [/^eligibility\./, 'eligibility'], [/^reports\./, 'reports'], [/^(workforce|time|credentialing|training|grants)\./, 'workforce'], [/^foster\./, 'foster']];
 
 export const moduleOfObject = (key: string): string => OBJECT[key] ?? GROUP[getObject(key)?.group ?? ''] ?? 'core';
 const known = new Map<string, string>();
@@ -48,7 +48,7 @@ export const ungrouped = (groups: string[]): string[] => groups.filter((g) => !(
 export type Holding = 'held' | 'closing' | 'read_only' | 'absent';
 /** Modules with work that must be finished by law or contract, and the records that finishing it can still add. Nothing else new starts. */
 export const CLOSING: Record<string, string[]> = {
-  scheduling: ['visit_feedback'], clinical: ['note', 'note_version', 'form_response', 'transition_contact', 'lab_result', 'medication_reconciliation', 'med_dose', 'med_count', 'med_movement', 'med_supply', 'med_monitoring', 'review_item'], documents: ['document', 'document_send'], messaging: [], eligibility: ['eligibility_check', 'coverage_change', 'auth_flag'],
+  scheduling: ['visit_feedback'], clinical: ['note', 'note_version', 'form_response', 'form_assignment', 'transition_contact', 'lab_result', 'medication_reconciliation', 'med_dose', 'med_count', 'med_movement', 'med_supply', 'med_monitoring', 'review_item'], documents: ['document', 'document_send'], messaging: [], eligibility: ['eligibility_check', 'coverage_change', 'auth_flag'],
   billing: ['service_line', 'claim', 'claim_submission', 'remittance', 'remittance_line', 'work_item', 'billing_batch', 'billing_transaction', 'overpayment_case', 'edi_file', 'billing_change', 'charge_batch', 'claim_status_inquiry', 'authorization_request', 'bank_deposit', 'billing_period', 'member_receipt', 'till_count', 'member_statement', 'payment_batch', 'payment_batch_item'],
   exchange: ['exchange_file'], workflow: [], workforce: ['time_entry', 'time_card', 'staff_time', 'staff_expense', 'grant_expense', 'grant_measure', 'grant_document_item'], foster: ['foster_person', 'foster_training', 'foster_absence', 'foster_visit', 'foster_hearing', 'foster_statement'],
 };

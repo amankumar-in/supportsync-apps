@@ -91,7 +91,8 @@ export function CoverageBanner({ member }: { member: RecordRow }) {
       />,
     );
   }
-  for (const coverage of stale) {
+  // Nothing is left to verify for the months to come once the member has died.
+  for (const coverage of member.status === 'deceased' ? [] : stale) {
     banners.push(
       <Alert
         key={`stale-${coverage.id}`} type="warning" showIcon className="ss-gap-bottom"
