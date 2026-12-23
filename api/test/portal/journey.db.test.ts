@@ -353,7 +353,10 @@ describe.skipIf(!url)('member app journey', () => {
     const token = await openMine(/DHCS 0310/);
     const done = await (await signWith(token, [])).sign(); expect(done.statusCode, done.body).toBe(200);
     expect((await mine()).consents.find((c) => c.id === ascmi.id)!.status).toBe('revoked');
-    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false })).json()).toEqual({ on: false });
+    // Switching to paper asks for the password again (PORT-119).
+    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false })).json().message).toMatch(/Enter your password/);
+    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false, password: 'not-the-password' })).json().message).toMatch(/does not match/);
+    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false, password: 'amber-Window-tree-1!' })).json()).toEqual({ on: false });
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> };
     expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'send' })).json().message).toMatch(/took back their agreement/);
     // On the member website too: a paper request can be seen there, and nothing on it can be signed on the screen.

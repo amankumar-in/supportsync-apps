@@ -1,8 +1,9 @@
 // The member app's Consents page: what the member agreed to, until when, the signed copy, and taking it back. The state's
 // form is taken back with the state's own form (DHCS 0310); any other consent ends the moment the member says so.
+import { verifyPassword } from 'better-auth/crypto';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, fieldError, notFound } from '../../lib/errors.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { sys } from '../clinical/common.js';
 import { consentInForce } from '../clinical/consents.js';
@@ -133,8 +134,14 @@ export async function stopConsent(view: View, id: string, language: FormLanguage
 }
 
 /** Turns electronic documents on or off for the member. Turning them off never cancels what was already signed. */
-export async function setElectronic(view: View, on: boolean, language: FormLanguage): Promise<{ on: boolean }> {
+export async function setElectronic(view: View, on: boolean, language: FormLanguage, password?: string): Promise<{ on: boolean }> {
   own(view); if (view.preview) throw badRequest('The preview is read-only.');
+  // Taking the agreement back asks for the password again, so that a phone left signed in cannot do it (PORT-119).
+  if (!on) {
+    const [account] = view.account ? await query<{ password: string | null }>(`select password from account where user_id = $1 and password is not null limit 1`, [view.account.user_id]) : [];
+    if (!password) throw fieldError('password', 'Enter your password to switch to paper.');
+    if (!account?.password || !await verifyPassword({ hash: account.password, password })) throw fieldError('password', 'That password does not match.');
+  }
   const ctx = ctxOf(view);
   if (on) await recordAgreement(ctx, { memberId: view.member.id, name: view.actorName, language, template: await agreementText(view.agency, view.member as never, language) });
   else if (await withdrawAgreement(ctx, view.member.id, 'Taken back by the member in the member website.')) await followUp(view, 'Send this member paper documents', 'The member turned off electronic documents. Print anything that still needs a signature.', 'follow_up', `consent_change:electronic:${view.member.id}`);

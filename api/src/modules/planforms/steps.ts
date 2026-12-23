@@ -17,6 +17,7 @@ import { getDocument } from '../documents/files.js';
 import { sendOutside } from '../documents/sharing.js';
 import type { Subject } from './facts.js';
 import { load, view, type Entries } from './forms.js';
+import { boxName, inWords } from './names.js';
 import { internal } from './internal.js';
 import { formDef } from './maps.js';
 import { readBack, type Values } from './pdf.js';
@@ -78,6 +79,14 @@ defineAction({
   },
 });
 defineAction({
+  name: 'record_billing_readiness', title: 'Record billing readiness of an assessment', effect: 'change', permission: ['billing.submit'], description: 'Billing staff record whether an assessment on a plan’s form is ready to bill, and what is missing when it is not. It is its own status: the clinical approval and the plan’s answer do not set it, and it sets neither.',
+  input: z.object({ form_id: formId, status: z.enum(['ready', 'not_ready'], 'Billing readiness is required.').describe('Ready to bill or not.'), note: z.string().trim().max(1000).nullish().describe('What is missing, when it is not ready.') }),
+  run: async (ctx, i) => {
+    const { record: r } = await load(ctx, i.form_id); if (r.form_kind !== 'assessment') throw conflict('Billing readiness is recorded for assessments only.'); if (['superseded', 'cancelled'].includes(String(r.status))) throw conflict('This version is no longer in use.'); if (i.status === 'not_ready' && !i.note) throw fieldError('note', 'Say what is missing.');
+    await save(ctx, i.form_id, { billing_status: i.status, billing_by: ctx.user.id, billing_at: now().toISOString(), billing_note: i.note || null }, i.status === 'ready' ? 'Ready to bill' : `Not ready to bill: ${i.note}`); return view(ctx, i.form_id);
+  },
+});
+defineAction({
   name: 'approve_plan_form_other_way', title: 'Approve another way to send a form', effect: 'change', permission: ['notes.cosign'], description: 'A supervisor lets one form go to the plan another way than the approved one, such as fax while the portal is down, with the reason.',
   input: z.object({ form_id: formId, via: z.enum(['portal', 'secure_email', 'fax', 'mail', 'phone', 'in_person'], 'Way is required.').describe('The way it may go.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why.') }),
   run: async (ctx, i) => { const { record: r } = await load(ctx, i.form_id); if (r.status !== 'finalized') throw conflict('Only a final form that was not sent yet needs this.'); await save(ctx, i.form_id, { route_exception: { via: i.via, reason: i.reason, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString() } }, `Another way approved: ${i.reason}`); return view(ctx, i.form_id); },
@@ -105,7 +114,7 @@ defineAction({
   run: async (ctx, i) => {
     const { record: r, form: old } = await load(ctx, i.form_id); if (r.status !== 'draft') throw conflict('Only a draft can move. A final copy keeps its edition: correct it instead.'); if (r.review_status === 'pending') throw conflict('This form is with its reviewer.'); const next = formDef(String(r.form_set), old.id); if (!next || (next.sha256 === old.sha256 && (next.mapId ?? null) === (old.mapId ?? null))) throw conflict('This draft is on the current edition.');
     const same = new Set(next.controls.filter((c) => old.controls.some((o) => o.name === c.name && (o.on ?? '') === (c.on ?? '') && o.type === c.type && o.label === c.label && (o.labelRight ?? '') === (c.labelRight ?? '') && o.fill === c.fill)).map((c) => (c.on ? `${c.name}|${c.on}` : c.name))); const e = { text: {}, checks: {}, attested: {}, ...((r.entries ?? {}) as Partial<Entries>) } as Entries; const kept: Entries = { text: {}, checks: {}, attested: {} }; const again: string[] = [];
-    const words = (name: string) => { const c = old.controls.find((x) => x.name === name); return c ? (c.type === 'check' ? c.labelRight || c.label : c.label).replace(/[*:]+/g, '').trim() || `page ${c.page}` : name; };
+    const words = (name: string) => { const c = old.controls.find((x) => x.name === name); return c ? inWords({ label: boxName(c), asks: c.asks }) || `page ${c.page}` : name; };
     for (const [k, v] of Object.entries(e.text)) if (same.has(k)) kept.text[k] = v; else again.push(words(k)); for (const [k, v] of Object.entries(e.checks)) if (same.has(`${k}|${v}`)) { kept.checks[k] = v; if (e.attested[k]) kept.attested[k] = e.attested[k]!; } else again.push(words(k));
     await save(ctx, i.form_id, { entries: kept, blank_sha256: next.sha256, form_map_id: next.mapId ?? null, form_map_version: next.mapVersion ?? 1, form_number: next.number || null, form_title: next.title, review_status: null, reviewed_by: null, reviewed_at: null }, `Moved to the plan’s new edition${again.length ? `; ${again.length} to enter again` : ''}`); return { form: await view(ctx, i.form_id), again };
   },

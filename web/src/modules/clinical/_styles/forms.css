@@ -85,3 +85,12 @@
 .cl-wrap-popup { max-width: calc(100vw - var(--ss-32)); }
 .cl-wrap-popup .ant-select-item-option-content { white-space: normal; }
 .cl-ff-mark-carried { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
+.cl-age { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); }
+.cl-ff-pdf { display: flex; flex-direction: column; gap: var(--ss-8); }
+.cl-ff-pdf .ss-pdf-pages { max-height: 70vh; overflow: auto; }
+.cl-ff-pdf-head { display: flex; justify-content: space-between; gap: var(--ss-8); flex-wrap: wrap; }
+/* A side panel's buttons: at the right of its footer, sharing the width of a phone. */
+.cl-foot { display: flex; justify-content: flex-end; gap: var(--ss-8); flex-wrap: wrap; }
+.cl-foot-left { margin-inline-end: auto; }
+@media (max-width: 600px) { .cl-foot .ant-btn { flex: 1; } }
+.cl-days.ant-input-number { width: calc(var(--ss-48) * 3.5); }

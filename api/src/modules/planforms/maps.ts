@@ -2,12 +2,16 @@
 // fillable PDFs: every control with its place on the page, its printed label and where its value comes from.
 import cencalEcm from './maps/cencal-ecm.json' with { type: 'json' };
 import dhcsAscmi from './maps/dhcs-ascmi.json' with { type: 'json' };
+// What each box is called, in the full words of the printed form: the text layer around a box is often cut or belongs to the next column.
+import boxNames from './maps/names.json' with { type: 'json' };
 
 export type Fill = 'record' | 'attested' | 'staff' | 'never';
 
 export interface Control {
   page: number; name: string; type: 'text' | 'check' | 'signature'; on?: string;
   x: number; y: number; w: number; h: number; label: string; labelRight?: string;
+  /** The box in the full words of the printed form, the question it answers when it is one of several choices, and the heading it stands under. */
+  title?: string; asks?: string; section?: string;
   fill: Fill; source?: string; transform?: string; attests?: string;
   /** Why this control is left for a pen on the printed form. */
   byHand?: string;
@@ -37,8 +41,20 @@ export interface FormDef {
 
 export interface FormSet { key: string; plan: string; payerIds: string[]; program: string; retrieved: string; accepted: boolean; acceptanceNote: string; forms: FormDef[]; /** A state form set: for any payer of these types. */ statewide?: boolean; payerTypes?: string[]; /** The health plan in the console's list. */ planId?: string }
 
-const BUILT_IN: FormSet[] = [{ key: 'cencal_ecm', planId: 'P06', ...(cencalEcm as unknown as Omit<FormSet, 'key'>) }, { key: 'dhcs_ascmi', ...(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
+const NAMES = boxNames as unknown as Record<string, { sections: string[]; questions: string[]; boxes: Array<[string, number, number?]> }>;
+/** The shipped names laid over a shipped form, box by box in the order of its map. */
+function named<T extends { forms: unknown[] }>(set: T): T {
+  return { ...set, forms: (set.forms as FormDef[]).map((f) => { const n = NAMES[f.id]; return !n || n.boxes.length !== f.controls.length ? f : { ...f, controls: f.controls.map((c, i) => { const [title, section, asks] = n.boxes[i]!; return { ...c, title, section: n.sections[section]!, ...(asks === undefined ? {} : { asks: n.questions[asks]! }) }; }) }; }) };
+}
+
+const BUILT_IN: FormSet[] = [{ key: 'cencal_ecm', planId: 'P06', ...named(cencalEcm as unknown as Omit<FormSet, 'key'>) }, { key: 'dhcs_ascmi', ...named(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
 export const builtInSets = () => BUILT_IN;
+/** A newer edition keeps the names of the boxes that stand where they stood: the same box, on the same page, in the same place. */
+export function namesFromBefore(formId: string, controls: Control[]): Control[] {
+  const before = BUILT_IN.flatMap((s) => s.forms).find((f) => f.id === formId); if (!before) return controls;
+  const old = new Map(before.controls.map((c) => [`${c.page} ${c.name} ${c.on ?? ''}`, c]));
+  return controls.map((c) => { const o = old.get(`${c.page} ${c.name} ${c.on ?? ''}`); return o?.title && o.type === c.type && Math.abs(o.x - c.x) < 6 && Math.abs(o.y - c.y) < 6 ? { ...c, title: o.title, section: o.section, ...(o.asks ? { asks: o.asks } : {}) } : c; });
+}
 
 let SETS: FormSet[] = BUILT_IN;
 /** Lays the active forms of the library over the shipped ones: a newer edition takes the place of its form, a new form joins its plan, a new plan gets its own set. */

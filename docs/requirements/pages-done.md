@@ -41,6 +41,7 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
 | `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
 | `/sign/:token`, handed-over device | 2026-12-23 | Hand-over, consent, explain, text, choice, tap, done, unlock (phone, Spanish and English) | Code, birth date and password checks, approver, witness, attachments, questions and the open link not looked at |
+| Form dialogs: new, clone, import, questions import, assign, packet, form settings, start; side-by-side canvas and builder menu | 2026-12-23 | Opened on web and phone (scratchpad/shots/forms_final.png) | |
 | `/compliance/disclosures` (Disclosures, Refused), one entry (`/o/disclosure/:id`), Member > Documents > Consents and disclosures: the disclosures part | 2026-12-23 | Log disclosure, discard question, Correct entry, Leave out of accounting, Request accounting, menu (web light, phone dark) | The consent parts of the member tab are the consents area’s |
 | `/notes` (My drafts, To co-sign, All notes, By author, To code, Psychotherapy) | 2026-12-23 | Menus, Filter, favorite picks, drop-downs, psychotherapy and coding panels (web, phone; dark by hand) | Release printing not opened |
 | `/notes/new`, quick note | 2026-12-23 | Menu, drop-downs, calendar (web, phone) | Dark not looked at |

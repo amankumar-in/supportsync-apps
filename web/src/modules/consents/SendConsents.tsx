@@ -4,7 +4,7 @@ import { CopyOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Skeleton, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
@@ -54,7 +54,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
   const missing = chosen.filter((f) => f.languages[language].problem);
   const canFallBack = language === 'spanish' && missing.length > 0 && missing.every((f) => !f.languages.english.problem);
   const endEvent = Form.useWatch(['release', 'expiry_event'], form) as string | undefined;
-  const ascmi = chosen.some((f) => isAscmiType(f.key)); const release = chosen.some((f) => f.consent_type === 'release_of_information');
+  const ascmi = chosen.some((f) => isAscmiType(f.key)); const onlySharing = ascmi && chosen.every((f) => isAscmiType(f.key)); const release = chosen.some((f) => f.consent_type === 'release_of_information');
   const send = async (v: Values) => {
     setBusy(true); setProblem(null);
     try {
@@ -88,7 +88,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
         <Form.Item name="signers" label="Signed by" rules={[{ required: true, type: 'array', min: 1, message: 'Signed by is required.' }]}
           extra={options.safety_hold ? 'Safety hold: only the member may sign.' : undefined}>
           <Checkbox.Group className="cn-delivery">
-            {options.signers.map((s) => <Checkbox key={signerKey(s)} value={signerKey(s)} disabled={Boolean(s.blocked)}>{s.name}{s.kind === 'member' ? ' (member)' : s.relationship ? ` (${s.relationship})` : ''}{s.blocked && <Typography.Text type="secondary" className="cn-sub">{s.blocked}</Typography.Text>}</Checkbox>)}
+            {options.signers.map((s) => <Checkbox key={signerKey(s)} value={signerKey(s)} disabled={Boolean(s.blocked) && !(s.signs_too && onlySharing)}>{s.name}{s.kind === 'member' ? ' (member)' : s.relationship ? ` (${s.relationship})` : ''}{s.blocked && s.signs_too && onlySharing ? <Typography.Text type="secondary" className="cn-sub">Under 12: signs beside the parent for substance use records.</Typography.Text> : s.blocked && <Typography.Text type="secondary" className="cn-sub">{s.blocked}{s.contact_id && <> <Link to={`/o/member_contact/${s.contact_id}`}>Open their record</Link></>}</Typography.Text>}</Checkbox>)}
           </Checkbox.Group>
         </Form.Item>
         <Form.Item name="language" label="Language" rules={[{ required: true }]}><Radio.Group options={(['english', 'spanish'] as const).map((l) => ({ value: l, label: LANGUAGE_NAME[l] }))} /></Form.Item>

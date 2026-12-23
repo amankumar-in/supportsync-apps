@@ -65,7 +65,6 @@ function English({ view }: { view: FormView }) {
       {form.questions.map((q) => <div key={q.key} className="cn-paper-question"><p>{q.text}</p><ul>{q.answers.map((a) => <li key={a}>{a}</li>)}</ul></div>)}
       {t.summary && <><Typography.Title level={5}>Summary</Typography.Title><p>{t.summary}</p></>}
       {t.what_it_means && <><Typography.Title level={5}>What signing means</Typography.Title><p>{t.what_it_means}</p></>}
-      {t.check_question && <><Typography.Title level={5}>Comprehension question</Typography.Title><p>{t.check_question}</p><ul>{Object.keys(t).filter((k) => k.startsWith('check_option_')).map((k, i) => <li key={k}>{t[k]}{i === form.check_answer ? ' (correct)' : ''}</li>)}</ul></>}
       {t.verbal_script && <><Typography.Title level={5}>Verbal consent script</Typography.Title><p>{t.verbal_script}</p></>}
     </div>
   );
@@ -102,7 +101,7 @@ function Translation({ view, edit }: { view: FormView; edit: boolean }) {
       ) : <Form.Item name="publication" required label="Publication and edition"><Input maxLength={200} /></Form.Item>}
       <div className="cn-pairs" role="group" aria-label="Translation">
         <div className="cn-pair cn-pair-head"><strong>English</strong><strong>Spanish</strong></div>
-        {f.entries.map((e) => (
+        {f.entries.filter((e) => !e.key.startsWith('check_')).map((e) => (
           <div key={e.key} className="cn-pair">
             <div><Typography.Text type="secondary">{e.label}</Typography.Text>{e.key === 'body' ? <MergeEditor value={e.text} groups={CONSENT_FIELDS} label="Text" disabled /> : <div className="cn-source">{e.text}</div>}</div>
             <Form.Item name={['texts', e.key]} required label={e.label}>{e.key === 'body' ? <MergeEditor groups={CONSENT_FIELDS} label={`${e.label} in Spanish`} disabled={!edit} /> : <Input.TextArea lang="es" autoSize={{ minRows: e.long ? 3 : 1, maxRows: 30 }} maxLength={60000} aria-label={`${e.label} in Spanish`} />}</Form.Item>

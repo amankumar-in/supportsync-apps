@@ -35,6 +35,8 @@ input.pf-input { white-space: nowrap; }
 /* The same boxes as a list. */
 .pf-list { display: grid; gap: var(--ss-24); }
 .pf-list h3 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: 600; }
+.pf-part + .pf-part { margin-top: var(--ss-16); }
+.pf-list h4 { margin: 0 0 var(--ss-4); font-size: var(--ss-text-small); font-weight: 600; color: var(--ant-color-text-secondary); }
 .pf-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: var(--ss-4) var(--ss-16); align-items: start; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
 .pf-row > .ant-checkbox-wrapper { grid-column: 1 / -1; }
 .pf-row > label { padding-top: var(--ss-4); }

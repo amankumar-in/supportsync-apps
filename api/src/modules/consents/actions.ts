@@ -35,7 +35,7 @@ defineAction({
       key: z.string().max(20).default('').describe('Stable key of the question. Empty for a new one.'), text: z.string().max(1000).describe('The question as printed.'), answers: z.array(z.string().max(300)).describe('The answers, in order.'),
       yes: z.number().int().min(0).default(0).describe('Which answer means yes, counted from 0.'), consent_type: z.string().max(60).nullable().optional().describe('Consent type this answer decides, when one form asks for several.'),
     })).nullable().optional().describe('Questions the signer answers on the form.'),
-    check_question: optional('Question that checks the signer understood.', 300), check_options: z.array(z.string().max(300)).max(6).nullable().optional().describe('Answers to the check question.'), check_answer: optional('The right answer, exactly as in the options.', 300),
+   
     verbal_allowed: z.boolean().optional().describe('Whether this consent may be given by voice.'), verbal_script: optional('Words staff read aloud for verbal consent.', 8000), in_use: z.boolean().optional().describe('False keeps the form out of the list staff send from.'),
   }), run: (ctx, i) => saveForm(ctx, i),
 });

@@ -5,6 +5,7 @@ import { Button, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
+import { API_URL } from '../../../config';
 import { BirthDate } from '../../../platform/BirthDate';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Status } from '../../../ui/Page';
@@ -50,6 +51,7 @@ export function PublicFormPage() {
     const body = new FormData(); body.append('file', file, file.name);
     return api<FileValue>(`/api/public/forms/${address}/files/${field}`, { method: 'POST', body, headers });
   };
+  const assets = { pdf: (field: string) => `${API_URL}/api/public/forms/${address}/pdf/${field}${proof ? `?proof=${proof}` : ''}` };
   const prove = async (v: { date_of_birth?: string; code?: string }, fail: (message: string) => void) => {
     try { const r = await api<{ proof: string }>(`/api/public/forms/${token}/identity`, { json: v, headers }); sessionStorage.setItem(`ss-form-proof:${token}`, r.proof); setProof(r.proof); }
     catch (e) { if (e instanceof ApiError && e.code === 'link_locked') void q.refetch(); fail(e instanceof Error ? e.message : t.gone); }
@@ -78,7 +80,7 @@ export function PublicFormPage() {
                 <>
                   {item !== null && <Button type="text" className="cl-no-print" icon={<Icon name="back" />} onClick={() => { setItem(null); void client.invalidateQueries({ queryKey: ['public-clinical-form', token] }); }}>{t.back}</Button>}
                   <h1 className="cl-fill-title">{form.title}</h1>
-                  <Filling key={address} view={form} storageKey={address.slice(-24)} lang={lang} save={save} upload={upload} onSign={(url) => window.location.assign(url)} />
+                  <Filling key={address} view={form} storageKey={address.slice(-24)} lang={lang} save={save} upload={upload} assets={assets} onSign={(url) => window.location.assign(url)} />
                 </>
               )}
       </div>

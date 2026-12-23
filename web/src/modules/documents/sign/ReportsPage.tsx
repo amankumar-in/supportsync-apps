@@ -13,7 +13,7 @@ import { RequestStatus } from './parts';
 import '../../../styles/documents-sign.css';
 
 interface Line { name: string; sent: number; completed: number; waiting: number; closed: number; median_hours: number | null }
-interface Report { from: string; to: string; total: Line; by_sender: Line[]; rows: Array<{ id: string; number: string; title: string; status: string; sender: string; sent_at: string; completed_at: string | null; hours: number | null; signers: number; signed: number }> }
+interface Report { from: string; to: string; total: Line; by_sender: Line[]; rows: Array<{ id: string; number: string; title: string; who: string | null; status: string; sender: string; sent_at: string; completed_at: string | null; hours: number | null; signers: number; signed: number }> }
 const took = (hours: number | null) => (hours === null ? '' : hours < 1 ? 'Under 1 hour' : hours < 48 ? `${Math.round(hours)} hours` : `${Math.round(hours / 24)} days`);
 
 export function ReportsPage() {
@@ -40,8 +40,8 @@ export function ReportsPage() {
             ]} />
           </Section>
           <Section title="Requests" count={data.rows.length}>
-            <DataTable<Report['rows'][number]> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={data.rows} pagination={data.rows.length > 25 ? { pageSize: 25 } : false} columns={phone ? [{ title: 'Request', key: 'title', render: (_, r) => <div className="sg-name"><b>{r.title}</b><span className="sg-line"><RequestStatus value={r.status} /><small>{[r.sender, formatDate(r.sent_at), `${r.signed} of ${r.signers} signed`].join(' · ')}</small></span></div> }] : [
-              { title: 'Request', key: 'title', render: (_, r) => <div className="sg-name"><b>{r.title}</b><small>{r.number}</small></div> }, { title: 'Status', dataIndex: 'status', render: (v: string) => <RequestStatus value={v} /> }, { title: 'Sender', dataIndex: 'sender' },
+            <DataTable<Report['rows'][number]> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={data.rows} pagination={data.rows.length > 25 ? { pageSize: 25 } : false} columns={phone ? [{ title: 'Name', key: 'title', render: (_, r) => <div className="sg-name"><b>{r.who || r.title}</b><small>{r.title}</small><span className="sg-line"><RequestStatus value={r.status} /><small>{[r.sender, formatDate(r.sent_at), `${r.signed} of ${r.signers} signed`].join(' · ')}</small></span></div> }] : [
+              { title: 'Name', key: 'title', render: (_, r) => <div className="sg-name"><b>{r.who || r.title}</b><small>{r.title} · {r.number}</small></div> }, { title: 'Status', dataIndex: 'status', render: (v: string) => <RequestStatus value={v} /> }, { title: 'Sender', dataIndex: 'sender' },
               { title: 'Sent', dataIndex: 'sent_at', render: (v: string) => formatDate(v) }, { title: 'Signed', key: 'signed', render: (_, r) => `${r.signed} of ${r.signers}` }, { title: 'Time to complete', dataIndex: 'hours', align: 'right', render: took },
             ]} />
           </Section>

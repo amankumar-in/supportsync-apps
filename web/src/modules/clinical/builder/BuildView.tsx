@@ -7,7 +7,7 @@ import { App, Button, Drawer, Grid, Input, Tag, Typography } from 'antd';
 import { MoreActions } from '../../../ui/Page';
 import { useState, type ReactNode } from 'react';
 import { allFields, type FormDefinition, type FormField, type FormFieldType, type FormPage, type FormSection } from '../forms-eval';
-import { FIELD_TYPES, TYPE_GROUPS, esText, findField, findSection, flatSections, forgetField, hasSpanish, moveItem, newField, sectionId, text, typeLabel, uniqueKey } from './defs';
+import { FIELD_TYPES, NOT_OFFERED, TYPE_GROUPS, esText, findField, findSection, flatSections, forgetField, hasSpanish, moveItem, newField, sectionId, text, typeLabel, uniqueKey } from './defs';
 import { FieldProperties, PageProperties, SectionProperties, type Mutate } from './FieldProperties';
 
 export type Selection = { kind: 'field'; key: string } | { kind: 'section'; page: string; key: string } | { kind: 'page'; key: string } | null;
@@ -17,7 +17,7 @@ const TYPE_ICONS: Partial<Record<FormFieldType, IconName>> = {
   single_choice: 'check', multi_choice: 'list', dropdown: 'down', yes_no: 'swap', scale: 'admin', matrix: 'columns', grid: 'table', rating: 'star', slider: 'admin', ranking: 'sort',
   date: 'calendar', time: 'clock', datetime: 'calendar', date_range: 'calendar', table: 'table', file: 'attach', signature: 'signature', initials: 'signature', terms: 'file',
   body_map: 'firstAid', barcode: 'tag', unique_id: 'tag', sequence: 'list', timestamp: 'history', hidden: 'hide', lookup: 'search',
-  heading: 'board', instructions: 'info', image: 'view', divider: 'menu', calculated: 'data', score: 'reports',
+  heading: 'board', instructions: 'info', image: 'view', divider: 'menu', pdf: 'file', calculated: 'data', score: 'reports',
 };
 
 function PaletteItem({ type, label, hint, onAdd, disabled, draggable }: { type: FormFieldType; label: string; hint: string; onAdd: () => void; disabled?: boolean; draggable: boolean }) {
@@ -30,7 +30,7 @@ function PaletteItem({ type, label, hint, onAdd, disabled, draggable }: { type: 
 }
 function Palette({ onAdd, disabled, draggable }: { onAdd: (type: FormFieldType) => void; disabled?: boolean; draggable: boolean }) {
   const [q, setQ] = useState('');
-  const match = FIELD_TYPES.filter((t) => !q || `${t.label} ${t.hint}`.toLowerCase().includes(q.toLowerCase()));
+  const match = FIELD_TYPES.filter((t) => !NOT_OFFERED.has(t.type)).filter((t) => !q || `${t.label} ${t.hint}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="clb-palette">
       <Input allowClear size="small" placeholder="Search field types" aria-label="Search field types" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -71,10 +71,10 @@ function FieldSummary({ field }: { field: FormField }) {
 interface CardActions { select: (s: Selection) => void; move: (key: string, by: -1 | 1) => void; duplicate: (key: string) => void; remove: (key: string) => void }
 function FieldCard({ def, field, selected, overId, activeId, disabled, actions, first, last }: { def: FormDefinition; field: FormField; selected: boolean; overId: string | null; activeId: string | null; disabled?: boolean; actions: CardActions; first: boolean; last: boolean }) {
   const { setNodeRef: setSortNode, setActivatorNodeRef: setHandle, isDragging: sorting, listeners: sortListeners, attributes: sortAttributes } = useSortable({ id: field.key, disabled });
-  const isStatic = ['heading', 'instructions', 'image', 'divider'].includes(field.type);
+  const isStatic = ['heading', 'instructions', 'image', 'divider', 'pdf'].includes(field.type);
   const dropHere = overId === field.key && activeId !== null && activeId !== field.key;
   return (
-    <div ref={setSortNode} className={`clb-field${selected ? ' clb-selected' : ''}${sorting ? ' clb-dragging' : ''}${dropHere ? ' clb-drop-before' : ''}`}>
+    <div ref={setSortNode} className={`clb-field${field.layout?.span === 2 ? ' clb-half' : ''}${selected ? ' clb-selected' : ''}${sorting ? ' clb-dragging' : ''}${dropHere ? ' clb-drop-before' : ''}`}>
       {!disabled && <button type="button" ref={setHandle} className="clb-handle" aria-label={`Drag to move: ${text(field.label) || field.key}`} {...sortListeners} {...sortAttributes}><Icon name="sort" /></button>}
       <button type="button" className="clb-field-main" aria-pressed={selected} onClick={() => actions.select({ kind: 'field', key: field.key })}>
         <span className="clb-field-top">{typeLabel(field.type)}</span>

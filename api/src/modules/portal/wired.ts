@@ -207,11 +207,11 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
 
 // ---------- Documents to sign (documents module) ----------
 
-interface SignerLine { id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
+interface SignerLine { wants_paper_at: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
 
 async function signerLines(view: View): Promise<SignerLine[]> {
   const rows = await query<SignerLine>(
-    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, r.episode_id, r.title, r.order_mode, r.expires_at
+    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, r.episode_id, r.title, r.order_mode, r.expires_at
        from sig_signer s join o_signature_request r on r.id = s.request_id
       where s.agency_id = $1 and r.agency_id = $1 and r.deleted_at is null and r.status in ('sent','viewed','partly_signed') and r.member_id = $2 order by r.sent_at desc nulls last, s.position`, [view.agency.id, view.member.id]);
   const rules = await episodeRules(view);
@@ -231,7 +231,7 @@ async function signerLines(view: View): Promise<SignerLine[]> {
 
 export async function listToSign(view: View) {
   if (!has(view, 'documents') || !allowed(view, { scope: 'todos' }).allow) return [];
-  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: l.staff_explain_needed })));
+  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: false, paper: Boolean(l.wants_paper_at) })));
 }
 
 /** Opens one request the member just started, such as taking a consent back. */
@@ -264,7 +264,7 @@ export async function openToSign(view: View, signerId: string) {
   // A consent or release signed here needs the member's password again for this document (FORM-202).
   if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release')`, [line.id, view.agency.id, view.account.user_id]);
   const { token, hash } = newToken();
-  await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
+  await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_opened', detail: { request: line.request_id, signer: line.id } });
   return { path: `/my/sign/${token}` };
 }

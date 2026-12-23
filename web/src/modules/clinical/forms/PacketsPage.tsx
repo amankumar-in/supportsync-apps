@@ -34,9 +34,7 @@ export function PacketsPage() {
             { title: 'Status', key: 'status', render: (_, p) => <Status tone={p.status === 'active' ? 'good' : 'none'}>{p.status === 'active' ? 'Active' : 'Retired'}</Status> },
           ]} />}
       </Loadable>
-      <Drawer title={open === 'new' ? 'New packet' : 'Edit packet'} open={open !== null} onClose={() => setOpen(null)} size={640} destroyOnHidden className="ss-form-drawer">
-        {open !== null && <PacketForm packet={open === 'new' ? null : open} onDone={() => { setOpen(null); void q.refetch(); }} onClose={() => setOpen(null)} />}
-      </Drawer>
+      {open !== null && <PacketForm packet={open === 'new' ? null : open} onDone={() => { setOpen(null); void q.refetch(); }} onClose={() => setOpen(null)} />}
     </Page>
   );
 }
@@ -62,7 +60,14 @@ function PacketForm({ packet, onDone, onClose }: { packet: Packet | null; onDone
     } catch (e) { void message.error(errorText(e)); }
     finally { setBusy(false); }
   };
+  const footer = (
+    <div className="cl-foot">
+        {packet && <Button className="cl-foot-left" onClick={() => { if (packet.status === 'retired') { void save(form.getFieldsValue(true), 'active'); return; } modal.confirm({ title: 'Retire packet?', content: 'It is no longer assigned. What was already assigned stays.', okText: 'Retire', okButtonProps: { danger: true }, onOk: () => save(form.getFieldsValue(true), 'retired') }); }}>{packet.status === 'retired' ? 'Reactivate' : 'Retire'}</Button>}
+        <Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!items.length} onClick={() => form.submit()}>Save packet</Button>
+    </div>
+  );
   return (
+    <Drawer title={packet ? 'Edit packet' : 'New packet'} open onClose={onClose} size={640} destroyOnHidden className="ss-form-drawer" footer={footer}>
     <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v)}
       initialValues={{ name: packet?.name, description: packet?.description ?? undefined, program_id: packet?.program_id ?? undefined, due_days: packet?.due_days ?? undefined, reminder_days: packet?.reminder_days ?? undefined, case_opened: packet?.triggers?.case_opened, every_days: packet?.triggers?.every_days ?? undefined }}>
       <Form.Item name="name" label="Packet name" rules={[{ required: true, message: 'Packet name is required.' }]}><Input maxLength={200} /></Form.Item>
@@ -84,11 +89,11 @@ function PacketForm({ packet, onDone, onClose }: { packet: Packet | null; onDone
       </Form.Item>
       <Form.Item name="program_id" label="Program"><Select allowClear placeholder="All programs" options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} /></Form.Item>
       <div className="cl-pair">
-        <Form.Item name="due_days" label="Due after (days)"><InputNumber min={0} max={365} placeholder="No date" /></Form.Item>
-        <Form.Item name="reminder_days" label="Remind every (days)"><InputNumber min={1} max={90} placeholder="No reminders" /></Form.Item>
+        <Form.Item name="due_days" label="Due after (days)"><InputNumber min={0} max={365} className="cl-days" placeholder="No date" /></Form.Item>
+        <Form.Item name="reminder_days" label="Remind every (days)"><InputNumber min={1} max={90} className="cl-days" placeholder="No reminders" /></Form.Item>
       </div>
       <Form.Item name="case_opened" valuePropName="checked"><Checkbox>Assign when a case opens</Checkbox></Form.Item>
-      <Form.Item name="every_days" label="Assign again every (days)"><InputNumber min={7} max={730} placeholder="Never" /></Form.Item>
+      <Form.Item name="every_days" label="Assign again every (days)"><InputNumber min={7} max={730} className="cl-days" placeholder="Never" /></Form.Item>
       <Form.Item label="Assign at months from the start of the case">
         {points.map((p, i) => (
           <div key={i} className="cl-pair">
@@ -99,10 +104,7 @@ function PacketForm({ packet, onDone, onClose }: { packet: Packet | null; onDone
         ))}
         <Button icon={<Icon name="plus" />} onClick={() => setPoints([...points, { label: points.length ? `${points.at(-1)!.months + 3} months` : 'Intake', months: points.length ? points.at(-1)!.months + 3 : 0 }])}>Add time point</Button>
       </Form.Item>
-      <div className="cl-drawer-do">
-        {packet && <Button className="cl-drawer-left" onClick={() => { if (packet.status === 'retired') { void save(form.getFieldsValue(true), 'active'); return; } modal.confirm({ title: 'Retire packet?', content: 'It is no longer assigned. What was already assigned stays.', okText: 'Retire', okButtonProps: { danger: true }, onOk: () => save(form.getFieldsValue(true), 'retired') }); }}>{packet.status === 'retired' ? 'Reactivate' : 'Retire'}</Button>}
-        <Button onClick={onClose}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy} disabled={!items.length}>Save packet</Button>
-      </div>
     </Form>
+    </Drawer>
   );
 }

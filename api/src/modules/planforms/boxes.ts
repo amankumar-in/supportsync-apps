@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
 import { rowsByArea } from './careplan.js';
 import { forPersonOnly, load, view } from './forms.js';
+import { inWords } from './names.js';
 
 defineAction({
   name: 'get_plan_form_boxes', title: 'Read a plan form', effect: 'read', permission: ['plan_form.view'], description: 'Every box of a health plan form with its label, page, choices and value, and for a care plan form the goal rows by area. Fill them with save_plan_form_entries.',
@@ -13,7 +14,7 @@ defineAction({
     const text = (name: string) => String(v.controls.find((c) => c.name === name)?.text ?? ''); const max = (name: string) => v.limits[name]?.maxLength; const chosen = (name: string) => v.controls.find((c) => c.name === name && c.checked)?.on ?? null;
     const person = new Map<string, string>(); const boxes = new Map<string, { box: string; page: number; label: string; value?: string; max?: number; choices?: Array<{ value: string; label: string }>; from_records?: true }>();
     for (const c of v.controls) {
-      if (c.mode === 'never' || inRow.has(c.name)) continue; if (forPersonOnly(form, c)) { person.set(c.name, (c.label ?? '').trim()); continue; } const b = boxes.get(c.name) ?? { box: c.name, page: c.page, label: (c.label ?? '').trim(), ...(c.mode === 'record' ? { from_records: true as const } : {}) };
+      if (c.mode === 'never' || inRow.has(c.name)) continue; if (forPersonOnly(form, c)) { person.set(c.name, inWords(c)); continue; } const b = boxes.get(c.name) ?? { box: c.name, page: c.page, label: `${c.section ? `${c.section}: ` : ''}${(c.type === 'check' ? c.asks ?? c.label : c.label) ?? ''}`.trim(), ...(c.mode === 'record' ? { from_records: true as const } : {}) };
       if (c.type === 'check') { (b.choices ??= []).push({ value: c.on ?? 'Yes', label: (c.label ?? '').trim() }); if (c.checked) b.value = c.on ?? 'Yes'; } else { if (c.text) b.value = String(c.text); const m = max(c.name); if (m !== undefined) b.max = m; } boxes.set(c.name, b);
     }
     return {

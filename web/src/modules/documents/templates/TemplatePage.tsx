@@ -20,7 +20,7 @@ import { SendManyDrawer } from '../sign/SigningDialogs';
 import { KINDS, STATUS } from './TemplatesPage';
 
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
-interface Template { id: string; name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; check_question: string | null; check_options: string[] | null; check_answer: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null }
+interface Template { id: string; name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null }
 const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'A person types it' }, { value: 'attested', label: 'A reviewer ticks it' }, { value: 'never_fill', label: 'Completed by hand' }];
 const NONE: Group[] = [];
 const DRAG = 'application/x-supportsync-field';
@@ -130,9 +130,6 @@ export function TemplatePage() {
               <>
                 <Form.Item label="Summary for the signer" required={signable} {...red('summary')}><Input.TextArea value={t.summary ?? ''} onChange={(e) => set({ summary: e.target.value })} autoSize /></Form.Item>
                 <Form.Item label="Signing meaning" required={signable} {...red('what_it_means')}><Input.TextArea value={t.what_it_means ?? ''} onChange={(e) => set({ what_it_means: e.target.value })} autoSize /></Form.Item>
-                <Form.Item label="Comprehension question" required={signable} {...red('check_question')}><Input value={t.check_question ?? ''} onChange={(e) => set({ check_question: e.target.value })} /></Form.Item>
-                <Form.Item label="Answers" required={signable} {...red('check_options')}><Select mode="tags" value={t.check_options ?? []} onChange={(v) => set({ check_options: v })} open={false} suffixIcon={null} /></Form.Item>
-                <Form.Item label="Correct answer" required={signable} {...red('check_answer')}><Select value={t.check_answer ?? undefined} onChange={(v) => set({ check_answer: v })} options={(t.check_options ?? []).map((o) => ({ value: o, label: o }))} /></Form.Item>
                 <Form.Item><Checkbox checked={t.verbal_allowed === true} onChange={(e) => set({ verbal_allowed: e.target.checked })}>Verbal consent allowed</Checkbox></Form.Item>
                 {t.verbal_allowed && <Form.Item label="Verbal consent script"><Input.TextArea value={t.verbal_script ?? ''} onChange={(e) => set({ verbal_script: e.target.value })} autoSize={{ minRows: 2 }} /></Form.Item>}
                 <Form.Item label="Message to signers"><Input.TextArea value={t.signing_message ?? ''} onChange={(e) => set({ signing_message: e.target.value })} autoSize /></Form.Item>

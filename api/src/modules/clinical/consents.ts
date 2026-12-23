@@ -1,5 +1,6 @@
 // Consents: the ledger, the ASCMI form choice, revocation, the may-share check used before any
 // disclosure, the disclosure log and reminders before a consent ends.
+import { verbalAccepted } from '../consents/verbal.js';
 import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -52,6 +53,7 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
   const dob = toDay(member.date_of_birth);
   const turns18 = dob && ageOn(dob, today) < 18 ? addYears(dob, 18) : null;
   return {
+    verbal: await verbalAccepted(ctx, memberId),
     member: { id: member.id, name: member._name, date_of_birth: member.date_of_birth, minor: dob ? ageOn(dob, today) < 18 : null, turns18On: turns18 },
     ascmi: ascmi
       ? { id: ascmi.id, type: ascmi.type, formNumber: ascmi.form_number, status: ascmi.status, signedOn: ascmi.signed_on, expiresOn: ascmi.expires_on, choices: ascmi.choices ?? {}, contactChoice: ascmi.contact_choice ?? null, signers: ascmi.signers ?? [], revocationEffectiveOn: ascmi.revocation_effective_on ?? null }

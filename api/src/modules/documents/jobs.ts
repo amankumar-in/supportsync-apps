@@ -43,6 +43,8 @@ export function startDocumentJobs(log: { info: (o: object, m: string) => void; w
       const sweep = await signatureSweep();
       const reminders = await expiryReminders();
       await sweepUploads();
+      // Imported here, not above: the consent forms build on this module.
+      await (await import('../consents/renew.js')).renewSharingForms();
       const vault = await rehashVault();
       if (sweep.expired || sweep.reminded || reminders || vault.failed) log.info({ ...sweep, expiryReminders: reminders, integrityFailures: vault.failed }, 'Document jobs ran');
     } catch (error) { log.warn({ err: String(error) }, 'Document jobs failed'); }
