@@ -33,6 +33,13 @@ function StartWorkflow({ available, recordId, onClose }: { available: RecordWork
 const amount = (c: ClockView) => { const unit = { calendar_days: 'calendar day', business_days: 'business day', working_days: 'working day', hours: 'hour', weeks: 'week', months: 'month', attempts: 'attempt' }[c.unit]; return c.amount === null ? 'Not known' : c.unit === 'attempts' ? count(c.amount, unit) : `${count(c.amount, unit)} ${c.direction}`; };
 /** How long is left of a deadline that counts in hours: its time matters, not only its day (TASK-137, 180). */
 const hoursLeft = (at: string) => { const hours = Math.round((Date.parse(at) - Date.now()) / 3_600_000); return hours < 0 ? `${count(-hours, 'hour')} ago` : hours === 0 ? 'Within the hour' : `In ${count(hours, 'hour')}`; };
+/** A running deadline says nothing extra. Another organization's deadline that passed is not one the agency missed. */
+function ClockStanding({ clock }: { clock: ClockView }) {
+  if (clock.state === 'met') return <Status tone="good">Met</Status>;
+  if (clock.state === 'missed') return (clock.party ?? 'agency') === 'agency' ? <Status tone="bad">Missed</Status> : <Status tone="warn">Passed</Status>;
+  if (clock.state === 'at_risk') return <Status tone="warn">At risk</Status>;
+  return clock.state === 'stopped' ? <Status tone="none">Stopped</Status> : null;
+}
 const timeLeft = (date: string) => { const days = daysBetween(agencyToday(), date); return days < 0 ? `${count(-days, 'day')} ago` : days === 0 ? 'Today' : `In ${count(days, 'day')}`; };
 const KEPT_BY: Record<string, string> = { agency: 'Agency', plan: 'Health plan', state: 'State' };
 const phaseState = (p: PhaseView) => (p.mode === 'ongoing' ? `${count(p.counts.total, 'standing step')}` : p.status === 'done' ? 'Done' : p.status === 'active' ? <>{p.counts.open ? `${p.counts.open} open, ` : ''}{p.counts.done} of {p.counts.total} done{p.counts.overdue > 0 && <> <Status tone="bad">{p.counts.overdue} overdue</Status></>}</> : p.mode === 'repeatable' ? 'Starts when needed' : 'Not started');
@@ -91,7 +98,7 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
             { title: 'Counted from', key: 'from', render: (_, c) => c.from ?? '' },
             { title: 'Rests on', key: 'rests', render: (_, c) => c.sourceWords ?? '' },
             { title: 'Kept by', key: 'party', render: (_, c) => KEPT_BY[c.party ?? 'agency'] ?? 'Somebody else' },
-            { title: 'Date', key: 'date', render: (_, c) => (!c.confirmed || c.display === 'not_confirmed' ? <Status tone="warn">Not confirmed</Status> : c.date ? <>{c.at ? formatDateTime(c.at) : formatDate(c.date)} <span className="wfb-quiet">{c.at ? hoursLeft(c.at) : timeLeft(c.date)}</span></> : <span className="wfb-quiet">Not started</span>) },
+            { title: 'Date', key: 'date', render: (_, c) => (!c.confirmed || c.display === 'not_confirmed' ? <Status tone="warn">Not confirmed</Status> : c.date ? <>{c.at ? formatDateTime(c.at) : formatDate(c.date)} <span className="wfb-quiet">{c.state === 'met' || c.state === 'stopped' ? '' : c.at ? hoursLeft(c.at) : timeLeft(c.date)}</span> <ClockStanding clock={c} /></> : <span className="wfb-quiet">Not started</span>) },
           ]} />
         </Fold>}
         <Fold title="History" summary="Every step, decision and change"><Loaded onShow={() => setSeen(true)} />{history.error ? <Nothing title="The history could not be loaded" action={<Button onClick={() => void history.refetch()}>Try again</Button>} /> : history.data ? <History events={history.data.events} titles={titles} /> : <Skeleton active />}</Fold>
