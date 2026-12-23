@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
 export interface Problem { path: string; message: string }
 
 /** Notes that are not a contact with or about a member: the rules for contacts leave them alone. */
-const NOT_A_CONTACT = ['supervision', 'administrative'];
+export const NOT_A_CONTACT = ['supervision', 'administrative'];
 const isContact = (note: Row) => !NOT_A_CONTACT.includes(String(note.type ?? '')) && String(note.encounter_status ?? 'completed') === 'completed';
 
 // ----- Rules by note type -----

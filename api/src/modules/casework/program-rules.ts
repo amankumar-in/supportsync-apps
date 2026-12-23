@@ -5,8 +5,21 @@
 import type { HookContext } from '../../platform/types.js';
 
 type Q = HookContext['query'];
+
+// ---------- Which cases are ECM ----------
+// Two program types are the same Medi-Cal benefit. People leaving incarceration are an ECM Population of Focus: after release their care management is ECM, authorized and paid by the health
+// plan and reported in the same files. Care management before release is not: Medi-Cal pays it fee-for-service, outside the plan.
+// Sources: DHCS ECM Policy Guide (February 2024 edition, pp. 9 and 29 to 31); the DHCS ECM Provider Return Transmission File has a column for this population, for adults and for youth.
+/** Every program type that is ECM. Nothing else in the product decides this: use these three, never the word "ecm". */
+export const ECM_TYPES: readonly string[] = ['ecm', 'reentry'];
+export const isEcmType = (type: unknown): boolean => ECM_TYPES.includes(String(type ?? ''));
+/** The same as a condition on a program in SQL. Give the program's alias: `join o_program p on p.id = e.program_id and ${isEcmSql('p')}`. */
+export const isEcmSql = (alias: string): string => `coalesce(${alias}.type, '') in (${ECM_TYPES.map((t) => `'${t}'`).join(', ')})`;
+
 export interface ProgramRules {
   type: string | null;
+  /** The case is ECM: also after a release from custody. */
+  ecm: boolean;
   /** How sentences name what the member agreed to. */
   name: string;
   /** The member's agreement to take part, recorded on the case. */
@@ -23,13 +36,14 @@ export interface ProgramRules {
   planClocks: boolean;
 }
 const BASE = { agreement: false, ascmi: false, firstService: false, authorization: false, coverage: 'payer', planClocks: false } as const;
-const RULES: Record<string, Omit<ProgramRules, 'type'>> = {
-  ecm: { ...BASE, name: 'ECM', agreement: true, ascmi: true, firstService: true, coverage: 'always', planClocks: true },
+const ECM = { ...BASE, name: 'ECM', agreement: true, ascmi: true, firstService: true, coverage: 'always', planClocks: true } as const;
+const RULES: Record<string, Omit<ProgramRules, 'type' | 'ecm'>> = {
+  ...Object.fromEntries(ECM_TYPES.map((t) => [t, ECM])),
   cs: { ...BASE, name: 'Community Supports', agreement: true, authorization: true, coverage: 'always' },
   ccm: { ...BASE, name: 'Complex Care Management', agreement: true, coverage: 'always' },
   foster: { ...BASE, name: 'foster care', coverage: 'never' }, capts: { ...BASE, name: 'parenting classes', coverage: 'never' }, grant: { ...BASE, name: 'the program', coverage: 'never' },
 };
-export const rulesOf = (type: string | null | undefined): ProgramRules => ({ type: type ?? null, ...(RULES[type ?? ''] ?? { ...BASE, name: 'the program' }) });
+export const rulesOf = (type: string | null | undefined): ProgramRules => ({ type: type ?? null, ecm: isEcmType(type), ...(RULES[type ?? ''] ?? { ...BASE, name: 'the program' }) });
 
 /** The rules of a case, from its program. */
 export async function rulesFor(query: Q, agencyId: string, programId: unknown): Promise<ProgramRules> {
