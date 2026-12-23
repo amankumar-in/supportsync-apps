@@ -74,7 +74,8 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   for (const ref of refs) {
     const found = options.signers.find((s) => s.kind === ref.kind && (ref.kind === 'member' || s.contact_id === ref.contact_id));
     if (!found) throw fieldError('signers', 'Select who signs from the member and their contacts.');
-    if (found.blocked) throw fieldError('signers', `${found.name} cannot sign. ${found.blocked}`);
+    // A child under 12 signs the state's sharing form beside the parent, and nothing else.
+    if (found.blocked && !(ref.kind === 'member' && found.signs_too && input.forms.every((key) => isAscmi(key)))) throw fieldError('signers', `${found.name} cannot sign. ${found.blocked}`);
     signers.push({ kind: ref.kind, name: String(found.name), email: found.email as string | null, phone: found.phone as string | null, member_id: input.member_id, contact_id: (found.contact_id as string | undefined) ?? null, relationship: ref.kind === 'helper' ? (found.relationship as string | null) : null, language: String(found.language) });
   }
   // Signing on this device is electronic too: a member who took the agreement back gets paper.
