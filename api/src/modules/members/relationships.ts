@@ -10,7 +10,7 @@ import { mayBeTold } from '../portal/service.js';
 
 export interface Person {
   id: string; name: string; relationship: string | null; phone: string | null; memberId: string | null;
-  household: boolean; tags: string[]; told: { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' } | null; access: 'on' | 'waiting' | null;
+  household: boolean; tags: string[]; told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null; access: 'on' | 'waiting' | null;
 }
 
 const rows = async (ctx: Ctx, key: string, field: string, id: string) => ctx.can(`${key}.view`) ? (await listRecords(ctx, key, { filters: [{ field, op: 'eq', value: id }], pageSize: 200 })).records : [];

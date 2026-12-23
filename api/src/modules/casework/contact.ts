@@ -11,7 +11,7 @@ import { fieldError } from '../../platform/actions.js';
 import { mayBeTold } from '../portal/service.js';
 import { consentGap } from '../members/contact-use.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
-import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { openReview } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
@@ -82,6 +82,8 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   const next = attempts.find((a) => a.next_attempt_on)?.next_attempt_on ?? null;
   const cautions: string[] = [];
   if (member.safety_hold) cautions.push('A safety hold is on this member. Check the safety notes before any contact, and do not leave messages.');
+  // How to reach them, as staff wrote it on the chart: it is read where the call is made.
+  const notes = ctx.can('sticky_note.view') ? (await listRecords(ctx, 'sticky_note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 })).records.filter((n) => n.category === 'contact' && (!n.show_until || String(n.show_until).slice(0, 10) >= agencyToday(ctx))).map((n) => String(n.text)) : [];
   if (member.interpreter_needed) cautions.push('The member needs an interpreter.');
   if (member.date_of_death) cautions.push('The member is recorded as deceased.');
   return {
@@ -92,7 +94,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
       text_gap: (await consentGap(ctx.agency.id, member, 'text', null))?.why ?? null, email_gap: (await consentGap(ctx.agency.id, member, 'email', null))?.why ?? null,
       phone_no_calls: member.phone_no_calls === true, phone_alt_no_calls: member.phone_alt_no_calls === true, phone_alt_ok_voicemail: (member.phone_alt_ok_voicemail as boolean | null) ?? null, quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
     },
-    cautions, helpers: await withSharing(ctx, memberId, helpers),
+    notes, cautions, helpers: await withSharing(ctx, memberId, helpers),
     episode: episode ? { id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
     referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
   };

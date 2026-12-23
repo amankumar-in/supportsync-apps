@@ -48,21 +48,21 @@ describe.skipIf(!url)('helper access', () => {
   const base = { scopes: ['appointments', 'todos'], basis: 'court_order', expires_on: '2099-01-01', proof: 'Court order seen' };
 
   it('refuses a grant without proof, with a past date, for the wrong basis, or naming a sensitive Episode', async () => {
-    await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, proof: '' })).rejects.toThrow(/proof policy not set/);
+    await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, proof: '' })).rejects.toThrow(/Say what you checked/);
     await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, expires_on: '2000-01-01' })).rejects.toThrow(/after today/);
     await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, basis: 'parent_guardian_of_minor' })).rejects.toThrow(/18 or older/);
     await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, basis: 'member_choice' })).rejects.toThrow(/signed permission/);
     await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, episodes: [privateEpisode] })).rejects.toThrow(/adult member chose/);
   });
 
-  it('gives nothing until a second person approves it, in the approvals list', async () => {
+  it('gives no access until a second person approves it, and no grant of access lets staff talk about care', async () => {
     const saved = await portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, episodes: [openEpisode] });
     expect(saved.waiting).toBe(true);
-    expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('waiting');
+    expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('none');
     const [request] = await db.query<{ id: string }>(`select id from approval_request where agency_id = $1 and record_id = $2 and status = 'pending'`, [admin.agency.id, helperId]);
     await expect(portal.approveGrant(admin, memberId, saved.id!)).rejects.toThrow(/Another person/);
     await approvals.decide(second, request!.id, 'approve');
-    expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('grant');
+    expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('none');
   });
 
   it('keeps a sensitive Episode and an unnamed one out, and ends on the date', () => {

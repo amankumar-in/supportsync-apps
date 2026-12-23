@@ -122,6 +122,25 @@ export function contactProblem(contact: ContactFacts | null, today: string): Den
   return null;
 }
 
+/**
+ * May staff talk with this person about the member's care, and why (MEMB-049, MEMB-065). The one rule for the helper page, calls, the
+ * outreach log and forms. It rests on a signed release or on legal authority a person has checked, never on website access.
+ * `released` is what canDisclose says for this person; `adult` is whether the member is 18 or older.
+ */
+export function mayDiscussCare(contact: ContactFacts & { relationship?: string | null; authority_verified_on?: unknown }, member: { safety_hold?: boolean | null; is_minor_consent?: boolean | null; adult: boolean }, today: string, released: boolean): { yes: boolean; basis: 'consent' | 'authority' | 'none'; why: string } {
+  const no = (why: string) => ({ yes: false, basis: 'none' as const, why });
+  if (member.safety_hold) return no('a safety hold is on this member');
+  if (member.is_minor_consent) return no('the member consents to their own care');
+  const ended = contactProblem(contact, today);
+  if (ended) return no(ended === 'grant_not_started' ? 'their permission has not started yet' : 'their permission has ended');
+  if (released) return { yes: true, basis: 'consent', why: 'the member signed a release' };
+  if (!contact.is_guardian && !contact.may_sign) return no('no signed release or legal authority is on file');
+  if (!contact.authority_verified_on) return no('their legal authority has not been checked yet');
+  if (member.adult && !contact.is_guardian && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(contact.relationship ?? '')) return no('the member is an adult, so they need documented legal authority');
+  const day = new Date(contact.authority_verified_on as string).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  return { yes: true, basis: 'authority', why: `legal authority checked ${day}` };
+}
+
 /** Is the grant itself in force on this day? The last day of a grant is its end date; it is over the day after. */
 export function grantProblem(grant: GrantFacts | null, member: MemberFacts, today: string): DenyReason | null {
   if (!grant) return 'no_grant';
