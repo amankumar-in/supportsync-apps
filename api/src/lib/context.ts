@@ -60,7 +60,7 @@ async function signedIn(request: FastifyRequest): Promise<SessionUser> {
 export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   const ctx = await across('sign-in', () => memberOf(request));
   // From here on the database shows this request nothing but this agency.
-  enterAgency(ctx.agency.id);
+  enterAgency(ctx.agency.id, ctx.user.id);
   // Tagged records stay closed unless this request names what the person opened with a reason.
   if (request.headers['x-restricted-open'] || (request.query as Record<string, unknown> | undefined)?.restricted_open) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
   return ctx;

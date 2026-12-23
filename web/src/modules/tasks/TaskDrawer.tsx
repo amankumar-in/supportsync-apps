@@ -1,6 +1,7 @@
 // One task: change anything inline, tick and edit a checklist, open subtasks, comment with @mentions, and
 // see its history. A task made by a workflow shows its step: finishing the step (with its outcome and
 // evidence) finishes the task and moves the member's workflow on.
+import { Presence } from '../../platform/Presence';
 import { TaskWait } from './TaskWait';
 import { DateInput } from '../../platform/FieldInput';
 import { ArrowDownOutlined, ArrowUpOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, PrinterOutlined, RetweetOutlined } from '@ant-design/icons';
@@ -277,7 +278,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               <div key={s.id} className="tk-subtask">
                 <Checkbox checked={s.status === 'done'} onChange={(e) => void api(`/api/o/task/${s.id}`, { method: 'PATCH', json: { status: e.target.checked ? 'done' : 'open' } }).then(() => { void subtasks.refetch(); onChanged(); })} disabled={!editable} aria-label={`Complete ${s.subject}`} />
                 <button type="button" className={`tk-item-text${s.status === 'done' ? ' tk-struck' : ''}`} onClick={() => onOpenTask(s.id)}>{s.subject}</button>
-                <span className="tk-subtask-meta">{s.due_date && <span>{dayjs(s.due_date).format('MMM D')}</span>}{s.assignee_id && <Tooltip title={personName(s.assignee_id)}><Avatar size={20} className="ss-avatar">{initials(personName(s.assignee_id))}</Avatar></Tooltip>}</span>
+                <span className="tk-subtask-meta">{s.due_date && <span>{dayjs(s.due_date).format('MMM D')}</span>}{s.assignee_id && <Tooltip title={personName(s.assignee_id)}><span><Presence userId={s.assignee_id}><Avatar size={20} className="ss-avatar">{initials(personName(s.assignee_id))}</Avatar></Presence></span></Tooltip>}</span>
                 {editable && all.length > 1 && (
                   <Space size={0}>
                     <Button size="small" type="text" icon={<ArrowUpOutlined />} aria-label={`Move ${s.subject} up`} disabled={i === 0} onClick={() => void moveSub(i, -1)} />
@@ -298,7 +299,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
                   const named = meta.people.filter((p) => a.meta?.mentions?.includes(p.id)).map((p) => p.name);
                   return (
                     <div key={a.id} className="tk-comment-row">
-                      <Avatar size={28} className="ss-avatar">{initials(a.user_name ?? '?')}</Avatar>
+                      <Presence userId={a.user_id}><Avatar size={28} className="ss-avatar">{initials(a.user_name ?? '?')}</Avatar></Presence>
                       <div>
                         <div className="tk-comment-head">
                           <span><Typography.Text strong>{a.user_name ?? 'Unknown'}</Typography.Text> <Typography.Text type="secondary" title={when(a.occurred_at)}>{fromNow(a.occurred_at)}{a.updated_at !== a.created_at ? ', edited' : ''}</Typography.Text></span>

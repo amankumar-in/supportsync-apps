@@ -1,13 +1,13 @@
 // One task row, as in Asana's list: a round checkbox that completes with Undo, the title, what it is about, the
 // category color, priority and due date (red when overdue). Shared by My tasks and the queues
 // (docs/requirements/tasks-rebuild-precedents.md, "My tasks" rows).
-import { CheckOutlined, RetweetOutlined, UndoOutlined } from '@ant-design/icons';
+import { CheckOutlined, RetweetOutlined, UndoOutlined, EditOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Tag, Tooltip } from 'antd';
+import { App, Button, Tag, Tooltip, Dropdown, Input } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { api } from '../../lib/api';
 import { act } from '../documents/api';
 import { useMeta } from '../../lib/meta';
@@ -62,7 +62,10 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   /** Enter on the row opens a new one under it; a click opens the task. */ onAddBelow?: () => void;
   /** Ctrl or Command click, and Shift click, select rows. */ selected?: boolean; onSelect?: (how: 'one' | 'range') => void;
 }) {
-  const { option, personName } = useMeta();
+  const { option, personName, picklist } = useMeta();
+  // The name, the priority and the due date are changed where they stand (TASK-040).
+  const [naming, setNaming] = useState<string | null>(null);
+  const rename = () => { const next = naming?.trim(); setNaming(null); if (!next || next === task.subject) return; const before = task.subject; void actions.patch(task, { subject: next }).then(() => actions.undoable('Renamed', () => void actions.patch(task, { subject: before }, 'Name restored'))); };
   const done = task.status === 'done';
   const waiting = useWaiting().has(task.id);
   const subs = useSubtasks()[task.id];
@@ -79,9 +82,11 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
         </Tooltip>
       ) : <span className="tk-check-gap" aria-hidden />}
-      <button type="button" className="tk-main" aria-pressed={selected}
+      <span className="tk-name">
+      {naming !== null ? <Input size="small" className="tk-main" autoFocus value={naming} maxLength={300} onChange={(e) => setNaming(e.target.value)} onPressEnter={rename} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setNaming(null); } }} aria-label={`Name of ${task.subject}`} /> : <button type="button" className="tk-main" aria-pressed={selected}
         onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
-        onKeyDown={(e) => { if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
+        onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); setNaming(task.subject); }
+          if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
@@ -95,8 +100,14 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           {subs && <span>{subs[0]}/{subs[1]} subtasks</span>}
           {(task.labels ?? []).map((l) => <span key={l} className="tk-label">#{l}</span>)}
         </span>
-      </button>
-      <span className="tk-priority-cell">{priority && <Tag color={priority.color} className="tk-priority">{priority.label}</Tag>}</span>
+      </button>}
+      {naming === null && <Button size="small" type="text" className="tk-row-edit" icon={<EditOutlined />} aria-label={`Rename ${task.subject}`} onClick={() => setNaming(task.subject)} />}
+      </span>
+      <span className="tk-priority-cell">
+        <Dropdown trigger={['click']} menu={{ selectedKeys: [task.priority ?? 'normal'], items: (picklist('priority')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: o.value, label: o.label })), onClick: ({ key }) => { const before = task.priority; void actions.patch(task, { priority: key }).then(() => actions.undoable('Priority changed', () => void actions.patch(task, { priority: before }, 'Priority restored'))); } }}>
+          <button type="button" className="tk-priority-pick" aria-label={`${priority?.label ?? 'Priority'}: priority of ${task.subject}`}>{priority ? <Tag color={priority.color} className="tk-priority">{priority.label}</Tag> : <span className="tk-priority-none">Priority</span>}</button>
+        </Dropdown>
+      </span>
       {/* No clear button on the row: one stray click must not wipe a deadline. A date is removed in the task's panel. */}
       <DatePicker
         size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear={false} suffix={null}

@@ -19,7 +19,8 @@ export const WAYS = {
 export type Way = keyof typeof WAYS;
 
 export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
-  /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string }
+  /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
+  /** Who the request is for, so that a notice can say who did it. */ user?: string }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,
  *  unless the reason says so. A new one is a decision: name it here with its reason. */
@@ -89,12 +90,13 @@ export const requestScope = (way: Way | null): Scope => ({ agency: null, way, re
 export const runScope = <T>(scope: Scope, run: () => T): T => current.run(scope, run);
 /** The rest of this request belongs to this agency. Called where the person or the link was checked, never with an ID that was only sent along.
  *  Outside a request it changes nothing: a job names the agency with inAgency. */
-export function enterAgency(agencyId: string): void {
+export function enterAgency(agencyId: string, userId?: string): void {
   const at = current.getStore();
   if (!at?.request) return;
   if (!uuid.test(agencyId)) throw new Error('An agency is named by its ID');
   if (at.agency && at.agency !== agencyId) throw new Error('This work already belongs to another agency');
   at.agency = agencyId; at.way = null;
+  if (userId) at.user = userId;
 }
 /** The rest of this request works over all agencies, after the check that allows it. */
 export function enterWay(way: Way): void { const at = current.getStore(); if (at?.request) { at.agency = null; at.way = way; } }
