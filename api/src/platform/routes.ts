@@ -13,6 +13,9 @@ import {
   recordHistory, resolveObject, restoreRecord, updateRecord, type ListOptions,
 } from './engine.js';
 import { permissionCatalog } from './permissions.js';
+import { getObject } from './registry.js';
+import type { Ctx } from '../lib/context.js';
+import type { RecordRow } from './types.js';
 
 const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
 const listSchema = z.object({
@@ -37,6 +40,13 @@ type ActivityListener = (agencyId: string, object: string, recordId: string, typ
 const activityListeners: ActivityListener[] = [];
 /** Modules react to timeline entries (for example to keep "last contact" current). */
 export const onActivityLogged = (listener: ActivityListener) => { activityListeners.push(listener); };
+
+const ownScreenFields = (ctx: Ctx, key: string) => (ctx.can('phi.sensitive') ? [] : (getObject(key)?.fields ?? []).filter((f) => f.ownScreen).map((f) => f.key));
+/** Leaves out the fields whose restricted parts only the record's own screen can hide (the answers of a form). */
+function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[] {
+  const hidden = ownScreenFields(ctx, key); if (!hidden.length) return rows;
+  return rows.map((r) => ({ ...r, ...Object.fromEntries(hidden.map((k) => [k, null])), _masked: [...((r._masked as string[] | undefined) ?? []), ...hidden] }) as RecordRow);
+}
 
 export async function platformRoutes(app: FastifyInstance) {
   /** Everything the web app needs to draw itself for this person in this agency. */
@@ -77,7 +87,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string } }>('/api/o/:object/query', async (request) => {
     const ctx = await requireMember(request);
     const body = listSchema.parse(request.body ?? {});
-    return listRecords(ctx, request.params.object, body as ListOptions);
+    const found = await listRecords(ctx, request.params.object, body as ListOptions); return { ...found, records: withoutOwnScreen(ctx, request.params.object, found.records) };
   });
 
   app.get<{ Params: { object: string }; Querystring: { q?: string; limit?: string; filters?: string } }>('/api/o/:object/lookup', async (request) => {
@@ -97,7 +107,7 @@ export async function platformRoutes(app: FastifyInstance) {
     assertCan(ctx, 'data.export');
     const body = listSchema.extend({ columns: z.array(z.string()).optional() }).parse(request.body ?? {});
     const object = await resolveObject(ctx.agency.id, request.params.object);
-    const { records } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 });
+    const { records: all } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); const records = withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
     const header = columns.map((k) => csvCell(object.fieldMap.get(k)?.label ?? (k === 'owner_id' ? 'Owner' : k === 'created_at' ? 'Created' : 'Last changed')));
     const picklists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
@@ -176,7 +186,7 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
     const ctx = await requireMember(request);
-    return getRecord(ctx, request.params.object, request.params.id, { audit: true });
+    return withoutOwnScreen(ctx, request.params.object, [await getRecord(ctx, request.params.object, request.params.id, { audit: true })])[0];
   });
 
   app.patch<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
@@ -198,7 +208,8 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/history', async (request) => {
     const ctx = await requireMember(request);
-    return { entries: await recordHistory(ctx, request.params.object, request.params.id) };
+    const entries = await recordHistory(ctx, request.params.object, request.params.id); const hidden = ownScreenFields(ctx, request.params.object);
+    return { entries: hidden.length ? entries.map((e) => { const changes = { ...((e as { changes?: Record<string, unknown> | null }).changes ?? {}) }; for (const k of hidden) delete changes[k]; return { ...e, changes }; }) : entries };
   });
 
   /** Counts of related records, for the tabs on a record page. */

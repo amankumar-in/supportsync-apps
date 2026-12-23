@@ -25,6 +25,8 @@ export interface FieldDef {
   placeholder?: string;
   /** Hidden from people without the "See sensitive information" permission; every view is audited. */
   sensitive?: boolean;
+  /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */
+  ownScreen?: boolean;
   /** Set by the system, not editable in forms. */
   readOnly?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */

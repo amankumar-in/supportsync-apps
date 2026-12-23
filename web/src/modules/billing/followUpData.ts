@@ -130,10 +130,10 @@ const BODY: Record<LetterKind, string> = {
 };
 const SUBJECT: Record<LetterKind, string> = { appeal: 'Appeal of claim denial', dispute: 'Provider payment dispute', reconsideration: 'Request to reprocess a claim' };
 /** The starting text of a letter, with merge fields in double braces. A person edits, prints and signs it. */
-export const letterTemplate = (kind: LetterKind) => [
+export const letterTemplate = (kind: LetterKind, body?: string | null) => [
   '{{agencyName}}', '{{agencyAddress}}', '{{agencyPhone}}', '', '{{today}}', '', '{{payerName}}', 'Provider appeals and disputes', '',
   `Re: ${SUBJECT[kind]}`, 'Member: {{memberName}}, ID {{memberId}}', 'Claim number: {{payerClaimNumber}} (our number {{claimNumber}})', 'Dates of service: {{serviceDates}}', 'Services: {{codes}}', 'Billing provider NPI: {{agencyNpi}}', '',
-  'To whom it may concern:', '', BODY[kind], '', 'Enclosed:', '1. Copy of the claim', '2. Copy of the remittance advice dated {{remittanceDate}}', '3. [Other supporting documents]', '',
+  'To whom it may concern:', '', body?.trim() || BODY[kind], '', 'Enclosed:', '1. Copy of the claim', '2. Copy of the remittance advice dated {{remittanceDate}}', '3. [Other supporting documents]', '',
   'Please contact me at the number above with any questions.', '', 'Sincerely,', '', '', '______________________________ (signature)', '{{senderName}}', '{{senderTitle}}',
 ].join('\n');
 export const mergeLetter = (template: string, facts: LetterFacts) => template.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => (key in facts ? facts[key as keyof LetterFacts] || `[${MERGE_FIELDS.find((f) => f.key === key)?.label ?? key}: not on file]` : whole));

@@ -875,15 +875,19 @@ function jsonParam(object: ResolvedObject, key: string, value: unknown): unknown
 export const createRecord = (ctx: Ctx, key: string, input: Record<string, unknown>, options: WriteOptions = {}) => save(ctx, key, null, input, options);
 export const updateRecord = (ctx: Ctx, key: string, id: string, patch: Record<string, unknown>, options: WriteOptions = {}) => save(ctx, key, id, patch, options);
 
+/** Refuses to delete a record that a legal hold keeps. A document counts for every member it is linked to. */
+export async function refuseHeld(ctx: Ctx, key: string, record: { id: string; member_id?: unknown }): Promise<void> {
+  if (!getObject('legal_hold')) return;
+  const ids = [key === 'member' ? record.id : record.member_id, ...(key === 'document' ? (await query<{ id: string }>(`select record_id::text as id from doc_link where document_id = $1 and object = 'member'`, [record.id])).map((x) => x.id) : [])].filter((x): x is string => typeof x === 'string');
+  if (ids.length && (await query(`select 1 from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and (member_id is null or member_id::text = any($2::text[])) limit 1`, [ctx.agency.id, ids])).length) throw badRequest('This record is under a legal hold and cannot be deleted.');
+}
+
 export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions = {}): Promise<void> {
   const object = await resolveObject(ctx.agency.id, key);
   if (!options.system) assertObjectPermission(ctx, object, 'delete');
   const record = await getRecord(ctx, key, id, { system: options.system });
   // A legal hold keeps the member's records, whoever asks for the deletion.
-  if (getObject('legal_hold') && object.base.phi) {
-    const memberId = key === 'member' ? id : (record.member_id as string | null) ?? null;
-    if (memberId && (await query(`select 1 from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and (member_id is null or member_id = $2) limit 1`, [ctx.agency.id, memberId])).length) throw badRequest('This record is under a legal hold and cannot be deleted.');
-  }
+  if (object.base.phi) await refuseHeld(ctx, key, record);
   if (object.base.hooks?.beforeDelete && !options.skipHooks) {
     const [raw] = await query<RecordRow>(`select * from ${tableOf(object.base)} where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
     await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query }, raw!);

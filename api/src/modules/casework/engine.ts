@@ -271,10 +271,11 @@ export async function onEligibility(ctx: Ctx, check: RecordRow) {
     const coverage = await getRecord(ctx, 'coverage', check.coverage_id, SYS).catch(() => null);
     if (coverage) {
       const patch: Record<string, unknown> = {};
-      if (day(check.coverage_start) && day(check.coverage_start) !== day(coverage.effective_date)) patch.effective_date = day(check.coverage_start);
-      if (day(check.coverage_end) && day(check.coverage_end) !== day(coverage.end_date)) patch.end_date = day(check.coverage_end);
+      // Only what is empty is filled. A date that differs is a coverage change, which a person decides (eligibility/apply.ts).
+      if (day(check.coverage_start) && !coverage.effective_date) patch.effective_date = day(check.coverage_start);
+      if (day(check.coverage_end) && !coverage.end_date) patch.end_date = day(check.coverage_end);
       const county = COUNTY_BY_CODE[String(check.county_code ?? '').padStart(2, '0')];
-      if (county && coverage.county !== county) patch.county = county;
+      if (county && !coverage.county) patch.county = county;
       if (Object.keys(patch).length) await updateRecord(ctx, 'coverage', check.coverage_id, patch, { ...SYS, reason: `From eligibility answer ${String(check.number ?? '')}`.trim() });
     }
   }

@@ -1,12 +1,14 @@
 // Draws a form definition as inputs and keeps the answers. Used by the form runner, note templates, the builder's
 // preview and the public member page, so it must not depend on being signed in (no useMeta here).
 // Show/hide, required, validation, calculated values and scores come from forms-eval.ts, the same code the server runs.
+import { WriteWithAi, type Place } from '../ai/WriteWithAi';
 import { DeleteOutlined, PaperClipOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Checkbox, Grid, Input, InputNumber, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
+import { App, Button, Checkbox, Grid, Input, InputNumber, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { formatDate, formatTime } from '../../lib/format';
+import { uploadFile } from '../documents/api';
 import { DateInput, TimeInput } from '../../platform/FieldInput';
 import { displayValue, evaluateForm, isEmpty, isInput, normalizeYesNo, tr, type Answers, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
 import { PhraseArea } from './notes/phrases';
@@ -45,8 +47,12 @@ export interface FormRendererProps {
   staffNotes?: boolean;
   /** False where the person is not signed in (the member page): record lookups are not offered. */
   signedIn?: boolean;
+  /** The record that attached files are filed on. */
+  attachTo?: { object: string; id: string };
   /** Keys of fields that were carried forward or prefilled, with the words to show under them. */
   marks?: Record<string, ReactNode>;
+  /** Staff forms: “Write with AI” on long answers. */
+  ai?: { place: Place; recordId?: string | null; memberId?: string | null; around?: () => Record<string, string> };
 }
 
 /** Evaluates a form the same way the server does. */
@@ -141,7 +147,7 @@ function FormLookup({ object, value, onChange, id, lang }: { object: string; val
 }
 
 // ----- One input -----
-interface InputCtx { lang: Lang; touch: boolean; narrow: boolean; signedIn: boolean; evaluation: FormEvaluation | null }
+interface InputCtx { lang: Lang; touch: boolean; narrow: boolean; signedIn: boolean; evaluation: FormEvaluation | null; attachTo?: { object: string; id: string } }
 const optionValue = (o: FormOption) => o.value;
 const sameValue = (a: unknown, b: unknown) => String(a) === String(b);
 
@@ -210,6 +216,19 @@ function ChoiceGrid({ rows, options, values, onPick, c, errors, idFor }: { rows:
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Files belong to the record the form is on. Where the person is not signed in there is nowhere safe to put one, so none is taken. */
+function FileAnswer({ field, value, onChange, id, size, disabled, c }: { field: FormField; value: unknown; onChange: (v: unknown) => void; id: string; size?: 'large' | 'middle' | 'small'; disabled?: boolean; c: InputCtx }) {
+  const { message } = App.useApp(); const [busy, setBusy] = useState(false); const files = Array.isArray(value) ? (value as Array<{ id?: string; name: string; size?: number }>) : []; const max = field.validation?.maxFiles; const now = useRef(files); useEffect(() => { now.current = files; });
+  if (!c.attachTo) return <Typography.Text type="secondary" id={id}>{files.length ? files.map((f) => f.name).join(', ') : c.signedIn ? 'No file can be attached here.' : c.lang === 'es' ? 'Entregue los archivos al personal. No se pueden adjuntar aquí.' : 'Give files to staff. They can’t be attached here.'}</Typography.Text>;
+  const add = async (file: File) => { setBusy(true); try { const r = await uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', object: c.attachTo!.object, record_id: c.attachTo!.id, description: tr(field.label, 'en') }, () => undefined).done; const d = (r.results ?? [])[0] as { document?: { id: string; name: string }; message?: string } | undefined; if (!d?.document) throw new Error(d?.message ?? 'The file could not be saved.'); onChange([...now.current, { id: d.document.id, name: d.document.name, size: file.size, type: file.type }]); } catch (e) { void message.error(e instanceof Error ? e.message : 'The file could not be saved.'); } finally { setBusy(false); } };
+  return (
+    <div className="cl-files">
+      {files.map((f, i) => <Tag key={`${f.name}-${i}`} closable={!disabled} onClose={() => onChange(files.filter((_, j) => j !== i))} icon={<PaperClipOutlined />}>{f.id ? <a href={`/documents?doc=${f.id}`} target="_blank" rel="noreferrer">{f.name}</a> : f.name}</Tag>)}
+      <Upload showUploadList={false} accept={field.validation?.fileTypes?.join(',')} beforeUpload={(file) => { void add(file); return false; }}><Button id={id} icon={<PaperClipOutlined />} size={size} loading={busy} disabled={disabled || (max !== undefined && files.length >= max)}>{TEXT[c.lang].attach}</Button></Upload>
     </div>
   );
 }
@@ -291,18 +310,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     }
     case 'table': return <RepeatingGroup field={field} value={value} onChange={onChange} c={c} id={id} />;
     case 'signature': return <SignaturePad id={id} lang={c.lang} disabled={disabled} value={value as SignatureValue | null} onChange={onChange} />;
-    case 'file': {
-      const files = Array.isArray(value) ? (value as Array<{ name: string; size?: number }>) : [];
-      const max = field.validation?.maxFiles;
-      return (
-        <div className="cl-files">
-          {files.map((f, i) => <Tag key={`${f.name}-${i}`} closable onClose={() => onChange(files.filter((_, j) => j !== i))} icon={<PaperClipOutlined />}>{f.name}</Tag>)}
-          <Upload showUploadList={false} multiple accept={field.validation?.fileTypes?.join(',')} beforeUpload={(file) => { if (max === undefined || files.length < max) onChange([...files, { name: file.name, size: file.size, type: file.type }]); return false; }}>
-            <Button id={id} icon={<PaperClipOutlined />} size={size} disabled={max !== undefined && files.length >= max}>{t.attach}</Button>
-          </Upload>
-        </div>
-      );
-    }
+    case 'file': return <FileAnswer field={field} value={value} onChange={onChange} id={id} size={size} disabled={disabled} c={c} />;
     case 'lookup':
       return c.signedIn && field.lookup ? <FormLookup object={field.lookup.object} value={value} onChange={onChange} id={id} lang={c.lang} /> : <Input id={id} size={size} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />;
     case 'address': {
@@ -353,13 +361,13 @@ const stripLabel = (message: string, label: string) => {
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 };
 
-export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks }: FormRendererProps) {
+export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, ai, attachTo }: FormRendererProps) {
   const screens = Grid.useBreakpoint();
   const narrow = !screens.md;
   const local = useFormEvaluation(given ? undefined : def, answers, { ctx, today, lang });
   const evaluation = given ?? local;
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
-  const c: InputCtx = { lang, touch: touch ?? narrow, narrow, signedIn, evaluation };
+  const c: InputCtx = { lang, touch: touch ?? narrow, narrow, signedIn, evaluation, attachTo };
   const t = TEXT[lang];
   const errors = useMemo(() => {
     const map: Record<string, string> = {};
@@ -398,16 +406,23 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     else if (field.wordingPending) body = <div className="cl-ff-pending" id={id}>The wording of this question is not loaded yet.</div>;
     else if (locked) body = <div id={id} className="cl-ff-read"><ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} /></div>;
     else body = <FieldControl field={field} value={answers[field.key]} onChange={(v) => set(field.key, v)} id={id} c={c} labelledBy={`${id}-l`} />;
-    return (
-      <div key={field.key} className={`cl-ff cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
+    const head = (
         <label className="cl-ff-label" id={`${id}-l`} htmlFor={['short_text', 'long_text', 'number', 'date', 'time', 'dropdown', 'email', 'phone', 'lookup'].includes(field.type) && !locked ? id : undefined}>
           {field.number && <span className="cl-ff-num">{field.number}.</span>} {label}
           {required && isInput(field) && editable ? <span className="cl-ff-req" title={t.required} aria-label={t.required}> *</span> : null}
           {field.sensitive && <Tag className="cl-ff-tag" color="purple" variant="outlined">Restricted</Tag>}
         </label>
+    );
+    return (
+      <div key={field.key} className={`cl-ff cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
+        {ai && field.type === 'long_text' && !locked && !field.sensitive ? <WriteWithAi {...ai} field={field.key} name={label} value={(answers[field.key] as string) ?? ''} onChange={(v) => set(field.key, v)} label={head}>
+          {field.help && <div className="cl-ff-help">{tr(field.help, lang)}</div>}
+          {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
+          {body}
+        </WriteWithAi> : <>{head}
         {field.help && <div className="cl-ff-help">{tr(field.help, lang)}</div>}
         {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
-        {body}
+        {body}</>}
         {mark && <div className="cl-ff-mark">{mark}</div>}
         {error && <div className="cl-ff-error" role="alert">{error}</div>}
       </div>

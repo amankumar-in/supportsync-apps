@@ -5,6 +5,8 @@
 //   invited      added, has not accepted the invitation yet: a staff record, no way in
 //   active       may sign in
 //   deactivated  may not sign in; records and history stay
+import { passwordProblem } from '../../auth/passwords.js';
+import { fieldError } from '../../platform/actions.js';
 import { randomBytes } from 'node:crypto';
 import { auth } from '../../auth/auth.js';
 import { query } from '../../db/client.js';
@@ -159,6 +161,7 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
   if (!found || found.revoked_at || found.accepted_at || new Date(found.expires_at) < now()) throw notFound('Invitation');
   const signsInAlready = await hasPassword(found.email);
   if (!signsInAlready && !input.password) throw badRequest('Password is required.');
+  if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email }); if (why) throw fieldError('password', why); }
   // Claimed first, in one statement: two clicks on the same link cannot both go through.
   const at = now();
   const [inv] = await query<OpenInvitation>(`update invitation set accepted_at = $2 where id = $1 and accepted_at is null and revoked_at is null returning *`, [found.id, at]);

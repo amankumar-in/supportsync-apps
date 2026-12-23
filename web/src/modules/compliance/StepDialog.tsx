@@ -1,5 +1,6 @@
 // The dialog of one step: the server says what the step asks for. A few short answers are a dialog; a letter or a long
 // review is a drawer, as everywhere else in the product.
+import { WriteWithAi, type Place } from '../ai/WriteWithAi';
 import { Alert, App, Button, Drawer, Form, Modal, Select, Space } from 'antd';
 import { useState } from 'react';
 import { ApiError } from '../../lib/api';
@@ -9,7 +10,7 @@ import type { Ask } from './types';
 
 export interface Dialog { label: string; asks: Ask[]; warning?: string | null; danger?: boolean; run: (values: Record<string, unknown>) => Promise<void> }
 
-export function StepDialog({ step, onClose }: { step: Dialog; onClose: () => void }) {
+export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () => void; /** “Write with AI” on long answers, for areas where that is right. */ ai?: { place: Place; recordId?: string } }) {
   const { modal } = App.useApp(); const { picklist } = useMeta();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
@@ -30,11 +31,15 @@ export function StepDialog({ step, onClose }: { step: Dialog; onClose: () => voi
       onValuesChange={() => setDirty(true)} onFinish={(v) => void finish(v as Record<string, unknown>)}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       {step.warning && <Alert type="warning" showIcon title={step.warning} className="ss-gap-bottom" />}
-      {shown.map((a) => (
+      {shown.map((a) => (ai && a.type === 'textarea' && !a.options && !a.choices ? (
+        <WriteWithAi key={a.key} {...ai} field={a.key} name={a.label} value={String(values[a.key] ?? '')} onChange={(v) => { form.setFieldValue(a.key, v); setDirty(true); }} label={<label htmlFor={a.key}>{a.label}{a.required ? '' : <span className="ant-form-item-optional"> (optional)</span>}</label>}
+          around={() => Object.fromEntries(shown.filter((x) => x.key !== a.key && x.type === 'textarea' && values[x.key]).map((x) => [x.label, String(values[x.key])]))}>
+          <Form.Item name={a.key} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined} rules={[{ required: a.required, message: `${a.label} is required.` }]}><FieldInput field={a} /></Form.Item>
+        </WriteWithAi>) : (
         <Form.Item key={a.key} name={a.key} label={a.label} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined}
           rules={[{ required: a.required, message: `${a.label} is required.` }]}>
           {a.options || a.choices ? <Select options={a.options ?? (picklist(a.picklist!)?.options ?? []).filter((o) => a.choices!.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} /> : <FieldInput field={a} />}
-        </Form.Item>
+        </Form.Item>)
       ))}
     </Form>
   );

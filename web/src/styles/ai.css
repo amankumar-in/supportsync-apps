@@ -1,0 +1,32 @@
+.ai-write-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; }
+.ai-write-head .cln-field-label, .ai-write-head .cl-ff-label { margin: 0; }
+.ai-write-head .ant-btn svg { color: var(--ant-color-primary); }
+.ai-write-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 6px; color: var(--ant-color-text-secondary); }
+.ai-spark { display: inline-flex; color: var(--ant-color-primary); }
+.ai-mine { margin: 8px 0 0; padding: 8px 12px; background: var(--ant-color-fill-quaternary); border-radius: 6px; white-space: pre-wrap; }
+.ai-title { display: flex; align-items: center; gap: 8px; margin: 0; }
+h3.ai-title { font-size: 16px; font-weight: 600; }
+.ai-note { color: var(--ant-color-text-secondary); font-weight: 400; }
+.ai-points { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.ai-sub { margin: 16px 0 4px; font-size: 14px; }
+.ai-review.is-asked { border-color: var(--ant-color-primary); }
+.ai-review-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.ai-review-act { display: flex; gap: 8px; }
+.ai-changes { list-style: none; margin: 12px 0 0; padding: 0; }
+.ai-changes li { display: flex; align-items: flex-start; gap: 12px; padding: 14px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.ai-changes li:last-child { padding-bottom: 0; }
+.ai-tick { flex: 0 0 16px; padding-top: 1px; }
+.ai-change { flex: 1; min-width: 0; }
+.ai-change p { margin: 4px 0 0; color: var(--ant-color-text-secondary); }
+@media (max-width: 767px) {
+  .ai-drafts .ant-card-extra, .ai-wide, .ai-quote, .ai-more { display: none; }
+  .ai-review .ant-card-body { display: flex; flex-direction: column; }
+  .ai-review-head { display: contents; }
+  .ai-review-act.is-top { order: 9; margin-top: 16px; }
+  .ai-change .ant-tag { display: table; margin-bottom: 4px; }
+}
+.ai-reply { border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 12px; margin-bottom: 8px; background: var(--ant-color-fill-quaternary); }
+.ai-reply p { margin: 6px 0 10px; white-space: pre-wrap; }
+.ai-tag.ant-tag { margin-inline-end: 8px; }
+.ai-tag.ant-tag::before { display: none; }
+.ai-body { margin: 0; white-space: pre-wrap; }

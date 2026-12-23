@@ -90,7 +90,7 @@ const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|\+00:00)$/;
 /** Drops what the model must not or need not see: empty fields, keys, tokens, and where to find a member with a safety hold (PLAT-256). */
 export function forModel(value: unknown, zone = 'UTC', depth = 0): unknown {
   if (value === null || value === undefined || value === '') return undefined; if (Array.isArray(value)) { const l = value.slice(0, 200).map((v) => forModel(v, zone, depth + 1)).filter((v) => v !== undefined); return l.length ? l : undefined; } if (typeof value === 'string' && MOMENT.test(value)) return localTime(value, zone); if (typeof value !== 'object' || depth > 8) return value;
-  const row = value as Record<string, unknown>; const labels = obj(row._labels); const hold = row.safety_hold === true; const out: Record<string, unknown> = {};
+  const row = value as Record<string, unknown>; const labels = obj(row._labels); const hold = row.safety_hold === true || row.confidential_address === true; const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(row)) { if (NEVER.test(k) || (hold && CONTACT.test(k))) continue; const kept = forModel(v, zone, depth + 1); if (kept === undefined) continue; out[k] = kept; if (labels[k] && labels[k] !== v) out[`${k}_name`] = labels[k]; }
   return Object.keys(out).length ? out : undefined;
 }

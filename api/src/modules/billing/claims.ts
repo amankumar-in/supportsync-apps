@@ -662,15 +662,20 @@ export async function reportFailure(ctx: Ctx, batch: Row, why: string): Promise<
 }
 
 /** For claims that leave by portal, paper or invoice: stores what was entered or mailed and marks the claim sent. */
+/** What an invoice says of the member beside the claim: whether they have a home, and their record number. */
+export async function invoiceMember(ctx: Ctx, claim: Row): Promise<{ homelessIndicator: boolean; mrn: string | null }> { const m = await find(ctx, 'member', claim.member_id); return { homelessIndicator: ['unsheltered', 'shelter', 'vehicle'].includes(String(m?.housing_status ?? '')) || Boolean(m?.no_fixed_address), mrn: (m?.mrn as string) ?? null }; }
+
 export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
+  const [waiting] = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status = 'drafted' and exists (select 1 from o_billing_batch b where b.id = t.batch_record_id and b.deleted_at is null and b.status in ('prepared', 'failed'))`, [claimId], 'limit 1');
+  if (waiting) throw conflict(`This claim is in batch ${String(waiting.batch_id ?? '')}, which is ready to send. Cancel the batch first, so that the claim does not go twice.`);
   // Recording a submission needs the approved route for this way of sending (BILL-029).
   const register = await requireRoute(ctx, String(claim.payer_id), 'claims_out', [input.route]);
   await markRouteUsed(ctx, register.id);
   const doc = await buildClaimDoc(ctx, claim);
   const invoice = input.route === 'invoice' ? { number: String(await nextControl(ctx.agency.id, 'invoice_number')).padStart(10, '0'), date: today(ctx) } : null;
-  const payload = input.route === 'portal' ? portalWorksheet(doc) : input.route === 'paper' ? (doc.facility ? ub04(doc) : cms1500(doc)) : invoicePayload(doc, invoice!);
+  const payload = input.route === 'portal' ? portalWorksheet(doc) : input.route === 'paper' ? (doc.facility ? ub04(doc) : cms1500(doc)) : invoicePayload(doc, { ...invoice!, ...(await invoiceMember(ctx, claim)) });
   const text = JSON.stringify(payload);
   const at = input.sentAt ? new Date(input.sentAt).toISOString() : now().toISOString();
   const submission = await create(ctx, 'claim_submission', {

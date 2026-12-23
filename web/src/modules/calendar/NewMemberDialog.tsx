@@ -16,7 +16,7 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
   const client = useQueryClient();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  const [same, setSame] = useState<Candidate[] | null>(null);
+  const [same, setSame] = useState<Candidate[] | null>(null); const [hidden, setHidden] = useState(0);
   const words = /\d/.test(typed) ? [] : typed.trim().split(/\s+/).filter(Boolean);
   const save = async (checked: boolean) => {
     const v = await form.validateFields().catch(() => null);
@@ -25,8 +25,8 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
     setBusy(true);
     try {
       if (!checked) {
-        const { candidates } = await api<{ candidates: Candidate[] }>('/api/duplicates/check', { json: { object: 'member', values } });
-        if (candidates.length) { setSame(candidates); return; }
+        const { candidates, hidden } = await api<{ candidates: Candidate[]; hidden: number }>('/api/duplicates/check', { json: { object: 'member', values } });
+        if (candidates.length || hidden) { setSame(candidates); setHidden(hidden); return; }
       }
       const record = await api<{ id: string }>('/api/o/member', { json: values });
       void client.invalidateQueries({ queryKey: ['cal', 'lookup'] });
@@ -39,7 +39,8 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
       {same && (
         <>
           <Typography.Paragraph strong>Possible duplicates</Typography.Paragraph>
-          <List dataSource={same} renderItem={(c) => <List.Item actions={[<Button key="u" type="primary" size="small" onClick={() => onReady(c.id, c.name)}>Use this member</Button>]}><List.Item.Meta title={c.name} description={c.reasons.join(' · ')} /></List.Item>} />
+          {hidden > 0 && <Typography.Paragraph>{hidden === 1 ? '1 match' : `${hidden} matches`} you don’t have access to. Ask your supervisor to check before you add this member.</Typography.Paragraph>}
+          {same.length > 0 && <List dataSource={same} renderItem={(c) => <List.Item actions={[<Button key="u" type="primary" size="small" onClick={() => onReady(c.id, c.name)}>Use this member</Button>]}><List.Item.Meta title={c.name} description={c.reasons.join(' · ')} /></List.Item>} />}
         </>
       )}
       <Form form={form} layout="vertical" requiredMark={false} hidden={Boolean(same)} initialValues={{ first_name: words[0], last_name: words.slice(1).join(' ') || undefined }}>

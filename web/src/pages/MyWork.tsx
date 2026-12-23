@@ -151,7 +151,7 @@ export function MyWork() {
               {caseLink(open) && <Button type="primary" onClick={() => navigate(caseLink(open)!)}>Open case</Button>}
               {open.section === 'tasks' && <Button icon={<CheckOutlined />} onClick={() => void complete(open)}>Complete</Button>}
               {open.section === 'clocks' && open.row.task_id && <Button onClick={() => navigate(`/tasks?task=${String(open.row.task_id)}`)}>Open step</Button>}
-              {memberOf(open) && <Button icon={<PhoneOutlined />} onClick={() => navigate(`/notes/new?member=${memberOf(open)}&quick=attempt`)}>Log outreach attempt</Button>}
+              {memberOf(open) && <Button icon={<PhoneOutlined />} onClick={() => navigate(`/o/member/${memberOf(open)}?group=case&contact=1`)}>Log outreach attempt</Button>}
               {memberOf(open) && <Button icon={<FileTextOutlined />} onClick={() => navigate(`/notes/new?member=${memberOf(open)}`)}>New note</Button>}
               {open.section === 'tasks' && <Button icon={<CalendarOutlined />} onClick={() => setSnooze(open)}>Snooze</Button>}
               {open.section === 'tasks' && <Button icon={<SwapOutlined />} onClick={() => void handToBackup(open)}>Hand to backup</Button>}

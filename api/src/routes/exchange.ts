@@ -73,7 +73,7 @@ async function fileView(ctx: Ctx, id: string) {
 }
 
 /** One calendar line per expected file, with whether it arrived or left. */
-async function calendar(ctx: Ctx, today: string) {
+export async function calendar(ctx: Ctx, today: string) {
   const from = addDays(today, -45);
   const to = addDays(today, 45);
   const profiles = await query<{ id: string; name: string; payer_id: string; payer_name: string; status: string; files: Profile['files']; set_up_on: string }>(

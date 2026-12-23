@@ -1,5 +1,6 @@
 // New referral out in guided steps. When information about the member goes with it, the sharing check runs
 // while the form is filled in, and the server runs it again and logs the disclosure when the referral is saved.
+import { WriteWithAi } from '../../ai/WriteWithAi';
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, Select, Space, Steps, Switch, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { formatDate } from '../../../lib/format';
@@ -136,7 +137,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 <Form.Item label="Priority" htmlFor="clc-ref-priority"><PicklistInput id="clc-ref-priority" picklist="priority" value={draft.priority} onChange={(v) => set({ priority: (v as string) ?? 'normal' })} /></Form.Item>
               </div>
               <Form.Item label="Service details" htmlFor="clc-ref-detail"><Input id="clc-ref-detail" maxLength={250} value={draft.service_detail} onChange={(e) => set({ service_detail: e.target.value })} /></Form.Item>
-              <Form.Item label="Reason for referral" htmlFor="clc-ref-reason"><Input.TextArea id="clc-ref-reason" rows={3} maxLength={4000} value={draft.reason} onChange={(e) => set({ reason: e.target.value })} /></Form.Item>
+              <WriteWithAi place="referral" memberId={draft.member_id} field="reason" name="Reason for referral" value={draft.reason} onChange={(v) => set({ reason: v })} canStartEmpty={Boolean(draft.service)} label={<label htmlFor="clc-ref-reason">Reason for referral</label>} className="ss-gap-bottom" around={() => ({ Service: label('referral_out_service', draft.service), 'Service details': draft.service_detail })}><Input.TextArea id="clc-ref-reason" rows={3} maxLength={4000} value={draft.reason} onChange={(e) => set({ reason: e.target.value })} /></WriteWithAi>
             </>
           )}
           {step === 1 && (

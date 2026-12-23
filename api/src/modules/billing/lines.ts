@@ -850,6 +850,8 @@ export async function restoreBillable(ctx: Ctx, lineId: string): Promise<RecordR
   const line = await get(ctx, 'service_line', lineId);
   if (line.status !== 'non_billable' || line.claim_id) throw badRequest('Only a charge marked not billable can be put back.');
   if (line.voided_at) throw badRequest('A voided charge stays voided. Create the charge again from its note.');
+  // A service that a grant or the agency pays, wholly or in part, is never the plan's again without changing what pays for it.
+  if (Array.isArray(line.funding) && (line.funding as Row[]).some((s) => !s.plan)) throw badRequest('Something other than the health plan pays for this service. Change its funding first.');
   await update(ctx, 'service_line', lineId, { status: 'held', non_billable_reason: null });
   return recheckLine(ctx, lineId);
 }

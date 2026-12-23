@@ -38,7 +38,7 @@ export function AffectedMembers({ detail, onDone }: { detail: CaseDetail; onDone
         ...(r.decision === 'breach' ? [{ title: 'Notice', render: (_: unknown, a: Affected) => (a.sent_on ? `${option('compliance_method', a.method)?.label ?? a.method}, ${formatDate(a.sent_on)}` : <Tag color="gold">Not sent</Tag>) }] : []),
         { title: '', width: 48, render: (_, a) => { const m = [...(notify && !a.sent_on ? [{ key: 'send', label: 'Record notice', onClick: () => void letter(a) }] : []), ...(open ? [{ key: 'drop', label: 'Remove', danger: true, onClick: () => drop(a) }] : [])]; return m.length ? <Dropdown trigger={['click']} menu={{ items: m }}><Button type="text" icon={<MoreOutlined />} aria-label={`Actions for ${a.number}`} /></Dropdown> : null; } },
       ]} />
-      {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
+      {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} ai={{ place: 'compliance' }} />}
       {finding && <FindInAudit base={base} listed={new Set((detail.affected ?? []).map((a) => a.member_id))} subject={r.subject_user_id as string | null} from={(r.occurred_on ?? r.discovered_on) as string | null} onClose={() => setFinding(false)} onDone={onDone} />}
     </>
   );
