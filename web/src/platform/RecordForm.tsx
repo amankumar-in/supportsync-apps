@@ -29,7 +29,7 @@ interface Props {
 
 const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
 
-function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
+export function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
   const map = new Map<string, FieldDef>();
   for (const field of def.fields) {
     if (field.type === 'autonumber' || (field.type === 'json' && !field.listOf) || field.readOnly || (field.ownControl && !creating)) continue;

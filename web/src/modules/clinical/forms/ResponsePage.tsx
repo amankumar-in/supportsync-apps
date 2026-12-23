@@ -1,6 +1,7 @@
 // One filled-in form: fill it page by page with autosave, see scores and alerts as answers come in,
 // complete it, sign it, send it to the member, verify what a member sent, amend it after signing,
 // submit it for review, and reassess. Nothing is sent or signed without a person pressing a button.
+import { useSeen } from '../../../lib/recent';
 import { belongsTo } from '../../../lib/belongs';
 import { download, api } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
@@ -25,7 +26,7 @@ import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 const STATUS: Record<string, { label: string; tone: Tone }> = { draft: { label: 'In progress', tone: 'warn' }, completed: { label: 'Completed', tone: 'info' }, signed: { label: 'Signed', tone: 'good' }, amended: { label: 'Amended', tone: 'good' } };
 
 export function ResponsePage() {
-  const { id } = useParams();
+  const { id } = useParams(); useSeen('form_response', id);
   const query = useClinical<ResponseView>(['response', id], id ? `/responses/${id}` : null);
   const { can, meta } = useMeta(); const writes = query.data?.response.status === 'draft' && can('form_response.edit'); const pen = useDocumentPen('form_response', id ?? '', writes, query.refetch, query.data?.response.updated_at);
   if (query.isLoading) return <Page><Card loading /></Page>;

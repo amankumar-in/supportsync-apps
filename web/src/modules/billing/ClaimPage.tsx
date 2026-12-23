@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Select, Skeleton, Tabs, type MenuProps } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useSeen } from '../../lib/recent';
 import { belongsTo } from '../../lib/belongs';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -34,7 +35,7 @@ const OLD: Record<string, Tab> = { lines: 'claim', facility: 'claim', checks: 'c
 const RELATION: Record<string, string> = { original: 'Original', replacement: 'Replacement', void: 'Void', earlier_payer: 'Primary', later_payer: 'Secondary' };
 
 export function ClaimPage() {
-  const { id } = useParams(); const { can } = useMeta(); const query = useClaim(id);
+  const { id } = useParams(); const { can } = useMeta(); useSeen('claim', id); const query = useClaim(id);
   if (!can('claim.view')) return <Page><NoAccess what="see claims" /></Page>;
   if (query.error && !query.data) return <Page><Head title="Claim" back={{ to: paths.claims, label: 'Claims' }} /><LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this claim" /></Page>;
   if (!query.data) return <Page><Head title="Claim" back={{ to: paths.claims, label: 'Claims' }} /><Skeleton active paragraph={{ rows: 12 }} /></Page>;

@@ -26,6 +26,10 @@ const KINDS: Kind[] = [
 ];
 export interface OpenWork { user_id: string; name: string; items: Array<{ key: string; label: string; path: string; n: number; can_move: boolean; advice: string | null }> }
 const idsOf = async (agencyId: string, userId: string, k: Kind, today: string) => (await query<{ id: string }>(k.sql, [agencyId, userId, ...(k.sql.includes('$3') ? [k.sql.includes('$3::date') ? today : now()] : [])])).map((r) => r.id);
+/** The kinds of open work that move by changing one field, with the ids of this person's. For screens about one record, so that open work means the same there. */
+export async function openWorkIds(ctx: Pick<Ctx, 'agency'>, userId: string): Promise<Array<{ key: string; label: string; object: string; field: string; ids: string[] }>> {
+  const today = agencyToday(ctx as Ctx); return Promise.all(KINDS.filter((k) => k.object && k.field).map(async (k) => ({ key: k.key, label: k.label, object: k.object!, field: k.field!, ids: await idsOf(ctx.agency.id, userId, k, today) })));
+}
 export async function openWorkOf(ctx: Pick<Ctx, 'agency'>, userIds: string[]): Promise<OpenWork[]> {
   const people = await query<{ user_id: string; name: string }>(`select m.user_id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = any($2) order by u.name`, [ctx.agency.id, userIds]); const today = agencyToday(ctx as Ctx); const out: OpenWork[] = [];
   for (const p of people) { const items = []; for (const k of KINDS) { const n = (await idsOf(ctx.agency.id, p.user_id, k, today)).length; if (n) items.push({ key: k.key, label: k.label, path: k.path, n, can_move: Boolean(k.object || k.by), advice: k.advice ?? null }); } out.push({ ...p, items }); } return out;

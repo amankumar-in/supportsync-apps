@@ -2,13 +2,14 @@ import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
 import { fromNow, initials } from '../lib/format';
+import { useRecent } from '../lib/recent';
 import { isCompany, useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
@@ -37,7 +38,7 @@ interface Notice { id: string; kind: string; title: string; body: string | null;
 function GlobalSearch() {
   const navigate = useNavigate();
   const [text, setText] = useState('');
-  const [term, setTerm] = useState('');
+  const [term, setTerm] = useState(''); const [open, setOpen] = useState(false); const recent = useRecent(undefined, open);
   const ref = useRef<{ focus: () => void } | null>(null);
   useEffect(() => { const t = setTimeout(() => setTerm(text.trim()), 250); return () => clearTimeout(t); }, [text]);
   useEffect(() => {
@@ -51,13 +52,15 @@ function GlobalSearch() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const { data, isFetching } = useQuery({ queryKey: ['search', term], queryFn: () => api<{ groups: Array<{ object: string; label: string; results: Array<{ id: string; name: string }> }> }>(`/api/search?q=${encodeURIComponent(term)}`), enabled: term.length >= 2 });
-  const options = (data?.groups ?? []).map((group) => ({ label: group.label, options: group.results.map((r) => ({ value: `${group.object}:${r.id}`, label: r.name })) }));
+  // Before anything is typed: the records this person opened last.
+  const options = term.length >= 2 ? (data?.groups ?? []).map((group) => ({ label: group.label, options: group.results.map((r) => ({ value: `${group.object}:${r.id}`, label: r.name as ReactNode })) }))
+    : !text && recent.data?.length ? [{ label: 'Recently viewed', options: recent.data.map((r) => ({ value: `${r.object}:${r.id}`, label: <span className="fr-recent"><span>{r.name}</span><small>{r.label}</small></span> as ReactNode })) }] : [];
   return (
     <AutoComplete
       className="ss-global-search"
       value={text}
       options={options}
-      onSearch={setText}
+      onSearch={setText} onOpenChange={setOpen}
       onSelect={(value: string) => { const [object, id] = value.split(':'); setText(''); navigate(`/o/${object}/${id}`); }}
       notFoundContent={term.length >= 2 ? (isFetching ? <Spin size="small" /> : 'No matches') : null}
       popupMatchSelectWidth={360}

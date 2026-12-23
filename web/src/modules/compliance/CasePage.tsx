@@ -121,7 +121,7 @@ export function CasePage() {
     <div className="ss-page ss-record">
       <header className="ss-record-head">
         <div className="ss-record-title">
-          <RecordBack record={r} to={`/compliance?tab=${slug}`} label={def.plural} />
+          <RecordBack object={object} record={r} to={`/compliance?tab=${slug}`} label={def.plural} />
           <div>
             <Typography.Title level={3} className="ss-page-title">{number} <Tag color={stage?.color === 'default' ? undefined : stage?.color}>{stage?.label}</Tag>{r.practice === true && <Tag color="purple">Practice exercise</Tag>}{r.priority === 'expedited' && <Tag color="red">Expedited</Tag>}</Typography.Title>
             <Typography.Text type="secondary" className="ss-record-kind">{object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label}</Typography.Text>
