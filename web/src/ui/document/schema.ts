@@ -5,6 +5,7 @@ import Blockquote from '@tiptap/extension-blockquote';
 import Document from '@tiptap/extension-document';
 import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import { Placeholder } from '@tiptap/extensions';
 import StarterKit from '@tiptap/starter-kit';
 import { deletion, insertion, modification, suggestChanges } from '@handlewithcare/prosemirror-suggest-changes';
 import { asSuggestion, isOwn, isSuggesting, joinOwnBreak } from './suggest';
@@ -62,4 +63,10 @@ export const documentExtensions = (own: Extensions = []): Extensions => [
   StarterKit.configure({ document: false, blockquote: false, bulletList: false, orderedList: false, listItem: false, heading: { levels: [2, 3] }, codeBlock: false, code: false, link: { openOnClick: false, protocols: ['https', 'mailto', 'tel'] }, trailingNode: false }),
   ...[Document, Blockquote, BulletList, OrderedList, ListItem, Table.configure({ resizable: false }), TableRow, TableHeader, TableCell].map((n) => holds(n as never)),
   ...SuggestionMarks, CommentMark, Suggesting, ...own,
+];
+
+/** The same words with only the parts an email can hold: no headings, tables, suggestions or comments. */
+export const messageExtensions = (placeholder = ''): Extensions => [
+  StarterKit.configure({ heading: false, code: false, codeBlock: false, horizontalRule: false, trailingNode: false, link: { openOnClick: false, autolink: true, defaultProtocol: 'https', protocols: ['mailto', 'tel'], HTMLAttributes: { rel: 'noreferrer', target: '_blank' } } }),
+  Placeholder.configure({ placeholder }),
 ];

@@ -1,6 +1,7 @@
 // Shapes and small helpers shared by the communication screens.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
+import type { JSONContent } from '@tiptap/core';
 import type { Person } from '../../lib/types';
 import { zoned } from '../../lib/format';
 
@@ -16,11 +17,14 @@ export interface Thread {
   message_count: number | null; created_at: string; unread?: boolean; person_name?: string | null; person_kind?: string | null; has_attachments?: boolean; merged_into_id: string | null;
   sla: { state: SlaState; dueAt: string | null; minutesLeft: number | null };
 }
+/** Somebody who gets a copy of an email. */
+export interface Copy { name?: string | null; address?: string | null; object?: string | null; id?: string | null; userId?: string | null }
 export interface Attachment { id: string; name: string; mime?: string; size?: number }
 export interface Message {
   id: string; thread_id: string; direction: 'in' | 'out' | 'internal'; channel: Channel | 'event'; author_kind: string; author_user_id: string | null; author_name: string | null; recipient_participant_id: string | null;
   to_address: string | null; from_address: string | null; subject: string | null; body: string; outside_body: string | null; status: string; purpose: Purpose | null; urgent_reason: string | null; reasons: string[];
   attachments: Attachment[]; mentions: string[]; meta: Record<string, unknown>; scheduled_at: string | null; sent_at: string | null; delivered_at: string | null; read_at: string | null; created_at: string;
+  cc?: Copy[] | null; bcc?: Copy[] | null; doc?: JSONContent | null; quoted?: JSONContent | null; template_id?: string | null;
 }
 export interface Participant { id: string; kind: string; user_id: string | null; ref_object: string | null; ref_id: string | null; name: string; phone: string | null; email: string | null; is_primary: boolean; follower: boolean; last_read_at: string | null }
 export interface ChannelOption { channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: string | null; simulated: boolean }
@@ -28,6 +32,7 @@ export interface ThreadDetail {
   thread: Thread; participants: Participant[]; messages: Message[]; links: Array<{ object: string; record_id: string; name: string | null }>;
   presence: Array<{ user_id: string; user_name: string | null; state: 'viewing' | 'replying'; at: string }>; queue: { id: string; name: string; first_response_minutes: number | null } | null;
   channels: ChannelOption[]; person: { object: string; id: string; name: string; language: string | null; safetyHold: boolean; memberId: string | null; memberName: string | null; kind: string } | null; primaryParticipantId: string | null;
+  /** Who else is on the last email, for Reply all. */ others: Copy[]; drafts: Array<{ id: string; user_id: string; user_name: string; shared: boolean; content: Record<string, unknown>; version: number; updated_at: string }>;
 }
 export interface Template { id: string; name: string; channel: 'any' | 'secure' | 'sms' | 'email'; purpose: Purpose; language: string | null; variant_of_id: string | null; subject: string | null; body: string; approved: boolean | null; active: boolean | null; scope: string | null; owner_id: string | null; folder: string | null; shortcut: string | null }
 export interface Queue { id: string; name: string; description: string | null; member_ids: string[] | null; assignment_method: string | null; first_response_minutes: number | null; max_open_per_person: number | null; categories: string[] | null; is_default: boolean | null; active: boolean | null }
@@ -38,11 +43,11 @@ export interface Settings {
 }
 export interface Bootstrap {
   counts: Record<View | 'unread', number>; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: Array<{ key: string; label: string }>;
-  me: { signature: string | null; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }; chatUnread: number; devTools: boolean;
+  me: { signature: string | null; signatureDoc: JSONContent | null; undoSeconds: number; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }; chatUnread: number; devTools: boolean;
 }
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
 export interface SendResult {
-  outcome: 'sent' | 'queued' | 'held' | 'blocked' | 'preview'; message: Message | null; reasons: string[]; checks: Check[]; outside: { subject: string | null; body: string } | null; sendAt: string | null; simulated: boolean;
+  outcome: 'sent' | 'queued' | 'held' | 'blocked' | 'preview'; message: Message | null; reasons: string[]; checks: Check[]; outside: { subject: string | null; body: string; html?: string | null } | null; sendAt: string | null; undoUntil?: string | null; simulated: boolean;
   missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null; noNotice?: string[];
 }
 

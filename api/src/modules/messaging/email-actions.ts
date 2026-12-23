@@ -4,7 +4,8 @@ import { defineAction } from '../../platform/actions.js';
 import { disclosureCategories } from '../clinical/rules.js';
 import { listDrafts, removeDraft, saveDraft } from './drafts.js';
 import { attachDocument, fileToDocuments, forwardMessage } from './forward.js';
-import { reschedule, takeBack } from './service.js';
+import { reschedule, takeBack, threadFor } from './service.js';
+import { audit } from '../../platform/audit.js';
 
 const uuid = z.string().uuid(); const edit = ['conversation.edit'];
 export const copyShape = z.object({ object: z.enum(['member', 'member_contact', 'contact', 'lead']).optional(), id: uuid.optional(), userId: z.string().max(80).optional(), address: z.string().max(200).optional(), name: z.string().max(160).optional() });
@@ -36,4 +37,8 @@ defineAction({
   name: 'save_message_file', title: 'Save to Documents', effect: 'change', permission: ['conversation.view', 'document.create'], description: 'Files an attachment of a message in Documents, on the member the conversation is about.',
   input: z.object({ message_id: uuid.describe('The message.'), file_id: uuid.describe('The file.'), name: z.string().max(200).nullish().describe('Name in Documents.'), category: z.string().max(60).nullish().describe('Document category.'), member_id: uuid.nullable().optional().describe('The member it belongs to; empty files it on nobody.'), folder_id: uuid.nullish().describe('Folder.') }),
   run: (ctx, i) => fileToDocuments(ctx, { messageId: i.message_id, fileId: i.file_id, name: i.name, category: i.category, memberId: i.member_id, folderId: i.folder_id }),
+});
+defineAction({
+  name: 'record_conversation_print', title: 'Record a print', effect: 'change', permission: ['conversation.view'], description: 'Writes in the audit trail that a conversation was printed.', input: z.object({ thread_id: uuid.describe('The conversation.') }),
+  run: async (ctx, i) => { const thread = await threadFor(ctx, i.thread_id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'conversation', recordId: thread.id, recordLabel: thread.subject, summary: 'Printed a conversation', ip: ctx.ip, userAgent: ctx.userAgent }); return { ok: true }; },
 });

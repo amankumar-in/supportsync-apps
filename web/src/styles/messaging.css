@@ -9,7 +9,7 @@
 .msg-avatar.ant-avatar { background: var(--ant-color-fill-secondary); color: var(--ant-color-text); flex: none; font-size: 11px; }
 .msg-channel-tag.ant-tag, .msg-sla-tag.ant-tag { margin-inline-end: 0; }
 .msg-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.msg-attachment { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); font-size: 13px; }
+.msg-attachment { display: inline-flex; align-items: center; gap: var(--ss-4); max-width: 100%; padding: 2px var(--ss-8); border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); font-size: 13px; }
 .msg-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .msg-reasons { margin: 4px 0 0; padding-inline-start: 18px; }
 .msg-reasons li + li { margin-top: 2px; }
@@ -172,6 +172,51 @@
 .msg-check-why { display: block; color: var(--ant-color-text); }
 .msg-assign { display: grid; gap: 6px; width: 260px; max-width: 76vw; }
 .msg-assign-note { font-size: 12px; }
+
+/* ----- Email: formatted words, copies, files, drafts ----- */
+.msg-email { display: grid; min-width: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ant-color-bg-container); }
+.msg-email:focus-within { border-color: var(--ant-color-primary); }
+.msg-email-words.dc-words { min-height: 72px; max-height: 40vh; overflow-y: auto; padding: var(--ss-8) var(--ss-12); font-size: var(--ss-text-body); line-height: 1.5; }
+.msg-email-words p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--ant-color-text-placeholder); pointer-events: none; }
+.msg-email-words blockquote { font-size: inherit; }
+.msg-email-bar { display: flex; gap: 2px; padding: 2px var(--ss-4); border-top: 1px solid var(--ss-line); overflow-x: auto; scrollbar-width: none; }
+.msg-email-bar .dc-letter.is-underline { text-decoration: underline; font-weight: 500; }
+.msg-compose-text .msg-email { border: 0; }
+.msg-compose-text .msg-email-words.dc-words { min-height: 140px; max-height: none; padding-inline: 0; }
+.msg-link-pop { display: grid; gap: var(--ss-8); width: 280px; max-width: 76vw; }
+.msg-link-do { display: flex; justify-content: flex-end; gap: var(--ss-8); }
+.msg-copies { display: grid; }
+.msg-copy-row { display: flex; align-items: center; gap: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
+.msg-copy-row .ant-select { flex: 1; min-width: 0; }
+.msg-file-row, .msg-stack.ant-checkbox-group { display: grid; gap: var(--ss-8); }
+.msg-draft-state { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+.msg-draft-state.is-late { color: var(--ant-color-error-text); }
+.msg-rich { overflow-wrap: anywhere; }
+.msg-rich :is(p, ul, ol, blockquote) { margin: 0 0 var(--ss-8); }
+.msg-rich > :last-child, .msg-rich li > p { margin-bottom: 0; }
+.msg-rich :is(ul, ol) { padding-inline-start: 22px; }
+.msg-rich blockquote { padding-inline-start: var(--ss-12); border-inline-start: 2px solid currentColor; }
+.msg-rich hr { border: 0; border-top: 1px solid currentColor; opacity: 0.4; }
+.msg-rich a { text-decoration: underline; }
+.msg-rich-table { overflow-x: auto; }
+.msg-rich-table :is(td, th) { padding: var(--ss-4) var(--ss-8); border: 1px solid var(--ss-line); vertical-align: top; }
+.msg-quoted-toggle { display: inline-flex; margin-top: var(--ss-4); padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: var(--ant-color-fill-secondary); color: inherit; cursor: pointer; }
+.msg-quoted { margin-top: var(--ss-8); padding-inline-start: var(--ss-12); border-inline-start: 2px solid currentColor; opacity: 0.8; }
+.msg-attachment-open { display: inline-flex; align-items: center; gap: var(--ss-8); min-width: 0; padding: 2px 0; border: 0; background: none; color: var(--ant-color-text); font: inherit; cursor: pointer; }
+.msg-item-out .msg-attachments { justify-content: flex-end; }
+.msg-item-out:not(.msg-item-stopped, .msg-item-note) .msg-bubble .msg-attachment .msg-quiet { color: var(--ant-color-text-tertiary); }
+.msg-view-file, .msg-outside-page { display: block; width: 100%; border: 0; background: #fff; }
+.msg-view-file { height: 70vh; }
+.msg-outside-page { height: 240px; margin-top: var(--ss-8); }
+.msg-view-image { display: block; max-width: 100%; max-height: 70vh; margin-inline: auto; }
+.msg-earlier { text-align: center; }
+@media print {
+  .msg-inbox, .msg-conversation { display: block; height: auto; }
+  .msg-inbox > :not(.msg-conversation), .msg-composer, .msg-compose, .msg-conv-actions, .msg-foot .ant-btn, .msg-collision { display: none !important; }
+  .msg-scroll { overflow: visible; }
+  .msg-item { break-inside: avoid; }
+  .msg-item-out .msg-bubble { border: 1px solid var(--ss-line); background: none; color: #000; }
+}
 
 /* ----- Dialogs and side panel ----- */
 .msg-snooze-item.ant-list-item { padding: 0; }
