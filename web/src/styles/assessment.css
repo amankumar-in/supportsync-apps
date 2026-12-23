@@ -1,6 +1,8 @@
 /* A filled-in form as a document (modules/clinical/forms/ResponsePage.tsx): one paper, the answers filled in where they stand. */
 .rs-bar { position: sticky; top: var(--ss-top); z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); min-height: 44px; margin-bottom: var(--ss-16); padding: var(--ss-4) 0; border-block: 1px solid var(--ss-line); background: var(--ss-surface); }
 .rs-bar > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
+/* The sentence of a locked form wraps beside its icon. */
+.rs-bar > .ss-icon:first-child + span:last-child { flex: 1; min-width: 0; }
 .rs-bar > b { color: var(--ss-warn); }
 .rs-bar.is-bad > .ss-icon, .rs-bar.is-bad > b { color: var(--ss-bad); }
 .rs-bar > b ~ .rs-count, .rs-count { color: var(--ant-color-text-secondary); }

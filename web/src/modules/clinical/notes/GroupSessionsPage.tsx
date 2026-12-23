@@ -33,7 +33,7 @@ function RecordSession({ onClose, onDone }: { onClose: () => void; onDone: (inst
         </div>
         <Form.Item name="staff_id" label="Led by" rules={[{ required: true, message: 'Led by is required.' }]}><UserInput /></Form.Item>
         <Form.Item name="program_id" label="Program"><LookupInput object="program" /></Form.Item>
-        <Form.Item name="member_ids" label="Members" rules={[{ required: true, message: 'Members is required.' }]}><RecordSelect object="member" multiple placeholder="Search members" /></Form.Item>
+        <Form.Item name="member_ids" label="Members" rules={[{ required: true, message: 'Choose at least one member.' }]}><RecordSelect object="member" multiple placeholder="Search members" /></Form.Item>
       </Form>
     </Modal>
   );

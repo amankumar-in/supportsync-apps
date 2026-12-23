@@ -61,11 +61,6 @@ export interface UnsignedView { scope: string; signDueHours: number; counts: Rec
 export interface SignatureCheck { signed: boolean; intact: boolean | null; signedAt?: string; signerName?: string; amendments?: number }
 
 export interface Attendee { member_id: string; member_name?: string; episode_id?: string | null; attendance: string; individual_narrative?: string | null; individual_content?: Answers | null; minutes?: number | null; note_id?: string | null }
-export interface GroupSessionRow extends RecordRow {
-  number: string; title: string; program_id: string | null; session_date: string; start_time: string | null; end_time: string | null; duration_minutes: number | null; facilitator_id: string | null;
-  co_facilitators: string | null; contact_method: string | null; place_of_service: string | null; template_form_id: string | null; shared_narrative: string | null; shared_content: Answers | null;
-  attendees: Attendee[] | null; service_code: string | null; modifiers: string | null; billable: boolean | null; status: 'draft' | 'notes_created'; notes_created_at: string | null;
-}
 
 export const useNote = (id: string | undefined) => useClinical<NoteView>(['note', id], id ? `/notes/${id}` : null);
 export const useNoteTemplates = (noteType?: string | null) => useClinical<{ forms: FormRow[] }>(['note-templates', noteType ?? ''], `/note-templates${noteType ? `?noteType=${encodeURIComponent(noteType)}` : ''}`);

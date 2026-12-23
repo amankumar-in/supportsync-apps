@@ -39,3 +39,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/setup/screening`, all four tabs | 2026-12-23 | screening, destinations and risk level by hand; web, phone, dark | The pickers for a flag or an answer were looked at with a sample server answer. Assessment templates tab not looked at. |
 | Member, Care, Assessments: needs, reassessment, measures, transitions (adds to the builder row) | 2026-12-23 | record a change, assign a measure, accept a need, Z code dialog; web, phone, dark | Risk level not looked at: no formula in the sample agency. |
 | Lab result trend dialog | 2026-12-23 | web, phone, dark | |
+| `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |
