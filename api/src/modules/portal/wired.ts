@@ -406,10 +406,30 @@ export const readUpload = (agencyId: string, sha256: string) => readBlob(agencyI
 
 const words = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : null);
 
-/** The plan appears only after staff record that they shared its summary with the member. */
+/** Services whose very name says something a helper was not given. */
+const PRIVATE_SERVICES = new Set(['substance_use_treatment', 'mental_health_services', 'domestic_violence_services', 'sobering_center']);
+
+/** The referrals made for the member and where each one stands, in the four words a person needs (PORT-218). Only what was sent. */
+async function referralsFor(view: View) {
+  const rows = await query<{ id: string; episode_id: string | null; service: string; organization_name: string | null; sent_on: string; loop_status: string | null; outcome: string | null }>(
+    `select id, episode_id, service, organization_name, sent_on::text as sent_on, loop_status, outcome from o_referral_out
+      where agency_id = $1 and member_id = $2 and deleted_at is null and sent_on is not null order by sent_on desc, id limit 20`, [view.agency.id, view.member.id]);
+  const rules = await episodeRules(view);
+  return rows.filter((r) => rules.see('care_plan', r.episode_id) && (view.self || !PRIVATE_SERVICES.has(r.service))).map((r) => ({
+    id: r.id, service: r.service, organization: r.organization_name, sent_on: r.sent_on,
+    status: r.loop_status === 'loop_closed' ? (r.outcome === 'connected' ? 'completed' : 'closed') : r.loop_status === 'accepted' || r.loop_status === 'declined' ? r.loop_status : 'sent',
+  }));
+}
+
+/** The plan appears only after staff record that they shared its summary with the member. Referrals show whether or not it was. */
 export async function carePlan(view: View) {
   if (!has(view, 'clinical')) return { available: false, shared: false };
   await assertAllowed(view, { scope: 'care_plan' }, 'care_plan');
+  const referrals = await safely('referrals', [] as Awaited<ReturnType<typeof referralsFor>>, () => referralsFor(view));
+  return { referrals, ...(await sharedPlan(view)) };
+}
+
+async function sharedPlan(view: View) {
   return safely('care plan', { available: false, shared: false } as Record<string, unknown>, async () => {
     const [plan] = await query<{ id: string; episode_id: string | null; summary: string | null; member_words: string | null; strengths: string | null; start_date: string | null; review_due: string | null; summary_shared_at: Date }>(
       `select id, episode_id, summary, member_words, strengths, start_date::text as start_date, review_due::text as review_due, summary_shared_at from o_care_plan

@@ -259,6 +259,13 @@ export function CarePlanPage() {
           ))}
         </>
       )}
+      {Boolean(p?.referrals?.length) && (
+        <Card title={t.referralsTitle}>
+          <ul className="pt-list">
+            {p!.referrals!.map((r) => <li key={r.id}><span className="pt-list-main"><strong>{t.referralService[r.service] ?? t.referralService.other}</strong><span className="pt-meta">{[r.organization, longDate(r.sent_on, lang)].filter(Boolean).join(' · ')}</span><span>{t.referralStatus[r.status]}</span></span></li>)}
+          </ul>
+        </Card>
+      )}
       {team.data && (team.data.office || team.data.people.length > 0) && (
         <Card title={t.yourTeam}>
           <ul className="pt-list">
