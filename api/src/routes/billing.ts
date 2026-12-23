@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import '../modules/billing/payer-credit.js';
 import '../modules/billing/service-funding.js';
 import { count } from '../lib/words.js';
 import * as pay from '../modules/billing/processor.js';

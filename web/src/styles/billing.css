@@ -510,3 +510,8 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-share { display: grid; grid-template-columns: minmax(0, 1fr) 120px 32px; gap: 8px; align-items: end; }
 .bl-share .ant-form-item { margin-bottom: 10px; }
 .bl-share > .ant-btn { margin-bottom: 10px; }
+.bl-credit-facts { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 6px 16px; margin: 0 0 24px; }
+.bl-credit-facts dt { color: var(--ant-color-text-secondary); }
+.bl-credit-facts dd { margin: 0; }
+.bl-credit-moves { list-style: none; margin: 0; padding: 0; }
+.bl-credit-moves li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--ant-color-border-secondary); }

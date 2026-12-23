@@ -1099,6 +1099,37 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(statement.lines).toHaveLength(1);
   });
 
+  it('builds the claim to a third payer with both decisions before it', async () => {
+    const s = await sentClaim(); const third = await make('payer', { name: 'ZZTEST Third Plan', payer_id: 'ZZ333', type: 'commercial', status: 'active' });
+    await make('coverage', { member_id: s.member.id, payer_id: payer2.id, member_number_text: 'ZZ2-0003', effective_date: '2026-01-01', rank: 2, status: 'active' }); await make('coverage', { member_id: s.member.id, payer_id: third.id, member_number_text: 'ZZ3-0003', effective_date: '2026-01-01', rank: 3, status: 'active' });
+    await inbound.importEdi(ctx, remit('EFT-COB3', 50, [`CLP*${s.number}*1*75*50*15*MC*PCN-C3*11*1~`, 'SVC*HC:G9008:U1*75*50**3~', 'DTM*472*20261103~', 'CAS*CO*45*10~', 'CAS*PR*2*15~', `REF*6R*${s.lineNumber}~`]));
+    const [second] = await sql(`select id from o_claim where primary_claim_id = $1`, [s.claimId]); await expect(claims.createSecondaryClaim(ctx, second!.id)).rejects.toThrow('not decided');
+    // The second payer paid 10 of the 15 that were left, on a remittance typed in by hand.
+    await sql(`update o_claim set status = 'submitted' where id = $1`, [second!.id]); const paid = await posting.createManualRemittance(ctx, { payerId: payer2.id, paymentDate: '2026-12-10', totalPaid: 10, paymentReference: 'ZZTEST 2', post: true, lines: [{ claimId: second!.id, serviceLineId: s.lineId, paid: 10, adjustments: [{ group: 'PR', reason: '2', amount: 5 }] }] } as never); await posting.postRemittance(ctx, (paid as any).remittance?.id ?? (paid as any).id).catch(() => undefined);
+    const last = (await sql(`select id from o_claim where primary_claim_id = $1`, [second!.id]))[0] ?? (await claims.createSecondaryClaim(ctx, second!.id))!; const text = (await claims.preview837(ctx, last.id)).text;
+    expect(await read('claim', last.id)).toMatchObject({ payer_id: third.id, payer_rank: 3, balance: 5 }); expect(text).toContain('SBR*T*18'); expect(text.indexOf('SBR*P*18')).toBeLessThan(text.indexOf('SBR*S*18')); expect(text).toContain('SVD*95386*50*'); expect(text).toMatch(/SVD\*[^*]+\*10\*/);
+  });
+
+  it('holds payer money that is on no charge, applies it, moves it, and refunds it with a second person', async () => {
+    await import('../../src/modules/billing/payer-credit.js'); const { runAction } = await import('../../src/platform/actions.js'); const act = (who: any, name: string, input: unknown) => runAction(who, name, input) as Promise<any>;
+    const s = await sentClaim(); const held = await act(ctx, 'hold_payer_money', { payer_id: payer.id, amount: 100, received_on: '2026-12-01', kind: 'unidentified', reference: 'ZZTEST 900', comment: 'ZZTEST check without a claim number' }); expect(held.number).toMatch(/^CR-\d{6}$/);
+    await expect(act(ctx, 'apply_payer_credit', { credit_id: held.id, charge_id: s.lineId, amount: 500, reason: 'ZZTEST too much' })).rejects.toThrow(/balance of this charge/); expect(await act(ctx, 'apply_payer_credit', { credit_id: held.id, charge_id: s.lineId, amount: 40, reason: 'ZZTEST the payer named the member' })).toEqual({ left: 60 }); expect(await read('service_line', s.lineId)).toMatchObject({ paid: 40, balance: 35 });
+    const moved = await act(ctx, 'transfer_payer_credit', { credit_id: held.id, to_payer_id: payer2.id, amount: 10, reason: 'ZZTEST paid under the wrong name' }); await expect(act(ctx, 'apply_payer_credit', { credit_id: moved.id, charge_id: s.lineId, amount: 5, reason: 'ZZTEST other payer' })).rejects.toThrow(/another payer/);
+    const ask = await act(ctx, 'request_payer_refund', { credit_id: held.id, amount: 50, reason: 'ZZTEST paid twice' }); await expect(act(ctx, 'request_payer_refund', { credit_id: held.id, amount: 1, reason: 'ZZTEST nothing left' })).rejects.toThrow(/\$0\.00 is left/); await expect(act(ctx, 'decide_payer_refund', { refund_id: ask.id, approve: true })).rejects.toThrow(/someone else/); await expect(act(ctx, 'record_payer_refund', { refund_id: ask.id, method: 'check', sent_on: '2026-12-02', proof: 'ZZTEST 77' })).rejects.toThrow(/not approved/);
+    expect(await act(approver, 'decide_payer_refund', { refund_id: ask.id, approve: true })).toEqual({ status: 'approved' }); expect(await act(ctx, 'record_payer_refund', { refund_id: ask.id, method: 'check', sent_on: '2026-12-02', proof: 'ZZTEST 77' })).toEqual({ status: 'sent' }); expect((await act(ctx, 'list_payer_credits', {})).credits.map((c: any) => c.number)).not.toContain(held.number);
+    // Part of a payment is taken off again, and the first entry stays.
+    await expect(act(ctx, 'post_negative_payment', { claim_id: s.claimId, lines: [{ charge_id: s.lineId, amount: 41 }], reason: 'ZZTEST' })).rejects.toThrow(/paid \$40\.00/); expect(await act(ctx, 'post_negative_payment', { claim_id: s.claimId, lines: [{ charge_id: s.lineId, amount: 15 }], reason: 'ZZTEST the payer asked for it back' })).toEqual({ total: -15 }); expect(await read('service_line', s.lineId)).toMatchObject({ paid: 25, balance: 50 });
+    // A Medi-Cal member never receives a balance.
+    await expect(act(ctx, 'transfer_charge_balance', { charge_id: s.lineId, to: 'member', reason: 'ZZTEST' })).rejects.toThrow(/Medi-Cal/);
+  });
+
+  it('moves a takeback to the charge it belongs to', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const pay = async (x: any, n: string) => { await inbound.importEdi(ctx, remit(`EFT-TB${n}`, 75, [`CLP*${x.number}*1*75*75**MC*PCN-TB${n}*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${x.lineNumber}~`])); };
+    const a = await sentClaim(); const b = await sentClaim(); await pay(a, 'A'); await pay(b, 'B'); await inbound.importEdi(ctx, remit('EFT-TBX', -75, [`CLP*${a.number}*22*-75*-75**MC*PCN-TBA*11*1~`, 'SVC*HC:G9008:U1*-75*-75**3~', 'DTM*472*20261103~', `REF*6R*${a.lineNumber}~`]));
+    expect(await read('service_line', a.lineId)).toMatchObject({ paid: 0 }); const [r] = await sql(`select id from o_remittance_line where service_line_id = $1 and paid < 0`, [a.lineId]); const go = (amount: number) => runAction(ctx, 'move_payer_takeback', { remittance_line_id: r!.id, charge_id: b.lineId, amount, reason: 'ZZTEST wrong charge' });
+    expect(await go(50)).toEqual({ left: 25 }); expect(await read('service_line', a.lineId)).toMatchObject({ paid: 50 }); expect(await read('service_line', b.lineId)).toMatchObject({ paid: 25 }); await expect(go(26)).rejects.toThrow(/\$25\.00 of this takeback/);
+  });
+
   it('records a remittance typed in by hand, a portal submission and the paper and invoice outputs', async () => {
     const m = await member();
     const { line } = await signedNote(m.member.id);

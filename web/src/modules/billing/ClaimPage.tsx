@@ -19,6 +19,7 @@ import { billingPatch, billingPost, fetchText, useBillingRefresh, useClaim, useC
 import { AdjustmentLine, BillingPage, codeText, count, DeadlineTag, errorText, label, Loaded, LoadError, Money, NoAccess, NotConfirmedTag, paths, PickTag, ReasonModal, saveText, shortHash, usePhone, type ReasonRequest } from './shared';
 import type { RecordRow } from '../../lib/types';
 import type { Charge, Claim, ClaimDetail, LedgerEntry, RemitLine, Submission, WorkItem } from './types';
+import { MoveBalance, NegativePayment } from './PayerCredits';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
@@ -61,7 +62,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const [recording, setRecording] = useState(false);
   const [editing, setEditing] = useState(false);
   const [writeOff, setWriteOff] = useState<WriteOffTarget | null>(null);
-  const [statusCheck, setStatusCheck] = useState(false);
+  const [statusCheck, setStatusCheck] = useState(false); const [negative, setNegative] = useState(false); const [moving, setMoving] = useState(false);
 
   const canSubmit = can('billing.submit');
   const draft = claim.status === 'draft';
@@ -143,9 +144,11 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     primary.push(<Button key="replace" icon={<SwapOutlined />} onClick={replace}>Create replacement</Button>);
     more.push({ key: 'void', icon: <StopOutlined />, danger: true, label: 'Void claim', onClick: voidIt });
   }
-  if (['adjudicated', 'closed'].includes(claim.status) && !isVoid && can('claim.create') && !claim.primary_claim_id) more.push({ key: 'secondary', icon: <DollarOutlined />, label: 'Bill secondary payer', onClick: () => void secondary() });
+  if (['adjudicated', 'closed'].includes(claim.status) && !isVoid && can('claim.create')) more.push({ key: 'secondary', icon: <DollarOutlined />, label: 'Bill secondary payer', onClick: () => void secondary() });
   if (['adjudicated'].includes(claim.status) && Number(claim.balance ?? 0) > 0 && can('billing.post')) primary.push(<Button key="wo" icon={<DollarOutlined />} onClick={() => setWriteOff({ claimId: claim.id, label: `claim ${claim.number}`, balance: claim.balance })}>Write off balance</Button>);
   if (['submitted', 'accepted', 'adjudicated', 'rejected'].includes(claim.status) && claim.frequency !== '8') primary.push(<Button key="inquire" icon={<FileSearchOutlined />} loading={busy === 'inquire'} onClick={() => void run('inquire', async () => { await billingPost('/status-inquiry', { claimIds: [claim.id] }); setTab('status'); }, 'Claim status received')}>Check claim status</Button>);
+  if (['adjudicated', 'closed'].includes(claim.status) && can('billing.post')) more.push({ key: 'negative', icon: <DollarOutlined />, label: 'Post negative payment', onClick: () => setNegative(true) });
+  if (claim.status === 'adjudicated' && !isVoid && can('service_line.edit')) more.push({ key: 'move', icon: <RollbackOutlined />, label: 'Move balance', onClick: () => setMoving(true) });
   if (['submitted', 'accepted'].includes(claim.status)) more.push({ key: 'status', icon: <FileSearchOutlined />, label: 'Log status check', onClick: () => setStatusCheck(true) });
   more.push({ key: 'print', icon: <PrinterOutlined />, label: facility ? 'Print UB-04' : 'Print CMS-1500', onClick: () => navigate(`${paths.claims}/print?ids=${claim.id}`) });
   more.push({ key: 'record', icon: <ExclamationCircleOutlined />, label: 'Open full record', onClick: () => navigate(paths.record('claim', claim.id)) });
@@ -235,6 +238,8 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       <RecordSubmissionModal open={recording} claim={claim} route={route} onClose={() => setRecording(false)} />
       <EditClaimModal open={editing} claim={claim} onClose={() => setEditing(false)} />
       <StatusCheckModal open={statusCheck} claim={claim} onClose={() => setStatusCheck(false)} />
+      <NegativePayment claim={claim} lines={lines} open={negative} onClose={() => setNegative(false)} />
+      <MoveBalance charges={lines} open={moving} onClose={() => setMoving(false)} />
       <WriteOffModal target={writeOff} onClose={() => setWriteOff(null)} />
     </BillingPage>
   );

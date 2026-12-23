@@ -206,18 +206,19 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     const code = (l.revenue_code || rate?.revenue_code || service?.revenue_code || facility!.input.revenue_code || null) as string | null;
     return { code, name: (code ? codeMeaning(ctx.agency.id, 'revenue_code', code, String(l.service_date))?.description : null) ?? (rate?.description as string) ?? (service?.name as string) ?? null };
   };
-  const prior = (claim.prior_payments ?? null) as Row | null;
+  // Every payer that decided before this one, in the order they paid.
+  const priors = claim.prior_payments ? [...((claim.prior_payments.earlier ?? []) as Row[]), claim.prior_payments as Row] : [];
   const lineDocs: ClaimLineDoc[] = [];
   for (const [i, l] of lines.entries()) {
     const own = [l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean).map((d: string) => diagnoses.findIndex((x) => normDx(x) === normDx(d)) + 1).filter((p: number) => p > 0);
-    const priorLine = ((prior?.lines ?? []) as Row[]).find((p) => p.lineId === l.id);
+    const decided = priors.flatMap((p) => { const x = ((p.lines ?? []) as Row[]).find((y) => y.lineId === l.id); return x ? [{ payerId: String(p.payerId ?? ''), paid: n(x.paid), paidDate: x.paidDate ?? p.paidDate ?? null, units: x.units ?? null, adjustments: (x.adjustments ?? []) as Adjustment[] }] : []; });
     const revenue = facility ? await revenueOf(l) : null;
     lineDocs.push({
       ...(revenue ? { revenueCode: revenue.code, revenueName: revenue.name, nonCovered: l.non_covered ? n(l.non_covered) : null } : {}),
       lineNumber: i + 1, controlNumber: String(l.number), serviceLineId: l.id, serviceDate: String(l.service_date), code: String(l.service_code ?? ''), modifiers: modifiersOf(l), description: null,
       charge: n(l.charge), units: n(l.units), minutes: l.minutes ?? null, ...(l.ndc ? { drug: { ndc: String(l.ndc), quantity: n(l.ndc_quantity), unit: String(l.ndc_unit) } } : {}), placeOfService: l.place_of_service ?? null, pointers: own.length ? own.slice(0, 4) : diagnoses.length ? [1] : [],
       authorizationNumber: await authNumber(l.authorization_id), ...(await providersOf(l)), referring: await referringOf(l),
-      ...(priorLine ? { adjudication: [{ payerId: String(prior!.payerId ?? ''), paid: n(priorLine.paid), paidDate: priorLine.paidDate ?? prior!.paidDate ?? null, units: priorLine.units ?? null, adjustments: (priorLine.adjustments ?? []) as Adjustment[] }] } : {}),
+      ...(decided.length ? { adjudication: decided } : {}),
     });
   }
   const auths = [...new Set(lineDocs.map((l) => l.authorizationNumber ?? ''))];
@@ -227,11 +228,11 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
   for (const l of lineDocs) if (l.placeOfService) posCount.set(l.placeOfService, (posCount.get(l.placeOfService) ?? 0) + 1);
   const pos = (claim.place_of_service as string) || [...posCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
   const dates = lineDocs.map((l) => l.serviceDate).sort();
-  const otherPayers: OtherPayerDoc[] = prior ? [{
-    responsibility: 'P', name: String(prior.payerName ?? ''), payerId: String(prior.payerId ?? ''), filingIndicator: String(prior.filingIndicator ?? 'ZZ'), memberId: String(prior.memberId ?? ''),
+  const otherPayers: OtherPayerDoc[] = priors.map((prior, i) => ({
+    responsibility: i === 0 ? 'P' as const : 'S' as const, name: String(prior.payerName ?? ''), payerId: String(prior.payerId ?? ''), filingIndicator: String(prior.filingIndicator ?? 'ZZ'), memberId: String(prior.memberId ?? ''),
     subscriberLastName: String(member?.last_name ?? ''), subscriberFirstName: (member?.first_name as string) ?? null, groupNumber: prior.groupNumber ?? null,
     paidAmount: n(prior.paidAmount), paidDate: prior.paidDate ?? null, adjustments: (prior.adjustments ?? []) as Adjustment[],
-  }] : [];
+  }));
   // The agency's own enrollment with this payer, when it says that claims carry its number.
   const [enrolled] = await query<{ provider_number: string }>(`select provider_number from o_payer_enrollment where agency_id = $1 and deleted_at is null and payer_id = $2 and kind in ('group', 'site_addition') and on_claims = true and status = 'approved' and coalesce(provider_number, '') <> '' and (effective_date is null or effective_date <= $3) and (end_date is null or end_date >= $3) order by (kind = 'group') desc, effective_date desc nulls last limit 1`, [ctx.agency.id, claim.payer_id, dates[0] ?? today(ctx)]);
   const payerProviderNumber = enrolled?.provider_number ?? null;
@@ -248,7 +249,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
       dob: isoDate(member?.date_of_birth), sex, street: addressOf?.street ?? null, unit: addressOf?.unit ?? null, city: addressOf?.city ?? null, state: addressOf?.state ?? null, zip: addressOf?.zip ?? null,
       groupNumber: coverage?.group_number ?? null, phone: useProviderAddress ? null : member?.phone ?? null,
     },
-    payer: { name: String(payer?.name ?? ''), payerId: String(payer?.payer_id ?? ''), filingIndicator: String(contract?.claim_filing_indicator || filingIndicatorFor(payer?.type)), responsibility: n(claim.payer_rank) >= 3 ? 'T' : n(claim.payer_rank) === 2 ? 'S' : 'P', address: payer?.claims_address ?? null },
+    payer: { name: String(payer?.name ?? ''), payerId: String(payer?.payer_id ?? ''), filingIndicator: String(contract?.claim_filing_indicator || filingIndicatorFor(payer?.type)), responsibility: priors.length ? (priors.length > 1 ? 'T' : 'S') : n(claim.payer_rank) >= 3 ? 'T' : n(claim.payer_rank) === 2 ? 'S' : 'P', address: payer?.claims_address ?? null },
     placeOfService: pos, diagnoses, authorizationNumber: claimAuth, totalCharge: round2(lineDocs.reduce((sum, l) => sum + l.charge, 0)), serviceFrom: dates[0] ?? '', serviceTo: dates[dates.length - 1] ?? '',
     delayReason: claim.delay_reason ?? null, note: (claim.claim_note as string) || null, extra: facility ? null : extraOf(claim), rendering: renderings.length === 1 && renderings[0] ? lineDocs[0]!.rendering ?? null : null,
     referring: new Set(lineDocs.map((l) => l.referring?.npi ?? '')).size === 1 && lineDocs[0]?.referring?.npi ? lineDocs[0].referring : null,
@@ -793,7 +794,7 @@ export async function voidClaim(ctx: Ctx, claimId: string, reason: string): Prom
 /** After the first payer has decided, builds the claim to the member's next payer, carrying the first payer's decision. */
 export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, options: { /** Bill the next payer although the first forwarded the claim (no remittance came). */ afterCrossover?: boolean } = {}): Promise<RecordRow | null> {
   const primary = await get(ctx, 'claim', primaryClaimId);
-  if (primary.primary_claim_id || primary.frequency === '8') return null;
+  if (primary.frequency === '8') return null;
   if (!['adjudicated', 'closed'].includes(String(primary.status))) throw badRequest('The first payer has not decided this claim yet.');
   const existing = await rows(ctx, 'claim', `t.primary_claim_id = $2 and t.status not in ('voided', 'superseded')`, [primaryClaimId], 'limit 1');
   if (existing[0]) return get(ctx, 'claim', existing[0].id);
@@ -821,7 +822,9 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, opt
     member_id: primary.member_id, payer_id: next.payer_id, coverage_id: next.id, billing_provider_id: primary.billing_provider_id ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, primary[k] ?? null])), contract_id: contract[0]?.id ?? null, form: contract[0]?.claim_form && contract[0].claim_form !== 'invoice' ? contract[0].claim_form : primary.form ?? '837p', facility: primary.facility ?? null, frequency: '1', status: 'draft',
     payer_rank: n(next.rank) || 2, primary_claim_id: primary.id, prepared_by: ctx.user.id, claim_period: primary.claim_period ?? null, diagnosis_codes: primary.diagnosis_codes ?? null, place_of_service: primary.place_of_service ?? null,
     prior_payments: { payerName: primaryPayer?.name ?? '', payerId: primaryPayer?.payer_id ?? '', filingIndicator: primaryContract?.claim_filing_indicator || filingIndicatorFor(primaryPayer?.type), memberId: primaryCoverage?.member_number_text ?? '', groupNumber: primaryCoverage?.group_number ?? null,
-      paidAmount: round2(priorLines.reduce((s, l) => s + n(l.paid), 0)), paidDate, adjustments: [], lines: priorLines },
+      paidAmount: round2(priorLines.reduce((s, l) => s + n(l.paid), 0)), paidDate, adjustments: [], lines: priorLines,
+      // A claim to a third payer carries both decisions before it.
+      ...(primary.prior_payments ? { earlier: [...(((primary.prior_payments as Row).earlier ?? []) as Row[]), { ...(primary.prior_payments as Row), earlier: undefined }] } : {}) },
     notes: `Claim to the next payer after ${primary.number}.`, owner_id: ctx.user.id,
   });
   await recomputeClaim(ctx, claim.id);

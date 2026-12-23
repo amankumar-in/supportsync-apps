@@ -203,7 +203,7 @@ const answerKind = (q: any): Question['answer'] => ((Array.isArray(q?.options) ?
 async function formStep(body: unknown): Promise<Partial<Outcome>> {
   const b = obj(body); const v = Array.isArray(b.controls) ? b : obj(b.form); const p = obj(v.answers); if (!v.id || !p.total) return {};
   const marks = new Set(await marksOn('plan_form', String(v.id))); const mine = ((v.controls ?? []) as Array<{ name: string; type: string; checked?: boolean }>).filter((x) => marks.has(x.name) && (x.type !== 'check' || x.checked)).length;
-  return { title: `Filled ${mine} ${mine === 1 ? 'answer' : 'answers'}. ${Number(p.filled)} of ${Number(p.total)} are filled now.`, one: `form:${String(v.id)}`, link: { path: `/plan-forms/${String(v.id)}?review=1`, title: 'Review the answers' } };
+  return { title: `Filled ${mine} ${mine === 1 ? 'answer' : 'answers'}. ${Number(p.filled)} of ${Number(p.total)} are filled now`, one: `form:${String(v.id)}`, link: { path: `/plan-forms/${String(v.id)}?review=1`, title: 'Review the answers' } };
 }
 async function heldMember(ctx: Ctx, input: Record<string, unknown>): Promise<boolean> { const ids = Object.entries(input).filter(([k, v]) => /member/i.test(k) && isUuid(v)).map(([, v]) => v); if (!ids.length) return false; return (await query(`select 1 from o_member where agency_id = $1 and id = any($2::uuid[]) and safety_hold`, [ctx.agency.id, ids])).length > 0; }
 
