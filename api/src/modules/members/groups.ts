@@ -2,6 +2,7 @@
 // audience or the people of a campaign, and for members a set of tasks or a letter run. A group never opens a record the person could not already see.
 // In member_group_item, member_id is the id of whatever the group is of.
 // Precedent: Salesforce list views and campaign members; Epic reporting workbench lists.
+import { logContact } from '../casework/contact.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -92,10 +93,10 @@ defineAction({
   },
 });
 defineAction({
-  name: 'create_group_letters', title: 'Create a letter for each group member', effect: 'change', permission: ['document.create', 'member.view'], description: 'Fills a letter template for every member of the group and files each letter on the member. Nothing is mailed. Letters with blanks are named, so they can be finished by hand.', input: z.object({ group_id: groupId, template_id: z.uuid('Template is required.').describe('A letter template.') }),
+  name: 'create_group_letters', title: 'Create a letter for each group member', effect: 'change', permission: ['document.create', 'member.view'], description: 'Fills a letter template for every member of the group and files each letter on the member. Nothing is sent: staff post them, and can record that they did. Letters with blanks are named, so they can be finished by hand.', input: z.object({ group_id: groupId, template_id: z.uuid('Template is required.').describe('A letter template.'), mailed: z.boolean().optional().describe('Record each letter as mailed today: an outreach attempt by mail.') }),
   run: async (ctx, i) => {
     const people = await groupMembers(ctx, i.group_id, 'Letters can be made for'); const letters: Array<{ member_id: string; name: string; document_id: string | null; missing: string[]; problem: string | null }> = [];
-    for (const m of people) { try { const r = await generateLetter(ctx, i.template_id, { memberId: m.id } as never); letters.push({ member_id: m.id, name: String(m._name), document_id: r.document.id, missing: r.missing, problem: null }); } catch (e) { letters.push({ member_id: m.id, name: String(m._name), document_id: null, missing: [], problem: (e as Error).message }); } }
+    for (const m of people) { try { if (i.mailed && m.mail_returned_on) throw badRequest('Mail came back from this address. Correct the address first.'); const r = await generateLetter(ctx, i.template_id, { memberId: m.id } as never); if (i.mailed) await logContact(ctx, m.id, { method: 'mail', outcome: 'other', comment: 'Outreach letter mailed' }); letters.push({ member_id: m.id, name: String(m._name), document_id: r.document.id, missing: r.missing, problem: null }); } catch (e) { letters.push({ member_id: m.id, name: String(m._name), document_id: null, missing: [], problem: (e as Error).message }); } }
     return { letters };
   },
 });

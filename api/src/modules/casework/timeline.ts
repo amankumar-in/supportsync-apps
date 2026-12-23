@@ -3,11 +3,10 @@
 // care plans, tasks, authorizations, documents, consents, outgoing referrals, transitions, charges and claims),
 // plus messages sent to them. Built from the audit trail, so it is complete and never edited. Each entry is
 // shown only if the viewer may see that kind of record; restricted notes need the sensitive-information right.
-import { orOpened } from '../../platform/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
-import { agencyObjects } from '../../platform/engine.js';
+import { agencyObjects, restrictedSql } from '../../platform/engine.js';
 import { changesFor } from '../../platform/fields.js';
 import { changeLines, lineWords, type ChangeLine } from '../../platform/readable.js';
 import { getObject } from '../../platform/registry.js';
@@ -17,7 +16,7 @@ const LINKED = ['referral', 'eligibility_check', 'coverage', 'episode', 'outreac
 
 export interface TimelineFilters { before?: string | null; limit?: number; objects?: string[]; episodeId?: string | null; from?: string | null; to?: string | null; staff?: string | null; q?: string | null }
 
-export interface TimelineEntry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null }
+export interface TimelineEntry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null; source: string | null }
 
 export async function memberTimeline(ctx: Ctx, memberId: string, options: TimelineFilters = {}): Promise<{ entries: TimelineEntry[]; more: boolean }> {
   if (!ctx.can('member.view')) throw forbidden();
@@ -25,14 +24,16 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: Timeli
   const wanted = (options.objects?.length ? options.objects : ['member', ...LINKED]).filter((o) => o === 'member' || LINKED.includes(o));
   const allowed = wanted.filter((o) => getObject(o) && ctx.can(`${o}.view`));
   const parts: string[] = [];
-  const params: unknown[] = [ctx.agency.id, memberId]; if (allowed.includes('note') && !ctx.can('phi.sensitive')) params.push(ctx.user.id);
+  const params: unknown[] = [ctx.agency.id, memberId];
+  const sql = { p: (value: unknown) => `$${params.push(value)}` };
   // One case only: the records that belong to it.
   const inCase = options.episodeId ? (params.push(options.episodeId), params.length) : null;
   for (const object of allowed) {
     if (inCase && object !== 'episode' && !getObject(object)!.fields.some((f) => f.key === 'episode_id')) continue;
     if (object === 'member') { if (inCase) continue; parts.push(`select a.*, 'member' as obj from audit_log a where a.agency_id = $1 and a.object = 'member' and a.record_id = $2::text`); continue; }
-    const restricted = object === 'note' && !ctx.can('phi.sensitive') ? ` and (coalesce(r.sensitive, false) = false or r.created_by = $3${orOpened('r')})` : '';
-    parts.push(`select a.*, '${object}' as obj from audit_log a join o_${object} r on r.id::text = a.record_id where a.agency_id = $1 and a.object = '${object}' and r.member_id = $2::uuid and r.agency_id = $1${restricted}${inCase ? ` and r.${object === 'episode' ? 'id' : 'episode_id'} = $${inCase}::uuid` : ''}`);
+    // What the list of that kind of record would keep back is kept out here too, without a gap or a count that tells (MEMB-215).
+    const hidden = restrictedSql(ctx, getObject(object)!, sql);
+    parts.push(`select a.*, '${object}' as obj from audit_log a join o_${object} t on t.id::text = a.record_id where a.agency_id = $1 and a.object = '${object}' and t.member_id = $2::uuid and t.agency_id = $1${hidden ? ` and (${hidden})` : ''}${inCase ? ` and t.${object === 'episode' ? 'id' : 'episode_id'} = $${inCase}::uuid` : ''}`);
   }
   if (!parts.length) return { entries: [], more: false };
   let where = `action <> 'view'`;
@@ -43,8 +44,8 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: Timeli
   if (options.staff) { params.push(options.staff); where += ` and user_name = $${params.length}`; }
   if (options.q?.trim()) { params.push(`%${options.q.trim().replace(/[\\%_]/g, '\\$&')}%`); where += ` and concat_ws(' ', record_label, summary, reason, user_name) ilike $${params.length}`; }
   params.push(limit + 1);
-  const rows = await query<{ id: string; at: Date; obj: string; record_id: string; record_label: string | null; action: string; summary: string | null; reason: string | null; user_name: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }>(
-    `select id, at, obj, record_id, record_label, action, summary, reason, user_name, changes from (${parts.join(' union all ')}) t where ${where} order by at desc, id desc limit $${params.length}`, params);
+  const rows = await query<{ id: string; at: Date; obj: string; record_id: string; record_label: string | null; action: string; summary: string | null; reason: string | null; user_name: string | null; user_agent: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }>(
+    `select id, at, obj, record_id, record_label, action, summary, reason, user_name, user_agent, changes from (${parts.join(' union all ')}) t where ${where} order by at desc, id desc limit $${params.length}`, params);
   // Messages sent to the member (texts and emails), without their content.
   // Messages have no case, staff name or words to search here, so those filters leave them out.
   const narrowed = Boolean(inCase || options.staff || options.q?.trim() || options.from || options.to);
@@ -54,15 +55,19 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: Timeli
   const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
   const top = rows.slice(0, limit); const lines = await changeLines(ctx, top.map((r) => ({ object: r.obj, changes: r.summary || r.action !== 'update' ? null : changesFor(ctx, types.get(r.obj), r.changes) })));
   const entries: TimelineEntry[] = top.map((r, i) => ({
-    id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj)?.label ?? r.obj, r.action, lines[i]!), reason: r.reason, userName: r.user_name,
+    id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj)?.label ?? r.obj, r.action, lines[i]!), reason: r.reason, userName: r.user_name, source: sourceOf(r.user_agent),
   }));
   for (const m of messages) {
-    entries.push({ id: `msg-${m.id}`, at: new Date(m.at).toISOString(), object: 'message', objectLabel: m.channel === 'sms' ? 'Text message' : m.channel === 'email' ? 'Email' : 'Message', recordId: m.id, recordLabel: null, action: m.status, summary: `${m.channel === 'sms' ? 'Text' : m.channel === 'email' ? 'Email' : 'Message'} ${m.status === 'sent' || m.status === 'delivered' ? 'sent' : m.status}${m.kind ? ` (${m.kind.replace(/_/g, ' ')})` : ''}`, reason: null, userName: null });
+    entries.push({ id: `msg-${m.id}`, source: 'Message', at: new Date(m.at).toISOString(), object: 'message', objectLabel: m.channel === 'sms' ? 'Text message' : m.channel === 'email' ? 'Email' : 'Message', recordId: m.id, recordLabel: null, action: m.status, summary: `${m.channel === 'sms' ? 'Text' : m.channel === 'email' ? 'Email' : 'Message'} ${m.status === 'sent' || m.status === 'delivered' ? 'sent' : m.status}${m.kind ? ` (${m.kind.replace(/_/g, ' ')})` : ''}`, reason: null, userName: null });
   }
   entries.sort((a, b) => b.at.localeCompare(a.at));
   const oldestAudit = rows.length > limit ? entries.filter((e) => e.object !== 'message').at(-1)?.at : null;
   return { entries: oldestAudit ? entries.filter((e) => e.at >= oldestAudit) : entries, more: rows.length > limit };
 }
+
+/** Where an entry came from (MEMB-214). */
+const sourceOf = (agent: string | null): string => (agent === 'member website' ? 'Member app' : agent === 'SupportSync import' ? 'Import' : agent === 'calendar-sync' ? 'Connected calendar'
+  : agent && ['automation', 'system', 'server start', 'seed', 'eligibility-job'].includes(agent) ? 'Automatic step' : 'Staff entry');
 
 /** "Note created", or the changed fields in words. */
 function describe(label: string, action: string, lines: ChangeLine[]): string {

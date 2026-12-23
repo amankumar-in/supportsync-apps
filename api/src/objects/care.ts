@@ -7,7 +7,7 @@ import { readNote } from '../platform/notes.js';
 import { inOwnWords } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
-import { caseloadFields, episodeCoverField, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
+import { caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -40,6 +40,7 @@ defineObject({
     user('manager_id', 'Program manager'), area('description', 'Description'),
     tags('aliases', 'Also known as', { searchable: true, help: 'Search finds the program by these names too.' }), pick('delivery_type', 'Delivery type', 'delivery_type'), ref('funding_source_id', 'Funding source', 'funding_source'), area('eligibility_notes', 'Eligibility'),
     multi('required_documents', 'Documents each case needs', 'program_document', { help: 'Shown on every case of this program as on file, missing or expired. A missing one never holds care.' }),
+    tags('services_offered', 'Services', { help: 'What the program gives, one name each.' }), json('site_ids', 'Sites', { listOf: 'site' }),
     num('capacity_warn_percent', 'Warn when places are this full (%)', { min: 1, max: 100, help: 'Empty warns only when full.' }), num('caseload_warn_percent', 'Warn when a caseload is this full (%)', { min: 1, max: 100, help: 'The agency’s own level. Empty warns only at the limit.' }),
     area('eligibility_criteria', 'Eligibility criteria', { help: 'One per line, as Category: criterion. Shown on each referral to this program. Enhanced Care Management keeps the state’s own tables.' }),
     json('intake_role_ids', 'Roles that do intake', { listOf: 'role' }), json('reviewer_role_ids', 'Roles that review eligibility', { listOf: 'role' }), json('supervisor_role_ids', 'Roles that supervise', { listOf: 'role' }),
@@ -50,7 +51,7 @@ defineObject({
     bool('part2_program', 'Substance use treatment program', { help: 'Treatment whose records 42 CFR Part 2 protects. A young child enrolled here signs sharing forms beside the parent.' }),
   ],
   sections: [
-    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'record_tag', 'description', 'eligibility_notes', 'part2_program'] },
+    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'services_offered', 'site_ids', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'record_tag', 'description', 'eligibility_notes', 'part2_program'] },
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target', 'capacity_warn_percent', 'caseload_warn_percent'] },
     { key: 'eligibility', label: 'Eligibility and roles', columns: 2, fields: ['eligibility_criteria', 'intake_role_ids', 'reviewer_role_ids', 'supervisor_role_ids'] },
     { key: 'contact_days', label: 'Days between contacts, by acuity', columns: 4, fields: ['contact_days_low', 'contact_days_normal', 'contact_days_high', 'contact_days_urgent'] },
@@ -143,7 +144,7 @@ defineObject({
     pick('reminder_channel', 'Reminder channel', 'reminder_channel', { }), bool('reminders_exempt', 'Reminders off', { default: false }),
     time('quiet_start', 'Quiet hours start'), time('quiet_end', 'Quiet hours end'),
     pick('spoken_language', 'Spoken language', 'language', { default: 'english' }), pick('written_language', 'Written language', 'language', { default: 'english' }), bool('interpreter_needed', 'Interpreter needed'),
-    ...address(), pick('county', 'County', 'county_ca'), bool('no_fixed_address', 'No fixed address'), text('location_notes', 'Location notes'),
+    ...address(), pick('county', 'County', 'county_ca'), date('mail_returned_on', 'Mail returned on', { help: 'Set when post comes back from this address. Cleared when the address changes.' }), bool('no_fixed_address', 'No fixed address'), text('location_notes', 'Location notes'), text('location_times', 'Days and times usually there'), text('location_ask_for', 'Who to ask for'),
     bool('statement_hold', 'Statement hold', { }), text('statement_hold_reason', 'Statement hold reason', { maxLength: 300 }), bool('no_email_statements', 'No emailed statements'),
     ...address('mailing'), bool('confidential_address', 'Confidential address', { }),
     pick('housing_status', 'Housing status', 'housing_status'), num('household_size', 'Household size'),
@@ -160,13 +161,14 @@ defineObject({
     date('lives_apart_confirmed_on', 'Confirmed on', { underAge: { field: 'date_of_birth', years: 18 }, requiredWhen: [{ field: 'lives_apart_self_supporting', in: [true] }] }), pick('registry_sharing', 'Immunization registry sharing', 'registry_sharing', { readOnly: true }), date('registry_asked_on', 'Told about the registry on', { readOnly: true }),
     area('about', 'What matters to the member'), tags('tags', 'Tags'),
     memberOverdueField,
+    ...memberListFields,
   ],
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
     { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed', 'contact_checked'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
-    { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
+    { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'mail_returned_on', 'no_fixed_address', 'location_notes', 'location_times', 'location_ask_for', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
     { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_hold_reason', 'safety_notes', 'is_minor_consent', 'minor_consent_law', 'emancipated_basis', 'emancipated_on', 'emancipation_document_id', 'lives_apart_self_supporting', 'lives_apart_confirmed_on'] },
     { key: 'team', label: 'Care team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'site_id', 'pcp_organization_id', 'pcp_name', 'portal_enabled', 'portal_invited_on'] },
@@ -174,7 +176,7 @@ defineObject({
     { key: 'about', label: 'About', columns: 1, fields: ['about', 'tags'] },
   ],
   outOfUse: { field: 'status', values: ['inactive', 'deceased'] },
-  listColumns: ['number', 'last_name', 'first_name', 'date_of_birth', 'cin', 'status', 'phone', 'care_manager_id', 'county', 'spoken_language'],
+  listColumns: ['number', 'last_name', 'first_name', 'date_of_birth', 'cin', 'status', 'primary_payer', 'programs', 'case_stages', 'phone', 'care_manager_id', 'county', 'spoken_language'],
   related: [
     { object: 'episode', field: 'member_id', label: 'Program episodes' }, { object: 'referral', field: 'member_id' }, { object: 'coverage', field: 'member_id', label: 'Coverage' },
     { object: 'authorization', field: 'member_id' }, { object: 'outreach_attempt', field: 'member_id', label: 'Outreach' }, { object: 'note', field: 'member_id' },
@@ -196,6 +198,8 @@ defineObject({
       if (has.length) throw badRequest(`This member has ${has.length > 1 ? `${has.slice(0, -1).join(', ')} and ${has.at(-1)}` : has[0]} on record and cannot be deleted. Change the member’s status instead, or merge a duplicate.`);
     },
     beforeSave: async (ctx, next, existing) => {
+      // A changed address has had no post back yet (MEMB-191).
+      if (existing && next.mail_returned_on === undefined && ['street', 'unit', 'city', 'state', 'zip'].some((k) => next[k] !== undefined && (next[k] ?? null) !== (existing[k] ?? null))) next.mail_returned_on = null;
       if (next.first_name !== undefined || next.last_name !== undefined || !existing) {
         const [tenant] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
         const name = `${String(next.first_name ?? existing?.first_name ?? '')} ${String(next.last_name ?? existing?.last_name ?? '')}`;
@@ -280,7 +284,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('first_name', 'First name', { required: true }), text('last_name', 'Last name', { required: true }),
     pick('relationship', 'Relationship', 'relationship'), phone('phone', 'Phone'), email('email', 'Email'), pick('language', 'Language', 'language'),
-    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
+    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_primary_guarantor', 'Primary guarantor', { visibleWhen: { field: 'is_guarantor', in: ['true'] } }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
     bool('may_discuss', 'May we talk with them about care?', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
     text('authority_basis', 'Authority basis', { }), pick('authority_covers', 'What the document covers', 'authority_covers', { help: 'For a power of attorney: read it in the document.' }), date('authority_verified_on', 'Authority checked on', { readOnly: true }), user('authority_verified_by', 'Checked by', { readOnly: true }),
     ref('authority_document_id', 'Document of the authority', 'document'), date('authority_document_on', 'Document date'),
@@ -292,13 +296,15 @@ defineObject({
   sections: [
     // What is needed to add somebody stands first; the rest is folded.
     { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'may_discuss'] },
-    { key: 'more', label: 'More about them', columns: 2, collapsed: true, fields: ['email', 'language', 'is_emergency', 'is_primary_contact', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'linked_member_id'] },
+    { key: 'more', label: 'More about them', columns: 2, collapsed: true, fields: ['email', 'language', 'is_emergency', 'is_primary_contact', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'is_primary_guarantor', 'linked_member_id'] },
     { key: 'address', label: 'Address', columns: 3, collapsed: true, fields: addressKeys() },
     { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_covers', 'authority_verified_on', 'authority_verified_by', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
   ],
   hooks: {
     // A check of authority is about one paper with its dates: when any of them changes, nobody has checked it (check_authority sets it again).
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // One primary guarantor for each member (MEMB-047): naming another takes the flag off the earlier one.
+      if (next.is_primary_guarantor) await ctx.query(`update o_member_contact set is_primary_guarantor = false where agency_id = $1 and member_id = $2 and is_primary_guarantor and id is distinct from $3`, [ctx.agencyId, next.member_id ?? existing?.member_id, existing?.id ?? null]);
       if (!existing || next.authority_verified_on !== existing.authority_verified_on && next.authority_verified_on) return;
       const day = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? '')).slice(0, 10);
       const changed = ['authority_basis', 'authority_covers', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'may_sign', 'is_guardian'].some((k) => k in next && day(next[k]) !== day(existing[k]));
@@ -559,7 +565,7 @@ defineObject({
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary', 'sensitive'] },
   ],
   exportNeeds: { permission: 'episode.export_rows', when: 'true', message: 'Your role exports counts of the caseload, not its members. Use Export counts.' },
-  listColumns: ['member_id', 'stage', 'engagement_status', 'last_signed_contact', 'next_task', 'authorization_ends', 'member_language', 'member_flags', 'contact_overdue_days', 'care_manager_id', 'number', 'program_id'],
+  listColumns: ['member_id', 'stage', 'engagement_status', 'attempts_by_method', 'last_signed_contact', 'next_task', 'authorization_ends', 'member_language', 'member_flags', 'contact_overdue_days', 'care_manager_id', 'number', 'program_id'],
   related: [
     { object: 'outreach_attempt', field: 'episode_id', label: 'Outreach' }, { object: 'authorization', field: 'episode_id' }, { object: 'note', field: 'episode_id' }, { object: 'task', field: 'episode_id' },
     { object: 'care_plan', field: 'episode_id' }, { object: 'form_response', field: 'episode_id', label: 'Assessments and forms' }, { object: 'plan_form', field: 'episode_id', label: 'Plan forms' }, { object: 'consent', field: 'episode_id' },

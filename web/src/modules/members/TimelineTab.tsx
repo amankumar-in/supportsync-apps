@@ -11,7 +11,7 @@ import type { RecordRow } from '../../lib/types';
 import { recordPath } from '../../platform/FieldValue';
 import { DateInput } from '../../platform/FieldInput';
 
-interface Entry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null }
+interface Entry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null; source?: string | null }
 
 const FILTERS: Array<{ value: string; label: string; objects: string[] }> = [
   { value: 'intake', label: 'Referrals and eligibility', objects: ['referral', 'eligibility_check', 'coverage'] },
@@ -73,7 +73,7 @@ export function TimelineTab({ member }: { member: RecordRow }) {
                   <Tag color={COLOR[e.object]}>{e.objectLabel}</Tag>
                   {e.object !== 'message' && e.object !== 'member' ? <Link to={recordPath(e.object, e.recordId)}>{e.recordLabel || e.objectLabel}</Link> : <span>{e.recordLabel ?? ''}</span>}
                 </div>
-                <div className="mb-entry-text">{e.summary}{e.reason ? <Typography.Text type="secondary"> · {e.reason}</Typography.Text> : null}{e.userName ? <Typography.Text type="secondary"> · {e.userName}</Typography.Text> : null}</div>
+                <div className="mb-entry-text">{e.summary}{e.reason ? <Typography.Text type="secondary"> · {e.reason}</Typography.Text> : null}{e.userName ? <Typography.Text type="secondary"> · {e.userName}</Typography.Text> : null}{e.source && e.source !== 'Message' ? <Typography.Text type="secondary"> · {e.source}</Typography.Text> : null}</div>
               </div>
             ),
           };

@@ -7,6 +7,7 @@ import { date, num, pick, text, user } from '../../objects/helpers.js';
 import { listRecords } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
 import { lastContactSql } from './standing.js';
+import { attemptCountsSql } from '../programs/outreach.js';
 
 /** The agency's day, as SQL: the product's clock, in the agency's own time zone. */
 const todaySql = (e: string) => `agency_day(${e}.agency_id, '${now().toISOString()}'::timestamptz)`;
@@ -33,6 +34,7 @@ export const caseloadFields: FieldDef[] = [
   worked(date('next_task_due', 'Next task due'), (e) => openTask(e, 't.due_date')),
   worked(date('authorization_ends', 'Approval ends'), (e) => `(select max(a.end_date) from o_authorization a where a.agency_id = ${e}.agency_id and a.member_id = ${e}.member_id and (a.episode_id is null or a.episode_id = ${e}.id) and a.deleted_at is null and a.status in ('approved', 'partial'))`),
   worked(pick('member_language', 'Language', 'language'), (e) => memberOf(e, 'cm.spoken_language')),
+  worked(text('attempts_by_method', 'Attempts by method'), (e) => `(select string_agg(x.method || ' ' || x.n, ', ' order by x.method) from (select replace(o.method, '_', ' ') as method, count(*) as n from o_outreach_attempt o where o.agency_id = ${e}.agency_id and o.episode_id = ${e}.id and ${attemptCountsSql('o')} group by 1) x)`),
   worked(text('member_flags', 'Flags'), (e) => `nullif(concat_ws(', ',
     case when ${memberOf(e, 'cm.safety_hold')} then 'Safety hold' end,
     case when ${OPEN_CASE(e)} and ${e}.stage = 'enrolled' and not exists (select 1 from o_coverage cv where cv.agency_id = ${e}.agency_id and cv.member_id = ${e}.member_id and cv.deleted_at is null and (cv.end_date is null or cv.end_date >= ${todaySql(e)})) then 'No current coverage' end), '')`),
@@ -40,6 +42,15 @@ export const caseloadFields: FieldDef[] = [
 
 export const memberOverdueField: FieldDef = worked(num('contact_overdue_days', 'Contact overdue (days)'),
   (m) => `(select max(${overdueDaysSql('oe')}) from o_episode oe where oe.agency_id = ${m}.agency_id and oe.member_id = ${m}.id)`);
+
+/** What the member list says about coverage and cases (MEMB-001). Tagged cases are hidden by the database itself, so they are not named here. */
+const openCases = (m: string, column: string, join = '') => `(select ${column} from o_episode me ${join} where me.agency_id = ${m}.agency_id and me.member_id = ${m}.id and ${OPEN_CASE('me')})`;
+export const memberListFields: FieldDef[] = [
+  worked(text('primary_payer', 'Primary payer'), (m) => `(select py.name from o_coverage cv join o_payer py on py.agency_id = cv.agency_id and py.id = cv.payer_id where cv.agency_id = ${m}.agency_id and cv.member_id = ${m}.id and cv.deleted_at is null
+    and (cv.end_date is null or cv.end_date >= ${todaySql(m)}) order by cv.effective_date desc nulls last, cv.created_at desc limit 1)`),
+  worked(text('programs', 'Programs'), (m) => openCases(m, "string_agg(distinct mp.name, ', ' order by mp.name)", 'join o_program mp on mp.agency_id = me.agency_id and mp.id = me.program_id')),
+  worked(text('case_stages', 'Case stage'), (m) => openCases(m, "string_agg(distinct initcap(coalesce(me.stage, 'referral')), ', ')")),
+];
 
 export interface ContactDue { episode_id: string; member_id: string; care_manager_id: string | null; due: string; days_overdue: number; stage: string }
 
