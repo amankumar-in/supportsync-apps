@@ -14,19 +14,23 @@ import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.
 import { audit } from './audit.js';
 import { changeLines, structureWords } from './readable.js';
 import {
-  aggregate, agencyPicklists, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
-  recordHistory, restoreRecord, updateRecord, type ListOptions,
+  aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
+  recordHistory, restoreRecord, updateRecord, visibleNames, type ListOptions,
 } from './engine.js';
+import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
 import { permissionCatalog } from './permissions.js';
 import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
 import type { RecordRow } from './types.js';
 
 const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
+/** Filters in brackets, up to three deep. */
+const setSchema = (deep: number): z.ZodType => z.object({ filters: z.array(filterSchema).max(30), match: z.enum(['and', 'or']).optional(), ...(deep ? { within: z.array(setSchema(deep - 1)).max(10).optional() } : {}) });
 const listSchema = z.object({
   q: z.string().max(200).optional(),
   filters: z.array(filterSchema).max(30).optional(),
   match: z.enum(['and', 'or']).optional(),
+  within: z.array(setSchema(2)).max(10).optional(),
   sort: z.array(z.object({ field: z.string(), dir: z.enum(['asc', 'desc']) })).max(5).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(500).optional(),
@@ -96,6 +100,12 @@ export async function platformRoutes(app: FastifyInstance) {
     const found = await listRecords(ctx, request.params.object, body as ListOptions); return { ...found, records: withoutOwnScreen(ctx, request.params.object, found.records) };
   });
 
+  /** All records of a list, to choose every one of them. */
+  app.post<{ Params: { object: string } }>('/api/o/:object/ids', async (request) => {
+    const ctx = await requireMember(request);
+    return listIds(ctx, request.params.object, listSchema.parse(request.body ?? {}) as ListOptions);
+  });
+
   app.get<{ Params: { object: string }; Querystring: { q?: string; limit?: string; filters?: string } }>('/api/o/:object/lookup', async (request) => {
     const ctx = await requireMember(request);
     const filters = request.query.filters ? z.array(filterSchema).parse(JSON.parse(request.query.filters)) : [];
@@ -113,7 +123,8 @@ export async function platformRoutes(app: FastifyInstance) {
     assertCan(ctx, 'data.export');
     const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx']).optional() }).parse(request.body ?? {});
     const object = await objectFor(ctx, request.params.object);
-    const { records: all } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
+    if (await heldFromExport(ctx, object.key, body as ListOptions)) throw forbidden(object.base.exportNeeds!.message);
+    const { records: all, total } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); if (total > all.length) throw badRequest(`This list has ${count(total, object.label.toLowerCase(), object.plural.toLowerCase())}. An export holds 10,000, so narrow the list first.`); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
     // The record ID is the last column, so that an edited file can be imported again and finds its records.
     columns.push('id');
@@ -164,7 +175,8 @@ export async function platformRoutes(app: FastifyInstance) {
         results.push({ id, ok: false, message: (error as Error).message });
       }
     }
-    return { results };
+    const names = await visibleNames(ctx, request.params.object, results.filter((r) => !r.ok).map((r) => r.id));
+    return { results: results.map((r) => (r.ok ? r : { ...r, name: names.get(r.id) || undefined })) };
   });
 
   app.post<{ Params: { object: string } }>('/api/o/:object', async (request, reply) => {
@@ -315,49 +327,27 @@ export async function platformRoutes(app: FastifyInstance) {
 
   // ----- Saved views -----
 
-  const viewSchema = z.object({ name: z.string().min(1).max(80), config: z.record(z.string(), z.unknown()), shared: z.boolean().optional(), position: z.number().int().optional() });
-
-  app.get<{ Params: { object: string } }>('/api/o/:object/views', async (request) => {
-    const ctx = await requireMember(request);
-    const views = await query(
-      `select id, name, config, position, user_id is null as shared, user_id from saved_view where agency_id = $1 and object = $2 and (user_id is null or user_id = $3) order by position, created_at`,
-      [ctx.agency.id, request.params.object, ctx.user.id],
-    );
-    return { views };
-  });
+  app.get<{ Params: { object: string } }>('/api/o/:object/views', async (request) => ({ views: await listViews(await requireMember(request), request.params.object) }));
 
   app.post<{ Params: { object: string } }>('/api/o/:object/views', async (request, reply) => {
     const ctx = await requireMember(request);
-    const body = viewSchema.parse(request.body);
-    if (body.shared) assertCan(ctx, 'setup.customize');
-    const rows = await query(
-      `insert into saved_view (agency_id, user_id, object, name, config, position, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7) returning id, name, config, position, user_id is null as shared`,
-      [ctx.agency.id, body.shared ? null : ctx.user.id, request.params.object, body.name, JSON.stringify(body.config), body.position ?? 0, now()],
-    );
+    const body = viewInput.parse(request.body);
     reply.code(201);
-    return rows[0];
+    return createView(ctx, request.params.object, body);
   });
 
   app.patch<{ Params: { id: string } }>('/api/views/:id', async (request) => {
     const ctx = await requireMember(request);
-    const body = viewSchema.partial().parse(request.body);
-    const rows = await query<{ user_id: string | null }>(`select user_id from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!rows[0]) throw notFound('View');
-    if (rows[0].user_id === null) assertCan(ctx, 'setup.customize');
-    else if (rows[0].user_id !== ctx.user.id) throw forbidden();
-    await query(`update saved_view set name = coalesce($3, name), config = coalesce($4, config), position = coalesce($5, position), updated_at = $6 where id = $1 and agency_id = $2`, [
-      request.params.id, ctx.agency.id, body.name ?? null, body.config ? JSON.stringify(body.config) : null, body.position ?? null, now(),
-    ]);
+    const body = viewInput.partial().parse(request.body);
+    if (!isUuid(request.params.id)) throw notFound('View');
+    await changeView(ctx, request.params.id, body);
     return { ok: true };
   });
 
   app.delete<{ Params: { id: string } }>('/api/views/:id', async (request, reply) => {
     const ctx = await requireMember(request);
-    const rows = await query<{ user_id: string | null }>(`select user_id from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!rows[0]) throw notFound('View');
-    if (rows[0].user_id === null) assertCan(ctx, 'setup.customize');
-    else if (rows[0].user_id !== ctx.user.id) throw forbidden();
-    await query(`delete from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!isUuid(request.params.id)) throw notFound('View');
+    await deleteView(ctx, request.params.id);
     return reply.code(204).send();
   });
 }

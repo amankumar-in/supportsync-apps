@@ -4,7 +4,7 @@ import { PlusOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Drawer, Empty, Form, Input, InputNumber, Popconfirm, Progress, Radio, Result, Segmented, Select, Space, Statistic, Steps, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDateTime, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -25,7 +25,9 @@ const STATUS: Record<string, { label: string; color: string }> = { draft: { labe
 const RECIPIENT: Record<string, { label: string; color: string }> = { pending: { label: 'Pending', color: 'default' }, queued: { label: 'Queued', color: 'processing' }, sent: { label: 'Sent', color: 'success' }, skipped: { label: 'Skipped', color: 'warning' }, failed: { label: 'Not delivered', color: 'error' } };
 const AUDIENCE: Record<string, string> = { member: 'Members', contact: 'Contacts', lead: 'Leads' };
 
-function Wizard({ open, group, campaign, onClose, onStarted }: { open: boolean; /** A member group to start with. */ group?: string | null; /** A campaign to start with: its leads or contacts, and the broadcast counts for it. */ campaign?: string | null; onClose: () => void; onStarted: (id: string) => void }) {
+/** People chosen in a list. */
+interface People { object: 'member' | 'contact' | 'lead'; ids: string[] }
+function Wizard({ open, group, campaign, people, onClose, onStarted }: { open: boolean; people?: People | null; /** A member group to start with. */ group?: string | null; /** A campaign to start with: its leads or contacts, and the broadcast counts for it. */ campaign?: string | null; onClose: () => void; onStarted: (id: string) => void }) {
   const { message } = App.useApp();
   const { can } = useMeta();
   const { data: boot } = useBootstrap();
@@ -42,11 +44,11 @@ function Wizard({ open, group, campaign, onClose, onStarted }: { open: boolean; 
   const [campaignId, setCampaignId] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setStep(0); setAudience('member'); setFilters(group ? [{ field: 'member_group', op: 'in', value: [group] }] : []); setQ(''); setTemplateId(undefined); setName(''); setReport(null); setWhen(null); setThrottle(30); setCampaignId(campaign ?? null); if (campaign && !group) { setAudience(can('lead.view') ? 'lead' : 'contact'); setFilters(ofCampaign(can('lead.view') ? 'lead' : 'contact', campaign)); } } }, [open, group, campaign]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setStep(0); setAudience('member'); setFilters(group ? [{ field: 'member_group', op: 'in', value: [group] }] : []); setQ(''); setTemplateId(undefined); setName(''); setReport(null); setWhen(null); setThrottle(30); setCampaignId(campaign ?? null); if (campaign && !group) { setAudience(can('lead.view') ? 'lead' : 'contact'); setFilters(ofCampaign(can('lead.view') ? 'lead' : 'contact', campaign)); } if (people) { setAudience(people.object); setChannel('email'); } } }, [open, group, campaign, people]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The people of the campaign. Members are in none. */
   function ofCampaign(list: string, id: string | null | undefined): Filter[] { return id && list !== 'member' ? [{ field: 'campaign_member', op: 'in', value: [id] }] : []; }
   const templates = (boot?.templates ?? []).filter((t) => !t.variant_of_id && t.purpose === 'operational' && (t.channel === 'any' || t.channel === channel));
-  const payload = () => ({ name: name || undefined, audience, channel, templateId, filters: filters.filter(filterIsComplete), match, q: q || undefined, throttlePerMinute: throttle, scheduledAt: when, campaignId });
+  const payload = () => ({ name: name || undefined, audience, channel, templateId, filters: people ? [{ field: 'id', op: 'in', value: people.ids }] : filters.filter(filterIsComplete), match, q: q || undefined, throttlePerMinute: throttle, scheduledAt: when, campaignId });
   const check = async () => {
     if (!templateId) { message.warning('Select a template.'); return; }
     setBusy(true);
@@ -72,12 +74,12 @@ function Wizard({ open, group, campaign, onClose, onStarted }: { open: boolean; 
       {step === 0 && (
         <Space orientation="vertical" size="middle" className="ss-full">
           <Form layout="vertical">
-            <Form.Item label="Audience"><Segmented value={audience} onChange={(v) => { setAudience(v as typeof audience); setFilters(ofCampaign(String(v), campaign)); }} options={audiences.map((a) => ({ value: a, label: AUDIENCE[a] }))} /></Form.Item>
+            {people ? <Form.Item label="Audience" required>{people.ids.length.toLocaleString('en-US')} selected {people.ids.length === 1 ? people.object : AUDIENCE[people.object]?.toLowerCase()}</Form.Item> : <Form.Item label="Audience"><Segmented value={audience} onChange={(v) => { setAudience(v as typeof audience); setFilters(ofCampaign(String(v), campaign)); }} options={audiences.map((a) => ({ value: a, label: AUDIENCE[a] }))} /></Form.Item>}
             <Form.Item label="Channel"><Radio.Group value={channel} onChange={(e) => { setChannel(e.target.value); setTemplateId(undefined); }} options={[{ value: 'sms', label: 'Text message' }, { value: 'email', label: 'Email' }]} /></Form.Item>
-            <Form.Item label="Filter" extra="People who haven’t agreed to this channel are skipped.">
+            {!people && <><Form.Item label="Filter" extra="People who haven’t agreed to this channel are skipped.">
               <FilterBuilder object={audience} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} />
             </Form.Item>
-            <Form.Item label="Search"><Input value={q} onChange={(e) => setQ(e.target.value)} allowClear placeholder="City or last name" /></Form.Item>
+            <Form.Item label="Search"><Input value={q} onChange={(e) => setQ(e.target.value)} allowClear placeholder="City or last name" /></Form.Item></>}
           </Form>
           {boot?.connections.filter((c) => c.channel === channel && !c.connected).map((c) => <Alert key={c.channel} type="warning" showIcon title={c.message} />)}
         </Space>
@@ -154,6 +156,7 @@ function Results({ id, onClose }: { id: string | null; onClose: () => void }) {
 export function BroadcastsPage() {
   const { can } = useMeta();
   const [params, setParams] = useSearchParams();
+  const [people, setPeople] = useState<People | null>((useLocation().state as { people?: People } | null)?.people ?? null);
   const [creating, setCreating] = useState(Boolean(params.get('group')) || params.get('new') === '1');
   const openId = params.get('b');
   const list = useQuery({ queryKey: ['messaging', 'broadcasts'], queryFn: () => api<{ broadcasts: Broadcast[] }>('/api/messaging/broadcasts'), refetchInterval: 10_000, enabled: can('broadcast.view') });
@@ -177,7 +180,7 @@ export function BroadcastsPage() {
             { title: 'Created by', dataIndex: 'created_by_name' }, { title: 'Created', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },
           ]} />
       </Card>
-      <Wizard open={creating} group={params.get('group')} campaign={params.get('campaign')} onClose={() => { setCreating(false); const p = new URLSearchParams(params); for (const k of ['new', 'group', 'campaign']) p.delete(k); setParams(p, { replace: true }); }} onStarted={(id) => { void list.refetch(); open(id); }} />
+      <Wizard open={creating} people={people} group={params.get('group')} campaign={params.get('campaign')} onClose={() => { setCreating(false); const p = new URLSearchParams(params); for (const k of ['new', 'group', 'campaign']) p.delete(k); setParams(p, { replace: true }); setPeople(null); }} onStarted={(id) => { void list.refetch(); open(id); }} />
       <Results id={openId} onClose={() => open(null)} />
     </div>
   );

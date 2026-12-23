@@ -151,6 +151,20 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; }
 th.ls-wide, td.ls-wide { min-width: 14rem; }
 th.ls-own, td.ls-own { min-width: 9rem; }
+.ss-list :not(.ss-stack) td.ls-text { min-width: 10rem; }
+/* The edge of a column that can be moved. */
+.ls-edge { position: absolute; z-index: 1; inset-block: 0; inset-inline-end: 0; width: var(--ss-8); cursor: col-resize; touch-action: none; }
+.ls-edge::after { content: ''; position: absolute; inset-block: 25%; inset-inline-end: 0; width: 2px; background: var(--ant-color-border); opacity: 0; }
+th:hover > .ls-edge::after { opacity: 1; }
+.ls-edge:is(:hover, :active, :focus-visible)::after { inset-block: 0; background: var(--ant-color-primary); opacity: 1; }
+.ls-group > td { padding-block: var(--ss-12) var(--ss-8) !important; border-bottom: 1px solid var(--ss-line); }
+.ls-group .pg-count { margin-inline-start: var(--ss-8); }
+.ls-first { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: var(--ss-8); }
+.ls-by { display: grid; gap: var(--ss-4); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
+.ls-which { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); overflow-wrap: anywhere; }
+.ss-list td .rd-edit { min-width: 14rem; }
+/* A column is never narrower than its longest word. */
+.ss-list :not(.ss-stack) td .rd-value > :first-child { overflow-wrap: break-word; }
 .ls-next.is-late small { color: var(--ss-bad); font-weight: 600; }
 .ls-next.is-today small { color: var(--ss-warn); font-weight: 600; }
 .ss-quiet { color: var(--ant-color-text-tertiary); }
@@ -178,6 +192,8 @@ th.ls-own, td.ls-own { min-width: 9rem; }
 .ss-filter-value { flex: 1; min-width: 160px; }
 .ss-filter-value.ant-space-compact { display: flex; }
 .ss-filter-actions { display: flex; align-items: center; gap: 8px; }
+.ss-filter-set { display: grid; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); }
+.ss-filter-set .ss-filter-match > :last-child { margin-inline-start: auto; }
 .ss-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .ss-import-match { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 .ss-import-match-field { width: 220px; }

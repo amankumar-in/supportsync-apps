@@ -14,6 +14,7 @@ import { isValidElement, useLayoutEffect, useRef, useState, type HTMLAttributes,
 import type { TableRef } from 'antd/es/table';
 import { useNavigate } from 'react-router';
 import { Icon } from '../ui/Icon';
+import { HeadCell, type Widths } from './list/widths';
 import { useSize } from '../ui/size';
 
 export interface RowOpens<T> {
@@ -24,7 +25,7 @@ export interface RowOpens<T> {
   /** False for a row that opens nothing. */
   when?: (record: T) => boolean;
 }
-export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[] };
+export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
 
 /** Things inside a row that act for themselves. A click on one of these is never a click on the row. */
 const OWN_ACTION = 'a, button, input, textarea, select, label, summary, [role="button"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .ant-select, .ant-picker, .ant-dropdown-trigger, .ant-table-selection-column, .ant-table-row-expand-icon-cell, [data-own-action]';
@@ -108,13 +109,15 @@ const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
-export function DataTable<T = any>({ opens, onRow, scroll, cards, ...props }: DataTableProps<T>) {
+export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...props }: DataTableProps<T>) {
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone';
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
-  const sideways = Boolean(scroll?.x); const fits = sideways && !phone;
+  const sideways = Boolean(scroll?.x); const set = !phone && widths && Object.keys(widths.of).length > 0 ? widths.of : null; const fits = sideways && !phone && !set;
   // On a phone no table scrolls sideways: a row is a short block, its name first and its values with their column names under it.
   const stack = phone && (props.columns?.length ?? 0) > 2 && !props.virtual && !props.columns?.some((c) => 'children' in c);
+  const sized = (list: Columns<T> | undefined) => (phone || !widths ? list : list?.map((c) => (c.key === undefined || 'children' in c ? c : { ...c, ...(set ? { width: set[String(c.key)] ?? c.width ?? 160, ellipsis: false } : {}), onHeaderCell: () => ({ 'data-col': String(c.key), 'data-name': typeof c.title === 'string' ? c.title : undefined, widths: typeof c.title === 'string' ? widths : undefined }) }) as Columns<T>[number]));
+  const across = set ? (props.columns ?? []).reduce((n, c) => n + (set[String(c.key)] ?? (typeof c.width === 'number' ? c.width : 160)), 0) : 0;
   const table = useRef<TableRef>(null); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
   const drawn = fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? []) : props.columns;
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
@@ -153,8 +156,9 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, ...props }: Da
       <Table<T>
         {...props} ref={table} className={[props.className, stack && 'ss-stack'].filter(Boolean).join(' ') || undefined}
         {...(waiting ? { loading: false, locale: { ...props.locale, emptyText: <Skeleton active title={false} paragraph={{ rows: 4, width: '100%' }} aria-label="Loading" /> } } : {})}
-        scroll={fits ? { ...scroll, x: true } : stack ? undefined : scroll}
-        columns={pin ? [{ ...first, fixed: 'left' }, ...rest] : columns}
+        scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
+        components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
+        columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}
         onRow={(record, index) => {
           const own = onRow?.(record, index) ?? {};
           const open = rowOpens(record, opens);
