@@ -13,6 +13,8 @@ import { isCompany, useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
 import { ClockButton } from '../modules/time/ClockButton';
+import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel';
+import { useChat } from '../modules/assistant/useChat';
 import { HelpButton } from '../modules/help/Help';
 import { confirmSignOut } from '../modules/time/sign-out';
 import { RecordForm } from '../platform/RecordForm';
@@ -106,6 +108,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const mobile = !screens.lg;
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [drawer, setDrawer] = useState(false);
+  const assistantOn = useAssistant().data?.problem === null; const chat = useChat();
+  const [assistant, setAssistant] = useState(() => sessionStorage.getItem('supportsync.assistant.open') === '1');
+  const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
   const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
@@ -195,7 +200,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   );
 
   return (
-    <Layout className="ss-shell">
+    <Layout className={`ss-shell${assistantOn && assistant ? ' has-assistant' : ''}`}>
       <a href="#ss-main" className="ss-skip-link">Skip to main content</a>
       {!mobile && (
         <Layout.Sider width={248} collapsedWidth={64} collapsed={collapsed} className="ss-sider" theme="dark">
@@ -219,6 +224,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           {can('feature.time_clock') && <ClockButton mobile={mobile} />}
           <Notifications />
           {admin && <Tooltip title="Admin"><Link to="/admin"><Button type="text" icon={<ControlOutlined />} aria-label="Admin" className={where.kind === 'admin' ? 'is-active' : undefined} /></Link></Tooltip>}
+          {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           <HelpButton />
           <Tooltip title="Settings"><Link to="/settings/profile" className="ss-header-settings"><Button type="text" icon={<SettingOutlined />} aria-label="Settings" className={where.kind === 'settings' ? 'is-active' : undefined} /></Link></Tooltip>
           <Dropdown
@@ -260,6 +266,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </AppearanceContext.Provider>
         </Layout.Content>
       </Layout>
+      {assistantOn && assistant && <AssistantPanel chat={chat} onClose={() => showAssistant(false)} />}
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && <RecordForm object={createObject} open onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
     </Layout>

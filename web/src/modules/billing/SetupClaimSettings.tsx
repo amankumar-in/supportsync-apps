@@ -159,8 +159,8 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
       </Card>
 
       <Card size="small" title="Charge scrub">
-        <Row id="s-elig" label="Eligibility verification window">
-          <Segmented id="s-elig" disabled={!canEdit} value={values.eligibilityWindow} onChange={(v) => set('eligibilityWindow', v as Flat['eligibilityWindow'])} options={[{ value: 'same_month', label: 'Same month' }, { value: 'same_day', label: 'Same day' }]} />
+        <Row id="s-elig" label="An eligibility answer counts for" help="Date of service: the answer was asked for that date, or the payer’s dates in it include that date.">
+          <Segmented id="s-elig" disabled={!canEdit} value={values.eligibilityWindow} onChange={(v) => set('eligibilityWindow', v as Flat['eligibilityWindow'])} options={[{ value: 'service_date', label: 'Date of service' }, { value: 'same_day', label: 'Same day only' }, { value: 'same_month', label: 'Whole month' }]} />
         </Row>
         <Row id="s-tele" label="Telehealth contact methods" help="Notes with these contact methods get modifier GQ.">
           <Select id="s-tele" mode="multiple" className="ss-full" disabled={!canEdit} value={values.telehealthMethods} onChange={(v) => set('telehealthMethods', v)} options={methods} showSearch={{ optionFilterProp: 'label' }} />

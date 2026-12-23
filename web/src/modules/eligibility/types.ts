@@ -1,7 +1,7 @@
 // Shapes returned by the eligibility API (docs/api/eligibility.md).
 import type { RecordRow } from '../../lib/types';
 
-export type CheckStatus = 'pending' | 'active' | 'inactive' | 'not_found' | 'rejected' | 'payer_unavailable' | 'error' | 'unknown';
+export type CheckStatus = 'pending' | 'active' | 'inactive' | 'not_found' | 'rejected' | 'payer_unavailable' | 'error' | 'unknown' | 'unmatched';
 
 export interface Rejection { level: string; code: string; meaning: string; fix: string; retry: boolean; followUpCode: string; followUp: string; requestValid: boolean }
 export interface OtherPayer { name: string; id: string; rank: string; insuranceType: string; policyNumber: string; groupNumber: string; from: string | null; to: string | null; notes: string[] }
@@ -43,7 +43,7 @@ export interface CheckResult { check: Check; statusLabel: string; summary: Summa
 export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null }
 export interface Options {
   canRun: boolean; today: string;
-  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string };
+  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number };
   statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
   rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
   payers: PayerOption[];
@@ -54,8 +54,11 @@ export interface Overview { recheckDays: number; coverages: number; verified: nu
 export interface CoverageRow {
   id: string; payer_id: string | null; payer_name: string | null; plan_name: string | null; member_number_text: string | null; group_number: string | null; rank: number | null;
   effective_date: string | null; end_date: string | null; status: string | null; last_verified_on: string | null; last_verified_result: string | null; last_check_id: string | null;
+  payer_type?: string | null; aid_code?: string | null; managed_care_plan?: string | null; share_of_cost?: number | null; no_copay?: boolean | null; copay?: number | null; deductible?: number | null; coinsurance_pct?: number | null; state_verified_on?: string | null; plan_verified_on?: string | null; imported_unverified?: boolean | null;
+  part_a_start?: string | null; part_a_end?: string | null; part_b_start?: string | null; part_b_end?: string | null; advantage_plan?: string | null; advantage_contract?: string | null; part_d_plan?: string | null; medicare_secondary?: boolean | null; qmb_from?: string | null; qmb_to?: string | null; payer_facts?: Record<string, { value: string; source: string; on: string }> | null;
 }
-export interface MemberHistory { memberId: string; coverage: CoverageRow[]; checks: Check[] }
+export type ChangeRow = RecordRow & { urgent: boolean };
+export interface MemberHistory { memberId: string; coverage: CoverageRow[]; warnings: Array<{ key: string; message: string }>; changes: ChangeRow[]; checks: Check[] }
 
 export interface BatchItem { member_id: string; member_name: string; state: 'queued' | 'done' | 'skipped' | 'failed'; check_id: string | null; result: string | null; result_label: string | null; message: string | null; changed: boolean }
 export interface Batch extends RecordRow {

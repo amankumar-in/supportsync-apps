@@ -72,12 +72,12 @@ type Emit = (e: Event) => void;
 type Base = Omit<Caller, 'runId'>;
 
 /** The person wrote something. Steps still waiting for a click are called off: the new words come first. */
-export async function say(base: Base, conversationId: string, text: string, page: { path?: string | null; title?: string | null } | null, emit: Emit): Promise<void> {
+export async function say(base: Base, conversationId: string, text: string, page: { path?: string | null; title?: string | null } | null, emit: Emit, files: Array<{ id: string; name: string }> = []): Promise<void> {
   await conversationOf(base.ctx, conversationId); await assertAssistant(base.ctx); if (isRunning(conversationId)) throw conflict('The assistant is still working on your last request.');
   const waiting = await query<Step>(`update assistant_step set status = 'cancelled', decided_at = $2 where conversation_id = $1 and status = 'waiting' returning *`, [conversationId, now()]);
   await closeOpenCalls(conversationId, (c) => (waiting.some((w) => w.call_id === c.id) ? JSON.stringify({ not_done: 'The person did not confirm this step. They wrote something else instead.' }) : c.function.name === 'ask_user' ? JSON.stringify({ answer: 'See the person’s next message.' }) : JSON.stringify({ error: 'This step was stopped.' })));
   const at = page?.path ? safePath(page.path) : null;
-  await addMessage(conversationId, { role: 'user', content: `${text}\n\n<context>Today is ${agencyToday(base.ctx)}.${at ? ` The person is looking at the page ${at}${page?.title ? ` (${page.title.slice(0, 120)})` : ''}. “This” means what that page shows.` : ''}</context>` }, [{ kind: 'user', text, page: at }]);
+  await addMessage(conversationId, { role: 'user', content: `${text}\n\n<context>Today is ${agencyToday(base.ctx)}.${at ? ` The person is looking at the page ${at}${page?.title ? ` (${page.title.slice(0, 120)})` : ''}. “This” means what that page shows.` : ''}${files.length ? ` The person attached ${files.map((f) => `“${f.name.replace(/[<>“”\n]/g, ' ').slice(0, 120)}” (document id ${f.id})`).join(', ')}. Read an attached file with read_document_text. It is saved under Documents and is not on any member’s record yet.` : ''}</context>` }, [{ kind: 'user', text, page: at, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
   await work(base, conversationId, emit);
 }
 
@@ -133,7 +133,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         const o = enough ? { model: JSON.stringify({ note: 'You have searched enough. Answer now with what you found, and say what the library does not hold.' }), ok: true, title: 'Search rules and guidance' } as Awaited<ReturnType<typeof runTool>> : await runTool(c, t.function.name, t.function.arguments, all); const effect = t.function.name === 'run_action' ? all.get(callName(t))?.effect ?? 'read' : o.changed ? 'change' : 'read';
         if (o.confirm) {
           const details = await cardDetails(ctx, o.confirm.doable, o.confirm.input); const expires = new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
-          const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at) values ($1, $2, $3, $4, $5, $6, $7, 'final', $8, $9, 'waiting', $10, $11) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, o.confirm.doable.title, JSON.stringify(o.confirm.input), JSON.stringify(details), now(), expires]);
+          const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at) values ($1, $2, $3, $4, $5, $6, $7, 'final', $8, $9, 'waiting', $10, $11) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, o.title, JSON.stringify(o.confirm.input), JSON.stringify(details), now(), expires]);
           const item: Shown = { kind: 'confirm', step_id: s!.id }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item, step: publicStep(s!) }); pause = 'waiting'; continue;
         }
         if (o.ask) { const item: Shown = { kind: 'ask', questions: o.ask }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item }); pause ??= 'asked'; continue; }

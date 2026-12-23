@@ -5,6 +5,7 @@
 // DHCS's layout, and matched to members. Nothing touches a member record until a person applies it.
 // A row that might be an existing member under another ID waits for a person to decide: records are
 // never merged automatically. Receiving the same file twice changes nothing.
+import { openChange } from '../eligibility/reviews.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -514,6 +515,9 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
       subject: `Plan lists ${name} as ended (Termed): review for closure`, type: 'review', priority: 'high', member_id: member.id,
       description: `The plan’s member file ${fileNo} marks this member’s ECM record as Termed (final report). Nothing was closed automatically. Review the member’s episode and close it with the right reason if services have ended.`,
     }, result, member);
+    // The end of ECM is a reason to look at the coverage behind it. It ends nothing by itself.
+    const [held] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(status, 'active') = 'active' order by effective_date desc nulls last limit 1`, [a.ctx.agency.id, member.id, a.payer.id]);
+    if (held) await openChange(a.ctx, { memberId: member.id, coverageId: held.id, payerId: String(a.payer.id), source: 'plan_file', kinds: ['plan_file_ended'], summary: [`The plan’s member file ${fileNo} lists this member’s ECM as ended. Check whether their coverage is still active.`], subject: 'Check coverage: the plan’s file lists ECM as ended' });
     return result;
   }
 

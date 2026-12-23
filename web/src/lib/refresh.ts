@@ -10,6 +10,9 @@ export function announceChange(path: string, method: string) {
   window.dispatchEvent(new Event(CHANGED));
 }
 
+/** Something changed on the server that this tab did not send itself. */
+export const announceChanged = () => { window.dispatchEvent(new Event(CHANGED)); };
+
 export function refreshOnChange(client: QueryClient) {
   let timer: number | undefined;
   window.addEventListener(CHANGED, () => {

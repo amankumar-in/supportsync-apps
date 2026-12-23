@@ -189,10 +189,9 @@ Goals, actions, care team members and library entries are created and edited thr
 | Route | Body / query | Returns |
 |---|---|---|
 | `GET /api/clinical/members/:id/chart` | | `{ member, problems: { active, resolved, primary }, medications: { active, stopped }, allergies, vitals: { latest, recent }, immunizations, transitions[], labs[], consents[], screenings[], flags[], icd10 }` |
-| `GET /api/clinical/icd10` | `?q&limit` | `{ results[{ code, description, billable }], source: imported|starter|none }` |
-| `GET /api/clinical/icd10/:code` | | `{ code, known: true|false|null, billable, description }` (`null`: full set not loaded) |
-| `GET /api/clinical/icd10/status` | | `{ fullSetLoaded, importedCodes, release, starterCodes, message }` |
-| `POST /api/clinical/icd10/import` | `{ text, release }` (contents of CMS `icd10cm_order_<year>.txt`) | `{ imported, billable, skipped, release }` |
+| `GET /api/clinical/icd10` | `?q&limit` | `{ results[{ code, description, billable, valid_from, valid_to }] }`, codes valid today |
+| `GET /api/clinical/icd10/:code` | | `{ code, known, billable, description, problem }` |
+| `GET /api/clinical/icd10/status` | | `{ release, codes }` |
 | `POST /api/clinical/medication-reconciliations` | `{ memberId, transitionEventId? }` | `201 { reconciliation }` (one line per current medication) |
 | `POST /api/clinical/medication-reconciliations/:id/complete` | `{ items[{ medication_id?, name, action: continue|change|stop|new|clarify, new_dose?, new_frequency?, note? }], sources?, discrepancies?, actions?, prescriberNotified?, memberHasList? }` | `{ reconciliation, needsPrescriber }` |
 | `GET /api/clinical/transitions/worklist` | `?mine&days` | `{ followUpDays, events[{ …, follow_up: { due_on, status, days_left } }], counts }` |

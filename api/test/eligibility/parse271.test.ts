@@ -47,7 +47,7 @@ describe('reading a 271', () => {
     const { parsed, summary } = read(samples.medicare);
     expect(parsed.subscriber!.memberId).toBe('1EG4TE5MK73');
     expect(summary.status).toBe('active');
-    expect(summary.medicare).toEqual({ partA: true, partB: true, partAStart: '2010-07-01', partBStart: '2010-07-01', advantagePlan: 'ZZTEST MEDICARE ADVANTAGE' });
+    expect(summary.medicare).toMatchObject({ partA: true, partB: true, partAStart: '2010-07-01', partBStart: '2010-07-01', advantagePlan: 'ZZTEST MEDICARE ADVANTAGE' });
     const deductibles = summary.costShares.filter((c) => c.kind === 'deductible');
     expect(deductibles.map((d) => [d.amount, d.period])).toEqual([[100, 'Calendar year'], [40, 'Remaining']]);
     expect(summary.costShares.find((c) => c.kind === 'coinsurance')).toMatchObject({ percent: 0.2, period: 'Visit' });

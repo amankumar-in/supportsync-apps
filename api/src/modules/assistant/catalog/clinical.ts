@@ -105,5 +105,4 @@ route('GET /api/clinical/supervision-log/:userId', 'get_supervision_log', 'Get a
 
 skip('the person signs on the screen', 'POST /api/clinical/responses/:id/sign', 'POST /api/clinical/notes/:id/sign', 'POST /api/clinical/notes/:id/cosign', 'POST /api/clinical/group-sessions/:id/sign-notes', 'POST /api/clinical/care-plans/:id/member-signature', 'POST /api/clinical/supervision-sessions/:id/sign', 'POST /api/clinical/supervision-sessions/:id/acknowledge');
 skip('makes a signing link', 'POST /api/clinical/responses/:id/member-link');
-skip('file upload', 'POST /api/clinical/icd10/import');
 skip('e-prescribing is not connected', 'POST /api/clinical/erx/prescriptions');

@@ -1,6 +1,9 @@
 // Eligibility checks from end to end: find the member's coverage, build the 270, send it by the
 // payer's connection, read the 271, store both with who asked and when, update the coverage, and
 // tell the care manager when something changed. Also batches and the monthly re-check.
+import { applyAnswer } from './apply.js';
+import { belongsTo, identityDifferences } from './match.js';
+import { escalateChanges } from './reviews.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
@@ -46,6 +49,8 @@ export interface EligibilitySettings {
   /** Who gets the follow-up task when a member has no care manager: the person who ran the check, or a named user. */
   fallbackAssigneeId: string | null;
   submitterId: string | null;
+  /** Kinds of coverage change nobody is asked about, and the days one may stay open before it is escalated. */
+  quietKinds: string[]; agingDays: number;
   /** The built-in stand-in for a payer answers only where every record is fictional. */
   simulatorAllowed: boolean;
 }
@@ -64,6 +69,7 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     defaultServiceTypes: types.length ? types : ['30'],
     fallbackAssigneeId: typeof raw?.fallbackAssigneeId === 'string' ? raw.fallbackAssigneeId : null,
     submitterId: typeof raw?.submitterId === 'string' && raw.submitterId.trim() ? raw.submitterId.trim() : null,
+    quietKinds: Array.isArray(raw?.quietKinds) ? (raw!.quietKinds as unknown[]).map(String) : [], agingDays: Number(raw?.agingDays) >= 1 ? Number(raw!.agingDays) : 3,
     simulatorAllowed: isFictionalOnly(ctx.agency),
   };
 }
@@ -177,7 +183,8 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
     dateOfBirth: dateOnly(member.date_of_birth) || null, gender: (sex.startsWith('f') ? 'F' : sex.startsWith('m') ? 'M' : null) as 'F' | 'M' | null,
   };
   const subscriberName = str(coverage?.subscriber_name);
-  const isDependent = Boolean(subscriberName) && !/^self$/i.test(str(coverage?.subscriber_relationship));
+  // Medi-Cal and Medicare give every person their own ID, so the member is always the subscriber there (ELIG-041).
+  const isDependent = Boolean(subscriberName) && !/^self$/i.test(str(coverage?.subscriber_relationship)) && !payerType.startsWith('medi_cal') && !medicare;
   const serviceTypes = (input.serviceTypes?.length ? input.serviceTypes : settings.defaultServiceTypes).map((c) => String(c).toUpperCase());
 
   const request: Prepared['request'] = {
@@ -208,7 +215,7 @@ const DEFINITIVE = ['active', 'inactive', 'not_found'];
 async function previousAnswer(agencyId: string, memberId: string, payerId: string, exceptId: string): Promise<{ id: string; result: ComparableResult } | null> {
   const rows = await query<Row>(
     `select id, status, plan_name, coverage_end, aid_code, share_of_cost, managed_care_plan, pcp, summary from o_eligibility_check
-      where agency_id = $1 and member_id = $2 and payer_id = $3 and id <> $4 and deleted_at is null and status = any($5::text[])
+      where agency_id = $1 and member_id = $2 and payer_id = $3 and id <> $4 and deleted_at is null and test_check is not true and status = any($5::text[])
       order by run_at desc nulls last, created_at desc limit 1`,
     [agencyId, memberId, payerId, exceptId, DEFINITIVE],
   );
@@ -225,54 +232,19 @@ async function previousAnswer(agencyId: string, memberId: string, payerId: strin
   };
 }
 
-/** Creates the follow-up task and the bell notification for the member's care manager. Returns the task ID. */
-async function raiseChange(ctx: Ctx, prepared: Prepared, check: RecordRow, changes: EligibilityChange[]): Promise<string | null> {
-  const important = changes.filter((c) => c.importance === 'important');
-  if (!important.length) return null;
-  const { member, payer, settings } = prepared;
-  const memberId = String(member.id);
-  const sourceKey = `eligibility:${memberId}:${String(payer.id)}:${important.map((c) => c.type).sort().join('+')}`;
-  const open = await query<{ id: string }>(
-    `select id from o_task where agency_id = $1 and member_id = $2 and source = 'eligibility' and source_key = $3 and deleted_at is null and status not in ('done', 'cancelled') limit 1`,
-    [ctx.agency.id, memberId, sourceKey],
-  );
-  if (open[0]) return open[0].id;
-
-  // Before anyone leads the member's care, the person working their referral follows up.
-  const [referral] = await query<{ owner_id: string | null }>(`select owner_id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and owner_id is not null order by received_at desc limit 1`, [ctx.agency.id, memberId]);
-  const candidates = [str(member.care_manager_id), str(member.backup_care_manager_id), str(referral?.owner_id), str(settings.fallbackAssigneeId), ctx.user.id].filter(Boolean);
-  const people = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and user_id = any($2::text[])`, [ctx.agency.id, candidates]);
-  const assignee = candidates.find((id) => people.some((p) => p.user_id === id)) ?? null;
-  const urgent = important.some((c) => ['lost_coverage', 'not_active', 'not_found'].includes(c.type));
-  const payerName = str(payer.short_name) || str(payer.name);
-  const subject = urgent ? `Coverage problem with ${payerName}: follow up with the member` : check.previous_check_id ? `Coverage changed with ${payerName}: review` : `Coverage with ${payerName} needs a look: ${important.some((c) => c.type === 'new_other_coverage') ? 'other health coverage on file' : 'review the first check'}`;
-  const description = [
-    ...important.map((c) => `• ${c.message}`),
-    ...changes.filter((c) => c.importance !== 'important').map((c) => `• ${c.message}`),
-    '',
-    `From eligibility check ${str(check.number)} for date of service ${dateOnly(check.service_date)}.`,
-    urgent ? 'Services on or after this date may not be paid until coverage is confirmed.' : '',
-  ].filter((line, i, all) => line || i < all.length - 1).join('\n');
-
-  const taskTypes = getPicklist('task_type')?.options.map((o) => o.value) ?? [];
-  const task = await createRecord(ctx, 'task', {
-    subject, description, status: 'open', priority: urgent ? 'high' : 'normal', due_date: todayIn(ctx.agency.timezone), member_id: memberId,
-    ...(taskTypes.includes('eligibility_check') ? { type: 'eligibility_check' } : {}), ...(assignee ? { assignee_id: assignee, owner_id: assignee } : {}),
-    source: 'eligibility', source_key: sourceKey,
-  }, { system: true });
-
-  if (assignee) {
-    await query(
-      `insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1, $2, 'eligibility', $3, $4, $5, $6)`,
-      [ctx.agency.id, assignee, subject, important.map((c) => c.message).join(' '), `/eligibility?check=${check.id}`, now()],
-    );
-  }
-  return task.id;
+/**
+ * The step below holds one database connection while the record engine asks for a second. Only a few run it at a time, so
+ * that many batches together can never take every connection and wait for each other.
+ */
+const waiting: Array<() => void> = []; let inside = 0; const FEW = 3;
+async function oneOfFew<T>(work: () => Promise<T>): Promise<T> {
+  if (inside >= FEW) await new Promise<void>((go) => { waiting.push(go); }); else inside += 1;
+  try { return await work(); } finally { const next = waiting.shift(); if (next) next(); else inside -= 1; }
 }
 
 /** Finds a check this request should reuse, or creates the placeholder that marks it as started. One at a time per key. */
 async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, create: () => Promise<RecordRow>): Promise<{ check: RecordRow; duplicate: boolean }> {
-  return transaction(async (q) => {
+  return oneOfFew(() => transaction(async (q) => {
     await q(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${ctx.agency.id}:${key}`]);
     const at = now();
     const rows = await q<Row>(
@@ -288,17 +260,23 @@ async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, 
       if (reuse) return { check: await getRecord(ctx, 'eligibility_check', String(found.id), { system: true, audit: false }), duplicate: true };
     }
     return { check: await create(), duplicate: false };
-  });
+  }));
 }
 
 export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}): Promise<RunResult> {
   const prepared = await prepare(ctx, input);
-  const { member, coverage, payer, transport, serviceDate, serviceTypes } = prepared;
+  const { member, coverage, payer, transport, serviceDate, serviceTypes, settings } = prepared;
   const payerName = str(payer.short_name) || str(payer.name);
 
   if (transport === 'manual') {
     throw new HttpError(409, 'manual_check', `${payerName} is checked by hand. Look the member up on the payer’s portal${str(payer.provider_portal_url) ? ` (${str(payer.provider_portal_url)})` : ''} and record what it shows.`);
   }
+  // A real agency asks a payer electronically only over a route that was approved with its evidence (ELIG-020, ELIG-021).
+  if (transport !== 'simulator' && !settings.simulatorAllowed) {
+    const { approvedRoute } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, String(payer.id), 'eligibility');
+    if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) throw new HttpError(409, 'manual_check', `No approved electronic eligibility route is on file for ${payerName}. Complete it under Billing setup, Routes. Until then, look the member up with the payer and record what it shows.`);
+  }
+  const practice = prepared.request.usage === 'T' && transport !== 'simulator';
   const startedAt = now();
   const problems = validate270({ ...prepared.request, controlNumber: 1, referenceId: 'CHECK', at: startedAt });
   if (problems.length) throw badRequest(problems.join(' '));
@@ -308,7 +286,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const key = clientKey ? `k:${String(input.idempotencyKey).slice(0, 120)}` : `a:${ctx.user.id}:${String(member.id)}:${String(payer.id)}:${serviceDate}:${typesKey}`;
   const base = {
     member_id: member.id, payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: serviceDate, service_type: serviceTypes.join(','),
-    status: 'pending', method: transport, run_at: startedAt.toISOString(), ...(input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
+    status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
     idempotency_key: key, batch_id: input.batchId ?? null, run_reason: input.reason ?? 'on_demand', subscriber_id_sent: prepared.subscriberId,
   };
   const claimed = await claim(ctx, key, clientKey, Boolean(input.force), () => createRecord(ctx, 'eligibility_check', base, { system: true }));
@@ -353,6 +331,12 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
     }
 
     const summary = summarize271(parsed);
+    const differences = identityDifferences(member, coverage, prepared.subscriberId, parsed);
+    const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
+    if (!belongsTo(built.traceNumber, traces, differences)) {
+      const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(built.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Compare the answer with the member before using anything in it, then check again.', parsed });
+      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
+    }
     const previous = await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
     const changes = compareResults(previous?.result ?? null, comparable(summary));
     const first = summary.rejections[0];
@@ -366,24 +350,12 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
       previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null,
     });
 
-    if (coverage && DEFINITIVE.includes(summary.status)) {
-      const patch: Row = { last_verified_on: todayIn(ctx.agency.timezone), last_verified_result: statusLabels[summary.status] ?? summary.status, last_check_id: saved.id };
-      if (summary.status === 'active') {
-        if (summary.aidCode) patch.aid_code = summary.aidCode;
-        if (summary.shareOfCost !== null) patch.share_of_cost = summary.shareOfCost;
-        if (summary.otherPayers.length) patch.other_health_coverage = true;
-        if (summary.medicare && !str(payer.type).startsWith('medicare')) patch.medicare_dual = true;
-      }
-      await updateRecord(ctx, 'coverage', String(coverage.id), patch, { system: true });
-    }
-
     let taskId: string | null = null;
-    try {
-      taskId = await raiseChange(ctx, prepared, saved, changes);
+    // A test message proves the connection, not the coverage: it verifies nothing and asks nobody for anything (ELIG-030).
+    if (!practice) try {
+      taskId = await applyAnswer(ctx, member, coverage, payer, { check: saved, status: summary.status, summary, changes, differences, source: 'payer', serviceDate, fallbackAssigneeId: settings.fallbackAssigneeId });
       if (taskId) saved = await updateRecord(ctx, 'eligibility_check', saved.id, { task_id: taskId }, { system: true });
-    } catch (error) {
-      console.error('Eligibility follow-up task could not be created', (error as Error).message);
-    }
+    } catch (error) { console.error('The eligibility answer could not be applied', (error as Error).message); }
     return { check: saved, summary, changes, duplicate: false, taskId };
   } catch (error) {
     // Never leave a check stuck on "Checking…".
@@ -429,18 +401,11 @@ export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<R
   const previous = await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
   const changes = compareResults(previous?.result ?? null, summaryLike);
   check = await updateRecord(ctx, 'eligibility_check', check.id, { previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null }, { system: true });
-  if (coverage) {
-    const patch: Row = { last_verified_on: todayIn(ctx.agency.timezone), last_verified_result: `${statusLabels[input.result]} (by hand)`, last_check_id: check.id };
-    if (active && summaryLike.aidCode) patch.aid_code = summaryLike.aidCode;
-    if (active && input.shareOfCost != null) patch.share_of_cost = input.shareOfCost;
-    if (active && summaryLike.otherPayers.length) patch.other_health_coverage = true;
-    await updateRecord(ctx, 'coverage', String(coverage.id), patch, { system: true });
-  }
   let taskId: string | null = null;
   try {
-    taskId = await raiseChange(ctx, prepared, check, changes);
+    taskId = await applyAnswer(ctx, member, coverage, payer, { check, status: input.result, summary: summaryLike, changes, differences: [], source: 'portal', serviceDate: prepared.serviceDate, fallbackAssigneeId: prepared.settings.fallbackAssigneeId });
     if (taskId) check = await updateRecord(ctx, 'eligibility_check', check.id, { task_id: taskId }, { system: true });
-  } catch (error) { console.error('Eligibility follow-up task could not be created', (error as Error).message); }
+  } catch (error) { console.error('The eligibility answer could not be applied', (error as Error).message); }
   return { check, summary: null, changes, duplicate: false, taskId };
 }
 
@@ -732,6 +697,7 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
   if (timer) return;
   const tick = () => {
     runMonthlyRecheck().then((ids) => { if (ids.length) log.info({ batches: ids.length }, 'Monthly eligibility re-check started'); }).catch((error: Error) => log.error({ error: error.message }, 'Monthly eligibility re-check failed'));
+    escalateChanges().catch((error: Error) => log.error({ error: error.message }, 'Coverage change escalation failed'));
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));

@@ -158,14 +158,16 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const title = String(args.title ?? 'Page').slice(0, 80); if (type && args.id) { if (!isUuid(args.id)) return failed('Opened a page', 'id must be the id of the record.'); return { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path: `record:${type}:${args.id}`, title } }; }
       const path = safePath(String(args.path ?? '')); return path ? { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path, title } } : failed('Opened a page', 'That is not a page of the app. Use a path from the page list, or a record type and id.');
     }
-    case 'ask_user': { const questions = (Array.isArray(args.questions) ? args.questions : []).slice(0, 5).map((q: any) => ({ question: String(q?.question ?? '').slice(0, 400), options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((x: unknown) => String(x).slice(0, 80)) })).filter((q: { question: string }) => q.question); return questions.length ? { model: '', ok: true, title: 'Asked', ask: questions } : failed('Asked', 'Send at least one question.'); }
+    case 'ask_user': { const questions = (Array.isArray(args.questions) ? args.questions : []).slice(0, 5).map((q: any) => ({ question: String(q?.question ?? '').slice(0, 400), options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((x: unknown) => String(x).slice(0, 160)) })).filter((q: { question: string }) => q.question); return questions.length ? { model: '', ok: true, title: 'Asked', ask: questions } : failed('Asked', 'Send at least one question.'); }
     case 'get_help': return { model: JSON.stringify({ topics: helpTopics(String(args.search ?? '')) }), ok: true, title: 'Read the help' };
     case 'run_action': {
       const d = all.get(String(args.name ?? '')); if (!d) return failed('Tried a step', `There is no action “${String(args.name)}” for this person. Use find_actions.`); const input = obj(args.input);
       const own = ownAct(d, input); if (own) return failed(d.title, own);
       const missing = ((d.input.required as string[] | undefined) ?? []).filter((k) => input[k] === undefined || input[k] === ''); if (missing.length) return { model: JSON.stringify({ error: `Missing: ${missing.join(', ')}.`, input: d.input }), ok: false, title: d.title };
       if (d.contacts || /message|send|text|email|letter|broadcast/.test(d.name)) { const member = await heldMember(c.ctx, input); if (member) return failed(d.title, 'This member has a safety hold. You may not write to or contact them, or draft it. Tell the person to follow the safety plan on the record.'); }
-      if (d.effect === 'final') return { model: '', ok: true, title: d.title, confirm: { doable: d, input } };
+      // The card names the kind of record: “Delete task”, not “Delete a record”.
+      const kind = d.name === 'delete_record' ? (await agencyObjects(c.ctx.agency.id)).find((x) => x.key === String(input.record_type ?? input.object ?? ''))?.label.toLowerCase() : null;
+      if (d.effect === 'final') return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input } };
       const q = d.request(input); return answer(await call(c, q.method, q.url, q.body), d.title, d.effect !== 'read');
     }
     default: return failed('Tried a step', `There is no tool “${name}”.`);

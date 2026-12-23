@@ -9,6 +9,9 @@ import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { useChart } from '../api';
 
+/** A flag a form sets is a short code such as fall_risk. */
+const words = (code: string) => { const t = code.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
+
 export function MemberBanner({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
@@ -40,7 +43,7 @@ export function MemberBanner({ member }: { member: RecordRow }) {
         {allergies && (allergies.list.length > 0
           ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><Tag color="red" icon={<MedicineBoxOutlined />}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` +${allergies.list.length - 3}` : ''}</Tag></Tooltip>
           : allergies.noKnownAllergies ? <Tag color="green">No known allergies</Tag> : <Tag>Allergies not recorded</Tag>)}
-        {(chart.data?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><Tag color={f.severity === 'critical' ? 'red' : 'orange'} icon={<AlertOutlined />}>{f.label ?? f.flag ?? f.key}</Tag></Tooltip>)}
+        {(chart.data?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><Tag color={f.severity === 'critical' ? 'red' : 'orange'} icon={<AlertOutlined />}>{f.label ?? words(f.flag ?? f.key ?? '')}</Tag></Tooltip>)}
         {recentStay && <Tag color="gold">Hospital follow-up due{recentStay.follow_up_due ? ` ${formatDate(recentStay.follow_up_due)}` : ''}</Tag>}
         {chart.data?.problems.primary && <Tag>{String(chart.data.problems.primary.code ?? '')} {String(chart.data.problems.primary.description ?? '')}</Tag>}
       </Space>

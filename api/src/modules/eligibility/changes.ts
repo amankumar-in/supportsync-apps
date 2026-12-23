@@ -4,7 +4,7 @@ import type { EligibilitySummary } from './parse271.js';
 
 export type ChangeType =
   | 'lost_coverage' | 'not_active' | 'not_found' | 'regained_coverage' | 'plan_changed' | 'new_other_coverage' | 'other_coverage_ended'
-  | 'share_of_cost' | 'aid_code_changed' | 'managed_care_plan_changed' | 'pcp_changed' | 'coverage_end_date' | 'medicare_started';
+  | 'share_of_cost' | 'aid_code_changed' | 'managed_care_plan_changed' | 'pcp_changed' | 'coverage_end_date' | 'medicare_started' | 'medicare_ended';
 
 export interface EligibilityChange {
   type: ChangeType;
@@ -17,6 +17,8 @@ export interface EligibilityChange {
 /** The parts of an answer worth comparing. Stored with each check so later comparisons do not re-read the 271. */
 export type ComparableResult = Pick<EligibilitySummary, 'status' | 'planName' | 'coverageEnd' | 'aidCode' | 'shareOfCost' | 'managedCarePlan' | 'primaryCareProvider' | 'otherPayers' | 'medicare'>;
 
+/** A date as people read it. */
+export const words = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const norm = (value: string | null | undefined) => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 const money = (value: number | null | undefined) => (value == null ? 'none' : `$${value.toFixed(2)}`);
 const payerKey = (p: { name: string; id: string; insuranceType: string }) => norm(p.id) || norm(p.name) || norm(p.insuranceType);
@@ -42,7 +44,7 @@ export function compareResults(previous: ComparableResult | null, current: Compa
   if (previous.status === 'active' && current.status !== 'active') {
     changes.push({
       type: 'lost_coverage', importance: 'important', from: 'Active', to: current.status === 'inactive' ? 'Not active' : 'Not found',
-      message: current.status === 'inactive' ? `Coverage was active at the last check and is not active now${current.coverageEnd ? ` (ended ${current.coverageEnd})` : ''}.` : 'Coverage was active at the last check, and now the payer cannot find this member.',
+      message: current.status === 'inactive' ? `Coverage was active at the last check and is not active now${current.coverageEnd ? ` (ended ${words(current.coverageEnd)})` : ''}.` : 'Coverage was active at the last check, and now the payer cannot find this member.',
     });
     return changes;
   }
@@ -63,6 +65,8 @@ export function compareResults(previous: ComparableResult | null, current: Compa
   if (removed.length) changes.push({ type: 'other_coverage_ended', importance: 'worth_knowing', from: removed.map((p) => p.name || p.insuranceType).join(', '), message: `Other health coverage no longer shown: ${removed.map((p) => p.name || p.insuranceType).join(', ')}.` });
   if (!previous.medicare && current.medicare) changes.push({ type: 'medicare_started', importance: 'important', message: 'The member now has Medicare. Check which program is responsible for care management.' });
 
+  if (previous.medicare && !current.medicare) changes.push({ type: 'medicare_ended', importance: 'important', message: 'The payer no longer shows Medicare for this member. Check which payer is first.' });
+
   if ((previous.shareOfCost ?? 0) !== (current.shareOfCost ?? 0)) {
     changes.push({ type: 'share_of_cost', importance: current.shareOfCost ? 'important' : 'worth_knowing', from: money(previous.shareOfCost), to: money(current.shareOfCost), message: current.shareOfCost ? `Share of cost is now ${money(current.shareOfCost)} (was ${money(previous.shareOfCost)}).` : 'The member no longer has a share of cost.' });
   }
@@ -73,14 +77,14 @@ export function compareResults(previous: ComparableResult | null, current: Compa
     changes.push({ type: 'pcp_changed', importance: 'worth_knowing', from: previous.primaryCareProvider, to: current.primaryCareProvider, message: `The primary care provider changed from ${previous.primaryCareProvider} to ${current.primaryCareProvider}.` });
   }
   if (current.coverageEnd && current.coverageEnd !== previous.coverageEnd) {
-    changes.push({ type: 'coverage_end_date', importance: 'important', from: previous.coverageEnd, to: current.coverageEnd, message: `The payer now shows coverage ending on ${current.coverageEnd}.` });
+    changes.push({ type: 'coverage_end_date', importance: 'important', from: previous.coverageEnd, to: current.coverageEnd, message: `The payer now shows coverage ending on ${words(current.coverageEnd)}.` });
   }
   return changes;
 }
 
 export const statusLabels: Record<string, string> = {
   pending: 'Checking…', active: 'Active', inactive: 'Not active', not_found: 'Member not found', rejected: 'Request rejected', payer_unavailable: 'Payer did not answer',
-  error: 'Could not check', unknown: 'Answer unclear',
+  error: 'Could not check', unknown: 'Answer unclear', unmatched: 'Answer could not be matched',
 };
 
 export const comparable = (summary: EligibilitySummary): ComparableResult => ({

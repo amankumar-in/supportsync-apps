@@ -54,6 +54,22 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   return body as T;
 }
 
+/** Sends JSON and reads an answer that arrives as a stream of events. A refusal before the first event is an ordinary error. */
+export async function apiStream<T>(path: string, json: unknown, onEvent: (event: T) => void, onOpen?: (headers: Headers) => void): Promise<void> {
+  let response: Response;
+  try { response = await fetch(`${API_URL}${path}`, { method: 'POST', credentials: 'include', headers: headers(true), body: JSON.stringify(json) }); } catch { throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); }
+  if (!response.ok) { const body = await response.json().catch(() => null) as { code?: string; message?: string } | null; throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.'); }
+  onOpen?.(response.headers);
+  const reader = response.body?.getReader(); if (!reader) return;
+  const decoder = new TextDecoder(); let rest = '';
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => { throw new ApiError(0, 'offline', 'The connection was lost. The assistant may still be working. Open the conversation again to see.'); });
+    if (done) break;
+    rest += decoder.decode(value, { stream: true }); const parts = rest.split('\n\n'); rest = parts.pop() ?? '';
+    for (const part of parts) for (const line of part.split('\n')) if (line.startsWith('data:')) { try { onEvent(JSON.parse(line.slice(5)) as T); } catch { /* a line that is not an event */ } }
+  }
+}
+
 /** Downloads a file produced by the server (exports) and saves it under the name the server gives. */
 export async function download(path: string, json?: unknown): Promise<void> {
   const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });

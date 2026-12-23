@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import '../../styles/eligibility.css';
 import { BatchesTab, type BatchKind } from './BatchesTab';
+import { ChangesTab } from './Changes';
 import { CheckDrawer } from './CheckDrawer';
 import { CheckPanel } from './CheckPanel';
 import { useEligibilityOptions, useOverview } from './data';
@@ -35,7 +36,7 @@ function OverviewTiles({ onGo }: { onGo: (params: Record<string, string>) => voi
   return <StatLine items={tiles.map((tile) => ({ label: tile.title.toLowerCase(), value: tile.value, tone: tile.tone === 'good' ? undefined : tile.tone, hint: tile.hint, onClick: tile.go ? () => onGo(tile.go!) : undefined }))} />;
 }
 
-const TABS = ['check', 'history', 'batches', 'read'];
+const TABS = ['check', 'changes', 'history', 'batches', 'read'];
 
 export function EligibilityPage() {
   const { can } = useMeta();
@@ -73,6 +74,7 @@ export function EligibilityPage() {
         activeKey={tab} onChange={(key) => update({ tab: key, show: null, start: null, batch: null })} destroyOnHidden
         items={[
           { key: 'check', label: 'Check eligibility', children: <CheckPanel key={params.get('member') ?? 'none'} initialMemberId={params.get('member')} onOpenCheck={openCheck} /> },
+          ...(can('coverage.view') ? [{ key: 'changes', label: 'Coverage changes', children: <ChangesTab /> }] : []),
           { key: 'history', label: 'History', children: <HistoryTab preset={(show === 'changes' || show === 'unanswered' || show === 'problems' ? show : null) as HistoryPreset} onOpenCheck={openCheck} /> },
           ...(can('eligibility_batch.view') ? [{ key: 'batches', label: 'Batch checks', children: <BatchesTab startKind={start} onStartHandled={clearStart} batchId={batchId} onOpenBatch={(id) => update({ batch: id })} onOpenCheck={openCheck} /> }] : []),
           ...(can('eligibility.run') ? [{ key: 'read', label: 'Parse message', children: <ParseTool /> }] : []),

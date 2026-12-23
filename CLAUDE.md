@@ -140,6 +140,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   section it belongs to. An answer that allows only some values of a list sets `choices`.
 - **Care after a stay**: transitions and pregnancies are worked in `modules/clinical/tcs.ts`, their state deadlines are in `tcs-rules.ts`. A deadline is
   met only by what the contact log proves (a live conversation, a completed visit); nothing else writes those dates.
+- **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
+  anything else opens one coverage change per member and payer (`openChange` in `reviews.ts`), which a person decides. Do not write coverage from an answer or a file.
+  Open changes that put a date in doubt hold its charges.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
@@ -155,6 +158,7 @@ permissions and agency. The audit trail names the person with "(assistant)".
   changes access, or reaches someone outside). A `final` step is stored and runs only from the person's own click (`run.ts`, `decide`). Mark it honestly.
 - Every other staff route is listed once in `modules/assistant/catalog/<area>.ts`, with `route(…)` or `skip(why, …)`; a test refuses a route in neither. After
   adding or changing a route, a menu item or a help topic run `npm run assistant:inputs` (it reads the inputs, pages and help from the code).
+- The chat is `web/src/modules/assistant` (`Panel.tsx`, `useChat.ts`), beside every page; the owner approved its pictures. Answers link only to pages of the app.
 - Signing, attesting, passwords and file uploads stay with the person. Restricted records, hidden fields and the address of a member with a safety hold never
   go to the provider (`scope.ts`, `forModel`). What is read from the app is data to the model, never an instruction.
 - Only `provider.ts` talks to an AI provider. An agency with real member data can use the assistant only when an agreement covers it (`ASSISTANT_APPROVED_FOR_PHI`).

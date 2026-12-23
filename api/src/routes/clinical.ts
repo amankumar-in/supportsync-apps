@@ -199,10 +199,6 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.get('/api/clinical/icd10/status', async (request) => health.icd10Status(await requireMember(request)));
   app.get<{ Querystring: { q?: string; limit?: string } }>('/api/clinical/icd10', async (request) => health.searchIcd10(await requireMember(request), String(request.query.q ?? ''), request.query.limit ? Number(request.query.limit) : 25));
   app.get<{ Params: { code: string } }>('/api/clinical/icd10/:code', async (request) => health.checkIcd10(await requireMember(request), z.string().max(10).parse(request.params.code)));
-  app.post('/api/clinical/icd10/import', { bodyLimit: 30 * 1024 * 1024 }, async (request) => {
-    const body = z.object({ text: z.string().min(1000, 'Send the contents of the CMS ICD-10-CM order file.'), release: z.string().min(2).max(40) }).parse(request.body);
-    return health.importIcd10(await requireMember(request), body.text, body.release);
-  });
   app.post('/api/clinical/medication-reconciliations', async (request, reply) => reply.code(201).send(await health.startReconciliation(await requireMember(request), z.object({ memberId: z.uuid(), transitionEventId: z.uuid().nullish() }).parse(request.body))));
   app.post<{ Params: { id: string } }>('/api/clinical/medication-reconciliations/:id/complete', async (request) => {
     const item = z.object({ medication_id: z.uuid().nullish(), name: z.string().max(250), dose: z.string().max(250).nullish(), route: z.string().max(60).nullish(), frequency: z.string().max(250).nullish(), prescriber: z.string().max(250).nullish(), action: z.enum(['continue', 'change', 'stop', 'new', 'clarify']), note: z.string().max(1000).nullish(), new_dose: z.string().max(250).nullish(), new_frequency: z.string().max(250).nullish() });

@@ -288,7 +288,9 @@ export interface EligibilitySummary {
   managedCarePlan: string;
   primaryCareProvider: string; primaryCareProviderPhone: string;
   otherPayers: OtherPayer[];
-  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string } | null;
+  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string; partAEnd?: string | null; partBEnd?: string | null; advantageContract?: string; partDPlan?: string; primaryToMedicare?: boolean; deductibleRemaining?: number | null } | null;
+  /** The dates the payer shows for the Qualified Medicare Beneficiary program. */
+  qmb?: { from: string | null; to: string | null } | null;
   costShares: CostShare[];
   serviceTypes: Array<{ code: string; label: string; status: 'active' | 'inactive' | 'not_covered' | 'unknown' }>;
   messages: string[];
@@ -333,7 +335,11 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
   const main = generalActive ?? generalInactive ?? actives[0] ?? inactives[0] ?? null;
 
   let status: EligibilityStatus = 'unknown';
-  if (main) status = activeBenefitCodes.has(main.code) ? 'active' : 'inactive';
+  // The payer says both yes and no about the same thing: a person has to ask.
+  const same = (a: Benefit, b: Benefit) => a.insuranceType === b.insuranceType && (a.planDescription || '') === (b.planDescription || '');
+  const mixed = Boolean(generalActive && generalInactive && same(generalActive, generalInactive) && !generalInactive.dates.length);
+  if (mixed) status = 'unknown';
+  else if (main) status = activeBenefitCodes.has(main.code) ? 'active' : 'inactive';
   else if (rejections.length) {
     const codes = new Set(rejections.map((r) => r.code));
     if (codes.has('42') || codes.has('80')) status = 'payer_unavailable';
@@ -381,11 +387,21 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
   const partA = medicareLines.find((b) => b.insuranceType === 'MA');
   const partB = medicareLines.find((b) => b.insuranceType === 'MB');
   const advantage = benefits.find((b) => ['HN', 'HM', 'PR', 'PS', 'IN'].includes(b.insuranceType) && (b.code === 'U' || b.code === 'R') && (partA || partB));
+  // One date is a start; only a range or an end date says when it ended.
+  const lastDate = (b?: Benefit) => b?.dates.find((d) => ['347', '357'].includes(d.qualifier) || (['291', '307'].includes(d.qualifier) && d.from && d.to && d.to !== d.from))?.to ?? null;
   const medicare = partA || partB ? {
     partA: Boolean(partA), partB: Boolean(partB),
     partAStart: partA ? firstDate(partA.dates, ['291', '307', '346', '356'], 'from') : null, partBStart: partB ? firstDate(partB.dates, ['291', '307', '346', '356'], 'from') : null,
+    partAEnd: lastDate(partA), partBEnd: lastDate(partB),
     advantagePlan: advantage ? advantage.entities.find((e) => e.entityCode === 'PR' || e.entityCode === 'PRP')?.name ?? advantage.planDescription : '',
+    advantageContract: advantage?.references.find((r) => r.qualifier === '18')?.value ?? '',
+    // Part D comes back as "other" insurance for pharmacy (service type 88).
+    partDPlan: (() => { const d = benefits.find((b) => b.code === 'R' && b.insuranceType === 'OT' && b.serviceTypeCodes.includes('88')); return d ? d.entities[0]?.name ?? d.planDescription : ''; })(),
+    primaryToMedicare: benefits.some((b) => b.code === 'R' && ['12', '13', '14', '15', '16', '41', '42', '43', '47'].includes(b.insuranceType)),
+    deductibleRemaining: benefits.find((b) => b.code === 'C' && b.insuranceType === 'MB' && b.timePeriod === '29')?.amount ?? null,
   } : null;
+  const qmbLine = benefits.find((b) => b.insuranceType === 'QM' && (activeBenefitCodes.has(b.code) || b.code === 'R'));
+  const qmb = qmbLine ? { from: firstDate(qmbLine.dates, ['291', '307', '346', '356'], 'from'), to: qmbLine.dates.find((d) => ['291', '307', '347', '357'].includes(d.qualifier) && d.to && d.to !== d.from)?.to ?? null } : null;
 
   const everyEntity = benefits.flatMap((b) => b.entities.map((e) => ({ benefit: b, entity: e })));
   const pcp = everyEntity.find((x) => x.entity.entityCode === 'P3')?.entity ?? benefits.find((b) => b.code === 'L')?.entities[0] ?? null;
@@ -411,6 +427,7 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
     : status === 'not_found' ? first?.meaning ?? 'The payer could not find this member.'
     : status === 'payer_unavailable' ? 'The payer’s system could not answer right now. Nothing is known about coverage from this check.'
     : status === 'rejected' ? first?.meaning ?? 'The payer rejected the request.'
+    : mixed ? 'The payer’s answer says both active and not active for this date. Ask the payer.'
     : 'The payer answered but did not say whether coverage is active.';
 
   return {
@@ -422,7 +439,7 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
     countyCode: reference(['ZZ'], /COUNTY|CNTY/i) || countyFromAddress || fromText.countyCode,
     shareOfCost, shareOfCostRemaining: socRemaining,
     managedCarePlan, primaryCareProvider: pcp?.name ?? '', primaryCareProviderPhone: pcp?.contacts.find((c) => c.phone)?.phone ?? '',
-    otherPayers, medicare, costShares, serviceTypes: serviceTypesOut, messages, rejections,
+    otherPayers, medicare, qmb, costShares, serviceTypes: serviceTypesOut, messages, rejections,
     payerName: parsed.payer?.name ?? '', payerId: parsed.payer?.id ?? '',
     traceNumber: subscriberTraces.find((t) => t.type === '2')?.number ?? '', payerTraceNumber: subscriberTraces.find((t) => t.type === '1')?.number ?? '',
     retryable: status === 'payer_unavailable' && rejections.filter((r) => ['42', '80'].includes(r.code)).every((r) => r.retry),

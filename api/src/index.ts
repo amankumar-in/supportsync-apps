@@ -19,6 +19,8 @@ await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations
 await import('./modules/platform-console/first-operator.js').then((m) => m.ensureFirstOperator()).catch((error: unknown) => app.log.error(error, 'The first Operator could not be set'));
 await import('./modules/platform-console/sales/company.js').then((m) => m.translateDemoPage()).catch((error: unknown) => app.log.error(error));
 await import('./modules/compliance/member-app.js').then((m) => m.adoptPortalRequests()).catch((error: unknown) => app.log.error(error, 'Records requests from the member app could not be moved'));
+// The diagnosis codes that ship with the product, once per edition. The server does not wait for them.
+void import('./modules/clinical/icd10.js').then((m) => m.ensureCodes()).catch((error: unknown) => app.log.error(error, 'Diagnosis codes could not be loaded'));
 startClockSync(app.log);
 
 const shutdown = async () => {

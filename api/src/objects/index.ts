@@ -3,7 +3,7 @@ import './picklists.js';
 import './crm.js';
 import './care.js';
 import './billing.js';
-import './eligibility.js';
+import './eligibility.js'; import './coverage-changes.js';
 import './scheduling.js';
 import './clinical.js';
 import './messaging.js';

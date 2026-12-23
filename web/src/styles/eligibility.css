@@ -148,3 +148,5 @@
 }
 .elig-covered { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .elig-covered .ant-tag { margin: 0; }
+
+.elig-sourced { border-bottom: 1px dotted var(--ant-color-text-quaternary); cursor: help; }

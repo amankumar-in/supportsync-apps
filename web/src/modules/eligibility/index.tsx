@@ -18,6 +18,6 @@ registerRecordExtras('payer', (record) => ({
 
 registerModule({
   // The leading slash matches the route named on the eligibility record types, so the menu shows one entry.
-  routes: [{ path: '/eligibility', element: lazy(() => import('./EligibilityPage').then((m) => ({ default: m.EligibilityPage }))) }],
+  routes: [{ path: '/eligibility', element: lazy(() => import('./EligibilityPage').then((m) => ({ default: m.EligibilityPage }))) }, { path: '/eligibility/changes/:id', element: lazy(() => import('./Changes').then((m) => ({ default: m.CoverageChangePage }))) }],
   nav: [{ key: 'eligibility', label: 'Eligibility', path: '/eligibility', group: 'billing', permission: 'eligibility_check.view', order: 20 }],
 });

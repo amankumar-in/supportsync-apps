@@ -695,26 +695,20 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(chart.vitals.latest).toMatchObject({ bmi: 30, bmi_category: 'Obesity' });
       expect(chart.flags.map((f) => f.flag)).toEqual(expect.arrayContaining(['suicide_risk']));
       expect(chart.screenings.length).toBeGreaterThan(0);
-      expect(chart.icd10.fullSetLoaded).toBe(false);
+      expect(chart.icd10.codes).toBeGreaterThan(90_000);
       const forBilling = await health.chartSummary(biller, member.id); // billing can open the member but sees no clinical lists
       expect([forBilling.problems.active, forBilling.medications.active, forBilling.labs, forBilling.screenings]).toEqual([[], [], [], []]);
     });
 
-    it('searches the starter ICD-10 list, says the full set is not loaded, and imports the CMS file', async () => {
-      expect((await health.searchIcd10(manager, 'homeless')).results.map((r) => r.code)).toEqual(expect.arrayContaining(['Z59.00', 'Z59.01', 'Z59.02']));
-      expect((await health.searchIcd10(manager, 'F33')).source).toBe('starter');
-      expect(await health.checkIcd10(manager, 'f41.1')).toMatchObject({ known: true, description: 'Generalized anxiety disorder' });
-      expect(await health.checkIcd10(manager, 'E11.9')).toMatchObject({ known: null }); // cannot be checked until the full set is loaded
-      expect((await error(() => health.importIcd10(admin, 'not the file', '2027'))).message).toMatch(/does not look like the CMS/);
-      expect((await error(() => health.importIcd10(manager, 'x', '2027'))).statusCode).toBe(403);
-      const line = (n: number, code: string, flag: string, text: string) => `${String(n).padStart(5, '0')} ${code.padEnd(7)} ${flag} ${text.padEnd(60)} ${text}`;
-      const file = [line(1, 'E119', '1', 'Type 2 diabetes mellitus without complications'), line(2, 'E11', '0', 'Type 2 diabetes mellitus'), ...Array.from({ length: 1100 }, (_, i) => line(i + 3, `T${String(1000 + i)}`, '1', `ZZTEST code ${i}`))].join('\n');
-      expect(await health.importIcd10(admin, file, 'FY2027 test')).toMatchObject({ imported: 1102, billable: 1101 });
-      expect(await health.checkIcd10(manager, 'E11.9')).toMatchObject({ known: true, billable: true });
-      expect(await health.checkIcd10(manager, 'E11')).toMatchObject({ known: true, billable: false });
-      expect(await health.checkIcd10(manager, 'Q99.9')).toMatchObject({ known: false });
-      expect((await health.searchIcd10(manager, 'diabetes')).source).toBe('imported');
-      expect((await health.icd10Status(manager))).toMatchObject({ fullSetLoaded: true, importedCodes: 1102, release: 'FY2027 test' });
+    it('knows the whole ICD-10-CM set and the dates each code is valid', async () => {
+      const { codeProblem } = await import('../../src/modules/clinical/icd10.js');
+      expect((await health.searchIcd10(manager, 'homelessness')).results.map((r) => r.code)).toEqual(expect.arrayContaining(['Z59.00', 'Z59.01', 'Z59.02']));
+      expect((await health.searchIcd10(manager, 'diabetes foot ulcer')).results[0]!.description).toMatch(/diabetes.*foot ulcer/i);
+      expect(await health.checkIcd10(manager, 'f41.1')).toMatchObject({ known: true, billable: true, description: 'Generalized anxiety disorder', problem: null });
+      expect((await health.checkIcd10(manager, 'E11')).problem).toMatch(/heading, not a complete code\. Choose a more specific one, such as E11\./);
+      // The 2027 edition began on October 1, 2026.
+      expect(await codeProblem('C78.31', '2026-09-30')).toBe('C78.31 is valid only from 10/01/2026.'); expect(await codeProblem('C78.31', '2026-10-01')).toBeNull();
+      expect(await codeProblem('D69.1', '2026-09-30')).toBeNull(); expect(await codeProblem('D69.1', '2026-10-01')).toContain('heading'); expect(await codeProblem('Q00.00', '2026-10-01')).toBe('Q00.00 is not an ICD-10-CM code.');
     });
 
     it('any transition starts the same follow-up: template tasks, an alert to acknowledge, escalation, take-over, and the rule where ECM may end', async () => {

@@ -8,7 +8,7 @@ import { assertCan } from '../../lib/context.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
 import { createRecord, getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask, logEvent, settingsOf, signerOf, sysUpdate, todayOf, visibleTo } from './common.js';
-import { icd10Release, icd10Seed, parseIcd10OrderFile } from './icd10-seed.js';
+import { codeOn, codeProblem, ensureCodes, RELEASE, searchCodes } from './icd10.js';
 import './transitions.js';
 import { clocksOf, eventDay, qualifies } from './tcs.js';
 import type { Clock } from './tcs-rules.js';
@@ -17,87 +17,19 @@ import { ageOn, bmiCategory, consentStatus, toDay, transitionFollowUp, type Cons
 type Row = Record<string, unknown>;
 
 // ----- ICD-10 -----
-let icdTable: Promise<void> | null = null;
-/** Imported codes are kept per agency in a plain reference table (not a record type: it holds tens of thousands of rows). */
-const ensureIcdTable = () => (icdTable ??= query(`create table if not exists ref_icd10 (
-  agency_id uuid not null references agency(id) on delete cascade, code text not null, description text not null, short_description text,
-  billable boolean not null default true, release text, imported_at timestamptz not null default now(), primary key (agency_id, code))`).then(() => undefined));
-
-export async function icd10Status(ctx: Ctx) {
-  await ensureIcdTable();
-  const rows = await query<{ count: number; release: string | null; imported_at: string | null }>(`select count(*)::int as count, max(release) as release, max(imported_at) as imported_at from ref_icd10 where agency_id = $1`, [ctx.agency.id]);
-  const imported = rows[0]?.count ?? 0;
-  return {
-    fullSetLoaded: imported > 0, importedCodes: imported, release: imported ? rows[0]!.release : icd10Release, importedAt: rows[0]?.imported_at ?? null, starterCodes: icd10Seed.length,
-    message: imported ? `The agency’s ICD-10-CM code set is loaded (${count(imported.toLocaleString('en-US'), 'code')}).` : 'ICD-10-CM codes come from the National Library of Medicine search.',
-  };
+/** The diagnosis code set every agency uses (icd10.ts). */
+export async function icd10Status(_ctx: Ctx) {
+  const codes = await ensureCodes();
+  return { release: RELEASE, codes };
 }
-
-/**
- * The National Library of Medicine's public ICD-10-CM search (Clinical Table Search Service), which holds the whole
- * current code set. Only the words typed in the diagnosis box are sent: no member, agency or user. Null when it cannot be reached.
- */
-async function searchNlm(term: string, limit: number): Promise<Array<{ code: string; description: string; billable: boolean }> | null> {
-  if (process.env.NODE_ENV === 'test' || process.env.ICD10_ONLINE === 'false') return null;
-  try {
-    const url = `https://clinicaltables.nlm.nih.gov/api/icd10cm/v3/search?sf=code,name&df=code,name&maxList=${Math.min(limit, 100)}&terms=${encodeURIComponent(term.slice(0, 80))}`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
-    if (!response.ok) return null;
-    const body = await response.json() as [number, string[], unknown, Array<[string, string]>];
-    return Array.isArray(body?.[3]) ? body[3].filter((r) => Array.isArray(r) && r.length > 1).map(([code, description]) => ({ code: String(code), description: String(description), billable: true })) : null;
-  } catch { return null; }
-}
-
 export async function searchIcd10(ctx: Ctx, q: string, limit = 25) {
-  await ensureIcdTable();
-  const term = q.trim();
-  if (term.length < 2) return { results: [], source: 'none' };
-  const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const rows = await query<Row>(
-    `select code, description, billable from ref_icd10 where agency_id = $1 and (code ilike $2 or replace(code, '.', '') ilike $2 or description ilike $3) order by (code ilike $2) desc, billable desc, code limit $4`,
-    [ctx.agency.id, `${term.replace(/[\\%_]/g, '')}%`, like, Math.min(limit, 100)],
-  );
-  if (rows.length) return { results: rows, source: 'imported' };
-  const live = await searchNlm(term, limit);
-  if (live) return { results: live, source: 'nlm' };
-  const lower = term.toLowerCase(); const compact = lower.replace('.', '');
-  const results = icd10Seed.filter(([code, description]) => code.toLowerCase().replace('.', '').startsWith(compact) || description.toLowerCase().includes(lower)).slice(0, limit).map(([code, description]) => ({ code, description, billable: true }));
-  return { results, source: 'starter' };
+  if (q.trim().length < 2) return { results: [] };
+  return { results: await searchCodes(q, todayOf(ctx), Math.min(limit, 100)) };
 }
-
-/** Looks a code up. `known: null` means the full code set is not loaded, so the code could not be checked. */
-export async function checkIcd10(ctx: Ctx, code: string): Promise<{ code: string; known: boolean | null; billable: boolean | null; description: string | null }> {
-  await ensureIcdTable();
-  const normal = code.trim().toUpperCase();
-  const rows = await query<{ description: string; billable: boolean }>(`select description, billable from ref_icd10 where agency_id = $1 and code = $2`, [ctx.agency.id, normal]);
-  if (rows[0]) return { code: normal, known: true, billable: rows[0].billable, description: rows[0].description };
-  const seed = icd10Seed.find(([c]) => c === normal);
-  if (seed) return { code: normal, known: true, billable: true, description: seed[1] };
-  const online = (await searchNlm(normal, 20))?.find((r) => r.code.toUpperCase() === normal);
-  if (online) return { code: normal, known: true, billable: true, description: online.description };
-  const loaded = await query(`select 1 from ref_icd10 where agency_id = $1 limit 1`, [ctx.agency.id]);
-  return { code: normal, known: loaded.length ? false : null, billable: null, description: null };
-}
-
-/** Replaces the agency's code set with the contents of a CMS ICD-10-CM order file. */
-export async function importIcd10(ctx: Ctx, text: string, release: string) {
-  assertCan(ctx, 'data.import');
-  assertCan(ctx, 'setup.customize');
-  await ensureIcdTable();
-  const { rows, skipped } = parseIcd10OrderFile(text);
-  if (rows.length < 1000) throw badRequest(`This does not look like the CMS ICD-10-CM order file (${count(rows.length, 'code')} were read). Use the file named icd10cm_order_<year>.txt from the CMS code-set download.`);
-  const at = now();
-  await query(`delete from ref_icd10 where agency_id = $1`, [ctx.agency.id]);
-  for (let i = 0; i < rows.length; i += 5000) {
-    const batch = rows.slice(i, i + 5000);
-    await query(
-      `insert into ref_icd10 (agency_id, code, description, short_description, billable, release, imported_at)
-       select $1, c, d, s, b, $6, $7 from unnest($2::text[], $3::text[], $4::text[], $5::boolean[]) as t(c, d, s, b) on conflict (agency_id, code) do update set description = excluded.description, short_description = excluded.short_description, billable = excluded.billable, release = excluded.release, imported_at = excluded.imported_at`,
-      [ctx.agency.id, batch.map((r) => r.code), batch.map((r) => r.description), batch.map((r) => r.short_description), batch.map((r) => r.billable), release.slice(0, 40), at],
-    );
-  }
-  await logEvent(ctx, 'diagnosis', { id: ctx.agency.id }, 'import', `Imported ICD-10-CM ${release}: ${count(rows.length, 'code')}`);
-  return { imported: rows.length, billable: rows.filter((r) => r.billable).length, skipped, release };
+/** Looks a code up as of today: whether it exists, may be billed, and if not, why. */
+export async function checkIcd10(ctx: Ctx, code: string): Promise<{ code: string; known: boolean; billable: boolean; description: string | null; problem: string | null }> {
+  const today = todayOf(ctx); const found = await codeOn(code, today);
+  return { code: code.trim().toUpperCase(), known: Boolean(found), billable: found?.billable === true, description: found?.description ?? null, problem: await codeProblem(code, today) };
 }
 
 // ----- Chart summary -----

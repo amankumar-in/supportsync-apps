@@ -4,10 +4,13 @@ import { z } from 'zod';
 import { query } from '../db/client.js';
 import { AGENCY_HEADER, requireMember } from '../lib/context.js';
 import { now } from '../lib/clock.js';
+import { badRequest, HttpError } from '../lib/errors.js';
+import { getRecord } from '../platform/engine.js';
 import '../modules/assistant/activity.js';
 import '../modules/assistant/filled.js';
 import { decide, isRunning, publicStep, say, stopRun, type Event } from '../modules/assistant/run.js';
 import { assertAssistant, assistantProblem } from '../modules/assistant/settings.js';
+import { speechHealth, SpeechBusy, transcribeLive } from '../modules/visits/speech.js';
 import { conversationOf, shownOf, type Conversation, type Step } from '../modules/assistant/store.js';
 
 /** What of the person's request goes along with the assistant's own requests: who they are and which agency. */
@@ -25,18 +28,27 @@ async function stream(request: FastifyRequest, reply: FastifyReply, work: (emit:
 export async function assistantRoutes(app: FastifyInstance) {
   app.get('/api/assistant', async (request) => {
     const ctx = await requireMember(request); const problem = await assistantProblem(ctx);
-    return { problem, conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
+    // Sound is turned into words only by the agency's own speech service. No outside service hears it.
+    return { problem, dictation: problem ? false : (await speechHealth()).ok, conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
   });
   app.get('/api/assistant/conversations/:id', async (request) => {
     const ctx = await requireMember(request); const c = await conversationOf(ctx, id.parse(request.params).id); const steps = await query<Step>(`select * from assistant_step where conversation_id = $1 and effect = 'final' order by created_at`, [c.id]);
     return { id: c.id, title: c.title, running: isRunning(c.id), items: await shownOf(c.id), steps: steps.map(publicStep) };
   });
   app.post('/api/assistant/say', async (request, reply) => {
-    const ctx = await requireMember(request); const b = z.object({ conversation_id: z.uuid().nullish(), text: z.string().trim().min(1, 'Write something first.').max(20_000, 'Use 20,000 characters or fewer.'), page: z.object({ path: z.string().max(500).nullish(), title: z.string().max(200).nullish() }).nullish() }).parse(request.body);
+    const ctx = await requireMember(request); const b = z.object({ conversation_id: z.uuid().nullish(), text: z.string().trim().min(1, 'Write something first.').max(20_000, 'Use 20,000 characters or fewer.'), page: z.object({ path: z.string().max(500).nullish(), title: z.string().max(200).nullish() }).nullish(), documents: z.array(z.uuid()).max(5, 'Attach up to 5 files.').optional() }).parse(request.body);
+    // Only files the person may open are passed on.
+    const files = await Promise.all((b.documents ?? []).map(async (d) => { const r = await getRecord(ctx, 'document', d); return { id: r.id, name: String(r.name ?? r._name ?? 'File') }; }));
     await assertAssistant(ctx); let cid = b.conversation_id ?? null;
     if (!cid) cid = (await query<Conversation>(`insert into assistant_conversation (agency_id, user_id, title, created_at, updated_at) values ($1, $2, $3, $4, $4) returning id`, [ctx.agency.id, ctx.user.id, b.text.replace(/\s+/g, ' ').slice(0, 80), now()]))[0]!.id;
     reply.header('x-conversation', cid).header('access-control-expose-headers', 'x-conversation');
-    return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, b.page ?? null, emit));
+    return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, b.page ?? null, emit, files));
+  });
+  app.addContentTypeParser('audio/l16', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_request, body, done) => done(null, body));
+  // One stretch of speech into words, for the message box. Neither the sound nor the words are kept here.
+  app.post('/api/assistant/dictation', async (request) => {
+    const ctx = await requireMember(request); await assertAssistant(ctx); if (!Buffer.isBuffer(request.body) || request.body.length < 2) throw badRequest('Nothing was recorded.');
+    try { return { text: (await transcribeLive(request.body, 'auto'))?.text ?? '' }; } catch (e) { throw new HttpError(503, 'speech_off', e instanceof SpeechBusy ? 'Speech to text is busy. Try again in a moment.' : 'Speech to text is not connected. Type instead.'); }
   });
   app.post('/api/assistant/steps/:id', async (request, reply) => {
     const ctx = await requireMember(request); const b = z.object({ confirm: z.boolean() }).parse(request.body); const step = id.parse(request.params).id;

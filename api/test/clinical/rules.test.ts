@@ -6,7 +6,6 @@ import {
   diffCarePlans, hashOf, lateEntry, loopEntryProblems, mayShare, noteAging, noteContentHash, noteIsLocked, referralAging, resolveClinicalSettings, revocationEffective, signDueAt, signingProblems,
   timesOverlap, transitionFollowUp, zonedTime, type AscmiInput, type ConsentFacts, type LoopEntry, type PlanSnapshot,
 } from '../../src/modules/clinical/rules.js';
-import { parseIcd10OrderFile } from '../../src/modules/clinical/icd10-seed.js';
 
 const LA = 'America/Los_Angeles';
 const settings = defaultClinicalSettings;
@@ -368,16 +367,6 @@ describe('health calculations', () => {
     expect(transitionFollowUp({ discharge_date: '2026-12-10', follow_up_done_on: '2026-12-17' }, '2026-12-20').status).toBe('done_in_time');
     expect(transitionFollowUp({ discharge_date: '2026-12-10', follow_up_done_on: '2026-12-18' }, '2026-12-20').status).toBe('done_late');
     expect(transitionFollowUp({ discharge_date: '2026-12-10' }, '2026-12-20', 14).status).toBe('due');
-  });
-  it('reads the CMS ICD-10-CM order file layout', () => {
-    const pad = (s: string, n: number) => s.padEnd(n, ' ');
-    const line = (order: string, code: string, flag: string, short: string, long: string) => `${order} ${pad(code, 7)} ${flag} ${pad(short, 60)} ${long}`;
-    const text = [line('00001', 'F32', '0', 'Depressive episode', 'Depressive episode'), line('00002', 'F321', '1', 'Major depressv disorder, single episode, moderate', 'Major depressive disorder, single episode, moderate'), line('00003', 'Z5901', '1', 'Sheltered homelessness', 'Sheltered homelessness'), 'garbage line'].join('\n');
-    expect(parseIcd10OrderFile(text)).toEqual({ skipped: 1, rows: [
-      { code: 'F32', description: 'Depressive episode', short_description: 'Depressive episode', billable: false },
-      { code: 'F32.1', description: 'Major depressive disorder, single episode, moderate', short_description: 'Major depressv disorder, single episode, moderate', billable: true },
-      { code: 'Z59.01', description: 'Sheltered homelessness', short_description: 'Sheltered homelessness', billable: true },
-    ] });
   });
 });
 

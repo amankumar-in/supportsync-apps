@@ -7,6 +7,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
+import { answerCovers } from '../eligibility/order.js';
 import { createBatch } from '../eligibility/service.js';
 import { billingSettings, saveBillingSettings, today } from './store.js';
 
@@ -22,7 +23,15 @@ export async function startUnbilledEligibility(ctx: Ctx, input: UnbilledEligibil
   if (input.payerId) { params.push(input.payerId); where.push(`payer_id = $${params.length}`); }
   const found = await query<{ member_id: string; service_date: string }>(`select distinct member_id, service_date::text from o_service_line where ${where.join(' and ')} order by service_date`, params);
   if (!found.length) throw badRequest(input.from || input.to ? 'No unbilled charges in that period.' : 'There are no unbilled charges, so there is no one to check.');
-  const key = (d: string) => (settings.eligibilityWindow === 'same_day' ? d : d.slice(0, 7));
+  // When each date of service needs its own answer, the last unanswered date of a member's month is asked: the payer's dates in that answer usually cover the earlier ones.
+  if (settings.eligibilityWindow === 'service_date') {
+    const checks = await query<{ member_id: string; service_date: string; coverage_start: string | null; coverage_end: string | null }>(`select member_id, service_date::text, coverage_start::text, coverage_end::text from o_eligibility_check where agency_id = $1 and deleted_at is null and active is not null and test_check is not true and member_id = any($2::uuid[]) ${input.payerId ? 'and payer_id = $3' : ''}`, [ctx.agency.id, [...new Set(found.map((f) => f.member_id))], ...(input.payerId ? [input.payerId] : [])]);
+    const last = new Map<string, { member_id: string; service_date: string }>();
+    for (const f of found) if (!checks.some((c) => c.member_id === f.member_id && answerCovers(c, f.service_date))) last.set(`${f.member_id}:${f.service_date.slice(0, 7)}`, f);
+    if (!last.size) throw badRequest('Every unbilled date of service already has an eligibility answer.');
+    found.splice(0, found.length, ...last.values());
+  }
+  const key = (d: string) => (settings.eligibilityWindow === 'same_month' ? d.slice(0, 7) : d);
   const groups = new Map<string, { date: string; members: Set<string> }>();
   for (const f of found) {
     const g = groups.get(key(f.service_date)) ?? { date: f.service_date, members: new Set<string>() };
@@ -31,7 +40,7 @@ export async function startUnbilledEligibility(ctx: Ctx, input: UnbilledEligibil
   }
   const batches: RecordRow[] = [];
   for (const [k, g] of groups) {
-    batches.push(await createBatch(ctx, { kind: 'members', memberIds: [...g.members], serviceDate: g.date, payerId: input.payerId ?? null, title: `Billing: unbilled charges, ${settings.eligibilityWindow === 'same_day' ? k : `services in ${k}`}` }, { system: options.system }));
+    batches.push(await createBatch(ctx, { kind: 'members', memberIds: [...g.members], serviceDate: g.date, payerId: input.payerId ?? null, title: `Billing: unbilled charges, ${settings.eligibilityWindow === 'same_month' ? `services in ${k}` : k}` }, { system: options.system }));
   }
   return { batches, members: new Set(found.map((f) => f.member_id)).size };
 }

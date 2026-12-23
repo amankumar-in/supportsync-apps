@@ -227,7 +227,7 @@ describe('spotting changes between checks', () => {
   it('flags lost coverage', () => {
     const changes = compareResults(active, result(samples.inactive));
     expect(changes).toEqual([expect.objectContaining({ type: 'lost_coverage', importance: 'important' })]);
-    expect(changes[0]!.message).toBe('Coverage was active at the last check and is not active now (ended 2026-11-30).');
+    expect(changes[0]!.message).toBe('Coverage was active at the last check and is not active now (ended Nov 30, 2026).');
     expect(compareResults(active, result(samples.subscriberNotFound))[0]).toMatchObject({ type: 'lost_coverage', to: 'Not found' });
   });
 

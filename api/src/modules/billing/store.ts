@@ -43,7 +43,8 @@ export interface BillingSettings {
   /** Note types that are outreach attempts. Services before enrollment are outreach as well. */
   outreachNoteTypes: string[];
   /** How close to the date of service an eligibility check must be to count. */
-  eligibilityWindow: 'same_day' | 'same_month';
+  /** service_date: the answer was asked for that date, or its own dates include it. */
+  eligibilityWindow: 'service_date' | 'same_day' | 'same_month';
   /** Bill a contact attempt that reached no one when the member is already enrolled (outreach attempts are always billable). */
   billUnreachedAttempts: boolean;
   filingWarnDays: number;
@@ -82,7 +83,7 @@ export interface BillingSettings {
 
 export const defaultSettings: BillingSettings = {
   separationOfDuty: true, documenterCannotApprove: false, singlePersonException: EXCEPTION_OFF, denialCategoryMap: {}, chargePolicy: 'contract',
-  telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'same_month', billUnreachedAttempts: false,
+  telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'service_date', billUnreachedAttempts: false,
   filingWarnDays: 30, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
   autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, facility: {}, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
   edi: { senderId: null, senderQualifier: 'ZZ', submitterName: null, submitterId: null, contactName: null, contactPhone: null, contactEmail: null, usageIndicator: 'T', transport: 'download' },

@@ -131,7 +131,9 @@ export interface LineFacts {
   contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
   units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean };
-  coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string };
+  /** Why a diagnosis code on the charge cannot be billed for its date. */
+  badDiagnoses?: string[];
+  coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
   authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean };
   duplicates: string[];
   overlaps: string[];
@@ -244,6 +246,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   else if (f.staff?.classification && f.staff.classification !== L.staff_classification) add('staff_classification_changed', 'hold', 'staff_classification_unverified', `The charge was coded for ${L.staff_classification === 'clinical' ? 'clinical' : 'non-clinical'} staff, but the staff member’s license and certification records make them ${f.staff.classification === 'clinical' ? 'clinical' : 'non-clinical'} on ${L.service_date}. Correct the code and modifier.`, 'Billing specialist');
   else if (f.staff?.source === 'manual') add('staff_type_manual', 'warning', 'other', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.', 'Supervisor');
   if (f.placeOfService === null) add('place_of_service_unmapped', 'hold', 'place_of_service_unmapped', 'No place of service could be worked out for this contact. Put it on the note or the charge, or map the contact method in Billing setup.', 'Billing specialist');
+  if (f.badDiagnoses?.length) add('invalid_diagnosis', 'hold', 'invalid_diagnosis', f.badDiagnoses.join(' '), 'Billing specialist');
   if (!L.diagnoses.length) add('missing_diagnosis', 'hold', 'missing_diagnosis', 'No diagnosis code is on this charge.', 'Billing specialist');
 
   // A member with a Medi-Cal share of cost must meet it for the month before Medi-Cal pays. Billing holds until a person
@@ -254,6 +257,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
     if (!f.coverage.found || !f.coverage.activeOnDate) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The member has no active coverage with this payer on ${L.service_date}.`, 'Intake coordinator');
     else if (f.coverage.verified && f.coverage.verifiedActive === false) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The latest eligibility check says coverage was not active on ${L.service_date}.`, 'Intake coordinator');
     else if (!f.coverage.verified) add('coverage_not_verified', 'hold', 'coverage_not_verified', f.coverage.detail || `Coverage has not been verified for ${L.service_date}. Run an eligibility check.`, 'Intake coordinator');
+    if (f.coverage.doubt) add('coverage_conflict', 'hold', 'coverage_not_verified', `Coverage change ${f.coverage.doubt.number} is open: ${f.coverage.doubt.summary}`, 'Lead care manager');
     if (f.coverage.otherCoverage) add('other_coverage', 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
   }
 

@@ -1,6 +1,9 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { codeProblem } from '../clinical/icd10.js';
+import { answerCovers } from '../eligibility/order.js';
+import { doubtOn } from '../eligibility/reviews.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -300,15 +303,16 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 
   const coverage = (await find(ctx, 'coverage', line.coverage_id)) ?? (payer ? await resolveCoverage(ctx, String(line.member_id), date, payer.id) : null);
   const coverageActive = Boolean(coverage && coverage.effective_date <= date && (!coverage.end_date || (coverage.end_date as string) >= date) && coverage.status !== 'inactive');
-  const inWindow = (d: string | null) => Boolean(d) && (settings.eligibilityWindow === 'same_day' ? d === date : d!.slice(0, 7) === date.slice(0, 7));
+  const inWindow = (d: string | null) => Boolean(d) && (settings.eligibilityWindow === 'same_month' ? d!.slice(0, 7) === date.slice(0, 7) : d === date);
+  const covers = (c: Row) => (settings.eligibilityWindow === 'service_date' ? answerCovers({ service_date: isoDate(c.service_date), coverage_start: isoDate(c.coverage_start), coverage_end: isoDate(c.coverage_end) }, date) : inWindow(isoDate(c.service_date)));
   let verified = false; let verifiedActive: boolean | null = null; let coverageDetail = '';
   let shareOfCost = n(coverage?.share_of_cost);
   const staffOnDate = await staffFacts(ctx, line.rendering_user_id, date);
   // An NPI added or corrected on the staff record after the note was signed reaches the charge until it is on a claim.
   if (!line.claim_id && staffOnDate?.npi && validNpi(staffOnDate.npi) && staffOnDate.npi !== line.rendering_npi) { patch.rendering_npi = staffOnDate.npi; line = { ...line, rendering_npi: staffOnDate.npi }; }
   if (payer) {
-    const checks = await rows(ctx, 'eligibility_check', 't.member_id = $2 and t.payer_id = $3 and t.active is not null', [line.member_id, payer.id], 'order by t.run_at desc nulls last, t.created_at desc limit 50');
-    const check = checks.find((c) => inWindow(isoDate(c.service_date)));
+    const checks = await rows(ctx, 'eligibility_check', 't.member_id = $2 and t.payer_id = $3 and t.active is not null and t.test_check is not true', [line.member_id, payer.id], 'order by t.run_at desc nulls last, t.created_at desc limit 50');
+    const check = checks.find(covers);
     // The share of cost for the month of service comes from that month's eligibility answer when there is one.
     const monthCheck = checks.find((c) => String(isoDate(c.service_date) ?? '').slice(0, 7) === date.slice(0, 7));
     if (monthCheck && monthCheck.share_of_cost !== null && monthCheck.share_of_cost !== undefined) shareOfCost = n(monthCheck.share_of_cost);
@@ -317,8 +321,10 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
       if (!verifiedActive) coverageDetail = `Eligibility check ${check.number ?? ''} says coverage was not active on ${date}.`.replace('  ', ' ');
     } else if (coverage && inWindow(isoDate(coverage.last_verified_on))) {
       verified = true; verifiedActive = !/inactive|not active|not eligible|terminated|no coverage/i.test(String(coverage.last_verified_result ?? ''));
-    } else coverageDetail = `Coverage has not been verified for ${settings.eligibilityWindow === 'same_day' ? date : `the month of ${date.slice(0, 7)}`}. Run an eligibility check.`;
+    } else coverageDetail = `Coverage has not been verified for ${settings.eligibilityWindow === 'same_month' ? `the month of ${date.slice(0, 7)}` : date}. Run an eligibility check.`;
   }
+
+  const coverageDoubt = payer ? await doubtOn(ctx, String(line.member_id), payer.id, date) : null;
 
   // Authorization: the approved one that covers the date (and the code, when the authorization names one).
   // An outreach authorization (CenCal's "A" numbers) covers outreach lines only; a services authorization ("W") covers services.
@@ -394,7 +400,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const onCase = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
   // On a facility contract a charge may have only its revenue code; on any other it still needs a procedure code.
   const facilityCode = !line.service_code && contract?.claim_form === '837i' ? keyCode : null;
+  const badDiagnoses = (await Promise.all(diagnoses.map((d) => codeProblem(d, date)))).filter((x): x is string => Boolean(x));
   const facts: LineFacts = {
+    badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
     notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
     cs, medicare, medicareFirst, workforce, monthly: await monthlyFacts(ctx, line),
@@ -407,7 +415,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required), auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && rate.amount !== null && rate.amount > 0), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
     units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, ruleKnown: Boolean(rule) || overrides.includes('manual_units') },
-    coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail },
+    coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail, doubt: coverageDoubt },
     authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null,
       pending: chosen ? false : (await query(`select 1 from o_authorization where agency_id = $1 and deleted_at is null and member_id = $2 and status in ('submitted', 'pended') and coalesce(type, 'initial') <> 'outreach' and ($3::uuid is null or payer_id = $3) limit 1`, [ctx.agency.id, line.member_id, line.payer_id ?? null])).length > 0 },
     duplicates, overlaps, otherUnitsSameDay, otherUnitsSameMonth: monthRows[0]!.used, filing, shareOfCost,
@@ -496,6 +504,13 @@ export async function retireHoldTasks(ctx: Ctx): Promise<number> {
   // Closed directly: a system process has no person to record as the one who completed them.
   const old = await query<{ id: string }>(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing hold on %' and status not in ('done','cancelled') returning id`, [ctx.agency.id, now()]);
   return old.length;
+}
+
+/** Unbilled charges from a date move to the member's new plan (a person confirmed it) and are priced and checked again there. */
+export async function recaptureForPlan(ctx: Ctx, memberId: string, oldPayer: string, newPayer: string, coverageId: string, from: string): Promise<number> {
+  const list = await rows<{ id: string }>(ctx, 'service_line', `t.member_id = $2 and t.payer_id = $3 and t.service_date >= $4::date and t.claim_id is null and t.status in ('ready', 'held', 'encounter_only')`, [memberId, oldPayer, from], 'limit 1000');
+  for (const l of list) { await update(ctx, 'service_line', l.id, { payer_id: newPayer, coverage_id: coverageId, contract_id: null, rate_id: null, authorization_id: null, auth_counted: false }, 'The member’s plan changed'); await recheckLine(ctx, l.id).catch((e: Error) => console.error('Charge could not be checked again', e.message)); }
+  return list.length;
 }
 
 export async function recheckWhere(ctx: Ctx, where: string, params: unknown[]): Promise<{ checked: number; ready: number; held: number }> {

@@ -18,6 +18,7 @@ import { LoadError, PickTag } from '../shared';
 import { HistoryTab } from './HistoryTab';
 import { ImmunizationsTab } from './ImmunizationsTab';
 import { DataTable } from '../../../platform/DataTable';
+import { DateInput } from '../../../platform/FieldInput';
 
 type Section = 'problems' | 'medications' | 'allergies' | 'vitals' | 'immunizations' | 'labs' | 'stays' | 'history';
 
@@ -69,7 +70,7 @@ function Problems({ chart, memberId, onEdit, onChanged }: { chart: ChartView; me
   const makePrimary = async (r: RecordRow) => { try { await api(`/api/o/diagnosis/${r.id}`, { method: 'PATCH', json: { is_primary: true } }); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   return (
     <>
-      <SectionHead title="Problem list" note={chart.icd10.fullSetLoaded ? `ICD-10 ${chart.icd10.release ?? ''}` : chart.icd10.message}
+      <SectionHead title="Problem list" note={chart.icd10.release}
         extra={<Space><Segmented size="small" value={show} onChange={(v) => setShow(v as 'active' | 'resolved')} options={[{ value: 'active', label: `Active (${chart.problems.active.length})` }, { value: 'resolved', label: `Resolved (${chart.problems.resolved.length})` }]} />{can('diagnosis.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add</Button>}</Space>} />
       <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={rows} pagination={false} locale={{ emptyText: show === 'active' ? 'No active problems' : 'No resolved problems' }} scroll={{ x: 720 }}
         columns={[
@@ -91,7 +92,7 @@ function AddProblem({ memberId, onClose, onSaved }: { memberId: string; onClose:
   const [form] = Form.useForm();
   const [term, setTerm] = useState('');
   const [busy, setBusy] = useState(false);
-  const results = useQuery({ queryKey: ['clinical', 'icd10', term], queryFn: () => cGet<{ results: Array<{ code: string; description: string; billable: boolean }>; source: string }>(`/icd10?q=${encodeURIComponent(term)}&limit=20`), enabled: term.trim().length >= 2 });
+  const results = useQuery({ queryKey: ['clinical', 'icd10', term], queryFn: () => cGet<{ results: Array<{ code: string; description: string; billable: boolean }> }>(`/icd10?q=${encodeURIComponent(term)}&limit=20`), enabled: term.trim().length >= 2 });
   const save = async () => {
     const v = await form.validateFields();
     setBusy(true);
@@ -106,7 +107,6 @@ function AddProblem({ memberId, onClose, onSaved }: { memberId: string; onClose:
             onSearch={setTerm} onSelect={(code, option) => form.setFieldsValue({ code, description: (option as { description: string }).description })} placeholder="Code or description" aria-label="Search diagnosis"
             notFoundContent={term.length >= 2 ? (results.isFetching ? 'Searching…' : 'No matching codes') : null}
           />
-          {results.data?.source === 'starter' && <Typography.Text type="secondary" className="cl-muted">Starter code list only. An administrator can import the full ICD-10 set.</Typography.Text>}
         </Form.Item>
         <Space.Compact className="ss-full">
           <Form.Item name="code" label="Diagnosis code" rules={[{ pattern: /^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$/i, message: 'Enter a valid ICD-10 code.' }]} className="cl-code-input"><Input maxLength={10} /></Form.Item>
@@ -114,7 +114,7 @@ function AddProblem({ memberId, onClose, onSaved }: { memberId: string; onClose:
         </Space.Compact>
         <Space wrap>
           <Form.Item name="kind" label="Type"><Select className="cl-filter" options={(picklist('diagnosis_kind')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-          <Form.Item name="onset_date" label="Onset date"><Input type="date" /></Form.Item>
+          <Form.Item name="onset_date" label="Onset date"><DateInput /></Form.Item>
           <Form.Item name="source" label="Source"><Select className="cl-filter" options={(picklist('med_source')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         </Space>
         <Form.Item name="is_primary" valuePropName="checked"><Checkbox>Primary diagnosis</Checkbox></Form.Item>

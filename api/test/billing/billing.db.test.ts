@@ -112,7 +112,7 @@ describe.skipIf(!url)('billing with a database', () => {
     chwId = await person('Casey Caremanager', 'care_manager');
     await db.query(`update o_staff_profile set npi = '1245319599', staff_classification = 'clinical', taxonomy_code = '101YM0800X' where agency_id = $1 and user_id = $2`, [agency.id, clinicianId]);
     await db.query(`update o_staff_profile set staff_classification = 'non_clinical' where agency_id = $1 and user_id = $2`, [agency.id, chwId]);
-    await db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } } })]);
+    await db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { eligibilityWindow: 'same_month', edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } } })]);
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const base = { agency: row!, membership: { id: '', role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Agency Admin', record_access: 'all' as const }, permissions: new Set<string>(), can: () => true, ip: 'test', userAgent: 'test' };
     ctx = { ...base, user: { id: adminId, name: 'Avery Admin', email: 'a@x.test' } };

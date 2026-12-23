@@ -16,6 +16,8 @@ import { parseResponse, summarize271 } from '../modules/eligibility/parse271.js'
 import {
   cancelBatch, createBatch, eligibilitySettings, isRealDate, recordManualCheck, retryBatch, runCheck, startEligibilityJobs, stopEligibilityJobs, todayIn, transportFor, type RunResult,
 } from '../modules/eligibility/service.js';
+import * as reviews from '../modules/eligibility/reviews.js';
+import { coverageWarnings } from '../modules/eligibility/order.js';
 import { simulatorGuide } from '../modules/eligibility/simulator.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date as YYYY-MM-DD.').refine(isRealDate, 'Enter a real calendar date.');
@@ -58,7 +60,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     return {
       canRun: ctx.can('eligibility.run'),
       today: todayIn(ctx.agency.timezone),
-      settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport },
+      settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays },
       statuses: Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
       serviceTypes: Object.entries(serviceTypes).map(([value, label]) => ({ value, label })),
       benefitCodes: Object.entries(benefitCodes).map(([value, label]) => ({ value, label })),
@@ -141,12 +143,16 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     if (payerId && !isUuid(payerId)) throw badRequest('Choose a payer.');
     const limit = Math.min(Math.max(1, Number(request.query.limit) || 50), 200);
     const coverage = await query<Record<string, unknown>>(
-      `select c.id, c.payer_id, p.name as payer_name, c.plan_name, c.member_number_text, c.group_number, c.rank, c.effective_date, c.end_date, c.status, c.last_verified_on, c.last_verified_result, c.last_check_id
+      `select c.id, c.payer_id, p.name as payer_name, c.plan_name, c.member_number_text, c.group_number, c.rank, c.effective_date, c.end_date, c.status, c.last_verified_on, c.last_verified_result, c.last_check_id,
+              p.type as payer_type, c.aid_code, c.county, c.managed_care_plan, c.share_of_cost::float as share_of_cost, c.no_copay, c.copay::float as copay, c.deductible::float as deductible, c.coinsurance_pct::float as coinsurance_pct, c.state_verified_on, c.plan_verified_on, c.imported_unverified,
+              c.part_a_start, c.part_a_end, c.part_b_start, c.part_b_end, c.advantage_plan, c.advantage_contract, c.part_d_plan, c.medicare_secondary, c.qmb_from, c.qmb_to, c.payer_facts
          from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.rank asc nulls last, c.effective_date desc`,
       [ctx.agency.id, member.id],
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'eligibility_check', recordId: member.id, summary: 'Viewed eligibility history', ip: ctx.ip, userAgent: ctx.userAgent });
-    return { memberId: member.id, coverage, checks: await history(ctx, member.id, limit, payerId) };
+    const iso = (v: unknown) => (v ? String(v).slice(0, 10) : null); const today = todayIn(ctx.agency.timezone);
+    const warnings = coverageWarnings(coverage.map((c) => ({ id: String(c.id), name: String(c.payer_name ?? c.plan_name ?? 'Coverage'), type: String(c.payer_type ?? ''), rank: c.rank === null ? null : Number(c.rank), from: iso(c.effective_date), to: iso(c.end_date), active: (c.status ?? 'active') === 'active' })), today);
+    return { memberId: member.id, coverage, warnings, changes: ctx.can('coverage.view') ? (await reviews.changeWorklist(ctx, { memberId: member.id })).rows : [], checks: await history(ctx, member.id, limit, payerId) };
   });
 
   // ----- A check made by hand on the payer's portal -----
@@ -178,6 +184,11 @@ export async function eligibilityRoutes(app: FastifyInstance) {
       throw badRequest(`This message could not be read. ${(error as Error).message}`);
     }
   });
+
+  // ----- Coverage changes: what a person still has to decide -----
+  app.get<{ Querystring: { status?: string; member?: string } }>('/api/eligibility/changes', async (request) => reviews.changeWorklist(await requireMember(request), { status: request.query.status, memberId: request.query.member && isUuid(request.query.member) ? request.query.member : undefined }));
+  app.get<{ Params: { id: string } }>('/api/eligibility/changes/:id', async (request) => reviews.changeDetail(await requireMember(request), z.uuid().parse(request.params.id)));
+  app.post<{ Params: { id: string; step: string } }>('/api/eligibility/changes/:id/steps/:step', async (request) => reviews.runChangeStep(await requireMember(request), z.uuid().parse(request.params.id), request.params.step, z.record(z.string(), z.unknown()).parse(request.body ?? {})));
 
   // ----- Batches -----
   app.post('/api/eligibility/batches', async (request, reply) => {
