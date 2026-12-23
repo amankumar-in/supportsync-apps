@@ -32,6 +32,13 @@ describe.skipIf(!url)('caseload', () => {
   });
   afterAll(async () => { clock.setClockOffset(0); await db?.pool.end(); });
 
+  it('puts a sensitive program’s tag on its cases and keeps them out of every list', async () => {
+    const shelter = await engine.createRecord(admin, 'program', { name: 'ZZTEST Shelter', type: 'other', record_tag: 'sensitive_service' }, { system: true });
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Quiet' }, { system: true, incomplete: true });
+    await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: shelter.id, stage: 'enrolled', care_manager_id: admin.user.id }, { incomplete: true });
+    expect((await engine.listRecords(admin, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: member.id }] })).total).toBe(0);
+  });
+
   it('lists the backup’s cover only while the care manager is away, and works out the overdue days', async () => {
     const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
     const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Cover' }, { system: true, incomplete: true });
