@@ -93,7 +93,7 @@ defineObject({
   fields: [
     text('first_name', 'First name', { required: true, searchable: true }), text('middle_name', 'Middle name'), text('last_name', 'Last name', { required: true, searchable: true }),
     text('suffix', 'Suffix', { maxLength: 10 }), text('preferred_name', 'Preferred name', { searchable: true }), text('former_names', 'Former names', { searchable: true }),
-    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death'), pick('death_source', 'How the death was learned', 'death_source', { visibleWhen: { field: 'status', in: ['deceased'] } }),
+    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death'), pick('death_source', 'How the death was learned', 'death_source'),
     pick('sex_at_birth', 'Sex assigned at birth', 'sex_at_birth'), pick('gender_identity', 'Gender identity', 'gender'), pick('pronouns', 'Pronouns', 'pronouns'),
     multi('race', 'Race', 'race'), pick('ethnicity', 'Ethnicity', 'ethnicity'), text('plan_race_code', 'Plan race and ethnicity code', { readOnly: true }),
     pick('status', 'Status', 'member_status', { default: 'prospect', required: true }),
@@ -203,11 +203,20 @@ defineObject({
   description: 'Other places the member can be reached',
   nameTemplate: '{contact_name}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('contact_name', 'Name of the person there', { required: true, maxLength: 160 }), pick('relationship', 'Relationship', 'relationship'),
+    ref('member_id', 'Member', 'member', { required: true }), ref('contact_id', 'Family or helper', 'member_contact'), text('contact_name', 'Name of the person or place there', { maxLength: 160 }), pick('relationship', 'Relationship', 'relationship'),
     ...address(), phone('phone', 'Phone'), bool('ok_call', 'OK to call'), bool('ok_text', 'OK to text'), bool('confidential', 'Confidential'), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Other address', columns: 2, fields: ['member_id', 'contact_name', 'relationship', 'phone', 'ok_call', 'ok_text', 'confidential', 'notes'] }, { key: 'address', label: 'Address', columns: 3, fields: addressKeys() }],
+  sections: [{ key: 'main', label: 'Other address', columns: 2, fields: ['member_id', 'contact_id', 'contact_name', 'relationship', 'phone', 'ok_call', 'ok_text', 'confidential', 'notes'] }, { key: 'address', label: 'Address', columns: 3, fields: addressKeys() }],
   listColumns: ['contact_name', 'relationship', 'phone', 'city', 'ok_call', 'confidential'],
+  // A person the member stays with is already in Family and helpers: the name, relationship and phone come from there.
+  hooks: {
+    beforeSave: async (ctx, next, existing) => {
+      const contact = (next.contact_id === undefined ? existing?.contact_id : next.contact_id) as string | null | undefined;
+      if (!contact) { if (!String(next.contact_name ?? existing?.contact_name ?? '').trim()) throw badRequest('Name the person or place, or choose a family member or helper.'); return; }
+      const [from] = await ctx.query<{ first_name: string; last_name: string; relationship: string | null; phone: string | null }>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agencyId, contact]);
+      if (from) Object.assign(next, { contact_name: `${from.first_name} ${from.last_name}`, relationship: from.relationship, phone: from.phone });
+    },
+  },
 });
 
 defineObject({
