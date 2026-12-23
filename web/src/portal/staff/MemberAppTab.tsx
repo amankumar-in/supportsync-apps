@@ -277,7 +277,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
             <Form.Item noStyle shouldUpdate={(a, b) => a.basis !== b.basis}>
               {({ getFieldValue }) => {
                 const basis = String(getFieldValue('basis') ?? '');
-                return <Form.Item name="proof" label="Proof of authority checked" rules={basis === 'member_choice' ? [] : [{ required: true, whitespace: true, message: 'Proof of authority checked is required.' }]} extra={basis === 'member_choice' ? 'The member’s signed release naming this person has to be on file.' : d.settings.proof_policy[basis] ? `Agency policy: ${d.settings.proof_policy[basis]}` : 'Proof policy not set. Describe what you saw.'}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={1000} /></Form.Item>;
+                return <Form.Item name="proof" label="What did you check?" rules={basis === 'member_choice' ? [] : [{ required: true, whitespace: true, message: 'Say what you checked.' }]} extra={basis === 'member_choice' ? 'The member’s signed release naming this person has to be on file.' : d.settings.proof_policy[basis] ? `Your agency accepts: ${d.settings.proof_policy[basis]}` : 'For example a court order, a birth certificate or a conservatorship letter.'}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={1000} /></Form.Item>;
               }}
             </Form.Item>
             <Form.Item name="expires_on" label="Expiration date" rules={[{ required: true, message: 'Expiration date is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => !x.isAfter(agencyDay(), 'day')} className="ps-wide" /></Form.Item>

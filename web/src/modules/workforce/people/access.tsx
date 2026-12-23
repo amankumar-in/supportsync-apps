@@ -3,12 +3,14 @@
 // sign in. Shown only to people allowed to manage users.
 import { LeavingDialog } from '../../package/LeavingDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Descriptions, Input, Select, Skeleton, Space, Tag, Typography } from 'antd';
+import { App, Button, Descriptions, Input, Select, Skeleton, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useWorkforce, useWorkforceRefresh } from './shared';
+import { Notice, Status } from '../../../ui/Page';
+import { toneOf } from '../../../ui/tone';
 
 interface Access {
   membership_id: string; user_id: string; name: string; email: string; status: 'invited' | 'active' | 'deactivated'; role_id: string; role_name: string; team_id: string | null; two_factor: boolean; added_at: string;
@@ -44,7 +46,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
-  if (access.error) return <Alert type="error" showIcon title="Could not load access" description={(access.error as Error).message} />;
+  if (access.error) return <Notice of={[{ tone: 'bad', title: 'Could not load access', why: (access.error as Error).message }]} />;
   if (!access.data) return <Skeleton active />;
   const a = access.data;
   const run = async (key: string, work: () => Promise<unknown>, done: string) => {
@@ -62,7 +64,7 @@ export function AccessTab({ userId }: { userId: string }) {
       <Descriptions bordered size="small" column={1} className="wf-access" items={[
         { key: 'status', label: 'Access', children: (
           <Space wrap>
-            <Tag variant="filled" color={STATUS[a.status].color}>{STATUS[a.status].label}</Tag>
+            <Status tone={toneOf(STATUS[a.status].color)}>{STATUS[a.status].label}</Status>
             {a.status === 'active' && !a.self && <Button size="small" danger loading={busy === 'status'} onClick={() => setLeaving(true)}>Deactivate</Button>}{leaving && <LeavingDialog ids={[a.user_id]} how="access" membershipId={a.membership_id} onClose={() => setLeaving(false)} onDone={() => { setLeaving(false); void refresh(); }} />}
             {a.status === 'deactivated' && !a.never_joined && <Button size="small" loading={busy === 'status'} onClick={activate}>Activate</Button>}
           </Space>
@@ -83,7 +85,7 @@ export function AccessTab({ userId }: { userId: string }) {
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },
         ...(a.status === 'active' ? [
           { key: 'password', label: 'Password', children: <Button size="small" loading={busy === 'reset'} onClick={reset}>Send password reset link</Button> },
-          { key: 'two', label: 'Two-step verification', children: a.two_factor ? <Tag variant="filled" color="green">On</Tag> : <Tag variant="filled">Off</Tag> },
+          { key: 'two', label: 'Two-step verification', children: a.two_factor ? <Status tone="good">On</Status> : <Status tone="none">Off</Status> },
         ] : []),
         { key: 'last', label: 'Last active', children: a.last_active ? formatDateTime(a.last_active) : 'Never' },
         { key: 'added', label: 'Added', children: `${formatDate(a.added_at)}${a.joined_at ? ` · Joined ${formatDate(a.joined_at)}` : ''}` },
@@ -98,7 +100,7 @@ export function AccessTab({ userId }: { userId: string }) {
               <Space wrap><Button loading={busy === 'invite'} onClick={() => void renew()}>Create new link</Button><Button danger onClick={cancel}>Cancel invitation</Button></Space>
             </div>
           ) : (
-            <Space wrap><Tag variant="filled" color="orange">{a.invitation ? `Expired ${formatDate(a.invitation.expires_at)}` : 'No open invitation'}</Tag><Button type="primary" loading={busy === 'invite'} onClick={() => void renew()}>Create invitation</Button></Space>
+            <Space wrap><Status tone="warn">{a.invitation ? `Expired ${formatDate(a.invitation.expires_at)}` : 'No open invitation'}</Status><Button type="primary" loading={busy === 'invite'} onClick={() => void renew()}>Create invitation</Button></Space>
           )}
         </section>
       )}

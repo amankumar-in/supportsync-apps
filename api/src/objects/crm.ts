@@ -111,7 +111,7 @@ defineObject({
     pick('source', 'Source', 'lead_source', { required: true }), text('source_detail', 'Source detail', { placeholder: 'No health details' }),
     ref('campaign_id', 'Campaign', 'campaign'), ref('referred_by_org_id', 'Referring organization', 'organization'), ref('referred_by_contact_id', 'Referring contact', 'contact'),
     multi('interests', 'Interested in', 'lead_interest', { visibleWhen: { field: 'type', in: ['member', null] } }),
-    pick('rating', 'Priority', 'priority', { default: 'normal' }), num('score', 'Score', { readOnly: true }),
+    pick('rating', 'Priority', 'priority', { default: 'normal' }), num('score', 'Score', { readOnly: true, offByDefault: true }),
     date('date_of_birth', 'Date of birth', { visibleWhen: { field: 'type', in: ['member', null] } }), text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', visibleWhen: { field: 'type', in: ['member', null] } }), text('health_plan', 'Health plan', { visibleWhen: { field: 'type', in: ['member', null] } }), text('plan_member_id', 'Health plan member ID', { visibleWhen: { field: 'type', in: ['member', null] } }),
     ...address(), pick('county', 'County', 'county_ca'),
     /* Empty means nobody has asked, which is not the same as no. */

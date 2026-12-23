@@ -8,6 +8,7 @@ import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
+import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
 
 /** Lead times (TASK-230): consents 30 days; authorizations 30 days (with 14 and 7 shown as more urgent); clocks 3 days. */
@@ -24,7 +25,7 @@ export async function myWork(ctx: Ctx) {
   // Intake staff and supervisors also see plan assignments and referrals nobody has taken yet.
   const intake = ['intake_coordinator', 'supervisor', 'agency_admin'].includes(ctx.role.key);
   // My caseload: open episodes I lead or back up.
-  const caseload = `select e.id from o_episode e where e.agency_id = $1 and e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed' and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`;
+  const caseload = `select e.id from o_episode e where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`;
 
   const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts] = await Promise.all([
     query<Record<string, unknown>>(
@@ -76,11 +77,11 @@ export async function myWork(ctx: Ctx) {
         where ev.agency_id = $1 and ev.deleted_at is null and coalesce(ev.status, '') not in ('cancelled','canceled')
           and (ev.staff_id = $2 or ev.organizer_id = $2) and ev.start_at >= ($3::date)::timestamp at time zone $5 and ev.start_at < ($4::date)::timestamp at time zone $5
         order by ev.start_at limit 200`, [A, me, weekStart, addDays(weekStart, 7), ctx.agency.timezone]),
-    query<{ caseload: number }>(`select count(*)::int as caseload from (${caseload}) c`, [A, me]),
+    caseCounts(A, [me]),
   ]);
   return {
     today, monthStart, weekStart,
-    caseload: counts[0]?.caseload ?? 0,
+    caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
     sections: { tasks, clocks, acknowledge, responses, noContact, consents, authorizations: auths },
     week,
   };

@@ -2,7 +2,7 @@
 import { route, skip } from '../catalog.js';
 
 route('GET /api/time/clock', 'get_time_clock', 'Get my time clock', 'read', 'Returns whether I am clocked in and today\'s punches.');
-route('POST /api/time/clock', 'punch_time_clock', 'Clock in or out', 'change', 'Clocks me in or out or starts or ends a meal, at the current time.');
+route('POST /api/time/clock', 'punch_time_clock', 'Clock in or out', 'change', 'Clocks me in or out at the current time.');
 route('POST /api/time/clock/finish', 'finish_missed_shift', 'Finish a missed clock-out', 'change', 'Enters the end time of a shift left open, with a reason.');
 route('GET /api/time/card', 'get_time_card', 'Get a time card', 'read', 'Returns a time card for a pay period, mine by default.', { fields: { user: 'staff user id', period: 'a date in the pay period' } });
 route('GET /api/time/team', 'list_team_time_cards', 'List team time cards', 'read', 'Lists time cards of people I supervise for a pay period.');
@@ -10,10 +10,10 @@ route('POST /api/time/card/withdraw', 'withdraw_time_card', 'Withdraw my time ca
 route('POST /api/time/card/approve', 'approve_time_cards', 'Approve time cards', 'final', 'Approves other people\'s time cards for a pay period.', { fields: { user_ids: 'staff user ids', period: 'a date in the pay period' } });
 route('POST /api/time/card/return', 'return_time_card', 'Return a time card', 'change', 'Returns a time card to the person with a comment.', { fields: { user_id: 'staff user id' } });
 route('POST /api/time/card/meal', 'decide_meal_period_finding', 'Decide a meal period finding', 'final', 'Decides whether a meal period finding earns premium pay.', { fields: { user_id: 'staff user id', premium: 'true to pay the premium' } });
-route('POST /api/time/entries', 'change_time_entry', 'Add or change time entry', 'change', 'Adds, changes or voids a time entry with a reason; it may go to a supervisor as a correction request.', { fields: { entry_id: 'time entry id', user_id: 'staff user id' } });
+route('POST /api/time/entries', 'change_time_entry', 'Add or change time entry', 'change', 'Adds, changes or voids a time entry with a reason; it may wait for an approver.', { fields: { entry_id: 'time entry id', user_id: 'staff user id' } });
 route('POST /api/time/entries/:id/comments', 'comment_on_time_entry', 'Comment on a time entry', 'change', 'Adds a comment to a time entry. id: the time entry.');
-route('POST /api/time/requests/:id/decide', 'decide_time_correction', 'Approve or refuse a correction', 'final', 'Approves or refuses a time correction request. id: the request.');
-route('POST /api/time/requests/:id/withdraw', 'withdraw_time_correction', 'Withdraw my time correction', 'change', 'Withdraws my pending correction request. id: the request.');
+route('POST /api/time/requests/:id/decide', 'decide_time_correction', 'Approve or deny added hours', 'final', 'Approves or denies hours that wait for an approver. id: the request.');
+route('POST /api/time/requests/:id/withdraw', 'withdraw_time_correction', 'Withdraw my added hours', 'change', 'Withdraws hours of mine that wait for an approver. id: the request.');
 route('GET /api/time/staff-time', 'get_staff_time_week', 'Get a staff time week', 'read', 'Returns a week of hours by activity and funding source.', { fields: { user: 'staff user id', week: 'a date in the week' } });
 route('PUT /api/time/staff-time', 'save_staff_time_week', 'Save my staff time week', 'change', 'Saves my week of hours by activity and funding source.', { fields: { rows: 'activity, funding_source_id, program_id, cost_code, note and minutes per date' } });
 route('GET /api/time/balances', 'get_time_off_balances', 'Get time off balances', 'read', 'Returns time off balances for a year.');

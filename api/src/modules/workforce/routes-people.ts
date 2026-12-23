@@ -146,7 +146,7 @@ export async function peopleRoutes(app: FastifyInstance) {
     const days = z.array(z.number().int().min(0).max(365)).min(1).max(6);
     const body = z.object({
       reminderDays: days, credentialRules: z.record(z.string().max(60), z.enum(['warn', 'block_schedule', 'block_sign', 'block_both'])), trainingReminderDays: days,
-      pendingCertificateGraceDays: z.number().int().min(0).max(365), trainingGateOn: z.boolean(), caqhAttestationDays: z.number().int().min(1).max(730).nullable(), recredentialMonths: z.number().int().min(1).max(120).nullable(),
+      pendingCertificateGraceDays: z.number().int().min(0).max(365), caqhAttestationDays: z.number().int().min(1).max(730).nullable(), recredentialMonths: z.number().int().min(1).max(120).nullable(),
       screeningEveryDays: z.number().int().min(1).max(365), screeningLists: z.array(z.string().max(60)).max(10), supervisionCategories: z.array(z.string().max(60)).max(20),
       minSupervisionHoursPerWeek: z.number().min(0).max(40).nullable(), maxWorkHoursPerWeek: z.number().min(0).max(100).nullable(), timeOffNeedsApproval: z.boolean(),
       confirm: z.object({ key: z.string().max(60), source: z.string().min(3).max(300) }),

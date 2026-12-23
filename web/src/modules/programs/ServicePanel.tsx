@@ -50,7 +50,7 @@ function Fields({ line, choices }: { line: Line | null; choices: Array<{ value: 
           <Form.Item name="site_id" label="Site" extra="Leave empty when the contract covers every site."><LookupInput object="site" initialLabel={line?.site ?? undefined} /></Form.Item>
         </>
       )}
-      <Form.Item name="offer" label="In the plan’s published list"><Select allowClear placeholder="Not recorded" options={[{ value: 'offered', label: 'Offered' }, { value: 'from_date', label: 'Offered from a later date' }, { value: 'blank', label: 'Blank or a dash' }]} /></Form.Item>
+      <Form.Item name="offer" label="In the plan’s published list"><Select allowClear placeholder="Not recorded" options={[{ value: 'offered', label: 'Offered' }, { value: 'from_date', label: 'Offered from a later date' }, { value: 'blank', label: 'Not stated (blank or a dash)' }]} /></Form.Item>
       {v.offer && <><Form.Item name="offer_text" label="As printed"><Input maxLength={120} /></Form.Item><div className="pr-pair"><Form.Item name="offer_source" label="List" rules={need('List')}><Input maxLength={240} placeholder="Name of the list" /></Form.Item><Form.Item name="offer_date" label="Date of the list" rules={need('Date of the list')}>{f('offer_date')}</Form.Item></div></>}
       <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
     </>

@@ -16,6 +16,7 @@ export async function fixture(url: string) {
   const { buildApp } = await import('../../src/app.js'); await buildApp({ logger: false });
   const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
   const slug = `zztest-comp-${Date.now()}-${process.pid}`; const agency = await createAgency({ name: 'ZZTEST Compliance Agency', slug, timezone: 'America/Los_Angeles' }); const agencyId = agency.id;
+  await db.query(`update agency set phone = '8055550100' where id = $1`, [agencyId]);
   const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agencyId]);
   const person = async (name: string, role: string): Promise<Ctx> => {
     const email = `${name.toLowerCase()}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: `Zztest ${name}`, email, password: 'violet-Harbor-lamp-1!' });

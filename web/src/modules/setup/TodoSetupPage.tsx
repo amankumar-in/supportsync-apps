@@ -97,7 +97,7 @@ function CategoriesTab() {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
   return (
-    <Card extra={<Link to="/setup/lists?list=task_type">Edit picklist</Link>}>
+    <Card extra={<Link to="/setup/lists/task_type">Edit picklist</Link>}>
       <DataTable opens={null} rowKey="value" dataSource={options} pagination={false} size="small"
         columns={[
           { title: 'Category', key: 'l', render: (_, o) => <Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag> },
@@ -141,7 +141,7 @@ function SubjectsTab() {
   const { picklist } = useMeta();
   const options = (picklist('task_subject')?.options ?? []).filter((o) => o.active !== false);
   return (
-    <Card extra={<Link to="/setup/lists?list=task_subject">Edit picklist</Link>}>
+    <Card extra={<Link to="/setup/lists/task_subject">Edit picklist</Link>}>
       <ul className="todo-subjects">{options.map((o) => <li key={o.value}>{o.label}</li>)}</ul>
     </Card>
   );

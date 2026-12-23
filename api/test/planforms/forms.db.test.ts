@@ -253,6 +253,14 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
       expect(legal.controls.filter((x) => /Zzcara/.test(x.text ?? ''))).toEqual([]);
       await db.query(`update o_member_contact set may_discuss = false where member_id = $1`, [c.member]); expect(texts(await forms.view(intake, await start(c)))[0]).toBe('');
     });
+    it('names no representative whose power of attorney is for money only', async () => {
+      const c = await adultCase(); const member = String(c.member.id);
+      const held = await kin(member, { relationship: 'other', is_guardian: false, authority_basis: 'Power of attorney', authority_covers: 'money' });
+      const named = async () => (await facts.loadSubject(intake, { referralId: String(c.referral.id) })).facts['representative.name']!;
+      expect(await named()).toMatchObject({ ok: false, why: expect.stringMatching(/money only/) });
+      await db.query(`update o_member_contact set authority_covers = 'health_care' where id = $1`, [held.id]);
+      expect(await named()).toMatchObject({ ok: true, value: 'Zzpat Parent' });
+    });
     it('keeps a confidential phone off the form, whoever’s record it stands on', async () => {
       const c = await child(); await kin(c.member); const id = await start(c);
       await db.query(`update o_member set phone = '8055550177', confidential_phone = true where id = $1`, [c.member]);
@@ -511,7 +519,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const id = (await forms.start(intake, { formId: 'ASCMI-NON-AB133', memberId: member.id })).id;
     let v = await forms.view(intake, id);
     expect(control(v, /^Client Name$/).text).toBe(`Nora ${String(member.last_name)}`);
-    expect(v.controls.filter((c) => c.mode === 'never').map((c) => c.label)).toEqual(expect.arrayContaining(['Your Name', 'ParentGuardianLegal Representative Name']));
+    expect(v.controls.filter((c) => c.mode === 'never').map((c) => c.label)).toEqual(expect.arrayContaining(['Your Name', 'Parent/Guardian/Legal Representative Name']));
     // Nothing is pre-selected: every permission starts unmarked.
     expect(v.controls.filter((c) => c.type === 'check' && c.checked)).toEqual([]);
     const set = maps.formSet('dhcs_ascmi')!.forms.find((f) => f.id === 'ASCMI-NON-AB133')!;
@@ -582,6 +590,20 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     // The Spanish edition prints one row fewer for oral health and is read the same way.
     const careplan = await import('../../src/modules/planforms/careplan.js');
     expect(careplan.goalRows(maps.formSet('cencal_ecm')!.forms.find((f) => f.id === 'FORM-D-ES')!)).toHaveLength(25);
+  });
+  it('keeps clinical approval, billing readiness and the plan’s answer as three statuses, none set from another (CLIN-098)', async () => {
+    const actions = await import('../../src/platform/actions.js'); await import('../../src/modules/planforms/steps.js'); const biller = await people('Bo Biller', 'billing_specialist');
+    const record = (who: Ctx, input: Record<string, unknown>) => actions.runAction(who, 'record_billing_readiness', input) as Promise<any>;
+    const { member, referral } = await adultCase(); const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'outreach', care_manager_id: intake.user.id }, { system: true });
+    await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W3333333', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
+    const id = (await forms.start(intake, { formId: 'FORM-C-EN', episodeId: episode.id })).id; const three = async () => { const v = await forms.view(intake, id); return [v.review?.status ?? null, v.billing?.status ?? null, v.answer?.value ?? null]; };
+    expect(await three()).toEqual([null, null, null]); expect((await forms.view(biller, id)).can.billing).toBe(true); expect((await forms.view(readOnly, id)).can.billing).toBe(false);
+    await expect(record(readOnly, { form_id: id, status: 'ready' })).rejects.toThrow(); await expect(record(biller, { form_id: id, status: 'not_ready' })).rejects.toThrow(/what is missing/);
+    expect((await record(biller, { form_id: id, status: 'not_ready', note: 'No visit date' })).billing).toMatchObject({ status: 'not_ready', by: 'Bo Biller', note: 'No visit date' }); expect(await three()).toEqual([null, 'not_ready', null]);
+    await db.query(`update o_plan_form set review_status = 'approved' where id = $1`, [id]); expect(await three()).toEqual(['approved', 'not_ready', null]);
+    await db.query(`update o_plan_form set status = 'rejected', answer = 'rejected', answered_on = '2027-01-20' where id = $1`, [id]); expect(await three()).toEqual(['approved', 'not_ready', 'rejected']);
+    await record(biller, { form_id: id, status: 'ready' }); expect(await three()).toEqual(['approved', 'ready', 'rejected']);
+    const other = (await forms.start(intake, { formId: 'FORM-D-EN', episodeId: episode.id })).id; await expect(record(biller, { form_id: other, status: 'ready' })).rejects.toThrow(/assessments only/);
   });
   it('one assessment: the plan’s form is the assessment where the plan has one, set per payer', async () => {
     const assessment = await import('../../src/modules/planforms/assessment.js');

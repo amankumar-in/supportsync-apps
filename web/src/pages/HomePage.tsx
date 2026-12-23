@@ -43,7 +43,7 @@ export function HomePage() {
   const day = useMyDay(null, schedule || tasks); const c = day.data?.counts;
   // Billers land on the billing work queue (research BL-S01), which is Billing home.
   if (meta.role.key === 'billing_specialist') return <Navigate to="/billing" replace />;
-  const dashboard = home.data?.dashboard; const all = <Link to="/reports?view=dashboards"><Button>Dashboards</Button></Link>;
+  const dashboard = home.data?.dashboard; const all = <Link to="/reports?tab=dashboards"><Button>Dashboards</Button></Link>;
   return (
     <Page>
       <Head
@@ -63,7 +63,7 @@ export function HomePage() {
           {home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
           {home.error && <Alert type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}
           {dashboard && <DashboardView dashboard={dashboard} embedded extraActions={all} onChanged={() => void home.refetch()} />}
-          {!home.isLoading && !home.error && !dashboard && <Nothing title="No home dashboard" action={<Link to="/reports?view=dashboards"><Button>Select dashboard</Button></Link>} />}
+          {!home.isLoading && !home.error && !dashboard && <Nothing title="No home dashboard" action={<Link to="/reports?tab=dashboards"><Button>Select dashboard</Button></Link>} />}
         </div>
       )}
       {can('setup.agency') && <OnboardingHomeLine />}

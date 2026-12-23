@@ -2,8 +2,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 
-export type ValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'text';
-export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'formula';
+export type ValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'text' | 'date';
+export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'p90' | 'formula';
 export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | 'stacked_column' | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'scatter' | 'gauge' | 'metric' | 'heatmap';
 export type Grain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
@@ -12,28 +12,31 @@ export interface CalcSpec { id: string; label: string; formula: string; format?:
 export interface BucketRange { label: string; from?: number | null; to?: number | null; values?: string[] }
 export interface BucketSpec { id: string; label: string; source: string; ranges: BucketRange[]; other?: string }
 export interface GroupSpec { field: string; grain?: Grain; label?: string }
-export interface MeasureSpec { id: string; fn: MeasureFn; field?: string; formula?: string; label?: string; format?: ValueFormat; decimals?: number; filters?: ReportFilter[]; show?: 'value' | 'pct_row' | 'pct_col' | 'pct_total' }
+export interface RelatedSpec { id: string; label: string; object: string; via: string; from?: string; fn: 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max'; field?: string; filters?: ReportFilter[]; match?: 'and' | 'or' }
+export interface MeasureSpec { id: string; fn: MeasureFn; field?: string; formula?: string; metric?: { key: string; version: number }; label?: string; format?: ValueFormat; decimals?: number; filters?: ReportFilter[]; show?: 'value' | 'pct_row' | 'pct_col' | 'pct_total' }
 export interface ColumnSpec { field: string; label?: string }
 export interface Highlight { target: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; value2?: number; color: 'green' | 'gold' | 'red' | 'blue' }
-export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; showLabels?: boolean }
+export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; goal?: 'at_least' | 'at_most'; showLabels?: boolean }
 export interface ReportDefinition {
-  object: string; columns: ColumnSpec[]; filters: ReportFilter[]; match?: 'and' | 'or'; logic?: string; rows: GroupSpec[]; cols: GroupSpec[]; measures: MeasureSpec[]; calcs: CalcSpec[]; buckets: BucketSpec[];
+  object: string; columns: ColumnSpec[]; filters: ReportFilter[]; match?: 'and' | 'or'; logic?: string; rows: GroupSpec[]; cols: GroupSpec[]; measures: MeasureSpec[]; calcs: CalcSpec[]; buckets: BucketSpec[]; related?: RelatedSpec[];
   highlights: Highlight[]; sort?: { by: string; dir: 'asc' | 'desc' }; limit?: number | null; detailSort?: Array<{ field: string; dir: 'asc' | 'desc' }>; showDetails?: boolean; showSubtotals?: boolean; showTotals?: boolean;
   chart: ChartSpec; dashboardFields?: Partial<Record<'date' | 'program' | 'payer' | 'careManager', string>>;
 }
 export interface DashboardFilters { date?: string | [string | null, string | null] | null; program?: string[]; payer?: string[]; careManager?: string[]; team?: string | null }
 
 export interface GroupMeta { field: string; label: string; kind: string; grain?: Grain }
-export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number }
-export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true }
+/** `base`: what an average or rate rests on: "records", or the label of the measure it is out of. */
+export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number; base?: string }
+/** `s`: nothing of the cell is shown. `h`: the measures (by position) that are not shown while the rest is. `b`: how many each average or rate rests on. */
+export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true; h?: number[]; b?: Array<number | null> }
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
 export interface GridRow { id: string; keys: Array<string | null>; labels: string[]; level: number; leaf: boolean; total: boolean; cells: Record<string, GridCell> }
-export interface DetailColumn { id: string; field: string; label: string; type: string; format?: ValueFormat; decimals?: number }
+export interface DetailColumn { id: string; field: string; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true }
 export interface DetailRow { id: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
 export interface ReportResult {
   object: string; objectLabel: string; objectPlural: string; asOf: string; rowGroups: GroupMeta[]; colGroups: GroupMeta[]; measures: MeasureMeta[]; columns: GridColumn[]; rows: GridRow[];
   groupCount: number; recordCount: number | null; details: { columns: DetailColumn[]; rows: DetailRow[]; total: number; page: number; pageSize: number } | null;
-  suppressed: boolean; threshold: number | null; fiscalStart: number; notApplied: string[]; warnings: string[]; missing?: { object: string; module: string; message: string };
+  suppressed: boolean; hidden?: { cells: number; of: number }; totalsOnly?: true; threshold: number | null; fiscalStart: number; notApplied: string[]; warnings: string[]; missing?: { object: string; module: string; message: string };
   previous?: { value: number | null; from: string; to: string };
 }
 
@@ -43,31 +46,40 @@ export interface DashboardDefinition { widgets: WidgetSpec[]; filters?: Dashboar
 export interface ReportSummary {
   id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; outside_sharing: boolean; library_key: string | null;
   version: number; owner_id: string | null; owner_name: string | null; updated_at: string; object: string | null; chart_type: string | null; favorite: boolean; opened_at: string | null;
+  audience: Audience; /** Its place on this person's short list. */ usual: number | null; usual_roles: string[]; archived_at: string | null; official_at: string | null; last_used_at: string | null; schedules: number;
 }
 export interface DashboardSummary {
   id: string; name: string; description: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; owner_name: string | null;
-  updated_at: string; widget_count: number; favorite: boolean; opened_at: string | null; is_home: boolean;
+  updated_at: string; widget_count: number; favorite: boolean; opened_at: string | null; is_home: boolean; archived_at: string | null; official_at: string | null; last_used_at: string | null; schedules: number;
 }
 export interface Folder { id: string; name: string; parent_id: string | null; position: number }
+/** internal: each reader sees their own records. totals: everyone sees the agency's totals, never the records. outside: only an approved copy leaves. */
+export type Audience = 'internal' | 'totals' | 'outside';
+export interface OutsideApproval { approved_by: string; approved_on: string; method: 'small_numbers' | 'expert' | 'safe_harbor'; note: string | null; recorded_by: string; recorded_at: string }
 export interface ReportsHome {
   reports: ReportSummary[]; dashboards: DashboardSummary[]; folders: Folder[]; roles: Array<{ key: string; name: string }>;
-  settings: { fiscalStart: number; suppressThreshold: number; minSuppressThreshold: number; thresholdConfirmed: boolean };
+  settings: { fiscalStart: number; suppressThreshold: number; minSuppressThreshold: number; thresholdSource: string; outside: OutsideApproval | null };
   can: { build: boolean; export: boolean; approve: boolean; customize: boolean }; pendingApprovals: number; today: string;
 }
 export interface Release { id: string; number: string; report_id: string; report_name: string; report_version: number; status: string; recipient: string; purpose: string; threshold: number | null; requested_by: string; requested_by_name?: string; requested_at: string; decided_by: string | null; decided_by_name?: string | null; decided_at: string | null; decision_note: string | null; expires_on: string | null; export_count?: number | null; last_exported_at?: string | null }
+export interface ReleaseRow { id: string; number: string; status: string; recipient: string; purpose: string; report_version: number; requested_by: string; requested_at: string; decided_at: string | null; expires_on: string | null; period_text: string | null }
 export interface SavedReport {
   id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; definition: ReportDefinition & { items?: string[]; period?: string }; visibility: 'private' | 'shared'; shared_roles: string[];
-  outside_sharing: boolean; library_key: string | null; version: number; owner_id: string | null; updated_at: string; favorite: boolean; canChange: boolean; approved: boolean; releases: Release[]; threshold: number | null;
+  outside_sharing: boolean; library_key: string | null; version: number; owner_id: string | null; updated_at: string; favorite: boolean; canChange: boolean; audience: Audience; totalsOnly: boolean; archived_at: string | null; official_at: string | null; releases: ReleaseRow[]; threshold: number | null;
   dashboardFields: Partial<Record<'date' | 'program' | 'payer' | 'careManager', string | null>>;
 }
-export interface SavedDashboard { id: string; name: string; description: string | null; definition: DashboardDefinition; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; favorite?: boolean; isHome?: boolean; canChange: boolean }
+export interface SavedDashboard { id: string; name: string; description: string | null; definition: DashboardDefinition; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; favorite?: boolean; isHome?: boolean; canChange: boolean; archived_at?: string | null; official_at?: string | null }
 export interface ScheduleSpec { frequency: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'annually'; time: string; weekdaysOnly?: boolean; weekdays?: number[]; dayOfMonth?: number | 'last'; monthOfQuarter?: number; month?: number }
 export interface Schedule {
-  id: string; name: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; spec: ScheduleSpec; timezone: string; format: 'pdf' | 'xlsx' | 'csv'; recipients: { users?: string[] };
+  id: string; name: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; spec: ScheduleSpec; timezone: string; format: 'pdf' | 'xlsx' | 'csv'; recipients: { users?: string[]; roles?: string[] };
   deliver_in_app: boolean; deliver_email: boolean; only_if_rows: boolean; alert: { measure: string; op: 'gt' | 'gte' | 'lt' | 'lte'; value: number; repeat?: boolean } | null; filters: DashboardFilters | null;
-  paused: boolean; next_run_at: string | null; last_run_at: string | null; last_status: string | null; owner_id: string; owner_name: string | null; description: string;
+  paused: boolean; next_run_at: string | null; last_run_at: string | null; last_status: string | null; owner_id: string; owner_name: string | null; description: string; mine: boolean; dropped: Array<{ id: string; name: string; why: string }>;
 }
-export interface RunRow { id: string; schedule_id: string | null; target_kind: string; target_id: string | null; target_name: string | null; status: string; started_at: string; finished_at: string | null; row_count: number | null; file_name: string | null; file_format: string | null; message: string | null; delivered: Array<{ to: string; how: string }>; triggered_by_name: string | null; schedule_name?: string | null }
+export type CopyStatus = 'sent' | 'skipped' | 'no_access' | 'failed' | 'running';
+export interface RunRow {
+  id: string; schedule_id: string | null; target_kind: 'report' | 'dashboard'; target_id: string | null; target_name: string | null; status: CopyStatus; started_at: string; finished_at: string | null; row_count: number | null; file_name: string | null; file_format: string | null;
+  message: string | null; sent_count: number | null; triggered_by_name: string | null; schedule_name: string | null; mine: boolean; filters: DashboardFilters | null; copies?: Array<{ user_id: string; user_name: string | null; status: CopyStatus; message: string | null; via: string[] }>;
+}
 export interface FilterOptions { programs: Array<{ id: string; name: string }>; payers: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }>; fiscalStart: number; today: string }
 
 export interface RunBody { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; page?: number; pageSize?: number; details?: boolean; drill?: { rows?: Array<string | null>; cols?: Array<string | null>; measure?: string } | null; compare?: boolean }

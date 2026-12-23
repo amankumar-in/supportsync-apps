@@ -8,6 +8,8 @@ import { forbidden, notFound } from '../../lib/errors.js';
 import { createRecord } from '../../platform/engine.js';
 import { specialPermissions } from '../../platform/permissions.js';
 import type { Reminder } from './event-rules.js';
+import { workforceSettings } from '../workforce/settings.js';
+import type { AgencyRow } from '../../lib/context.js';
 
 export type Level = 'none' | 'free_busy' | 'details' | 'edit' | 'manage';
 const RANK: Record<Level, number> = { none: 0, free_busy: 1, details: 2, edit: 3, manage: 4 };
@@ -249,10 +251,11 @@ const positive = (v: unknown): number | null => (typeof v === 'number' && v > 0 
 
 export function schedulingSettings(agency: { settings: Record<string, unknown> }): SchedulingSettings {
   const saved = ((agency.settings ?? {}).scheduling ?? {}) as Partial<SchedulingSettings>;
-  const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true, class_capacity: 15, class_no_reply_hours: 48, map_links: false };
+  const defaults = { late_cancel_hours: 24, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true, class_capacity: 15, class_no_reply_hours: 48, map_links: false };
   const notify = (saved.notify_member ?? {}) as Partial<SchedulingSettings['notify_member']>;
   return {
-    ...defaults,
+    // One setting for calendar and Staff: Staff settings, "Time off needs approval".
+    time_off_needs_approval: workforceSettings(agency as Pick<AgencyRow, 'settings'>).timeOffNeedsApproval, ...defaults,
     ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => k in defaults && v !== null && v !== undefined)),
     locked_statuses: Array.isArray(saved.locked_statuses) ? saved.locked_statuses.filter((s) => LOCKABLE.includes(s)) : ['checked_in', 'in_session', 'completed', 'no_show'],
     missed_alert_count: positive(saved.missed_alert_count), missed_alert_days: positive(saved.missed_alert_days), no_show_fee: positive(saved.no_show_fee), late_cancel_fee: positive(saved.late_cancel_fee),

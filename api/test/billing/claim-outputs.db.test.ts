@@ -69,6 +69,9 @@ describe.skipIf(!url)('claim outputs', () => {
     const { countyInvoiceNumbers } = await import('../../src/modules/billing/claim-county.js'); expect((await countyInvoiceNumbers(t.ctx.agency.id, [m.member.id])).size).toBe(0);
     await t.sql("update o_claim set form = 'invoice' where id = $1", [claim.id]); await t.claims.approveClaim(t.approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked' }); await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'invoice', confirmation: 'ZZTEST' });
     const numbers = await countyInvoiceNumbers(t.ctx.agency.id, [m.member.id]); expect(numbers.get(`${m.member.id}:${missed}`)).toMatch(/^\d{10}$/); expect(numbers.has(`${m.member.id}:${unlisted}`)).toBe(false);
+    // The county referral and the evidence report name that invoice.
+    const number = numbers.get(`${m.member.id}:${missed}`); const { sessions } = await t.act(t.ctx, 'show_county_ledger', { id: referral.id }); const on = (id: string) => sessions.find((x: any) => x.event_id === id)?.invoice_number; expect([on(came), on(missed), on(unlisted)]).toEqual([number, number, null]);
+    const { figureRows } = await import('../../src/modules/reports/required-figures.js'); const evidence = await figureRows(t.ctx, 'county_invoice', 'lines', { from: '2026-11-01', to: '2026-11-30', payerId: t.payer.id }); expect(evidence.filter((x) => x.path.includes(m.member.id)).map((x) => x.detail)).toEqual([`2026-11-03, invoice ${number}`, `2026-11-10, invoice ${number}`]);
     await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: null }); await t.sql("update o_payer_contract set claim_form = '837p' where id = $1", [t.contract.id]); await t.useRoute(t.payer.id, 'direct_edi');
   });
 

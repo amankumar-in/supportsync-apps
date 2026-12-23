@@ -8,6 +8,7 @@ import { useMeta } from '../../lib/meta';
 import { phoneCells } from '../../lib/phoneTable';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../cards/data';
+import { Service } from './Service';
 import { useAll, useBillingRefresh } from './data';
 import { count, errorText, LoadError, Money, money, NothingHere, paths } from './shared';
 
@@ -41,7 +42,7 @@ export function OpenBalances() {
           rowSelection={can('billing.post') ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), preserveSelectedRowKeys: true } : undefined}
           pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => `${count(n, 'balance')} · ${money(list.data?.total ?? 0)}` }}
           columns={phoneCells<Balance>([
-            { title: 'Member', key: 'm', render: (_, r: Balance) => <strong>{r.member_name}</strong>, sorter: (a: Balance, b: Balance) => a.member_name.localeCompare(b.member_name) }, { title: 'Charge', key: 'n', render: (_, r: Balance) => `${r.number}${r.service_code ? ` · ${r.service_code}` : ''}` },
+            { title: 'Member', key: 'm', render: (_, r: Balance) => <strong>{r.member_name}</strong>, sorter: (a: Balance, b: Balance) => a.member_name.localeCompare(b.member_name) }, { title: 'Charge', key: 'n', render: (_, r: Balance) => <>{r.number}{r.service_code && <span className="bl-under"><Service row={r} short inline /></span>}</> },
             { title: 'Service date', key: 'd', render: (_, r: Balance) => formatDate(r.service_date), sorter: (a: Balance, b: Balance) => a.service_date.localeCompare(b.service_date) }, { title: 'Age', key: 'a', render: (_, r: Balance) => count(r.age_days, 'day'), sorter: (a: Balance, b: Balance) => a.age_days - b.age_days },
             { title: 'Owed by', key: 'p', render: (_, r: Balance) => (r.self_pay ? 'Member' : r.payer_name ?? '') }, { title: 'Claim', key: 'c', render: (_, r: Balance) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{r.claim_number}</Link> : null) },
             { title: 'Balance', key: 'b', align: 'right' as const, render: (_, r: Balance) => <Money value={r.balance} strong />, sorter: (a: Balance, b: Balance) => a.balance - b.balance },

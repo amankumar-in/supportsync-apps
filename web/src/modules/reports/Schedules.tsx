@@ -1,219 +1,95 @@
-// Scheduled delivery: the dialog that sets a schedule up, the list of schedules with their run
-// history, and the page a delivery notice links to.
-import { ClockCircleOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PauseCircleOutlined, PlayCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Descriptions, Empty, Form, Grid, Input, InputNumber, List, Modal, Result, Segmented, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
-import { TimePicker } from '../../platform/pickers';
+// Scheduled reports, what was delivered, and the page a delivery notice opens. Everybody gets a copy made with their own access.
+// Precedent: Salesforce's subscriptions list and Looker's schedule history.
+import { App, Button, Skeleton, Tabs } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { act } from '../../lib/act';
 import { api, download } from '../../lib/api';
-import { formatDateTime, fromNow } from '../../lib/format';
+import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { PERIODS, useSavedReport, type RunRow, type Schedule, type ScheduleSpec } from './api';
 import { DataTable } from '../../platform/DataTable';
+import { Icon } from '../../ui/Icon';
+import { Facts, Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { PERIODS, useReportsHome, type CopyStatus, type RunRow, type Schedule } from './api';
+import { count } from './format';
+import { ScheduleDrawer } from './ScheduleForm';
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const STATUS: Record<string, { color: string; label: string }> = { sent: { color: 'green', label: 'Delivered' }, skipped: { color: 'default', label: 'Skipped' }, failed: { color: 'red', label: 'Failed' }, running: { color: 'blue', label: 'Running' } };
-
-interface FormValues {
-  name?: string; frequency: ScheduleSpec['frequency']; time: dayjs.Dayjs; weekdaysOnly?: boolean; weekdays?: number[]; dayOfMonth?: number | 'last'; monthOfQuarter?: number; month?: number;
-  format: 'pdf' | 'xlsx' | 'csv'; users: string[]; deliverInApp: boolean; deliverEmail: boolean; mode: 'always' | 'rows' | 'alert'; alertMeasure?: string; alertOp?: 'gt' | 'gte' | 'lt' | 'lte'; alertValue?: number; alertRepeat?: boolean; period?: string | null;
-}
-
-export function ScheduleDialog({ open, target, schedule, onClose }: { open: boolean; target: { kind: 'report' | 'dashboard'; id: string; name: string; isPack?: boolean; outside?: boolean }; schedule?: Schedule | null; onClose: (saved: boolean) => void }) {
-  const { message } = App.useApp();
-  const { meta } = useMeta();
-  const client = useQueryClient();
-  const [form] = Form.useForm<FormValues>();
-  const values = Form.useWatch([], form) as FormValues | undefined;
-  const report = useSavedReport(open && target.kind === 'report' ? target.id : undefined);
-  const [saving, setSaving] = useState(false);
-  const measures = target.kind === 'report' && !target.isPack ? report.data?.definition.measures ?? [] : [];
-
-  const spec = (v: FormValues): ScheduleSpec => ({
-    frequency: v.frequency, time: (v.time ?? dayjs('07:00', 'HH:mm')).format('HH:mm'), weekdaysOnly: v.frequency === 'daily' ? Boolean(v.weekdaysOnly) : undefined, weekdays: v.frequency === 'weekly' ? (v.weekdays?.length ? v.weekdays : [1]) : undefined,
-    dayOfMonth: ['monthly', 'quarterly', 'annually'].includes(v.frequency) ? v.dayOfMonth ?? 1 : undefined, monthOfQuarter: v.frequency === 'quarterly' ? v.monthOfQuarter ?? 1 : undefined, month: v.frequency === 'annually' ? v.month ?? 1 : undefined,
-  });
-  const currentSpec = values?.frequency ? spec(values) : null;
-  const preview = useQuery({
-    queryKey: ['reports', 'schedule-preview', currentSpec],
-    queryFn: () => api<{ description: string; timezone: string; runs: string[] }>('/api/reports/schedules/preview', { json: { spec: currentSpec } }),
-    enabled: open && Boolean(currentSpec),
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    const s = schedule;
-    form.setFieldsValue({
-      name: s?.name ?? target.name, frequency: s?.spec.frequency ?? 'monthly', time: dayjs(s?.spec.time ?? '07:00', 'HH:mm'), weekdaysOnly: s?.spec.weekdaysOnly ?? false, weekdays: s?.spec.weekdays ?? [1], dayOfMonth: s?.spec.dayOfMonth ?? 1,
-      monthOfQuarter: s?.spec.monthOfQuarter ?? 1, month: s?.spec.month ?? 1, format: target.isPack || target.kind === 'dashboard' ? 'pdf' : s?.format ?? 'pdf', users: s?.recipients.users?.length ? s.recipients.users : [meta.user.id],
-      deliverInApp: s?.deliver_in_app ?? true, deliverEmail: s?.deliver_email ?? false, mode: s?.alert ? 'alert' : s?.only_if_rows ? 'rows' : 'always', alertMeasure: s?.alert?.measure, alertOp: s?.alert?.op ?? 'gt', alertValue: s?.alert?.value,
-      alertRepeat: s?.alert?.repeat ?? false, period: typeof s?.filters?.date === 'string' ? s.filters.date : s ? null : 'last_month',
-    });
-  }, [open, schedule, form, target, meta.user.id]);
-
-  const submit = async (v: FormValues) => {
-    setSaving(true);
-    try {
-      const body = {
-        name: v.name?.trim() || target.name, targetKind: target.kind, targetId: target.id, spec: spec(v), format: v.format, recipients: { users: v.users ?? [] }, deliverInApp: v.deliverInApp, deliverEmail: v.deliverEmail, onlyIfRows: v.mode === 'rows',
-        alert: v.mode === 'alert' && v.alertMeasure ? { measure: v.alertMeasure, op: v.alertOp ?? 'gt', value: v.alertValue ?? 0, repeat: Boolean(v.alertRepeat) } : null, filters: v.period ? { date: v.period } : null,
-      };
-      if (schedule) await api(`/api/reports/schedules/${schedule.id}`, { method: 'PATCH', json: body });
-      else await api('/api/reports/schedules', { json: body });
-      message.success(schedule ? 'Schedule saved' : 'Schedule created');
-      await client.invalidateQueries({ queryKey: ['reports', 'schedules'] });
-      onClose(true);
-    } catch (error) {
-      message.error((error as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const dayOptions = [...Array.from({ length: 28 }, (_, i) => ({ value: i + 1, label: `Day ${i + 1}` })), { value: 29, label: 'Day 29 (or last day)' }, { value: 30, label: 'Day 30 (or last day)' }, { value: 31, label: 'Day 31 (or last day)' }, { value: 'last' as const, label: 'Last day of month' }];
-  return (
-    <Modal open={open} title={schedule ? 'Edit schedule' : `Schedule “${target.name}”`} onCancel={() => onClose(false)} onOk={() => form.submit()} okText={schedule ? 'Save' : 'Create'} confirmLoading={saving} destroyOnHidden width={680}>
-      <Form form={form} layout="vertical" onFinish={(v) => void submit(v)}>
-        <Form.Item name="name" label="Name"><Input maxLength={120} /></Form.Item>
-        <Form.Item name="frequency" label="Frequency"><Segmented block options={[{ value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }, { value: 'quarterly', label: 'Quarterly' }, { value: 'annually', label: 'Annually' }]} /></Form.Item>
-        <Space wrap size="large" align="start">
-          {values?.frequency === 'daily' && <Form.Item name="weekdaysOnly" valuePropName="checked" label="Days"><Checkbox>Weekdays only</Checkbox></Form.Item>}
-          {values?.frequency === 'weekly' && <Form.Item name="weekdays" label="Days of week" rules={[{ required: true, message: 'Days of week is required.' }]}><Select mode="multiple" className="ss-sched-days" options={DAYS.map((label, value) => ({ value, label }))} /></Form.Item>}
-          {values?.frequency === 'annually' && <Form.Item name="month" label="Month"><Select className="ss-sched-select" options={MONTHS.map((label, i) => ({ value: i + 1, label }))} /></Form.Item>}
-          {values?.frequency === 'quarterly' && <Form.Item name="monthOfQuarter" label="Month of the quarter"><Select className="ss-sched-select" options={[{ value: 1, label: 'First month' }, { value: 2, label: 'Second month' }, { value: 3, label: 'Third month' }]} /></Form.Item>}
-          {['monthly', 'quarterly', 'annually'].includes(values?.frequency ?? '') && <Form.Item name="dayOfMonth" label="Day"><Select className="ss-sched-select" options={dayOptions} /></Form.Item>}
-          <Form.Item name="time" label="Time" rules={[{ required: true, message: 'Time is required.' }]}><TimePicker use12Hours format="h:mm A" minuteStep={15} needConfirm={false} allowClear={false} /></Form.Item>
-        </Space>
-        {preview.data && <Alert className="ss-gap-bottom" type="info" showIcon icon={<ClockCircleOutlined />} title={`${preview.data.description}, ${preview.data.timezone.replace(/_/g, ' ')} time`} description={`Next: ${preview.data.runs.map((run) => formatDateTime(run)).join(' · ')}`} />}
-        <Form.Item name="period" label="Period">
-          <Select allowClear placeholder="Report default" options={PERIODS} showSearch={{ optionFilterProp: 'label' }} />
-        </Form.Item>
-        {target.kind === 'report' && !target.isPack && <Form.Item name="format" label="Format"><Segmented options={[{ value: 'pdf', label: 'PDF' }, { value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }]} /></Form.Item>}
-        <Form.Item name="users" label="Recipients" rules={[{ required: true, message: 'Recipients are required.' }]}>
-          <Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} />
-        </Form.Item>
-        <Space size="large" wrap>
-          <Form.Item name="deliverInApp" valuePropName="checked" label="In-app notification"><Switch /></Form.Item>
-          <Form.Item name="deliverEmail" valuePropName="checked" label="Email" tooltip="Email contains a link only, never member information."><Switch disabled={target.outside} /></Form.Item>
-        </Space>
-        {target.kind === 'report' && !target.isPack && (
-          <>
-            <Form.Item name="mode" label="Send when"><Segmented options={[{ value: 'always', label: 'Always' }, { value: 'rows', label: 'If there are results' }, { value: 'alert', label: 'On threshold' }]} /></Form.Item>
-            {values?.mode === 'alert' && (
-              <Space wrap align="start">
-                <Form.Item name="alertMeasure" label="Measure" rules={[{ required: true, message: 'Measure is required.' }]}><Select className="ss-sched-measure" placeholder="Select measure" options={measures.map((m) => ({ value: m.id, label: m.label?.trim() || (m.fn === 'count' ? 'Record count' : m.id) }))} /></Form.Item>
-                <Form.Item name="alertOp" label="Condition"><Select className="ss-sched-select" options={[{ value: 'gt', label: 'Greater than' }, { value: 'gte', label: 'Greater than or equal to' }, { value: 'lt', label: 'Less than' }, { value: 'lte', label: 'Less than or equal to' }]} /></Form.Item>
-                <Form.Item name="alertValue" label="Value" rules={[{ required: true, message: 'Value is required.' }]}><InputNumber /></Form.Item>
-                <Form.Item name="alertRepeat" valuePropName="checked" label="Repeat"><Checkbox>Send every run</Checkbox></Form.Item>
-              </Space>
-            )}
-          </>
-        )}
-        <Typography.Text type="secondary">The report runs with your access. Recipients see the same data.</Typography.Text>
-      </Form>
-    </Modal>
-  );
-}
-
-function RunHistory({ scheduleId }: { scheduleId?: string }) {
-  const { message } = App.useApp();
-  const { can } = useMeta();
-  const runs = useQuery({ queryKey: ['reports', 'runs', scheduleId ?? 'all'], queryFn: () => api<{ runs: RunRow[] }>(`/api/reports/runs${scheduleId ? `?scheduleId=${scheduleId}` : ''}`) });
-  if (runs.isLoading) return <Skeleton active />;
-  if (runs.error) return <Alert type="error" showIcon title={(runs.error as Error).message} />;
-  return (
-    <DataTable opens={{ to: (row) => `/reports/runs/${row.id}` }}
-      size="small" rowKey="id" dataSource={runs.data?.runs ?? []} scroll={{ x: 'max-content' }} pagination={{ pageSize: 20, hideOnSinglePage: true }}
-      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No runs" /> }}
-      columns={[
-        { title: 'Date and time', dataIndex: 'started_at', render: (value: string) => <Tooltip title={formatDateTime(value)}>{fromNow(value)}</Tooltip> },
-        { title: 'Report', dataIndex: 'target_name', render: (value: string | null, row) => <Link to={`/reports/runs/${row.id}`} className="ss-row-link">{value ?? 'Report'}</Link> },
-        { title: 'Status', dataIndex: 'status', render: (value: string) => <Tag color={STATUS[value]?.color}>{STATUS[value]?.label ?? value}</Tag> },
-        { title: 'Details', dataIndex: 'message', render: (value: string | null, row) => value ?? (row.delivered.length ? `Delivered to ${row.delivered.length} ${row.delivered.length === 1 ? 'recipient' : 'recipients'}` : '') },
-        { title: 'Run by', dataIndex: 'triggered_by_name' },
-        { title: 'File', key: 'file', render: (_: unknown, row) => (row.file_name && can('data.export') ? <Button size="small" icon={<DownloadOutlined />} onClick={() => void download(`/api/reports/runs/${row.id}/file`).catch((error: Error) => message.error(error.message))}>{row.file_format?.toUpperCase()}</Button> : null) },
-      ]}
-    />
-  );
-}
+const STATUS: Record<CopyStatus, [Tone, string]> = { sent: ['good', 'Delivered'], skipped: ['none', 'Skipped'], no_access: ['warn', 'No access'], failed: ['bad', 'Failed'], running: ['info', 'Running'] };
+const RunStatus = ({ of }: { of: CopyStatus }) => <Status tone={STATUS[of][0]}>{STATUS[of][1]}</Status>;
+const targetPath = (kind: string, id: string) => (kind === 'dashboard' ? `/dashboards/${id}` : `/reports/${id}`);
 
 export function SchedulesPage() {
-  const { message, modal } = App.useApp();
-  const client = useQueryClient();
-  const screens = Grid.useBreakpoint();
-  const { meta } = useMeta();
-  const list = useQuery({ queryKey: ['reports', 'schedules'], queryFn: () => api<{ schedules: Schedule[]; timezone: string; canBuild: boolean }>('/api/reports/schedules') });
-  const [editing, setEditing] = useState<Schedule | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const act = async (id: string, run: () => Promise<unknown>, done: string) => {
-    setBusy(id);
-    try { await run(); message.success(done); await client.invalidateQueries({ queryKey: ['reports'] }); } catch (error) { message.error((error as Error).message); } finally { setBusy(null); }
-  };
-  const mine = (s: Schedule) => s.owner_id === meta.user.id || meta.permissions.includes('setup.roles');
+  const { message, modal } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const { meta } = useMeta(); const home = useReportsHome();
+  const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'runs' ? 'runs' : 'schedules'; const [editing, setEditing] = useState<Schedule | null>(null);
+  const list = useQuery({ queryKey: ['reports', 'schedules'], queryFn: () => api<{ schedules: Schedule[]; canBuild: boolean }>('/api/reports/schedules') });
+  const runs = useQuery({ queryKey: ['reports', 'runs'], queryFn: () => api<{ runs: RunRow[] }>('/api/reports/runs'), enabled: tab === 'runs' });
+  const run = async (work: () => Promise<unknown>, done: string) => { try { await work(); void message.success(done); } catch (error) { void message.error((error as Error).message); } finally { await client.invalidateQueries({ queryKey: ['reports'] }); } };
+  const roleName = (key: string) => home.data?.roles.find((r) => r.key === key)?.name ?? key; const personName = (id: string) => meta.people.find((p) => p.id === id)?.name ?? 'Former staff member';
+  const goesTo = (s: Schedule) => { const people = s.recipients.users ?? []; const roles = s.recipients.roles ?? []; return [...roles.map((r) => `Everyone: ${roleName(r)}`), ...(people.length > 2 ? [`${people.length} people`] : people.map(personName))].join(', ') || s.owner_name || ''; };
+  const gone = (s: Schedule) => meta.people.find((p) => p.id === s.owner_id)?.status !== 'active';
+  const actions = (s: Schedule) => (s.mine && list.data?.canBuild ? [
+    { key: 'run', label: 'Run now', onClick: () => void run(async () => { const r = await api<{ status: string; message: string | null }>(`/api/reports/schedules/${s.id}/run-now`, { json: {} }); if (r.status === 'failed') throw new Error(r.message ?? 'The schedule did not run.'); }, 'Schedule ran') },
+    { key: 'pause', label: s.paused ? 'Resume' : 'Pause', onClick: () => void run(() => api(`/api/reports/schedules/${s.id}`, { method: 'PATCH', json: { paused: !s.paused } }), s.paused ? 'Schedule resumed' : 'Schedule paused') },
+    ...(s.owner_id !== meta.user.id ? [{ key: 'take', label: 'Take over', onClick: () => void run(() => act('take_over_report_schedule', { id: s.id }), 'You now own this schedule') }] : []),
+    { key: 'open', label: `Open ${s.target_kind}`, onClick: () => navigate(targetPath(s.target_kind, s.target_id)) },
+    { type: 'divider' as const },
+    { key: 'delete', label: 'Delete', danger: true, onClick: () => modal.confirm({ title: `Delete the schedule ${s.name}?`, content: 'Its run history stays.', okText: 'Delete schedule', okButtonProps: { danger: true }, onOk: () => run(() => api(`/api/reports/schedules/${s.id}`, { method: 'DELETE' }), 'Schedule deleted') }) },
+  ] : [{ key: 'open', label: `Open ${s.target_kind}`, onClick: () => navigate(targetPath(s.target_kind, s.target_id)) }]);
+
+  const query = tab === 'runs' ? runs : list; const rows = list.data?.schedules ?? [];
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={3} className="ss-page-title">Scheduled reports</Typography.Title>
-        </div>
-        <Link to="/reports"><Button>Back to reports</Button></Link>
-      </header>
-      <Card size="small" title="Schedules" className="ss-gap-bottom">
-        {list.isLoading ? <Skeleton active /> : list.error ? <Alert type="error" showIcon title={(list.error as Error).message} /> : !list.data?.schedules.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No schedules" /> : (
-          <List
-            dataSource={list.data.schedules}
-            renderItem={(s) => (
-              <List.Item
-                actions={mine(s) && list.data.canBuild ? [
-                  <Tooltip key="run" title="Run now"><Button size="small" icon={<ThunderboltOutlined />} loading={busy === s.id} onClick={() => void act(s.id, () => api(`/api/reports/schedules/${s.id}/run-now`, { json: {} }), 'Schedule ran')} aria-label={`Run ${s.name} now`}>{screens.md ? 'Run now' : null}</Button></Tooltip>,
-                  <Tooltip key="pause" title={s.paused ? 'Resume' : 'Pause'}><Button size="small" icon={s.paused ? <PlayCircleOutlined /> : <PauseCircleOutlined />} onClick={() => void act(s.id, () => api(`/api/reports/schedules/${s.id}`, { method: 'PATCH', json: { paused: !s.paused } }), s.paused ? 'Schedule resumed' : 'Schedule paused')} aria-label={s.paused ? `Resume ${s.name}` : `Pause ${s.name}`} /></Tooltip>,
-                  <Tooltip key="edit" title="Edit"><Button size="small" icon={<EditOutlined />} onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`} /></Tooltip>,
-                  <Tooltip key="delete" title="Delete"><Button size="small" danger icon={<DeleteOutlined />} onClick={() => modal.confirm({ title: `Delete schedule “${s.name}”?`, content: 'Past runs stay in run history.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act(s.id, () => api(`/api/reports/schedules/${s.id}`, { method: 'DELETE' }), 'Schedule deleted') })} aria-label={`Delete ${s.name}`} /></Tooltip>,
-                ] : undefined}
-              >
-                <List.Item.Meta
-                  title={<Space wrap><Link to={s.target_kind === 'dashboard' ? `/dashboards/${s.target_id}` : `/reports/${s.target_id}`}>{s.name}</Link>{s.paused && <Tag>Paused</Tag>}{s.alert && <Tag color="gold">Alert</Tag>}{s.only_if_rows && <Tag>If there are results</Tag>}{s.last_status && <Tag color={STATUS[s.last_status]?.color}>Last: {STATUS[s.last_status]?.label ?? s.last_status}</Tag>}</Space>}
-                  description={`${s.description} (${s.timezone.replace(/_/g, ' ')}) · ${s.format.toUpperCase()} · ${(s.recipients.users ?? []).length || 1} ${(s.recipients.users ?? []).length > 1 ? 'recipients' : 'recipient'} · ${s.deliver_email ? 'In-app and email' : 'In-app'} · Created by ${s.owner_name ?? 'Unknown'}${s.paused ? '' : s.next_run_at ? ` · Next run ${formatDateTime(s.next_run_at)}` : ''}`}
-                />
-              </List.Item>
-            )}
-          />
-        )}
-      </Card>
-      <Card size="small" title="Run history"><RunHistory /></Card>
-      {editing && <ScheduleDialog open target={{ kind: editing.target_kind, id: editing.target_id, name: editing.target_name ?? editing.name }} schedule={editing} onClose={() => setEditing(null)} />}
-    </div>
+    <Page>
+      <Head title="Scheduled reports" tab="Scheduled reports" back={{ to: '/reports', label: 'Reports' }} />
+      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'runs' ? { tab: 'runs' } : {}, { replace: true })} items={[{ key: 'schedules', label: list.data ? `Schedules (${rows.length})` : 'Schedules' }, { key: 'runs', label: 'Run history' }]} />
+      {query.error ? <Nothing title="Could not load the schedules" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{(query.error as Error).message}</Nothing> : !query.data ? <Skeleton active paragraph={{ rows: 6 }} /> : tab === 'schedules' ? (
+        <DataTable<Schedule> rowKey="id" dataSource={rows} opens={{ run: (s) => (s.mine && list.data?.canBuild ? setEditing(s) : navigate(targetPath(s.target_kind, s.target_id))) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Schedule', 'Next run', 'Recipients']} locale={{ emptyText: 'No schedules' }}
+          columns={[
+            { title: 'Name', key: 'name', render: (_, s) => <div className="rp-name"><b>{s.name}</b>{s.paused && <Status tone="none">Paused</Status>}{s.last_status === 'failed' && <Status tone="bad">Last run failed</Status>}{s.dropped.length > 0 && <Status tone="warn">{s.dropped.length} without access</Status>}{s.target_name && s.target_name !== s.name && <small>{s.target_name}</small>}</div> },
+            { title: 'Schedule', key: 'when', width: 260, render: (_, s) => s.description },
+            { title: 'Next run', key: 'next', width: 190, render: (_, s) => (s.paused || !s.next_run_at ? '' : formatDateTime(s.next_run_at)) },
+            { title: 'Recipients', key: 'to', width: 240, render: (_, s) => goesTo(s) },
+            { title: 'Owner', key: 'owner', width: 170, render: (_, s) => <>{s.owner_name}{gone(s) && <> <Status tone="bad">Left</Status></>}</> },
+            { title: '', key: 'actions', width: 56, align: 'right', render: (_, s) => <MoreActions label={`More actions for ${s.name}`} items={actions(s)} /> },
+          ]} />
+      ) : (
+        <DataTable<RunRow> rowKey="id" dataSource={runs.data!.runs} opens={{ to: (r) => `/reports/runs/${r.id}` }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Run']} locale={{ emptyText: 'No runs' }}
+          columns={[
+            { title: 'Report', key: 'name', render: (_, r) => <Link to={`/reports/runs/${r.id}`} className="ss-row-link">{r.target_name ?? r.schedule_name ?? 'Report'}</Link> },
+            { title: 'Run', key: 'at', width: 200, render: (_, r) => formatDateTime(r.started_at) },
+            { title: 'Status', key: 'status', width: 130, render: (_, r) => <RunStatus of={r.status} /> },
+            { title: 'Delivered to', key: 'to', width: 140, render: (_, r) => (r.mine ? (r.sent_count ? count(r.sent_count, 'person', 'people') : '') : r.status === 'sent' ? 'You' : '') },
+            { title: 'Details', key: 'message', render: (_, r) => r.message },
+            { title: 'Started by', key: 'by', width: 160, render: (_, r) => r.triggered_by_name },
+          ]} />
+      )}
+      {editing && <ScheduleDrawer open target={{ kind: editing.target_kind, id: editing.target_id, name: editing.target_name ?? editing.name }} schedule={editing} onClose={() => setEditing(null)} />}
+    </Page>
   );
 }
 
 export function RunPage() {
-  const { id } = useParams();
-  const { message } = App.useApp();
-  const { can } = useMeta();
-  const run = useQuery({ queryKey: ['reports', 'run-row', id], queryFn: () => api<RunRow>(`/api/reports/runs/${id}`), retry: false });
-  if (run.isLoading) return <div className="ss-page"><Skeleton active /></div>;
-  if (run.error || !run.data) return <div className="ss-page"><Result status="404" title="Delivery not available" extra={<Link to="/reports"><Button type="primary">Back to reports</Button></Link>} /></div>;
-  const row = run.data;
-  const link = row.target_id ? (row.target_kind === 'dashboard' ? `/dashboards/${row.target_id}` : `/reports/${row.target_id}`) : null;
+  const { id } = useParams(); const { message } = App.useApp(); const { can } = useMeta(); const back = { to: '/reports/schedules?tab=runs', label: 'Scheduled reports' };
+  const run = useQuery({ queryKey: ['reports', 'run-row', id], queryFn: () => api<RunRow>(`/api/reports/runs/${id}`), retry: false }); const r = run.data;
+  if (!r) return <Page><Head title="Report" back={back} />{run.error ? <Nothing title="Could not open this delivery" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing> : <Skeleton active paragraph={{ rows: 5 }} />}</Page>;
+  const period = typeof r.filters?.date === 'string' ? PERIODS.find((p) => p.value === r.filters!.date)?.label : null; const file = r.file_name && can('data.export');
   return (
-    <div className="ss-page ss-narrow-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">{row.target_name ?? 'Report'}</Typography.Title><Link to="/reports/schedules"><Button>All schedules</Button></Link></header>
-      <Card>
-        <Descriptions column={1} size="small" items={[
-          { key: 'status', label: 'Status', children: <Tag color={STATUS[row.status]?.color}>{STATUS[row.status]?.label ?? row.status}</Tag> },
-          { key: 'when', label: 'Run at', children: formatDateTime(row.started_at) },
-          ...(row.message ? [{ key: 'message', label: 'Details', children: row.message }] : []),
-          ...(row.delivered.length ? [{ key: 'to', label: 'Delivered to', children: row.delivered.map((d) => `${d.to} (${d.how})`).join(', ') }] : []),
-          { key: 'by', label: 'Run by', children: row.triggered_by_name ?? 'Schedule' },
-        ]} />
-        <Space wrap className="ss-gap-top">
-          {row.file_name && can('data.export') && <Button type="primary" icon={<DownloadOutlined />} onClick={() => void download(`/api/reports/runs/${row.id}/file`).catch((error: Error) => message.error(error.message))}>Download {row.file_name}</Button>}
-          {link && <Link to={link}><Button>Open report</Button></Link>}
-        </Space>
-      </Card>
-    </div>
+    <Page>
+      <Head title={r.target_name ?? 'Report'} tab="Delivered report" status={<RunStatus of={r.status} />} back={back} actions={<>
+        {r.target_id && <Link to={targetPath(r.target_kind, r.target_id)}><Button type={file ? 'default' : 'primary'}>Open {r.target_kind}</Button></Link>}
+        {file && <Button type="primary" icon={<Icon name="download" />} onClick={() => void download(`/api/reports/runs/${r.id}/file`).catch((error: Error) => void message.error(error.message))}>Download {r.file_format === 'xlsx' ? 'Excel' : r.file_format?.toUpperCase()}</Button>}
+      </>} />
+      <Notice of={[r.message && r.status !== 'sent' && { tone: r.status === 'failed' ? 'bad' : 'info', title: r.message }, r.message && r.status === 'sent' && !r.mine && { tone: 'warn', title: r.message }]} />
+      <Facts items={[['Run', formatDateTime(r.started_at)], period && ['Period', period], r.row_count !== null && ['Rows', r.row_count.toLocaleString('en-US')], ['Started by', r.triggered_by_name ?? 'Schedule']]} />
+      {r.mine && (r.copies?.length ?? 0) > 0 && (
+        <Section title="Recipients" count={r.copies!.length}>
+          <DataTable rowKey="user_id" dataSource={r.copies} opens={null} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Details']}
+            columns={[
+              { title: 'Name', key: 'name', render: (_, c) => <b>{c.user_name}</b> }, { title: 'Status', key: 'status', width: 140, render: (_, c) => <RunStatus of={c.status} /> },
+              { title: 'Sent by', key: 'via', width: 220, render: (_, c) => c.via.map((x) => (x === 'app' ? 'Notification' : 'Email')).join(', ') }, { title: 'Details', key: 'why', render: (_, c) => c.message },
+            ]} />
+        </Section>
+      )}
+    </Page>
   );
 }

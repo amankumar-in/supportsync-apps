@@ -1,7 +1,7 @@
 // The Documents workspace, laid out like Google Drive: places down the left (the agency's files and folders, what is
 // shared with you, each member's folders, the unfiled queue, Trash), the folder tree and the space used; the file
 // browser on the right with the path to the open folder.
-import { Button, Progress, Select, Skeleton, Tree } from 'antd';
+import { Button, Select, Skeleton, Tree } from 'antd';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
@@ -61,7 +61,6 @@ export function DocumentsPage() {
   const drop = (name: string) => { const next = new URLSearchParams(params); next.delete(name); setParams(next, { replace: true }); };
   const usage = overview.data?.usage;
   const places = PLACES.filter((v) => (v.key !== 'trash' || can('document.delete') || can('data.restore')) && (v.key !== 'unfiled' || overview.data?.unfiled !== null) && (v.key !== 'members' || can('member.view')));
-  const full = usage?.limitBytes ? Math.round((usage.bytes / usage.limitBytes) * 100) : null;
   const move = (id: string | null) => ({
     onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); },
     onDrop: (e: React.DragEvent) => { const data = e.dataTransfer.getData(DRAG_TYPE); if (data) { e.preventDefault(); void bulkDocuments({ ids: JSON.parse(data) as string[], action: 'move', folder_id: id }).then(refresh); } },
@@ -71,7 +70,7 @@ export function DocumentsPage() {
   return (
     <UploadProvider>
       <Page className="dx-page">
-        <Head title="Documents" about={full !== null && overview.data && full >= overview.data.library.storage_warn_percent ? `Storage is ${full}% full` : undefined} />
+        <Head title="Documents" />
         <div className="dx-layout">
           <nav className="dx-rail" aria-label="Places">
             {narrow ? (
@@ -92,8 +91,7 @@ export function DocumentsPage() {
                 )}
                 {usage && (
                   <div className="dx-usage">
-                    {full !== null && <Progress percent={Math.min(100, full)} size="small" showInfo={false} status={full >= (overview.data?.library.storage_warn_percent ?? 90) ? 'exception' : 'normal'} aria-label="Storage used" />}
-                    <small>{formatBytes(usage.bytes)}{usage.limitBytes ? ` of ${formatBytes(usage.limitBytes)}` : ''} used · {count(usage.documents, 'document')}</small>
+                    <small>{formatBytes(usage.bytes)} used · {count(usage.documents, 'document')}</small>
                     {overview.data && !overview.data.limits.scanner.connected && <small>No virus scanner connected</small>}
                   </div>
                 )}

@@ -45,7 +45,6 @@ export interface ClinicalSettings {
   carePlanRequiresAssessment: boolean;
   consentReminderDays: number;
   /** The agency has recorded that its plans accept a recorded verbal consent. */
-  verbalConsentAccepted: boolean;
   /** Housing information needs the member's permission (depends on the local Continuum of Care privacy notice). */
   housingConsentRequired: boolean;
   /** Days after a hospital or emergency discharge by which a follow-up contact is due. */
@@ -72,7 +71,7 @@ export const defaultClinicalSettings: ClinicalSettings = {
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
   noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [],
-  carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30, verbalConsentAccepted: false,
+  carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
   consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
 };
@@ -100,7 +99,6 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   reviewers: { label: 'Who reviews what', confirmed: false, source: 'Agency policy. Without a line of its own, the author’s supervisor reviews.' },
   carePlanRequiresAssessment: { label: 'A care plan needs a signed assessment before approval', confirmed: true, source: 'Product scope CM-070.' },
   consentReminderDays: { label: 'Days before a consent ends to remind staff', confirmed: true, source: 'Product scope CM-053: 30 days before the one-year expiry or the 18th birthday.' },
-  verbalConsentAccepted: { label: 'Our plans accept a recorded verbal consent', confirmed: false, source: 'To verify with each plan (scope CM-R43). Off until the agency records it.' },
   housingConsentRequired: { label: 'Housing information needs the member’s permission', confirmed: false, source: 'Depends on the local Continuum of Care privacy notice (scope CM-R45). On until verified.' },
   transitionFollowUpDays: { label: 'Days after discharge by which a follow-up contact is due', confirmed: false, source: 'Common quality measure window (7 days). Agency setting; not a plan rule on file.' },
   transitionAckHours: { label: 'Hours to acknowledge a transition before it is escalated', confirmed: false, source: 'Agency setting. Not a plan or state deadline.' },
@@ -388,7 +386,7 @@ export interface AscmiInput {
   legal_rep_authority?: boolean; criteria?: { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown };
 }
 /** Checks an ASCMI record against the form's own rules. Returns plain-language problems; empty means it can be saved. */
-export function ascmiProblems(input: AscmiInput, settings: Pick<ClinicalSettings, 'verbalConsentAccepted'>): string[] {
+export function ascmiProblems(input: AscmiInput, /** Whether the member's health plan takes a recorded verbal consent (consents/verbal.ts). */ plan: { verbalConsentAccepted: boolean }): string[] {
   const problems: string[] = [];
   if (!isAscmi(input.type)) return ['Choose the AB 133 or the Non-AB 133 form.'];
   if (input.criteria) {
@@ -416,7 +414,7 @@ export function ascmiProblems(input: AscmiInput, settings: Pick<ClinicalSettings
   }
   if (!['written', 'electronic', 'verbal'].includes(input.method)) problems.push('Choose how the form was signed.');
   if (input.method === 'verbal') {
-    if (!settings.verbalConsentAccepted) problems.push('A recorded verbal consent can be used only after the agency records that its plans accept it.');
+    if (!plan.verbalConsentAccepted) problems.push('A recorded verbal consent can be used only when the member’s health plan has recorded that it accepts it.');
     if (input.choices?.SUD_PART2 === 'Yes') problems.push('Permission to share Part 2 substance use information must be in writing.');
   }
   return [...new Set(problems)];

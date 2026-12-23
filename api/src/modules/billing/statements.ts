@@ -4,6 +4,7 @@
 // service never does. Follows the patient statement runs of practice billing products (cycle, minimum balance,
 // aging messages, hold, preview before sending).
 import { addressLines, memberReach } from '../members/contact-use.js';
+import { mine } from './access.js';
 import { memberLink } from '../portal/links.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -176,6 +177,7 @@ export async function listStatements(ctx: Ctx, filter: { memberId?: string | nul
   if (filter.minBalance !== null && filter.minBalance !== undefined) add('t.balance >= ?', filter.minBalance);
   if (filter.maxBalance !== null && filter.maxBalance !== undefined) add('t.balance <= ?', filter.maxBalance);
   if (filter.q?.trim()) add(`(t.number ilike ? or exists (select 1 from o_member m where m.id = t.member_id and ((m.first_name || ' ' || m.last_name) ilike ? or m.number ilike ?)))`, `%${filter.q.trim()}%`);
+  where.push(mine(ctx, 'member_statement', 't.id', params, 1));
   const list = await rows(ctx, 'member_statement', where.join(' and '), params, 'order by t.statement_date desc, t.number desc limit 500');
   const ids = [...new Set(list.map((s) => String(s.member_id)))];
   const members = ids.length ? await query<{ id: string; name: string; number: string; statement_hold: boolean | null }>(`select id, first_name || ' ' || last_name as name, number, statement_hold from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];

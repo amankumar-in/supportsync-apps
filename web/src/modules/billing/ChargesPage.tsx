@@ -14,6 +14,7 @@ import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { Service } from './Service';
 import { ChargeBatches } from './ChargeBatches';
 import { NewChargeDrawer } from './ChargeForm';
 import { ChargeGrid } from './ChargeGrid';
@@ -21,7 +22,7 @@ import { ChargeDrawer } from './ChargePanel';
 import { blocking, ChargeStepDialog, isOpen, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
 import { ChargeRules, GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
 import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
-import { AgeTag, codeText, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
+import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
 import type { Charge } from './types';
 import { UnbilledEligibilityDialog } from './UnbilledEligibility';
 
@@ -96,7 +97,7 @@ function ChargeList() {
     { title: 'Charge', key: 'number', render: (_, r) => <b>{r.number}</b> },
     { title: 'Member', key: 'member', render: (_, r) => label(r, 'member_id') },
     { title: 'Date of service', key: 'date', render: (_, r) => formatDate(r.service_date) },
-    { title: 'Code', key: 'code', render: (_, r) => <span className="bl-code ss-keep">{codeText(r)}</span> },
+    { title: 'Code', key: 'code', render: (_, r) => <Service row={r} short none={r.charge_label ?? 'No code'} /> },
     ...(tab === 'held' ? [] : [{ title: 'Units', key: 'units', align: 'right' as const, render: (_: unknown, r: Charge) => r.units }]),
     ...(tab === 'held' ? [{ title: 'What is missing', key: 'needs', render: (_: unknown, r: Charge) => { const all = blocking(r); return <span className="bl-needs">{all[0]?.message ?? pick('hold_reason', r.hold_reason) ?? r.hold_detail}{all.length > 1 && <b> and {all.length - 1} more</b>}</span>; } }, { title: 'On hold', key: 'age', render: (_: unknown, r: Charge) => <AgeTag since={r.held_at} /> }] : []),
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', 'None') },
@@ -126,7 +127,7 @@ function ChargeList() {
   return (
     <Page className="ss-list">
       <Head title="Charges" actions={<>
-        <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(own ? [{ key: 'export', label: 'Export', onClick: () => void exportCsv() }] : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Check held charges again', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'batches', label: 'Charge batches', onClick: () => go('batches') }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
+        <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(own ? [{ key: 'export', label: 'Export', onClick: () => void exportCsv() }] : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Check held charges again', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
         {canBuild && <Button type="primary" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
       </>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[...(approval || tab === 'approve' ? [label2('approve', 'To approve', c?.to_approve)] : []), label2('ready', 'Ready to bill', c?.ready), label2('held', 'On hold', c?.held), label2('missing', 'Missing'), label2('deadline', 'Filing deadline', c?.deadline_risk, true), ...(c?.encounter_only || tab === 'encounter_only' ? [label2('encounter_only', 'Reported only', c?.encounter_only)] : []), label2('on_claim', 'On claim'), label2('billed', 'Finished'), label2('non_billable', 'Not billable'), label2('all', 'All')]} />

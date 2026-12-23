@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { audit } from '../../platform/audit.js';
 import { closePeriod, periodChecklist, reopenPeriod } from './reports.js';
 import { billingSettings, round2, rows, saveBillingSettings, today } from './store.js';

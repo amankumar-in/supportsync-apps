@@ -91,7 +91,8 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   const linkable = LINKABLE.filter((key) => getObject(key) && can(`${key}.view`));
   const verify = () => act<{ ok: boolean; versions: Array<{ version: number; ok: boolean }>; signatures: { ok?: boolean; valid?: boolean } | null }>('verify_document', { document_id: id }).then((r) => {
     const signed = r.signatures ? (r.signatures.ok ?? r.signatures.valid) !== false : true;
-    modal[r.ok && signed ? 'success' : 'error']({ title: r.ok && signed ? 'The document matches what was stored' : 'Check failed: stop and investigate', content: r.ok ? (signed ? undefined : 'The signing record does not verify.') : `The stored file of version ${r.versions.filter((v) => !v.ok).map((v) => v.version).join(', ')} no longer matches its hash.` });
+    const same = r.ok && signed;
+    modal[same ? 'success' : 'error']({ title: same ? `Nothing has changed since it was ${d?.kind === 'signed' ? 'signed' : 'added'}` : 'Something has changed. Do not rely on this document, and tell your administrator.', content: same ? undefined : r.ok ? 'Technical details: the signing record does not match.' : `Technical details: the stored file of version ${r.versions.filter((v) => !v.ok).map((v) => v.version).join(', ')} no longer matches its fingerprint.` });
   }, (error: unknown) => void message.error(errorText(error)));
   const setLock = (kind: 'lock' | 'checkout', forHours: number | null) => run(() => act('lock_document', { document_id: id, kind, hours: forHours }), kind === 'lock' ? 'Document locked' : 'Checked out').then((ok) => { if (ok) setLocking(false); });
   const isPdf = d?.mime === 'application/pdf';
@@ -101,10 +102,8 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     can('document.create') && isPdf && { key: 'redact', label: 'Redact', onClick: () => setPages('redact') },
     can('document_send.create') && { key: 'send', label: 'Record a send', onClick: () => setSending('record') },
     can('document_send.create') && isPdf && { key: 'fax', label: 'Send by fax', onClick: () => setSending('fax') },
-    editable && !locked && !lock && { key: 'lock', label: 'Lock', onClick: () => setLocking(true) },
-    editable && !locked && !lock && { key: 'checkout', label: 'Check out', onClick: () => void setLock('checkout', null) },
     lock && (lock.user_id === me || can('setup.customize')) && { key: 'unlock', label: lock.kind === 'checkout' ? 'Check in' : 'Unlock', onClick: () => void run(() => act('unlock_document', { document_id: id }), lock.kind === 'checkout' ? 'Checked in' : 'Unlocked') },
-    { key: 'verify', label: 'Verify file integrity', onClick: () => void verify() },
+    { key: 'verify', label: 'Check for changes', onClick: () => void verify() },
   ].filter((x): x is { key: string; label: string; onClick: () => void } => Boolean(x));
 
   const details = !d ? null : (

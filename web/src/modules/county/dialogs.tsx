@@ -1,22 +1,18 @@
 // The short questions of a county referral. Each names what it records; the server keeps the rules.
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Checkbox, Form, Input, InputNumber, Modal } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Alert, Checkbox, Form, Input, InputNumber } from 'antd';
+import { useState } from 'react';
 import type { RecordRow } from '../../lib/types';
 import { listRecords } from '../../lib/records';
 import { DateInput, LookupInput, UserInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { act } from '../cards/data';
+import { Ask } from '../programs/Ask';
 import { DocumentField } from './DocumentField';
 import { OriginFields } from './ReferralFields';
 import type { Detail } from './types';
 
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
-function Ask({ title, ok, done, onClose, run, children, initial, wide }: { title: string; ok: string; done: string; onClose: () => void; run: (v: Record<string, any>) => Promise<unknown>; children: ReactNode; initial?: Record<string, unknown>; wide?: boolean }) { // eslint-disable-line @typescript-eslint/no-explicit-any
-  const [form] = Form.useForm(); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const save = async () => { const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setProblem(null); try { await run(v); await client.invalidateQueries({ queryKey: ['county'] }); void message.success(done); onClose(); } catch (e) { setProblem(e instanceof Error ? e.message : 'This could not be saved. Try again.'); setBusy(false); } };
-  return <Modal open title={title} width={wide ? 640 : 480} destroyOnHidden onCancel={onClose} okText={ok} okButtonProps={{ loading: busy }} onOk={() => void save()}><Form form={form} layout="vertical" requiredMark={false} initialValues={initial}>{children}</Form>{problem && <Alert type="error" showIcon title={problem} />}</Modal>;
-}
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : undefined);
 
 export function ContactDialog({ r, onClose }: { r: RecordRow; onClose: () => void }) {

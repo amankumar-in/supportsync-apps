@@ -17,7 +17,7 @@ interface Data {
   today: string; scope: 'team' | 'all'; hasTeam: boolean;
   lists: Record<string, string[]>;
   counts: Record<'pendingReferrals' | 'unassigned' | 'missedOutreach' | 'assessmentsDue' | 'carePlansDue' | 'authWindows' | 'transitions' | 'approvals' | 'reviews' | 'held', number>;
-  workload: Array<{ user_id: string; caseload: number; overdue_tasks: number; no_contact: number }>;
+  workload: Array<{ user_id: string; caseload: number; backup: number; overdue_tasks: number; no_contact: number }>;
   clocks: Array<{ label: string | null; confirmed: boolean; overdue: number; soon: number }>;
   returnFile: { status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null } | null;
 }
@@ -60,7 +60,7 @@ export function SupervisorHome() {
           opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={d.workload} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }}
           columns={[
             { title: 'Care manager', key: 'name', render: (_, w) => <span className="ss-person"><Avatar size={28} className="ss-avatar">{initials(personName(w.user_id))}</Avatar><b>{personName(w.user_id)}</b></span> },
-            { title: 'Caseload', dataIndex: 'caseload', align: 'right' },
+            { title: 'Cases led', dataIndex: 'caseload', align: 'right' }, { title: 'Backup', dataIndex: 'backup', align: 'right' },
             { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => (w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0) },
             { title: 'No contact this month', dataIndex: 'no_contact', align: 'right' },
           ]}

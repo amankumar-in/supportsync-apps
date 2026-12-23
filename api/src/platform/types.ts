@@ -31,6 +31,10 @@ export interface FieldDef {
   offByDefault?: boolean;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */
   ownScreen?: boolean;
+  /** A whole file that names several members (a claim file, a remittance). Only a role that opens every member gets it; for the others the generic routes leave it out and nothing filters or reports by it. */
+  wholeFile?: boolean;
+  /** About the staff member in this field (why somebody is off): read by them and by who manages staff, pay or HR, and empty for everyone else. */
+  privateOf?: string;
   /** Set by the system, not editable in forms. */
   readOnly?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */
@@ -206,6 +210,10 @@ export interface PicklistOption {
   reverse?: string;
   /** For pipelines: records only move to a later stage. */
   forward_only?: boolean;
+  /** First and last day on which the value can be chosen, for records of those days. `dated` is worked out: only the dates keep it out today. */
+  start_date?: string | null;
+  end_date?: string | null;
+  dated?: boolean;
 }
 
 export interface Filter {

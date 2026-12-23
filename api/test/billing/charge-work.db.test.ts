@@ -174,7 +174,8 @@ describe.skipIf(!url)('working through charges', () => {
     const entry = { member_id: m.member.id, service_date: '2026-11-10', service_to: '2026-11-11', service_code: 'G9008', modifiers: ['U1'], units: 2, diagnoses: ['Z59.00'], place_of_service: '12', rendering_user_id: clinicianId, program_id: program.id, payer_id: payer.id, line_note: 'ZZTEST two short visits', authorization_id: String(second.id) };
     expect(await act(ctx, 'preview_charge', { ...entry, minutes: null })).toMatchObject({ units: 2, charge: 50, duplicates: [] });
     await expect(lines.createCharge(ctx, { ...entry, service_to: '2026-11-09' })).rejects.toThrow('The last date is before the first.');
-    const line = await lines.createCharge(ctx, entry); expect(line).toMatchObject({ authorization_id: second.id, service_to: '2026-11-11', status: 'ready' }); expect((await act(ctx, 'preview_charge', { ...entry, minutes: null })).duplicates).toHaveLength(1);
+    const line = await lines.createCharge(ctx, entry); expect(line).toMatchObject({ authorization_id: second.id, service_to: '2026-11-11', status: 'held', hold_reason: 'units_to_confirm' });
+    expect(await act(ctx, 'accept_charge_checks', { charge_ids: [line.id], code: 'units_changed', reason: 'ZZTEST two visits in the log' })).toMatchObject({ done: 1, ready: 1 }); expect((await act(ctx, 'preview_charge', { ...entry, minutes: null })).duplicates).toHaveLength(1);
     const built = await claims.buildClaims(ctx, { lineIds: [line.id] }); const doc = await claims.buildClaimDoc(ctx, built.claims[0]!); const said = JSON.stringify(doc); expect(said).toContain('"serviceDateTo":"2026-11-11"'); expect(said).toContain('ZZTEST two short visits');
     const kept = await lines.createCharge(ctx, { ...entry, service_date: '2026-11-12', service_to: null, charge: 0, no_claim: true }); expect(kept).toMatchObject({ status: 'non_billable', non_billable_reason: 'Kept for the record, no claim', non_billable_by: ctx.user.id });
   });
