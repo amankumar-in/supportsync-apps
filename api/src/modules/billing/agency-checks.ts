@@ -8,7 +8,7 @@ import { now } from '../../lib/clock.js';
 import { calendarDaysBetween } from '../workflow/calendar.js';
 import { query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { agencyPicklists } from '../../platform/engine.js';
 import { canDisclose } from '../clinical/consents.js';
 import { categoryOf } from '../health-exchange/sensitivity.js';

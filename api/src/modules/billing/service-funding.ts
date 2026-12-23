@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, supervisorOf, todayOf } from '../clinical/common.js';

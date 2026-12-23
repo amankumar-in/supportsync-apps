@@ -58,7 +58,7 @@ function BandsEditor({ score, def, set, disabled, spanish }: { score: ScoreDef; 
           <details className="clb-details">
             <summary>More: result code and when this range applies{band.when || band.result ? ' (set)' : ''}</summary>
             <div className="clb-props clb-gap-top">
-              <Row label="Result code" help="A short code other parts of the product can read, for example refer_mcp." htmlFor={`clb-b-${score.key}-${index}-r`}><Input id={`clb-b-${score.key}-${index}-r`} disabled={disabled} className="clb-mono" value={band.result ?? ''} onChange={(e) => put(index, { result: e.target.value || undefined })} /></Row>
+              <Row label="Result code" help="A short code your reports can use." htmlFor={`clb-b-${score.key}-${index}-r`}><Input id={`clb-b-${score.key}-${index}-r`} disabled={disabled} className="clb-mono" value={band.result ?? ''} onChange={(e) => put(index, { result: e.target.value || undefined })} /></Row>
               <Row label="Applies when" help="For cut-offs that differ by age or sex."><ConditionEditor def={def} value={band.when} disabled={disabled} emptyText="Always." onChange={(when) => put(index, { when })} /></Row>
             </div>
           </details>
@@ -238,7 +238,7 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
                 <Row label="Stop when"><ConditionEditor def={def} value={rule.when} disabled={disabled} emptyText="Add a condition." onChange={(when) => set((r) => { r.when = when ?? { all: [] }; })} /></Row>
                 <TextField id={`clb-st-${rule.key}-m`} label="Display text" value={rule.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((r) => { r.message = v ?? ''; })} />
                 <div className="clb-grid2">
-                  <Row label="Result code" help="A short code, for example crisis or already_in_care." htmlFor={`clb-st-${rule.key}-o`}><Input id={`clb-st-${rule.key}-o`} disabled={disabled} className="clb-mono" value={rule.outcome} onChange={(e) => set((r) => { r.outcome = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'); })} /></Row>
+                  <Row label="Result code" help="A short code your reports can use." htmlFor={`clb-st-${rule.key}-o`}><Input id={`clb-st-${rule.key}-o`} disabled={disabled} className="clb-mono" value={rule.outcome} onChange={(e) => set((r) => { r.outcome = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'); })} /></Row>
                   <Row label="How serious" htmlFor={`clb-st-${rule.key}-s`}><Select id={`clb-st-${rule.key}-s`} disabled={disabled} value={rule.severity ?? 'high'} options={SEVERITIES} onChange={(severity) => set((r) => { r.severity = severity; })} /></Row>
                 </div>
                 <TaskEditor id={`clb-st-${rule.key}-t`} task={rule.task} spanish={spanish} disabled={disabled} onChange={(task) => set((r) => { r.task = task; })} />

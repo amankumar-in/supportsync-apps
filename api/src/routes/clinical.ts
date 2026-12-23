@@ -77,7 +77,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
       noteFreezeDays: z.number().int().min(1).max(365).nullable(), requireNoteTimes: z.boolean(), templatesNeedApproval: z.boolean(), logNoteTimes: z.boolean(), skipNoteStartScreen: z.boolean(), riskTaskLevel: z.enum(['low', 'moderate', 'high', 'imminent']).nullable(),
       copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanReminderDays: z.array(z.number().int().min(0).max(180)).max(5), reviewers: z.array(z.object({ type: z.string().max(60), program_id: z.uuid().nullish(), user_id: z.string().max(80) })).max(60),
       carePlanLevels: z.object({ need: level, goal: level.refine((l) => l.shown, 'A care plan always has goals.'), objective: level, action: level.refine((l) => l.shown, 'A care plan always has actions.') }), carePlanRequiresAssessment: z.boolean(),
-      consentReminderDays: z.number().int().min(1).max(180), verbalConsentAccepted: z.boolean(), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
+      consentReminderDays: z.number().int().min(1).max(180), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
       transitionTasks: z.record(z.string().max(40), z.array(z.object({ subject: z.string().trim().min(3).max(200), dueDays: z.number().int().min(0).max(90), priority: z.enum(['normal', 'high']).optional() })).max(10)),
       referralStaleDays: z.number().int().min(1).max(365), referralFollowUpDays: z.number().int().min(1).max(180), screeningDesignated: z.boolean(), reassessmentMonths: z.number().int().min(1).max(36).nullable(),
       consentChecklist: z.array(z.string().max(60)).max(30),
@@ -261,9 +261,9 @@ export async function clinicalRoutes(app: FastifyInstance) {
     const body = z.object({
       memberId: z.uuid(), episodeId: z.uuid().nullish(), recipientName: z.string().min(2).max(250), recipientOrganizationId: z.uuid().nullish(), careTeamMemberId: z.uuid().nullish(), outOfState: z.boolean().optional(),
       purpose: z.string().max(60), purposeDetail: z.string().max(500).nullish(), categories: z.array(category).min(1), description: z.string().min(3).max(10000), route: z.string().max(60).nullish(), documentRef: z.string().max(250).nullish(),
-      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(), recipientState: z.string().length(2).nullish(), part2Notice: z.boolean().optional(),
+      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(), recipientState: z.string().length(2).nullish(), part2Notice: z.boolean().optional(), at: z.iso.datetime({ offset: true }).nullish(), happened: z.boolean().optional(),
     }).parse(request.body);
-    return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, categories: body.categories as DisclosureCategory[] }));
+    return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, at: body.at ? new Date(body.at) : null, categories: body.categories as DisclosureCategory[] }));
   });
   // The notice page that goes with substance use treatment records, made from the consent that allows it.
   app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/clinical/members/:id/part2-notice', async (request, reply) => {

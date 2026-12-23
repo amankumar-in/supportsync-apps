@@ -1,4 +1,6 @@
 // The settings panel for the selected question, section or page.
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
 import { searchBox } from '../../../ui/Choose';
 import { Alert, App, Button, Checkbox, Collapse, Input, InputNumber, Modal, Popover, Segmented, Select, Switch, Tag, Tooltip, Typography, Upload } from 'antd';
@@ -50,7 +52,7 @@ export function OptionsEditor({ options, onChange, spanish, exclusive, disabled,
   const duplicates = options.some((o, i) => options.findIndex((x) => String(x.value) === String(o.value)) !== i);
   return (
     <div className="clb-options">
-      <div className={`clb-option clb-option-head${scores ? '' : ' clb-option-noscore'}`} aria-hidden><span>Choice shown</span><span>Stored value</span>{scores && <span>Points</span>}<span /></div>
+      <div className={`clb-option clb-option-head${scores ? '' : ' clb-option-noscore'}`} aria-hidden><span>Choice shown</span><span>Export value</span>{scores && <span>Points</span>}<span /></div>
       {options.map((option, index) => (
         <div key={index} className={`clb-option${scores ? '' : ' clb-option-noscore'}`}>
           <div className="clb-option-label">
@@ -176,6 +178,17 @@ function Validation({ field, set, def, disabled }: { field: FormField; set: (cha
   return common;
 }
 
+/** A PDF from Documents that is the agency's own: not from a member's record and not restricted. */
+function PdfChoice({ field, disabled, set }: { field: FormField; disabled?: boolean; set: (change: (f: FormField) => void) => void }) {
+  const files = useQuery({ queryKey: ['clinical', 'agency-pdfs'], queryFn: () => api<{ documents: Array<{ id: string; name: string; mime: string; member_id?: string | null; sensitive?: boolean | null }> }>('/api/documents?pageSize=200') });
+  const usable = (files.data?.documents ?? []).filter((d) => d.mime === 'application/pdf' && !d.member_id && !d.sensitive);
+  return (
+    <Row label="PDF in Documents" help="Anyone filling the form can read it.">
+      <Select aria-label="PDF in Documents" disabled={disabled} loading={files.isLoading} showSearch={{ optionFilterProp: 'label' }} value={field.document?.id} options={usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id: string) => set((f) => { f.document = { id, name: usable.find((d) => d.id === id)?.name ?? '' }; })} />
+    </Row>
+  );
+}
+
 export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, published }: { def: FormDefinition; fieldKey: string; mutate: Mutate; disabled?: boolean; onRenamed: (key: string) => void; published: boolean }) {
   const spot = findField(def, fieldKey);
   if (!spot) return null;
@@ -183,7 +196,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
   const spanish = hasSpanish(def);
   const set = (change: (f: FormField, draft: FormDefinition) => void) => mutate((draft) => { const found = findField(draft, fieldKey); if (found) change(found.field, draft); });
   const isChoice = CHOICE_TYPES.includes(field.type);
-  const isStatic = ['heading', 'instructions', 'image', 'divider'].includes(field.type);
+  const isStatic = ['heading', 'instructions', 'image', 'divider', 'pdf'].includes(field.type);
   const isResult = field.type === 'calculated' || field.type === 'score';
   const prefill = def.prefill?.find((m) => m.field === field.key);
   const writeback = def.writeback?.find((m) => m.field === field.key);
@@ -221,6 +234,8 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
             <ShortName id={id('key')} disabled={disabled} value={field.key} taken={allFields(def).map((f) => f.key)} onCommit={(next) => { mutate((draft) => renameFieldKey(draft, field.key, next)); onRenamed(next); }} />
           </Row>
           {(field.type === 'signature' || field.type === 'initials') && <Row label="Signed by" htmlFor={id('signer')}><Select id={id('signer')} disabled={disabled} value={field.signer ?? 'member'} onChange={(v) => set((f) => { f.signer = v === 'member' ? undefined : v; })} options={[{ value: 'member', label: 'Member' }, { value: 'helper', label: 'Helper signing for the member' }, { value: 'staff', label: 'Staff' }]} /></Row>}
+          {field.type === 'date' && <Checkbox disabled={disabled} checked={Boolean(field.showAge)} onChange={(e) => set((f) => { f.showAge = e.target.checked || undefined; })}>Show the age beside it (a date of birth)</Checkbox>}
+          {field.type === 'pdf' && <PdfChoice field={field} disabled={disabled} set={set} />}
           {field.type === 'file' && <Row label="Taken with" htmlFor={id('capture')}><Select id={id('capture')} disabled={disabled} value={field.capture ?? 'file'} onChange={(v) => set((f) => { f.capture = v === 'file' ? undefined : (v as FormField['capture']); })} options={[{ value: 'file', label: 'Any file' }, { value: 'photo', label: 'Camera' }, { value: 'audio', label: 'Audio recording' }, { value: 'video', label: 'Video recording' }]} /></Row>}
           {field.type === 'rating' && <div className="clb-grid2"><Row label="Shown as" htmlFor={id('icon')}><Select id={id('icon')} disabled={disabled} value={field.icon ?? 'stars'} onChange={(v) => set((f) => { f.icon = v; f.scale = { min: 1, max: 5 }; })} options={[{ value: 'stars', label: 'Stars' }, { value: 'smileys', label: 'Faces' }]} /></Row>{field.icon !== 'smileys' && <Row label="Most" htmlFor={id('most')}><InputNumber id={id('most')} disabled={disabled} min={3} max={10} value={field.scale?.max ?? 5} onChange={(v) => set((f) => { f.scale = { min: 1, max: v ?? 5 }; })} /></Row>}</div>}
           {field.type === 'slider' && <div className="clb-grid2"><Row label="Lowest" htmlFor={id('lo')}><InputNumber id={id('lo')} disabled={disabled} value={field.scale?.min ?? 0} onChange={(v) => set((f) => { f.scale = { ...(f.scale ?? { min: 0, max: 100 }), min: v ?? 0 }; })} /></Row><Row label="Highest" htmlFor={id('hi')}><InputNumber id={id('hi')} disabled={disabled} value={field.scale?.max ?? 100} onChange={(v) => set((f) => { f.scale = { ...(f.scale ?? { min: 0, max: 100 }), max: v ?? 100 }; })} /></Row></div>}

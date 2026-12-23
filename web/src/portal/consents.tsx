@@ -2,7 +2,7 @@
 // here or on paper. Precedent: MyChart (Documents, Communication Preferences: paperless) and the state's own revocation form.
 import { DownloadOutlined, FileProtectOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Tag } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Tag } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { FormText } from '../platform/FormText';
@@ -47,7 +47,14 @@ function ConsentCard({ consent: c, onDone }: { consent: MyConsent; onDone: () =>
 }
 
 function Electronic({ electronic: e, onDone }: { electronic: MyConsents['electronic']; onDone: () => void }) {
-  const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const [reading, setReading] = useState(false); const [agreed, setAgreed] = useState(false); const [busy, setBusy] = useState(false);
+  const { t, lang } = usePortal(); const { message } = App.useApp(); const [reading, setReading] = useState(false); const [agreed, setAgreed] = useState(false); const [busy, setBusy] = useState(false);
+  // Switching to paper asks for the password again.
+  const [leaving, setLeaving] = useState(false); const [password, setPassword] = useState(''); const [problem, setProblem] = useState<string | null>(null);
+  const leave = async () => {
+    if (!password) { setProblem(t.passwordToLeave); return; }
+    setBusy(true); setProblem(null);
+    try { await papi('/api/portal/electronic-documents', { json: { on: false, language: lang, password } }); setLeaving(false); setReading(false); onDone(); } catch (x) { setProblem(say(x, t)); } finally { setBusy(false); }
+  };
   const set = async (on: boolean) => { setBusy(true); try { await papi('/api/portal/electronic-documents', { json: { on, language: lang } }); setReading(false); setAgreed(false); onDone(); } catch (x) { void message.error(say(x, t)); } finally { setBusy(false); } };
   const terms = reading && e.terms && <><FormText text={e.terms.body} className="pt-terms" /><ReadAloud text={e.terms.body} language={lang} start={t.readAloud} stop={t.stopReading} /></>;
   return (
@@ -57,7 +64,7 @@ function Electronic({ electronic: e, onDone }: { electronic: MyConsents['electro
       {e.on ? (
         <div className="pt-actions">
           {e.terms && <Button size="large" onClick={() => setReading(!reading)}>{reading ? t.close : t.readTerms}</Button>}
-          <Button size="large" loading={busy} onClick={() => modal.confirm({ title: t.electronicOffSure, content: t.electronicOffNote, okText: t.electronicTurnOff, cancelText: t.cancel, onOk: () => set(false) })}>{t.electronicTurnOff}</Button>
+          <Button size="large" onClick={() => { setPassword(''); setProblem(null); setLeaving(true); }}>{t.electronicTurnOff}</Button>
         </div>
       ) : e.terms && (reading ? (
         <>
@@ -65,6 +72,10 @@ function Electronic({ electronic: e, onDone }: { electronic: MyConsents['electro
           <div className="pt-actions"><Button type="primary" size="large" disabled={!agreed} loading={busy} onClick={() => void set(true)}>{t.agree}</Button><Button size="large" onClick={() => { setReading(false); setAgreed(false); }}>{t.cancel}</Button></div>
         </>
       ) : <Button size="large" onClick={() => setReading(true)}>{t.electronicTurnOn}</Button>)}
+      <Modal open={leaving} title={t.electronicOffSure} okText={t.electronicTurnOff} cancelText={t.cancel} confirmLoading={busy} onCancel={() => setLeaving(false)} onOk={() => void leave()} destroyOnHidden>
+        <p>{t.electronicOffNote}</p>
+        <Form layout="vertical" component={false}><Form.Item label={t.password} required {...(problem ? { validateStatus: 'error' as const, help: problem } : {})}><Input.Password size="large" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} onPressEnter={() => void leave()} /></Form.Item></Form>
+      </Modal>
     </Card>
   );
 }

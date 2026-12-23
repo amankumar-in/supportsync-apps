@@ -71,7 +71,7 @@ export function StoredPage() {
   const moves = d.can.give ? MOVES.filter((m) => (!m.manage || d.can.manage) && (r.status === 'stored' || (m.type === 'brought_back' && r.status === 'released')) && !(m.type === 'count' && controlled)) : [];
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><RecordBack record={r} to="/medications?tab=stored" label="Stored medications" /><Typography.Title level={3} className="ss-page-title">{[r.name, r.strength].filter(Boolean).join(' ')} <StatusTag list="med_supply_status" value={r.status} /></Typography.Title></div>
+      <header className="ss-page-head"><div><RecordBack object="med_supply" record={r} to="/medications?tab=stored" label="Stored medications" /><Typography.Title level={3} className="ss-page-title">{[r.name, r.strength].filter(Boolean).join(' ')} <StatusTag list="med_supply_status" value={r.status} /></Typography.Title></div>
         {moves.length > 0 && <Dropdown trigger={['click']} menu={{ items: moves.map((m) => ({ key: m.type, label: m.label, danger: m.danger, onClick: () => start(m) })) }}><Button type="primary">Record entry <DownOutlined /></Button></Dropdown>}</header>
       <p className="rx-balance"><strong>{Number(r.on_hand)}</strong> {amountOf(r.on_hand, unit).replace(/^\S+\s*/, '')} on hand</p>
       <dl className="cp-side rx-facts">{facts.filter(([, v]) => v).map(([label, v]) => <div key={label}><dt>{label}</dt><dd>{v}</dd></div>)}</dl>

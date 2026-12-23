@@ -8,11 +8,12 @@ import { useParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useRecord } from '../../lib/records';
 import { useDocumentList } from '../documents/files/data';
+import { Service } from './Service';
 import { useClaim } from './data';
 import { LETTER_KINDS, letterTemplate, mergeLetter, type LetterKind } from './followUpData';
 import { useLetterFacts } from './FollowUpLetter';
 import { useFollowUpWork } from './FollowUpWork';
-import { BillingPage, codeText, LoadError, money, paths } from './shared';
+import { BillingPage, LoadError, money, paths } from './shared';
 import type { ClaimDetail, WorkItem } from './types';
 import { Back } from '../../ui/Page';
 
@@ -91,7 +92,7 @@ function Packet({ item, detail }: { item: WorkItem; detail: ClaimDetail | undefi
           )}
           <table className="bl-packet-table">
             <thead><tr><th>Date of service</th><th>Code</th><th>Units</th><th>Place of service</th><th>Diagnosis</th><th>Billed</th></tr></thead>
-            <tbody>{lines.map((l) => <tr key={l.id}><td>{formatDate(l.service_date)}</td><td>{codeText(l)}</td><td>{l.units}</td><td>{l.place_of_service ?? ''}</td><td>{[l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean).join(', ')}</td><td>{money(l.charge)}</td></tr>)}</tbody>
+            <tbody>{lines.map((l) => <tr key={l.id}><td>{formatDate(l.service_date)}</td><td><Service row={l} /></td><td>{l.units}</td><td>{l.place_of_service ?? ''}</td><td>{[l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean).join(', ')}</td><td>{money(l.charge)}</td></tr>)}</tbody>
           </table>
         </section>
 
@@ -100,7 +101,7 @@ function Packet({ item, detail }: { item: WorkItem; detail: ClaimDetail | undefi
             <h2>3. Remittance</h2>
             <table className="bl-packet-table">
               <thead><tr><th>Date of service</th><th>Code</th><th>Billed</th><th>Allowed</th><th>Paid</th><th>Payer reasons</th></tr></thead>
-              <tbody>{remit.map((l) => <tr key={l.id}><td>{formatDate(l.service_date)}</td><td>{[l.service_code, l.modifiers].filter(Boolean).join(' ')}</td><td>{money(l.billed)}</td><td>{l.allowed == null ? '' : money(l.allowed)}</td><td>{money(l.paid)}</td><td>{[l.adjustment_summary, l.remark_codes].filter(Boolean).join(' · ')}</td></tr>)}</tbody>
+              <tbody>{remit.map((l) => <tr key={l.id}><td>{formatDate(l.service_date)}</td><td><Service row={l} /></td><td>{money(l.billed)}</td><td>{l.allowed == null ? '' : money(l.allowed)}</td><td>{money(l.paid)}</td><td>{[l.adjustment_summary, l.remark_codes].filter(Boolean).join(' · ')}</td></tr>)}</tbody>
             </table>
           </section>
         )}

@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { teamRole } from './team.js';
 import { memberLink, memberPath } from './links.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -17,7 +18,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, MAX_INVITE_ATTEMPTS, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_FACTS, TODO_KINDS, type TodoFact, type UploadCategory,
-  DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer, ageOn, contactProblem,
+  DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer, ageOn, contactProblem, mayDiscussCare,
 } from './access.js';
 import { sendToPerson } from '../messaging/send.js';
 import { readUpload } from './wired.js';
@@ -56,7 +57,7 @@ export interface PortalSettings {
   /** Youngest age for a member's own sign-in. Research default 12, a design choice, not statute. */
   min_member_age: number;
   /** Staff send member to-dos from templates only (PORT-096). */
-  todo_templates_only: boolean; message_topics?: boolean;
+  todo_templates_only: boolean; show_conditions?: boolean; message_topics?: boolean; /** Days before a visit that the website asks the member to get ready. 0: off. */ prepare_days?: number;
   privacy_notice?: string;
   privacy_notice_es?: string;
   /** Sentence shown above the message box about how fast the team answers. Empty until the agency writes one. */
@@ -71,7 +72,7 @@ export interface PortalSettings {
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
-export const DEFAULT_SETTINGS: PortalSettings = { invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
+export const DEFAULT_SETTINGS: PortalSettings = { show_conditions: true, invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
 export const portalSettings = (agency: Pick<AgencyRow, 'settings'>): PortalSettings => ({ ...DEFAULT_SETTINGS, ...((agency.settings?.portal as Partial<PortalSettings> | undefined) ?? {}) });
 
 // ---------- Small helpers ----------
@@ -94,21 +95,26 @@ async function permits(ctx: Ctx, memberId: string, contact: ContactRow, category
   return answer.allowed && answer.basis === 'release_of_information';
 }
 
-/** What staff may tell each helper, in plain words, and on what basis (MEMB-049): a working grant, a signed release, or nothing. */
-export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string, { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' }>> {
-  const out = new Map<string, { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' }>();
+/**
+ * Whether staff may talk with each helper about the member, and why (MEMB-049). It rests on the member's signed release or on verified
+ * legal authority, never on website access, which counts only for the member website.
+ */
+export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string, { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' }>> {
+  const out = new Map<string, { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' }>();
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) return out;
   const today = todayIn(ctx.agency.timezone);
-  const contacts = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
-  const grants = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.member_id = $2 and g.revoked_at is null`, [ctx.agency.id, memberId]);
+  const contacts = await query<ContactRow & { emergency: boolean | null; verified_on: string | null }>(`select ${CONTACT_COLUMNS}, is_emergency as emergency, to_char(authority_verified_on, 'YYYY-MM-DD') as verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+  const [birth] = await query<{ adult: boolean }>(`select coalesce(date_of_birth <= ($3::date - interval '18 years'), true) as adult from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId, today]);
   for (const contact of contacts) {
-    const grant = grants.find((g) => g.contact_id === contact.id) ?? null;
-    const scopes = effectiveScopes(grant, contact, member, today);
-    if (contactProblem(contact, today) === null && !member.safety_hold && !member.is_minor_consent && (await permits(ctx, memberId, contact, 'general_medical'))) out.set(contact.id, { basis: 'consent', words: `May discuss care${contact.may_schedule ? ' and appointments' : ''} (signed release)` });
-    else if (scopes.length) out.set(contact.id, { basis: 'grant', words: `May be told about: ${scopes.map((s) => SCOPE_WORDS[s].toLowerCase()).join(', ')} (grant)` });
-    else if (grant && !grant.approved_at && !member.safety_hold) out.set(contact.id, { basis: 'waiting', words: 'Do not share yet. Access is waiting for approval.' });
-    else out.set(contact.id, { basis: 'none', words: member.safety_hold ? 'Do not share. A safety hold is on this member.' : 'Do not share. No grant or signed release on file.' });
+    const facts = { safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, adult: birth?.adult ?? true };
+    const answer = mayDiscussCare({ ...contact, authority_verified_on: contact.verified_on }, facts, today, await permits(ctx, memberId, contact, 'general_medical'));
+    let basis: 'consent' | 'authority' | 'emergency' | 'none' = answer.basis;
+    let words = `May discuss care: ${answer.yes ? 'yes' : 'no'}, ${answer.why}.`;
+    if (!answer.yes && contact.may_schedule && !member.safety_hold && !contactProblem(contact, today)) words += ' May make appointments.';
+    // Calling somebody in an emergency needs no permission; it is said first, and is no warning.
+    if (contact.emergency && !answer.yes && !member.safety_hold) { basis = 'emergency'; words = `Call in an emergency. ${words}`; }
+    out.set(contact.id, { basis, words });
   }
   return out;
 }
@@ -285,7 +291,7 @@ export async function describeMe(request: FastifyRequest) {
     quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
-    billing: Boolean((view.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on),
+    billing: await (await import('../billing/portal-billing.js')).memberSeesBills(view),
   };
 }
 
@@ -528,15 +534,17 @@ export async function listMessages(view: View) {
     const mine = rows.filter((m) => m.thread_id === id); const last = mine[mine.length - 1]!; const mark = marks.get(id);
     return {
       id, topic: last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.body.slice(0, 120),
-      unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
+      from: { team: last.direction === 'out', name: last.direction === 'out' ? last.author_name.split(' ')[0] : last.author_name, user_id: last.direction === 'out' ? last.author_user_id : null }, unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
       // Put away until something new is written in it.
       hidden: Boolean(mark?.hidden_at && mark.hidden_at >= last.created_at), away: last.assignee_id ? gone.get(last.assignee_id) ?? null : null,
     };
   }).sort((a, b) => b.last_at.getTime() - a.last_at.getTime());
-  // Staff appear by first name and role only.
+  // Staff appear by first name and what they are to the member.
+  const roleOf = await teamRole(view);
   return {
-    can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [], threads,
-    messages: rows.map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
+    can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [],
+    threads: threads.map(({ from, ...x }) => ({ ...x, from: { team: from.team, name: from.name, role: roleOf(from.user_id) } })),
+    messages: rows.map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
     response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text),
   };
 }
@@ -1004,7 +1012,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   if (contact.valid_until && expires > contact.valid_until) throw fieldError('expires_on', `This helper’s authority on record ends on ${formatDay(contact.valid_until)}. The grant cannot end later than that.`);
   const settings = portalSettings(ctx.agency);
   const proof = clip(input.proof ?? existing?.proof ?? '', 1000) || (basis === 'member_choice' ? 'The member’s signed release of information' : '');
-  if (!proof) throw fieldError('proof', `Describe the proof of authority you checked. ${settings.proof_policy[basis] ?? 'The agency has not recorded which documents it accepts (proof policy not set).'}`);
+  if (!proof) throw fieldError('proof', `Say what you checked. ${settings.proof_policy[basis] ?? 'For example a court order, a birth certificate or a conservatorship letter.'}`);
 
   // The Episodes named (none: every Episode that is not sensitive). A sensitive one is named only by an adult who chose the helper and permitted it.
   const episodes = [...new Set(input.episodes ?? existing?.episodes ?? [])];

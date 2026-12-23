@@ -46,7 +46,7 @@ export function SettingsPage() {
             </div>
             {g.title === 'Grievances and appeals' && <Form.Item name="plan_escalation_text" label="How to reach the health plan" extra="Added to grievance letters."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>}
             {g.title === 'Records requests' && <>
-              <Form.Item name="accounting_leaves_out_tpo" label="Leave out treatment, payment and operations from the accounting" valuePropName="checked"><Switch /></Form.Item>
+              <Form.Item name="accounting_leaves_out_tpo" label="List only the disclosures that the law requires" extra="Leaves out treatment, payment and health care operations, what went to the member, and what the member authorized (45 CFR 164.528(a)(1))." valuePropName="checked"><Switch /></Form.Item>
               <div className="cp-two"><Form.Item name="fee_per_page" label="Copy fee per page"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item><Form.Item name="fee_cap" label="Highest fee per request"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item></div>
               <Form.Item name="fee_source" label="Fee source" extra="The law or policy that allows the fee."><Input maxLength={300} /></Form.Item>
             </>}

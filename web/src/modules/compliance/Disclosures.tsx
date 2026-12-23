@@ -56,13 +56,13 @@ export function DisclosureActions({ record: r }: { record: RecordRow }) {
   );
 }
 
-/** The log's own column: which entries were corrected, entered in error, or are kept from the member for now. */
+/** The log's own column: which entries were replaced, entered in error, or are kept from the member for now. */
 export function useEntryStates(ids: string[]) {
   const q = useQuery({ queryKey: ['records', 'disclosure', 'states', ids], enabled: ids.length > 0, queryFn: () => listRecords('disclosure', { filters: [{ field: 'corrects_id', op: 'in', value: ids }, { field: 'id', op: 'in', value: ids }], match: 'or', pageSize: 200 }) });
   const rows = q.data?.records ?? [];
   return (id: string) => {
     const r = rows.find((x) => x.id === id); const newer = rows.find((x) => x.corrects_id === id);
-    if (r?.voided || newer?.voided) return <Status tone="none">Entered in error</Status>; if (newer) return <Status tone="none">Corrected</Status>;
+    if (r?.voided || newer?.voided) return <span className="cp-replaced"><Status tone="none">Entered in error</Status></span>; if (newer) return <span className="cp-replaced"><Status tone="none">Replaced</Status></span>;
     return (day(r?.suspended_until) ?? '') >= agencyToday() ? <Status tone="warn">Not shown to member</Status> : r?.corrects_id ? <Status tone="none">Correction</Status> : null;
   };
 }
@@ -72,7 +72,7 @@ const useNewer = (r: RecordRow) => useQuery({ queryKey: ['records', 'disclosure'
 export function DisclosureNotice({ record: r }: { record: RecordRow }) {
   const newer = useNewer(r).data; const name = (r._labels as Record<string, string> | undefined)?.corrects_id;
   return <Notice of={[
-    newer && { tone: 'warn', title: newer.voided ? 'Entered in error' : 'This entry was corrected', why: String(newer.correction ?? ''), action: <Link to={`/o/disclosure/${newer.id}`}>Open {String(newer.number)}</Link> },
+    newer && { tone: 'warn', title: newer.voided ? 'Entered in error' : 'This entry was replaced', why: String(newer.correction ?? ''), action: <Link to={`/o/disclosure/${newer.id}`}>Open {String(newer.number)}</Link> },
     r.voided === true && { tone: 'warn', title: 'Entered in error', why: String(r.correction ?? '') },
     Boolean(r.corrects_id) && !r.voided && { tone: 'info', title: `Corrects ${name ?? 'an earlier entry'}`, why: String(r.correction ?? ''), action: <Link to={`/o/disclosure/${String(r.corrects_id)}`}>Open the earlier entry</Link> },
     (day(r.suspended_until) ?? '') >= agencyToday() && { tone: 'info', title: `Not shown to the member until ${formatDate(r.suspended_until)}`, why: `Requested by ${String(r.suspended_for ?? '')} on ${formatDate(r.suspended_stated_on)}, ${r.suspended_form === 'oral' ? 'spoken' : 'in writing'}.` },

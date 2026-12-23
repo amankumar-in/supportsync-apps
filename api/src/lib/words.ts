@@ -23,3 +23,5 @@ export const hasInternalWords = (text: string | null | undefined): boolean => IN
 export function plainWords(where: string, ...texts: Array<string | null | undefined>): void {
   const bad = texts.find(hasInternalWords); if (!bad) return; const message = `${where} shows an internal id or code: ${bad.slice(0, 160)}`; if (process.env.NODE_ENV === 'test') throw new Error(message); console.error(message);
 }
+/** "December 22, 2026", for letters. */
+export const longDay = (v: unknown) => (v ? new Date(`${String(v).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');

@@ -1,19 +1,21 @@
 // The records packet: every record that could answer a request, which of them go in, and the one bookmarked PDF that holds them.
 // Works like MRO and Epic Release of Information: gather, check, review, build, release.
-import { phoneText } from '../../lib/words.js';
+import { count, phoneText, usDay } from '../../lib/words.js';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, StandardFonts, rgb, type PDFRef } from 'pdf-lib';
 import { query } from '../../db/client.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
-import { count } from '../../lib/words.js';
-import { agencyPicklists, getRecord, resolveObject } from '../../platform/engine.js';
-import type { FieldDef, RecordRow } from '../../platform/types.js';
+import { agencyPicklists, getRecord, picklistOptions, resolveObject } from '../../platform/engine.js';
+import type { FieldDef, ObjectDef, RecordRow } from '../../platform/types.js';
+import { sensitiveEpisodes } from '../members/episode-privacy.js';
+import { ageOn, scopeCeiling } from '../portal/access.js';
+import { amendmentPdf, amendmentsOf } from './amendment-text.js';
 import { part2Page } from './disclosures.js';
+import { MINOR_ALONE, MINOR_REASON, MINOR_SELF_REASON, PLACEMENT_REASON, rolledRows, SCOPE_OF, SECTIONS, SOURCES, type Source } from './packet-sources.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
 import { categoryOf } from '../health-exchange/sensitivity.js';
-import { appMessages } from '../messaging/member-app.js';
 import { publishedForm } from '../clinical/forms.js';
 import { renderContent } from '../clinical/notes.js';
 import type { Answers } from '../clinical/forms-eval.js';
@@ -21,71 +23,89 @@ import { imageToPdf, textToPdf } from '../documents/pdf.js';
 import { readBlob } from '../documents/storage.js';
 import { buildZip, uniqueNames } from '../documents/zip.js';
 
-interface Source { section: string; object: string; day: string; /** The last day, for a record that covers a stretch of time. */ until?: string; /** Extra condition on alias t. */ where?: string; label?: string; /** The column that marks a restricted row: `sensitive` unless named. */ sensitive?: boolean | string }
-/** Drafts are left out: a note or form that nobody signed or finished is not yet part of the record. */
-const SOURCES: Source[] = [
-  { section: 'member', object: 'member', day: 'agency_day($1, t.created_at)' }, { section: 'member', object: 'member_contact', day: 'agency_day($1, t.created_at)' }, { section: 'member', object: 'coverage', day: 't.effective_date' },
-  { section: 'episode', object: 'episode', day: 'agency_day($1, t.created_at)' }, { section: 'episode', object: 'authorization', day: 't.start_date' }, { section: 'episode', object: 'outreach_attempt', day: 'agency_day($1, t.created_at)' },
-  { section: 'assessment', object: 'form_response', day: 't.administered_on', where: `t.status <> 'draft' and t.practice_mode is not true`, sensitive: true },
-  { section: 'care_plan', object: 'care_plan', day: 't.start_date', where: `t.status <> 'draft'` },
-  { section: 'note', object: 'note', day: 't.service_date', where: "t.status in ('signed', 'amended')", sensitive: true },
-  { section: 'health', object: 'diagnosis', day: 't.diagnosed_on', sensitive: true }, { section: 'health', object: 'medication', day: 't.start_date', sensitive: true }, { section: 'health', object: 'allergy', day: 'agency_day($1, t.created_at)' },
-  { section: 'health', object: 'vital_sign', day: 'agency_day($1, t.taken_at)' }, { section: 'health', object: 'lab_result', day: 't.collected_on', sensitive: true }, { section: 'health', object: 'immunization', day: 'agency_day($1, t.created_at)' },
-  { section: 'referral', object: 'referral', day: 'agency_day($1, t.received_at)' }, { section: 'referral', object: 'referral_out', day: 'agency_day($1, t.created_at)' },
-  { section: 'consent', object: 'consent', day: 't.signed_on' },
-  { section: 'document', object: 'document', day: 'coalesce(t.document_date, agency_day($1, t.created_at))', sensitive: true, where: `t.kind is distinct from 'record_copy' and not exists (select 1 from doc_link l where l.document_id = t.id and l.object in ('grievance','incident_report','privacy_incident','records_request'))` },
-  // Notes and documents of the prior system, as they were signed there. A later version replaces an earlier one.
-  { section: 'document', object: 'legacy_record', day: 'coalesce(t.service_date, agency_day($1, t.created_at))', sensitive: 'restricted', where: 't.replaced_by_id is null' },
-  { section: 'message', object: 'conversation', day: 'agency_day($1, t.created_at)', until: 'agency_day($1, coalesce(t.last_message_at, t.created_at))', sensitive: true },
-  { section: 'billing', object: 'claim', day: 'agency_day($1, t.created_at)' }, { section: 'billing', object: 'member_statement', day: 'agency_day($1, t.created_at)' },
-];
-
 /** The member's own secure messages. A representative has a conversation of their own and never sees these. */
 const OWN_MESSAGES = `exists (select 1 from msg_message m join msg_participant p on p.thread_id = m.thread_id and p.ref_object = 'member' and p.ref_id = t.member_id where m.thread_id = t.id and m.channel = 'secure' and m.deleted_at is null and (m.author_ref_id = p.ref_id or m.recipient_participant_id = p.id))`;
 
 export interface Item {
   id: string; object: string; record_id: string; section: string; label: string; item_date: string | null; sensitive: boolean; state: 'included' | 'withheld' | 'hidden' | 'left_out'; state_reason: string | null;
-  asked_by: string | null; asked_by_name: string | null; asked_reason: string | null; reviewer_id: string | null; reviewer_name: string | null; reviewer_license: string | null; ground: string | null; blocking_exception: string | null; decided_at: string | null;
+  asked_by: string | null; asked_by_name: string | null; asked_reason: string | null; reviewer_id: string | null; reviewer_name: string | null; reviewer_license: string | null; ground: string | null; ground_code: string | null; blocking_exception: string | null; decided_at: string | null;
   second_reviewer_name: string | null; second_decision: string | null; second_reason: string | null; released: boolean;
 }
-export const itemsOf = (ctx: Ctx, requestId: string) => query<Item>(`select id, object, record_id, section, label, item_date::text as item_date, sensitive, state, state_reason, asked_by, asked_by_name, asked_reason, reviewer_id, reviewer_name, reviewer_license, ground, blocking_exception, decided_at, second_reviewer_name, second_decision, second_reason, released
-  from records_request_item where agency_id = $1 and request_id = $2 order by array_position(array['member','episode','assessment','care_plan','note','health','referral','consent','document','message','billing'], section), item_date nulls first, label`, [ctx.agency.id, requestId]);
+/** The episodes whose existence is private, and the last and first day that was asked for. */
+const windowOf = (r: RecordRow) => ({ from: r.from_date ? String(r.from_date).slice(0, 10) : null, to: r.to_date ? String(r.to_date).slice(0, 10) : null, own: r.requester === 'member' });
+export const itemsOf = (ctx: Ctx, requestId: string) => query<Item>(`select id, object, record_id, section, label, item_date::text as item_date, sensitive, state, state_reason, asked_by, asked_by_name, asked_reason, reviewer_id, reviewer_name, reviewer_license, ground, ground_code, blocking_exception, decided_at, second_reviewer_name, second_decision, second_reason, released
+  from records_request_item where agency_id = $1 and request_id = $2 order by array_position($3::text[], section), item_date nulls first, label`, [ctx.agency.id, requestId, SECTIONS]);
+
+interface Row { id: string; label: string; day: string; until: string | null; own_messages: boolean; sensitive: boolean; episode: string | null }
+/** The member's records of one type, each with its name, its day and whether it is restricted. */
+async function rowsOf(ctx: Ctx, s: Source, def: ObjectDef, memberId: string, episodes: string[]): Promise<Row[]> {
+  const linked = def.fields.some((f) => f.key === 'episode_id'); const typed = titleOf(s.object) === 'null::text' ? def.fields.find((f) => ['type', 'kind', 'domain'].includes(f.key) && f.type === 'picklist') : undefined; const mark = [s.sensitive ? `coalesce(t.${s.sensitive === true ? 'sensitive' : s.sensitive}, false)` : '', s.restricted ? `coalesce(${s.restricted}, false)` : '', linked ? 'coalesce(t.episode_id = any($3::uuid[]), false)' : ''].filter(Boolean).join(' or ');
+  const rows = await query<{ id: string; number: string | null; day: string | null; until: string | null; own_messages: boolean; at: Date; sensitive: boolean; title: string | null; episode: string | null }>(
+    `select t.id, ${def.fields.some((f) => f.key === 'number') ? 't.number' : 'null::text'} as number, (${s.day})::date::text as day, ${s.until ? `(${s.until})::date::text` : 'null::text'} as until, ${s.object === 'conversation' ? OWN_MESSAGES : 'false'} as own_messages, t.created_at as at, (${mark || 'false'}) as sensitive, ${typed ? `t.${typed.key}::text` : titleOf(s.object)} as title, ${linked ? 't.episode_id::text' : s.object === 'episode' ? 't.id::text' : 'null::text'} as episode
+       from o_${s.object} t where t.agency_id = $1 and ${s.object === 'member' ? 't.id = $2' : 't.member_id = $2'} and $3::uuid[] is not null and t.deleted_at is null ${s.where ? `and ${s.where}` : ''}`, [ctx.agency.id, memberId, episodes]);
+  const names = typed ? new Map((await picklistOptions(ctx.agency.id, typed.picklist!)).map((o) => [o.value, o.label])) : null; // the label of the type, never its stored value
+  return rows.map((x) => ({ ...x, label: [s.object === 'member' ? 'Personal details' : def.label, names ? names.get(String(x.title)) : x.title, x.number].filter(Boolean).join(' · '), day: x.day ?? dayIn(ctx.agency.timezone, x.at) }));
+}
+/** Every single record a correction can be about, newest first. A person without access to restricted records does not see those. */
+export async function listCandidates(ctx: Ctx, r: RecordRow): Promise<Array<{ object: string; record_id: string; label: string; sensitive: boolean }>> {
+  const episodes = [...(await sensitiveEpisodes(ctx.agency.id, String(r.member_id))).keys()]; const out: Array<{ object: string; record_id: string; label: string; sensitive: boolean; day: string }> = [];
+  for (const s of SOURCES.filter((x) => !x.rolled && x.object !== 'conversation')) {
+    const def = await resolveObject(ctx.agency.id, s.object).catch(ifMissing(null)); if (!def) continue;
+    for (const x of await rowsOf(ctx, s, def, String(r.member_id), episodes)) if (!x.sensitive || ctx.can('phi.sensitive')) out.push({ object: s.object, record_id: x.id, label: `${x.label}, ${day(x.day)}`, sensitive: x.sensitive, day: x.day });
+  }
+  return out.sort((a, b) => b.day.localeCompare(a.day)).map(({ day: _d, ...x }) => x);
+}
 
 /** Lists every record of the member that the request could cover. Decisions already made on an item are kept. */
 export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; drafts: number }> {
-  const member = await getRecord(ctx, 'member', String(r.member_id), { system: true });
-  const helper = r.requester === 'representative';
-  const sections = new Set((r.scope as string[] | null) ?? []);
-  let found = 0;
+  const member = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const today = agencyToday(ctx);
+  const helper = r.requester === 'representative'; const outsider = ['third_party', 'court'].includes(String(r.requester));
+  const contact = helper && r.contact_id ? await getRecord(ctx, 'member_contact', String(r.contact_id), { system: true }) : null;
+  // A legal guardian stands in the member's place (45 CFR 164.502(g)). Anyone else sees what the contact on file allows, as in the member website.
+  const scopes = contact && !contact.is_guardian ? new Set(scopeCeiling(contact as unknown as Parameters<typeof scopeCeiling>[0])) : null;
+  const age = ageOn(member.date_of_birth as string | null, today); const minor = age === null || age < 18;
+  const episodes = [...(await sensitiveEpisodes(ctx.agency.id, String(r.member_id))).keys()];
+  const [grant] = helper ? await query<{ episodes: string[] }>(`select episodes from portal_grant where agency_id = $1 and contact_id = $2 and member_id = $3 and revoked_at is null and approved_at is not null order by created_at desc limit 1`, [ctx.agency.id, r.contact_id, r.member_id]) : [];
+  const sections = new Set((r.scope as string[] | null) ?? []); const { from, to, own } = windowOf(r); const seen: string[] = [];
+  const put = async (s: Source, i: { id: string; label: string; day: string; until?: string | null; sensitive: boolean; hidden: string | null; note?: string | null }) => {
+    const outside = (sections.size > 0 && !sections.has(s.section)) || Boolean(from && (i.until ?? i.day) < from) || Boolean(to && i.day > to);
+    // A third party gets only what the release names; restricted records stay out until a person puts them in.
+    const guarded = i.hidden || own ? null : outsider && i.sensitive ? 'Restricted record: include it only if the release covers it' : s.section === 'placement' ? PLACEMENT_REASON : null;
+    const state = i.hidden ? 'hidden' : outside || guarded ? 'left_out' : 'included'; seen.push(`${s.object}:${i.id}`);
+    await query(
+      `insert into records_request_item (agency_id, request_id, object, record_id, section, label, item_date, sensitive, state, state_reason) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+       on conflict (request_id, object, record_id) do update set label = excluded.label, item_date = excluded.item_date, sensitive = excluded.sensitive,
+         state = case when excluded.state = 'hidden' or records_request_item.decided_at is null then excluded.state else records_request_item.state end,
+         state_reason = case when excluded.state = 'hidden' or records_request_item.decided_at is null then excluded.state_reason else records_request_item.state_reason end`,
+      [ctx.agency.id, r.id, s.object, i.id, s.section, i.label, i.day, i.sensitive, state, i.hidden ?? (outside ? 'Outside the request' : guarded ?? i.note ?? null)]);
+  };
   for (const s of SOURCES) {
-    const def = await resolveObject(ctx.agency.id, s.object).catch(ifMissing(null));
-    if (!def) continue;
-    const own = s.object === 'member' ? 't.id = $2' : 't.member_id = $2';
-    const rows = await query<{ id: string; number: string | null; day: string | null; until: string | null; own_messages: boolean; at: Date; sensitive: boolean; title: string | null }>(
-      `select t.id, ${def.fields.some((f) => f.key === 'number') ? 't.number' : 'null::text'} as number, (${s.day})::date::text as day, ${s.until ? `(${s.until})::date::text` : 'null::text'} as until, ${s.object === 'conversation' ? OWN_MESSAGES : 'false'} as own_messages, t.created_at as at, ${s.sensitive ? `coalesce(t.${s.sensitive === true ? 'sensitive' : s.sensitive}, false)` : 'false'} as sensitive, ${titleOf(s.object)} as title
-         from o_${s.object} t where t.agency_id = $1 and ${own} and t.deleted_at is null ${s.where ? `and ${s.where}` : ''}`, [ctx.agency.id, r.member_id]);
-    for (const row of rows) {
-      const day = row.day ?? dayIn(ctx.agency.timezone, row.at);
-      const label = [def.label, row.title, row.number].filter(Boolean).join(' · ');
-      const outside = (sections.size > 0 && !sections.has(s.section)) || Boolean(r.from_date && (row.until ?? day) < String(r.from_date).slice(0, 10)) || Boolean(r.to_date && day > String(r.to_date).slice(0, 10));
-      const hidden = !helper ? null : member.is_minor_consent ? 'The member consented to these services alone' : row.own_messages ? 'The member’s own messages' : row.sensitive ? 'Restricted record' : null;
-      // A third party gets only what the release names; restricted records stay out until a person puts them in.
-      const guarded = !hidden && row.sensitive && ['third_party', 'court'].includes(String(r.requester));
-      const state = hidden ? 'hidden' : outside || guarded ? 'left_out' : 'included';
-      await query(
-        `insert into records_request_item (agency_id, request_id, object, record_id, section, label, item_date, sensitive, state, state_reason) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         on conflict (request_id, object, record_id) do update set label = excluded.label, item_date = excluded.item_date, sensitive = excluded.sensitive,
-           state = case when excluded.state = 'hidden' then 'hidden' when records_request_item.state in ('withheld','included') and records_request_item.decided_at is not null then records_request_item.state else excluded.state end, state_reason = excluded.state_reason`,
-        [ctx.agency.id, r.id, s.object, row.id, s.section, label, day, row.sensitive, state, hidden ?? (guarded ? 'Restricted record: include it only if the release covers it' : outside ? 'Outside the request' : null)]);
-      if (state === 'included') found += 1;
+    const def = await resolveObject(ctx.agency.id, s.object).catch(ifMissing(null)); if (!def) continue;
+    const scope = s.scope ?? SCOPE_OF[s.section]; const closed = !helper ? null : member.is_minor_consent ? 'The member consented to these services alone' : scopes && !scopes.has(scope) ? 'The contact on file does not allow this part of the record' : null;
+    if (s.rolled) {
+      const rows = await rolledRows(ctx, s, String(r.member_id), { from, to, episodes, own }); if (!rows.length) continue;
+      await put(s, { id: String(r.member_id), label: `${s.rolled.title} · ${rows.length}`, day: from ?? today, until: today, sensitive: false, hidden: closed }); continue;
     }
+    const rows = await rowsOf(ctx, s, def, String(r.member_id), episodes);
+    for (const row of rows) await put(s, {
+      id: row.id, label: row.label, day: row.day, until: row.until, sensitive: row.sensitive,
+      hidden: closed ?? (!helper ? null : row.own_messages ? 'The member’s own messages' : row.sensitive ? 'Restricted record' : grant?.episodes.length && row.episode && !grant.episodes.includes(row.episode) ? 'The access given does not cover this episode' : null),
+      // A file cannot be searched for the address here, so a person looks.
+      note: !own && s.section === 'document' && (member.confidential_address || member.confidential_phone) ? 'Check the file for the member’s confidential address or phone' : null,
+    });
   }
-  // Before the Inbox and the member app had one store, the app's messages were one item of their own. They are in the conversations now.
-  await query(`delete from records_request_item where agency_id = $1 and request_id = $2 and object = 'portal_message' and decided_at is null and not released`, [ctx.agency.id, r.id]);
+  // What is no longer on file, or has moved to another item, leaves the list. An answer that was given or released stays.
+  await query(`delete from records_request_item where agency_id = $1 and request_id = $2 and not (object || ':' || record_id = any($3::text[])) and not released and state <> 'withheld'`, [ctx.agency.id, r.id, seen]);
+  if ((helper || (own && age !== null)) && minor && !member.is_minor_consent) {
+    const now_ = (await itemsOf(ctx, r.id)).filter((i) => i.state === 'included' && !i.decided_at); const alone: string[] = [];
+    // The parent's copy leaves out the care a minor can agree to alone; the minor's own copy holds only that care.
+    for (const i of now_) if ([...(await kindsIn(ctx, [i], false)).kinds.keys()].some((k) => MINOR_ALONE.includes(k)) === helper) alone.push(i.id);
+    if (alone.length) await query(`update records_request_item set state = 'left_out', state_reason = $4 where agency_id = $1 and request_id = $2 and id = any($3::uuid[])`, [ctx.agency.id, r.id, alone, helper ? MINOR_REASON : MINOR_SELF_REASON]);
+  }
   const [d] = await query<{ n: number }>(`select ((select count(*) from o_note where agency_id = $1 and member_id = $2 and deleted_at is null and signed_at is null) + (select count(*) from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and practice_mode is not true))::int as n`, [ctx.agency.id, r.member_id]);
-  return { found, drafts: d!.n };
+  return { found: (await itemsOf(ctx, r.id)).filter((i) => i.state === 'included').length, drafts: d!.n };
 }
-const titleOf = (object: string) => ({ document: 't.name', legacy_record: 't.title', form_response: 't.form_name', conversation: 't.subject', medication: 't.name', diagnosis: 't.description', lab_result: 't.test_name', member_contact: `concat_ws(' ', t.first_name, t.last_name)` } as Record<string, string>)[object] ?? 'null::text';
+const titleOf = (object: string) => ({ document: 't.name', legacy_record: 't.title', form_response: 't.form_name', conversation: 't.subject', medication: 't.name', diagnosis: 't.description', lab_result: 't.test_name', allergy: 't.allergen', immunization: 't.vaccine', member_contact: `concat_ws(' ', t.first_name, t.last_name)`, health_history: 't.name', med_order: 't.name', prescription: 't.name', clinical_order: 't.summary', transition_event: 't.facility', custody_stay: 't.facility_name', remediation_item: 't.item', flex_fund: 't.purpose', foster_requirement: 't.name', foster_sibling: 't.name', abn_notice: 't.service_description' } as Record<string, string>)[object] ?? 'null::text';
 
 /** Which kinds of protected information the included records hold, each with the first record it was found in. A diagnosis, medicine or result says it by its code or name; for text that a person wrote
  *  only a restricted mark is known (`unsorted`), and a person names the kind. */
@@ -106,7 +126,7 @@ export async function kindsIn(ctx: Ctx, items: Item[], minorConsent: boolean): P
 
 type Labels = Map<string, Map<string, string>>;
 const labelsFor = async (ctx: Ctx): Promise<Labels> => new Map((await agencyPicklists(ctx.agency.id)).map((l) => [l.key, new Map(l.options.map((o) => [o.value, o.label]))]));
-const day = (v: unknown) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v instanceof Date ? v.toISOString() : String(v)); return m ? `${m[2]}/${m[3]}/${m[1]}` : String(v); };
+const day = (v: unknown) => { const text = v instanceof Date ? v.toISOString() : String(v); return /^\d{4}-\d{2}-\d{2}/.test(text) ? usDay(text.slice(0, 10)) : text; };
 const moment = (ctx: Ctx, v: unknown) => new Date(v as string).toLocaleString('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' });
 
 function show(ctx: Ctx, f: FieldDef, r: RecordRow, labels: Labels): string | null {
@@ -130,16 +150,42 @@ const plain = (s: string) => s.split('\n').map((l) => (/^(#{1,2} |-{3,}\s*$|\*\*
 /** Internal bookkeeping that is not part of the care record. */
 const SKIP = new Set(['content_hash', 'number', 'link_token_hash', 'claims_hold', 'starred', 'sha256', 'draft_version', 'visit_id', 'lineage_id', 'outside_id']);
 
-async function textOf(ctx: Ctx, item: Item, labels: Labels): Promise<string> {
-  if (item.object === 'portal_message') {
-    const rows = (await appMessages(ctx.agency.id, { object: 'member', id: item.record_id, memberId: item.record_id })).map((m) => ({ at: m.created_at, author_name: m.author_name, body: m.body }));
-    return rows.map((m) => `**${moment(ctx, m.at)} · ${m.author_name ?? ctx.agency.name}**\n${plain(m.body)}`).join('\n');
+/** Fields that nobody but the member gets: how to reach a person whose address or phone is confidential, and why it is. */
+const PRIVATE_FIELDS = /^(confidential_|safety_|location_notes$|unsafe_)/;
+/** Takes the member's confidential address and phone out of the text for anyone but the member. */
+function guard(member: RecordRow, own: boolean): (text: string) => string {
+  if (own) return (t) => t;
+  const hide: RegExp[] = []; const safe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (member.confidential_address && member.street) hide.push(new RegExp(`${safe(String(member.street).trim())}[^\\n]*`, 'gi'));
+  if (member.confidential_phone) for (const p of [member.phone, member.phone_alt]) { const d = String(p ?? '').replace(/\D/g, '').slice(-10); if (d.length === 10) hide.push(new RegExp(`\\(?${d.slice(0, 3)}\\)?[ .-]*${d.slice(3, 6)}[ .-]*${d.slice(6)}`, 'g')); }
+  return (t) => hide.reduce((x, re) => x.replace(re, '[removed]'), t);
+}
+
+async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, member: RecordRow, episodes: string[]): Promise<string> {
+  const source = SOURCES.find((s) => s.object === item.object); const { from, to, own } = windowOf(request);
+  if (source?.rolled) {
+    const rows = await rolledRows(ctx, source, String(request.member_id), { from, to, episodes, own }); const label = (list: string, v: unknown) => (v ? labels.get(list)?.get(String(v)) ?? '' : '');
+    if (item.object === 'calendar_event') return rows.map((r) => [`**${moment(ctx, r.start_at)}**`, `${[r.type, r.staff && `with ${r.staff}`, r.place ?? label('event_location_type', r.location_type)].filter(Boolean).join(', ')}`, r.attendance ? label('group_attendance', r.attendance) : label('appointment_status', r.status), r.cancel_reason && `Reason: ${label('appointment_cancel_reason', r.cancel_reason) || plain(String(r.cancel_reason))}`].filter(Boolean).join('\n')).join('\n');
+    const def = await resolveObject(ctx.agency.id, item.object); const [head, ...rest] = source.rolled.fields.map((k) => def.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f));
+    return rows.map((r) => `**${show(ctx, head!, r as RecordRow, labels) ?? 'No date'}**\n${rest.map((f) => { const t = show(ctx, f, r as RecordRow, labels); return t ? `${f.label}: ${plain(t)}` : ''; }).filter(Boolean).join('; ')}`).join('\n');
   }
   // The request was already checked: reading each item as the system keeps a reader's own role from silently thinning the packet.
   const r = await getRecord(ctx, item.object, item.record_id, { system: true });
   const def = await resolveObject(ctx.agency.id, item.object);
-  const lines: string[] = [];
-  for (const f of def.fields) { if (SKIP.has(f.key)) continue; const text = show(ctx, f, r, labels); if (text !== null) lines.push(text.length > 90 || text.includes('\n') ? `**${f.label}**\n${plain(text)}` : `${f.label}: ${plain(text)}`); }
+  const lines: string[] = []; const address = !own && item.object === 'member' && member.confidential_address === true; const phones = !own && item.object === 'member' && member.confidential_phone === true;
+  for (const f of def.fields) {
+    if (SKIP.has(f.key) || (!own && PRIVATE_FIELDS.test(f.key)) || (address && ['street', 'unit', 'city', 'state', 'zip', 'county'].includes(f.key)) || (phones && f.key.startsWith('phone'))) continue;
+    const text = show(ctx, f, r, labels); if (text !== null) lines.push(text.length > 90 || text.includes('\n') ? `**${f.label}**\n${plain(text)}` : `${f.label}: ${plain(text)}`);
+  }
+  if (item.object === 'medication_reconciliation') {
+    const say = (list: string, v: unknown) => (v ? labels.get(list)?.get(String(v)) ?? String(v) : '');
+    lines.push('## Medications and decisions', ...((r.items as Array<Record<string, unknown>> | null) ?? []).map((m) => `- ${plain([m.name, m.dose, say('med_route', m.route), m.frequency].filter(Boolean).join(', '))}${m.action ? `: ${say('med_rec_action', m.action)}` : ''}${m.new_dose || m.new_frequency ? `, now ${[m.new_dose, m.new_frequency].filter(Boolean).join(', ')}` : ''}${m.note ? `. ${plain(String(m.note))}` : ''}`));
+  }
+  if (item.object === 'med_order') {
+    const doses = await query<{ at: Date; outcome: string; amount: string | null; unit: string | null; given_by_name: string | null; reason: string | null; effect_note: string | null; day: string }>(`select at, outcome, amount, unit, given_by_name, reason, effect_note, agency_day($1, at)::text as day from o_med_dose where agency_id = $1 and order_id = $2 and deleted_at is null order by at`, [ctx.agency.id, item.record_id]);
+    const inside = doses.filter((d) => (!from || d.day >= from) && (!to || d.day <= to));
+    if (inside.length) lines.push('## Doses', ...inside.map((d) => `- ${moment(ctx, d.at)}: ${labels.get('dose_outcome')?.get(d.outcome) ?? d.outcome}${d.amount ? `, ${[d.amount, d.unit].filter(Boolean).join(' ')}` : ''}${d.given_by_name ? `, ${d.given_by_name}` : ''}${d.reason ? `. ${plain(d.reason)}` : ''}${d.effect_note ? `. ${plain(d.effect_note)}` : ''}`));
+  }
   if (item.object === 'form_response') {
     const { definition } = await publishedForm(ctx, String(r.form_id), Number(r.version) || undefined);
     lines.push('## Answers', plain(renderContent(definition, (r.answers ?? {}) as Answers)));
@@ -193,10 +239,12 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, pa
   const doc = await PDFDocument.create(); doc.setTitle(`Records ${r.number}`); doc.setProducer('SupportSync'); doc.setCreator('SupportSync');
   const marks: Mark[] = []; const files: Array<{ name: string; data: Buffer }> = []; const separate: string[] = [];
   const append = async (bytes: Uint8Array | Buffer) => { const src = await PDFDocument.load(bytes, { updateMetadata: false }); for (const p of await doc.copyPages(src, src.getPageIndices())) doc.addPage(p); };
+  const member = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const episodes = [...(await sensitiveEpisodes(ctx.agency.id, String(r.member_id))).keys()]; const guarded = guard(member, r.requester === 'member');
+  const corrections = await amendmentsOf(ctx, String(r.member_id), items.map((i) => ({ object: i.object, id: i.record_id })));
   const bodies: Array<{ item: Item; bytes?: Uint8Array | Buffer }> = [];
   for (const item of items) {
     const old = item.object === 'legacy_record' ? await getRecord(ctx, 'legacy_record', item.record_id, { system: true }) : null;
-    if (item.object !== 'document' && !old?.sha256) { bodies.push({ item, bytes: await textToPdf({ title: item.label, body: `# ${item.label}\n${await textOf(ctx, item, labels)}`, agencyName: ctx.agency.name, noFooter: true }) }); continue; }
+    if (item.object !== 'document' && !old?.sha256) { bodies.push({ item, bytes: await textToPdf({ title: item.label, body: `# ${item.label}\n${guarded(await textOf(ctx, item, labels, r, member, episodes))}`, agencyName: ctx.agency.name, noFooter: true }) }); continue; }
     const d = old ? { ...old, name: old.file_name ?? old.title } : await getRecord(ctx, 'document', item.record_id, { system: true }); const raw = await readBlob(ctx.agency.id, String(d.sha256));
     let bytes: Uint8Array | Buffer | undefined;
     // A locked or damaged PDF, or a file with no pages (a spreadsheet, a recording), goes along as the original file.
@@ -214,6 +262,8 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, pa
   for (const { item, bytes } of bodies) {
     if (!bytes) continue;
     const page = doc.getPageCount(); await append(bytes);
+    // A correction, or a denied one with the member's statement, goes along with its record (45 CFR 164.526(c)(1) and (d)(5)).
+    for (const a of corrections.filter((x) => x.records.some((c) => c.object === item.object && c.record_id === item.record_id))) await append(await amendmentPdf(ctx, a));
     if (item.section !== section) { section = item.section; marks.push({ title: sections.get(section) ?? section, page, level: 0 }); }
     marks.push({ title: `${item.label}${item.item_date ? ` · ${day(item.item_date)}` : ''}`, page, level: 1 });
   }

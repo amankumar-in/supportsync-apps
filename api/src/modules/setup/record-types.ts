@@ -37,7 +37,7 @@ async function applyLook(kind: Kind, ctx: Ctx, object: string, state: SetupState
     await q(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [ctx.agency.id, object, JSON.stringify(config), now()]);
     await recordSetupChange(ctx, { kind, item: object, label: base.plural, before: before as SetupState, after: lookOf(config, kind) as SetupState, ...how }, q);
   });
-  invalidateAgencySetup(ctx.agency.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object, summary: `Changed the ${kind === 'record_layout' ? 'page layout' : 'names or list columns'} of ${base.plural}`, ip: ctx.ip });
+  invalidateAgencySetup(ctx.agency.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Changed the ${kind === 'record_layout' ? 'page layout' : 'names or list columns'} of ${base.plural}`, ip: ctx.ip });
 }
 for (const [kind, label] of [['record_type', 'Record type'], ['record_layout', 'Page layout']] as const) registerSetupItem({ kind, label, permission: 'setup.customize', read: async (ctx, item) => lookOf(await configOf(ctx.agency.id, item), kind) as SetupState, apply: (ctx, item, state, how) => applyLook(kind, ctx, item, state, how) });
 

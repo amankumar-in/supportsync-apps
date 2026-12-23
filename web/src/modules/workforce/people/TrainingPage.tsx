@@ -1,8 +1,8 @@
 // Staff › Training. Follows Relias and the BambooHR training tab: a person's assigned and completed courses with
 // their transcript, a people-by-courses matrix for managers, the course catalog with each requirement's source,
 // and the completions waiting for someone to verify the proof.
-import { DownloadOutlined, PlusOutlined, SyncOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Badge, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
+import { SyncOutlined } from '@ant-design/icons';
+import { Badge, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Space, Tabs, Tooltip, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -20,6 +20,9 @@ import { Loading, errorText, useActions, usePick, useRefreshOnSave } from './hel
 import { count, PersonCell, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
+import { Icon } from '../../../ui/Icon';
+import { toneOf } from '../../../ui/tone';
+import { Notice, Status } from '../../../ui/Page';
 
 interface Course { id: string; title: string; issuer: string | null; link: string | null; hours: number | null; version: string | null; format: string | null; category: string | null; recurrence_months: number | null; note: string | null; pass_mark: number | null; attestation_text: string | null; has_quiz: boolean }
 interface Cell { status: string; label: string; dueDate: string | null; completedOn: string | null; expiresOn: string | null; blocking: boolean }
@@ -74,7 +77,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
         const grouped = GROUPS.map(([key, title]) => ({ key, title, rows: d.items.filter((i) => i.group === key) })).filter((g) => g.rows.length);
         const itemColumns: ColumnsType<Item> = [
           { title: 'Course', key: 'c', sorter: (a, b) => a.course.title.localeCompare(b.course.title), render: (_, i) => <span>{i.course.link ? <a href={i.course.link} target="_blank" rel="noreferrer">{i.course.title}</a> : i.course.title}{i.course.version ? <Typography.Text type="secondary"> · v{i.course.version}</Typography.Text> : null}</span> },
-          { title: 'Status', key: 's', render: (_, i) => <Tag color={STATUS_COLOR[i.status]} variant="filled">{i.status_label}</Tag> },
+          { title: 'Status', key: 's', render: (_, i) => <Status tone={toneOf(STATUS_COLOR[i.status])}>{i.status_label}</Status> },
           { title: 'Due date', key: 'd', sorter: (a, b) => String(a.due_date ?? '9999').localeCompare(String(b.due_date ?? '9999')), render: (_, i) => (i.due_date ? <Tooltip title={i.due_rule}>{formatDate(i.due_date)}</Tooltip> : <Typography.Text type="secondary">{i.due_rule ?? ''}</Typography.Text>) },
           { title: 'Source', key: 'src', responsive: ['lg'], render: (_, i) => (i.source ? [i.source.title, i.source.section].filter(Boolean).join(', ') : '') },
           { title: 'Hours', key: 'h', responsive: ['md'], align: 'right', render: (_, i) => i.course.hours ?? '' },
@@ -84,7 +87,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
           { title: 'Course', key: 'c', sorter: (a, b) => a.title.localeCompare(b.title), render: (_, t) => <span>{t.title}{t.version ? <Typography.Text type="secondary"> · v{t.version}</Typography.Text> : null}</span> },
           { title: 'Completion date', key: 'on', defaultSortOrder: 'descend', sorter: (a, b) => a.completed_on.localeCompare(b.completed_on), render: (_, t) => formatDate(t.completed_on) },
           { title: 'Proof', key: 'p', responsive: ['md'], render: (_, t) => pick('wf_proof_type', t.proof_type) },
-          { title: 'Status', key: 's', render: (_, t) => <Tag variant="filled" color={t.status === 'verified' ? 'green' : t.status === 'pending_verification' ? 'gold' : undefined}>{pick('wf_completion_status', t.status)}</Tag> },
+          { title: 'Status', key: 's', render: (_, t) => <Status tone={t.status === 'verified' ? 'good' : t.status === 'pending_verification' ? 'warn' : 'none'}>{pick('wf_completion_status', t.status)}</Status> },
           { title: 'Score', dataIndex: 'score', responsive: ['lg'], align: 'right', render: (v) => (v == null ? '' : `${v}%`) },
           { title: 'Hours', dataIndex: 'hours', responsive: ['md'], align: 'right', render: (v) => v ?? '' },
           { title: 'Valid until', key: 'x', responsive: ['lg'], render: (_, t) => formatDate(t.expires_on) },
@@ -92,24 +95,24 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
         ];
         return (
           <div className="wf-stack">
-            {!self && <Alert type="info" showIcon title={<span>Training for <strong>{d.person.name}</strong> · {d.person.role}. <Link to="/workforce/training">Back to my training</Link></span>} />}
-            {d.gate.enforced && !d.gate.allowed && d.gate.message ? <Alert type="warning" showIcon title={d.gate.message} /> : null}
+            {!self && <Notice of={[{ tone: 'info', title: <span>Training for <strong>{d.person.name}</strong> · {d.person.role}. <Link to="/workforce/training">Back to my training</Link></span> }]} />}
+            {!d.gate.allowed && d.gate.message ? <Notice of={[{ tone: 'warn', title: d.gate.message }]} /> : null}
             <div className="wf-filters">
               <Typography.Text>{d.items.length} assigned · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} {d.hours_total === 1 ? 'hour' : 'hours'} completed</Typography.Text>
-              <Button icon={<PlusOutlined />} onClick={() => setRecording({ external: true })}>Record external training</Button>
+              <Button icon={<Icon name="plus" />} onClick={() => setRecording({ external: true })}>Record external training</Button>
             </div>
             {grouped.length === 0 ? <Typography.Text type="secondary">No assigned training</Typography.Text> : grouped.map((g) => (
               <section key={g.key} aria-label={g.title}>
                 <Typography.Title level={5}>{g.title} ({g.rows.length})</Typography.Title>
-                <DataTable<Item> opens={null} rowKey="assignment_id" size="small" columns={itemColumns} dataSource={g.rows} pagination={false} scroll={{ x: 'max-content' }} />
+                <DataTable<Item> opens={null} rowKey="assignment_id" size="small" columns={itemColumns} dataSource={g.rows} pagination={false} cards={[]} scroll={{ x: 'max-content' }} />
               </section>
             ))}
             <section aria-label="Transcript">
               <div className="wf-filters wf-between">
                 <Typography.Title level={5}>Transcript</Typography.Title>
-                <Button icon={<DownloadOutlined />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
+                <Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
               </div>
-              <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} scroll={{ x: 'max-content' }} />
+              <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }} />
             </section>
             {recording && <CompletionDialog userId={userId} self={self} manage={manage} items={d.items} initial={recording} onClose={() => setRecording(null)} onDone={refresh} />}
             {correcting && <CorrectDialog row={correcting} onClose={() => setCorrecting(null)} onDone={refresh} />}
@@ -166,7 +169,7 @@ function CompletionDialog({ userId, self, manage, items, initial, onClose, onDon
         )}
         {proof === 'certificate' && (
           <>
-            <Form.Item label="Certificate"><Upload maxCount={1} beforeUpload={(f) => { setFile(f); return false; }} onRemove={() => setFile(null)}><Button icon={<UploadOutlined />}>Upload certificate</Button></Upload></Form.Item>
+            <Form.Item label="Certificate"><Upload maxCount={1} beforeUpload={(f) => { setFile(f); return false; }} onRemove={() => setFile(null)}><Button icon={<Icon name="upload" />}>Upload certificate</Button></Upload></Form.Item>
             <Form.Item name="certificateRef" label="Certificate reference" dependencies={[]} rules={[{ validator: (_, v) => (file || String(v ?? '').trim() ? Promise.resolve() : Promise.reject(new Error('Upload the certificate or enter a certificate reference.'))) }]}><Input maxLength={200} /></Form.Item>
           </>
         )}
@@ -240,7 +243,7 @@ function TeamTab({ manage }: { manage: boolean }) {
               const cell = r.cells[c.id];
               if (!cell || cell.status === 'not_required') return <Typography.Text type="secondary">–</Typography.Text>;
               const detail = [cell.dueDate ? `Due ${formatDate(cell.dueDate)}` : null, cell.completedOn ? `Completed ${formatDate(cell.completedOn)}` : null, cell.expiresOn ? `Valid until ${formatDate(cell.expiresOn)}` : null].filter(Boolean).join(' · ');
-              return <Tooltip title={detail || undefined}><Link to={`/workforce/training?person=${r.user_id}`}><Tag color={STATUS_COLOR[cell.status]} variant="filled">{cell.label}{cell.blocking ? ' · blocks access' : ''}</Tag></Link></Tooltip>;
+              return <Tooltip title={detail || undefined}><Link to={`/workforce/training?person=${r.user_id}`}><Status tone={toneOf(STATUS_COLOR[cell.status])}>{cell.label}{cell.blocking ? ' · blocks access' : ''}</Status></Link></Tooltip>;
             },
           })),
         ];
@@ -250,7 +253,7 @@ function TeamTab({ manage }: { manage: boolean }) {
               <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
               <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roleOptions} />
               <Select allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgramId} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name ?? '') }))} />
-              {(manage || can('workforce.manage')) && <Button icon={<DownloadOutlined />} onClick={() => void act.download('/api/workforce/training/compliance.csv')}>Export CSV</Button>}
+              {(manage || can('workforce.manage')) && <Button icon={<Icon name="download" />} onClick={() => void act.download('/api/workforce/training/compliance.csv')}>Export CSV</Button>}
               {can('training.manage') && <Button icon={<SyncOutlined />} loading={syncing} onClick={() => { setSyncing(true); void act.save(() => api<{ created: number; closed: number; updated: number }>('/api/workforce/training/sync', { json: {} }), (r: { created: number; closed: number; updated: number }) => `Assignments synced: ${r.created} added, ${r.updated} updated, ${r.closed} closed`).then(() => { refresh(); setSyncing(false); }); }}>Sync assignments</Button>}
             </div>
             {totals.length > 0 && (
@@ -258,7 +261,7 @@ function TeamTab({ manage }: { manage: boolean }) {
                 {totals.map(([status, n]) => <div key={status} className={`wf-figure${status === 'overdue' ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{n}</span><span className="wf-figure-label">{labelOf.get(status) ?? status}</span></div>)}
               </section>
             )}
-            <DataTable opens={{ to: (r) => `/workforce/training?person=${r.user_id}` }} rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }} />
+            <DataTable opens={{ to: (r) => `/workforce/training?person=${r.user_id}` }} rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
             {d.courses.length === 0 && <Typography.Text type="secondary">No courses</Typography.Text>}
           </div>
         );
@@ -279,16 +282,15 @@ function CoursesTab() {
   const [editing, setEditing] = useState<RecordRow | null>(null);
   const [adding, setAdding] = useState(false);
   const pick = usePick();
-  const privacy = can('compliance.manage') || can('privacy.grant_sensitive');
   const done = () => { refresh(); void requirements.refetch(); };
   const missingOf = (r: RecordRow) => REQUIREMENT_FIELDS.filter(([key]) => !r[key]).map(([, label]) => label);
   const columns: ColumnsType<RecordRow> = [
     { title: 'Course', key: 'c', sorter: (a, b) => String(a._labels?.course_id ?? '').localeCompare(String(b._labels?.course_id ?? '')), render: (_, r) => r._labels?.course_id ?? '' },
     { title: 'Requirement', key: 'l', render: (_, r) => <span>{pick('wf_requirement_label', r.label)}{r.candidate_required ? <Typography.Text type="secondary"> · proposed</Typography.Text> : null}</span> },
-    { title: 'Source status', key: 's', render: (_, r) => <Tag variant="filled" color={r.status === 'confirmed' ? 'green' : r.status ? 'orange' : undefined}>{pick('wf_requirement_status', r.status)}</Tag> },
+    { title: 'Source status', key: 's', render: (_, r) => <Status tone={r.status === 'confirmed' ? 'good' : r.status ? 'warn' : 'none'}>{pick('wf_requirement_status', r.status)}</Status> },
     { title: 'Missing', key: 'm', responsive: ['md'], render: (_, r) => { const m = missingOf(r); return m.length ? <Typography.Text type="secondary" className="wf-missing">{m.join(', ')}</Typography.Text> : r.source_verified_by ? '' : <Typography.Text type="secondary">Pending second verification</Typography.Text>; } },
     { title: 'Roles', key: 'r', responsive: ['lg'], render: (_, r) => (Array.isArray(r.roles) ? (r.roles as string[]).map((x) => pick('wf_role', x)).join(', ') : '') },
-    { title: 'Blocks access', key: 'b', responsive: ['lg'], render: (_, r) => (r.gate_blocking ? (r.gate_approved_by ? <Tag color="red" variant="filled">Approved</Tag> : <Tag color="orange" variant="filled">Pending approval</Tag>) : '') },
+    { title: 'Before a case', key: 'b', responsive: ['lg'], render: (_, r) => (r.gate_blocking ? 'Needed' : '') },
     { title: 'Actions', key: 'a', render: (_, r) => {
       const missing = missingOf(r);
       const mine = r.source_checked_by === meta.user.id;
@@ -297,8 +299,6 @@ function CoursesTab() {
         <Space wrap size={4}>
           <Button size="small" onClick={() => setEditing(r)}>Edit</Button>
           {r.status !== 'confirmed' && <Tooltip title={blockedReason}><Button size="small" disabled={Boolean(blockedReason)} onClick={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/verify-source`, { json: {} }), 'Source verified').then((ok) => ok && done())}>Verify source</Button></Tooltip>}
-          {privacy && r.gate_blocking === true && !r.gate_approved_by && <Tooltip title={r.status === 'confirmed' ? undefined : 'Only a confirmed requirement set to Required can block access.'}><Button size="small" disabled={r.status !== 'confirmed'} onClick={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/gate`, { json: { approve: true } }), 'Access block approved').then((ok) => ok && done())}>Approve access block</Button></Tooltip>}
-          {privacy && Boolean(r.gate_approved_by) && <Popconfirm title="Remove access block?" okText="Remove" onConfirm={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/gate`, { json: { approve: false } }), 'Access block removed').then((ok) => ok && done())}><Button size="small" type="link">Remove access block</Button></Popconfirm>}
         </Space>
       );
     } },
@@ -306,9 +306,9 @@ function CoursesTab() {
   return (
     <div className="wf-stack">
       <RecordsCard object="training_course" title="Courses" columns={['title', 'issuer', 'category', 'format', 'hours', 'recurrence_months', 'version', 'status']} empty="No courses" addText="Add course" />
-      <Card size="small" title="Requirements" extra={can('training_requirement.create') && <Button size="small" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add requirement</Button>}>
+      <Card size="small" title="Requirements" extra={can('training_requirement.create') && <Button size="small" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add requirement</Button>}>
         <Loading query={requirements} rows={3}>
-          {(d) => <DataTable<RecordRow> opens={{ run: (r) => setEditing(r) }} rowKey="id" size="small" columns={columns} dataSource={d.records} pagination={d.records.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No requirements' }} scroll={{ x: 'max-content' }} />}
+          {(d) => <DataTable<RecordRow> opens={{ run: (r) => setEditing(r) }} rowKey="id" size="small" columns={columns} dataSource={d.records} pagination={d.records.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No requirements' }} cards={[]} scroll={{ x: 'max-content' }} />}
         </Loading>
       </Card>
       <Card size="small" title="Starter packs">
@@ -358,7 +358,7 @@ function VerifyTab({ rows, manage }: { rows: RecordRow[]; manage: boolean }) {
   ];
   return (
     <div className="wf-stack">
-      <DataTable<RecordRow> opens={null} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No pending completions' }} scroll={{ x: 'max-content' }} />
+      <DataTable<RecordRow> opens={null} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No pending completions' }} cards={[]} scroll={{ x: 'max-content' }} />
       <Modal open={Boolean(rejecting)} title="Reject completion" okText="Reject" okButtonProps={{ danger: true }} onCancel={() => setRejecting(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(rejecting!, false, v.note)) setRejecting(null); }).catch(() => null)}>
         <Typography.Paragraph>{rejecting?._labels?.user_id} · {String(rejecting?.course_title ?? '')}</Typography.Paragraph>

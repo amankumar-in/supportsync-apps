@@ -100,7 +100,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
 - A picker shows what the person may open, and nothing else: `RecordSelect` or `LookupInput` in the web app (`web/src/lib/lookup.ts`), `POST /api/o/:object/lookup` on the server. A chosen record they may not see reads "Restricted".
   Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member; every other save refuses.
-  A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as three limited roles. A masked field answers no filter, sort or total.
+  A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as four limited people, with a record of every type and status (`one-of-each.ts`, from the registry). A new list asked with POST is added to `ASKED` there. A masked field answers no filter, sort or total.
+- A file about a member opens with another record only when the person may open the member or the record is part of that member's chart. A task, a lead or an organization the file hangs on is not enough (`memberFileSql` in `documents/files.ts`); code that opens a file through a record passes `via`.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
 - A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
   special permission may change sets `writePermission`, and one all staff may read sets `everyoneViews`. Reports obey the same rules.
@@ -183,6 +184,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Attendance in a group**: who was not there is `ABSENT` in `scheduling/visit-rules.ts` (absent, no-show, excused). Dates of a repeating class that nobody marked are not stored on their own: expand them.
 - **Appointment to charge**: self-pay, copay and the referring provider are set on the appointment and reach the charge through
   `modules/billing/visit-link.ts`. What an appointment needs and what a missed one leads to is in `scheduling/visit-rules.ts`.
+- **Picklists**: a value has optional start and end dates. `picklistOptions` and `agencyPicklists` already read a value outside its dates as inactive (`dated`), and the engine checks the day of the record. Why a list is locked and where a list stands outside record fields is in `setup/picklist-facts.ts`.
 - **A field that keeps a list of people or records** is `json(key, label, { listOf: 'user' | '<record type>' })`; forms and pages then show a picker and names.
 - **Named action from a screen**: `act(name, input)`; when it can answer 409 `schedule_conflict`, call it with
   `cal('/api/actions/<name>')` inside `useCalActions().run`, which asks for the override reason and sends it again.
@@ -224,6 +226,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
 - **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`. A number that differs by health plan is a line in
   `programs/rule-catalog.ts`, read with `ruleFor` and set on the program's Rules tab; whether the agency gives a service is `serviceOfCase`; places left are `capacityWarnings` (`programs/capacity.ts`), which warn and never stop.
+- **The program's part of a case** (transfer, custody, papers, deliveries, remediation, amendments) is the case's Program tab, read with one action (`show_case_program`, `programs/case-work.ts`). A short question there is `modules/programs/Ask.tsx`.
+  The closing page (`modules/programs/closing`) gets what is missing, and the section where it is recorded, from `gaps().todo` (`casework/closing.ts`). Two services that may cover the same work get one task for a person (`programs/overlap.ts`), never a denial.
 - **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
@@ -233,6 +237,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signed statements**: a reason that the record contradicts (all goals met while one is open) needs a written explanation (`contradictions` in `casework/closing.ts`). A contact that took place has its time (`signingProblems`).
   A score with nothing answered is no score, and a range is named only when open questions cannot change it; `openIsZero` is for a tool whose own rule counts them as 0.
 - **Secure messages** have one store, the Inbox (`o_conversation`, `msg_message` with channel `secure`). The member app reads and writes them through `messaging/member-app.ts`; a helper has their own. Whether a person can open one is `portal/reads-messages.ts`.
+- **Compliance letters** (`modules/compliance/letters.ts`): a step that must tell a person in writing asks for its letter with `letterAsks` and sends it with `sendLetter`, which checks safe contact and the
+  mailing address, files the PDF, shares it on the member website when chosen and keeps the line on the item. The text comes from the server by the answer given (`Ask.drafts`), with its legal source beside it; text in square brackets stops the step.
+  A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
@@ -319,7 +326,10 @@ The server refuses its records while it is off, and the web asks `can('feature.<
 Medication administration works the same way and is chosen per program; orders and results are always on. The medication list on
 the member is one list: a confirmed medication order updates its line, and stopping the order can stop the line.
 
-The time clock and expenses are also switches (`feature.time_clock`, `feature.expenses`), and the clock is turned on per person. Clocked time
+The time clock and expenses are also switches (`feature.time_clock`, `feature.expenses`), and the clock is turned on per person. It is one button; signing in or out says nothing about hours.
+Approved hours nobody split by funding source become staff time "Not assigned" under the agency's own funds. Time off is one record: the `out_of_office` entry says when, its
+`time_off_request` holds the reason and the decision (`workforce/time-off.ts` keeps them in line). Why somebody is off (`privateOf` on the field) is read by them, their
+supervisor and who manages staff, HR or pay; everyone else reads that they are off. Open cases per person are counted only by `caseCounts` in `workforce/caseloads.ts`, led and backup apart. Clocked time
 keeps exact seconds and is never rounded. An overtime, meal period or mileage rule says "Not confirmed" until the agency confirms its source.
 A changed clock entry keeps the old times and the reason. A repeating appointment is expanded with `loadRows` and `expandRows`
 (`modules/scheduling/events.ts`) wherever its single visits matter; reading the table alone sees only the first one.

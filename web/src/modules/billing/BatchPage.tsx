@@ -1,173 +1,104 @@
-// One batch: the exact 837P file, sending it (or marking it uploaded by hand), and claim by claim what came back.
-import { CloudUploadOutlined, CopyOutlined, DownloadOutlined, EyeOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Descriptions, Input, Modal, Space, Tag, Typography } from 'antd';
+// One batch: where it stands, the next step, claim by claim what came back, and the files that went out and came in. Follows the batch
+// detail of the leading clearinghouses. What can be done now is decided by the server (`can`).
+import { App, Button, Form, Input } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { formatDateTime } from '../../lib/format';
+import { Link, useNavigate, useParams } from 'react-router';
+import { formatDateTime, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { useRecords } from '../../lib/records';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
-import { AckImportDrawer } from './AckImport';
-import { billingPost, fetchText, useBilling, useBillingRefresh, useSettings } from './data';
-import { BillingPage, copyText, count, errorText, label, Loaded, Money, NoAccess, paths, PickTag, saveText, TestModeTag, usePhone } from './shared';
-import type { Batch, Claim, Submission } from './types';
 import { DataTable } from '../../platform/DataTable';
-import { Back } from '../../ui/Page';
+import { Choose } from '../../ui/Choose';
+import { Columns, Facts, Fold, Head, MoreActions, Notice, Page, Section, Side, Stages, Status, type Tone } from '../../ui/Page';
+import { act } from '../cards/data';
+import { AckImportDrawer } from './AckImport';
+import { billingPost, useBilling, useBillingRefresh } from './data';
+import { FILE_KIND, PayerFileDrawer, type PayerFileRow } from './PayerFile';
+import { count, FormDialog, label, Loaded, Money, NoAccess, paths, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import type { Batch, Transport } from './types';
 
-interface BatchDetail { batch: Batch; submissions: Submission[] }
+interface BatchClaim { id: string; claim_id: string; number: string; status: string; set_control: string | null; claim_number: string; claim_status: string; total_charge: number | null; payer_claim_number: string | null; member_name: string | null; ack_999_result: string | null; ack_999_at: string | null; clearinghouse_ack_result: string | null; clearinghouse_ack_at: string | null; ack_277_result: string | null; ack_277_at: string | null; errors: string | null }
+interface Can { waiting: number; can_send: boolean; can_cancel: boolean; refused: boolean; gate: { go: string; message: string | null } | null; ways: Transport[] }
+interface BatchDetail { batch: Batch; claims: BatchClaim[]; hidden: number; can: Can }
 interface SendResult { batch: Batch; results: Array<{ file: string; ok: boolean; message: string }> }
 
 export function BatchPage() {
-  const { id } = useParams();
-  const { can } = useMeta();
-  const query = useBilling<BatchDetail>(['batch', id], id ? `/batches/${id}` : null);
-  if (!can('claim.view')) return <BillingPage title="Batch"><NoAccess what="see claim batches" /></BillingPage>;
-  return <Loaded query={query} rows={10} title="Could not load this batch">{(d) => <BatchView key={d.batch.id} detail={d} />}</Loaded>;
+  const { id } = useParams(); const { can } = useMeta(); const query = useBilling<BatchDetail>(['batch', id], id ? `/batches/${id}` : null);
+  if (!can('claim.view')) return <Page><NoAccess what="see claim batches" /></Page>;
+  return <Page><Loaded query={query} rows={10} title="Could not load this batch">{(d) => <BatchView key={d.batch.id} detail={d} />}</Loaded></Page>;
+}
+
+/** Where one claim of the batch stands, in one line: the last thing somebody said about it. */
+function answerOf(c: BatchClaim): { tone: Tone; words: string; at: string | null } {
+  if (c.status === 'rejected') return { tone: 'bad', words: 'Rejected', at: c.ack_277_at ?? c.clearinghouse_ack_at ?? c.ack_999_at };
+  if (c.ack_277_result) return { tone: c.status === 'accepted' ? 'good' : 'info', words: c.ack_277_result, at: c.ack_277_at };
+  if (c.clearinghouse_ack_result) return { tone: 'info', words: c.clearinghouse_ack_result, at: c.clearinghouse_ack_at };
+  if (c.ack_999_result) return { tone: 'info', words: c.status === 'test' ? c.ack_999_result : 'File accepted, claim not answered yet', at: c.ack_999_at };
+  return { tone: 'none', words: ({ transmitted: 'No answer yet', drafted: 'Not sent', cancelled: 'Taken out, not sent', simulated: 'Simulated, not sent', test: 'Test file only' } as Record<string, string>)[c.status] ?? c.status, at: null };
 }
 
 function BatchView({ detail }: { detail: BatchDetail }) {
-  const { batch, submissions } = detail;
-  const { can } = useMeta();
-  const { message, modal } = App.useApp();
-  const refresh = useBillingRefresh();
-  const phone = usePhone();
-  const settings = useSettings();
-  const [file, setFile] = useState<{ text: string; sha256: string | null } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [reference, setReference] = useState('');
-  const [confirming, setConfirming] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [results, setResults] = useState<SendResult['results'] | null>(null);
-  const canSubmit = can('billing.submit');
-  // Claim numbers, members and current status for the claims in this batch.
-  const claimRows = useRecords('claim', { filters: [{ field: 'batch_id', op: 'eq', value: batch.number }], pageSize: 500 });
-  const claimOf = new Map(((claimRows.data?.records ?? []) as Claim[]).map((c) => [c.id, c]));
-  const transport = settings.data?.transports.find((t) => t.key === (batch.transport ?? 'download'));
-  const byHand = (batch.transport ?? 'download') === 'download';
-  const unsent = ['prepared', 'failed', 'stopped'].includes(String(batch.status));
-
-  const loadFile = async () => {
-    setBusy('file');
-    try { const f = await fetchText(`/batches/${batch.id}/file`); setFile(f); return f; }
-    catch (e) { message.error(errorText(e)); return null; } finally { setBusy(null); }
+  const { batch, claims, hidden, can: now } = detail; const { can } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel();
+  const [ask, setAsk] = useState<'uploaded' | 'way' | 'import' | null>(null); const [reason, setReason] = useState<ReasonRequest | null>(null); const [file, setFile] = useState<PayerFileRow | null>(null);
+  const files = useQuery({ queryKey: ['billing', 'payer-files', { batch: batch.id }], queryFn: () => act<{ files: PayerFileRow[] }>('list_payer_files', { batch_id: batch.id }) });
+  const byHand = (batch.transport ?? 'download') === 'download'; const way = now.ways.find((w) => w.key === (batch.transport ?? 'download')); const status = String(batch.status); const mayOpen = can('billing.submit') || can('billing.post'); const test = batch.usage_indicator !== 'Production'; const partly = Boolean(batch.sent_at) && now.waiting > 0;
+  const own = files.data?.files.find((f) => f.source === 'batch'); const rejected = claims.filter((c) => c.status === 'rejected' && c.claim_status === 'rejected'); const others = now.ways.filter((w) => w.key !== (batch.transport ?? 'download'));
+  const send = async (reference?: string) => {
+    const r = await billingPost<SendResult>(`/batches/${batch.id}/transmit`, reference?.trim() ? { reference: reference.trim() } : {}); refresh();
+    if (r.results.every((x) => x.ok)) message.success(byHand ? 'Upload recorded' : 'Batch sent'); else message.warning(r.results.find((x) => !x.ok)!.message);
   };
-  const download = async () => { const f = file ?? await loadFile(); if (f) saveText(batch.file_name ?? `${batch.number}.edi`, f.text); };
-  const send = async () => {
-    setBusy('send');
-    try {
-      const r = await billingPost<SendResult>(`/batches/${batch.id}/transmit`, reference.trim() ? { reference: reference.trim() } : {});
-      setResults(r.results); setConfirming(false); refresh();
-      if (r.results.every((x) => x.ok)) message.success(byHand ? 'Marked as uploaded' : 'Batch sent');
-      else message.warning('Some files were not sent. See the send results.');
-    } catch (e) { message.error(errorText(e)); } finally { setBusy(null); }
-  };
-  const askSend = () => {
-    if (byHand) { setConfirming(true); return; }
-    modal.confirm({ title: `Send batch ${batch.number} by ${transport?.label ?? 'the connection'}?`, okText: 'Send', content: `${count(Number(batch.claim_count ?? 0), 'claim')} · ${Number(batch.total_charge ?? 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`, onOk: send });
-  };
+  const askSend = () => { if (byHand) setAsk('uploaded'); else modal.confirm({ title: `${partly ? 'Send the rest of' : 'Send'} batch ${batch.number}?`, okText: 'Send', content: `${count(now.waiting, 'claim')} to ${label(batch, 'payer_id')}, by ${way?.label.replace(/^./, (c) => c.toLowerCase()) ?? 'its connection'}.${now.gate ? ` ${now.gate.message ?? ''}` : ''}`, onOk: async () => { try { await send(); } catch (e) { message.error((e as Error).message); } } }); };
+  const cancel = () => setReason({ title: partly ? 'Take out the claims that were not sent?' : `Cancel batch ${batch.number}?`, okText: partly ? 'Take out claims' : 'Cancel batch', about: `${count(now.waiting, 'claim')} ${now.waiting === 1 ? 'stays' : 'stay'} approved and can go in a new batch or another way.`, onSubmit: async (why) => { await act('cancel_batch', { batch_id: batch.id, reason: why }); refresh(); } });
 
-  const accepted = submissions.filter((s) => s.status === 'accepted').length;
-  const rejected = submissions.filter((s) => s.status === 'rejected').length;
-
+  const at = status === 'cancelled' || status === 'simulated' ? null : status === 'acknowledged' ? (claims.length && claims.every((c) => ['accepted', 'rejected', 'cancelled'].includes(c.status)) ? 4 : 3) : status === 'rejected' && !now.refused ? 3 : batch.sent_at ? 2 : 1;
+  const situations = [
+    status === 'cancelled' && { tone: 'info' as const, title: 'Cancelled, nothing was sent', why: batch.error },
+    status === 'simulated' && { tone: 'warn' as const, title: 'Simulated, not sent', why: `${batch.error ?? ''} The claims stay approved.`.trim() },
+    now.refused && { tone: 'bad' as const, title: 'The payer refused this file', why: `${batch.error ?? ''}. Its claims are approved again and can go in a new batch.`, action: <Link to={`${paths.claims}?tab=approved`}><Button size="small">Approved claims</Button></Link> },
+    partly && { tone: 'bad' as const, title: `${count(now.waiting, 'claim')} not sent`, why: batch.error }, !partly && !now.refused && status === 'failed' && { tone: 'bad' as const, title: 'The batch was not sent', why: batch.error }, status === 'stopped' && { tone: 'warn' as const, title: 'The batch was not sent', why: batch.error },
+    now.can_send && way && !way.ok && { tone: 'warn' as const, title: 'This way of sending is not ready', why: way.message, action: others.some((w) => w.ok) && <Button size="small" onClick={() => setAsk('way')}>Send another way</Button> },
+    now.can_send && way?.ok && now.gate && status !== 'stopped' && { tone: 'warn' as const, title: now.gate.go === 'simulate' ? 'Sending will be simulated' : 'This batch can’t be sent yet', why: now.gate.message },
+    now.can_send && test && { tone: 'warn' as const, title: 'This is a test file', why: 'The payer does not pay it. After the test, the claims stay approved.' },
+    now.can_send && byHand && own && { tone: 'info' as const, title: 'Upload this file yourself', why: `Download it, upload it on the website of ${label(batch, 'payer_id')} or your clearinghouse, and then record the upload.`, action: <Button size="small" onClick={() => setFile(own)}>Open file</Button> },
+    rejected.length > 0 && { tone: 'bad' as const, title: `${count(rejected.length, 'claim')} rejected`, why: 'Correct each one and send it again.', action: <Link to={`${paths.claims}?tab=rejected&batch=${batch.number}`}><Button size="small">Rejected claims</Button></Link> },
+  ];
+  const items = [now.can_send && others.length > 0 && !partly && { key: 'way', label: 'Send another way', onClick: () => setAsk('way') }, can('billing.post') && now.can_send && { key: 'import', label: 'Import acknowledgment', onClick: () => setAsk('import') }, now.can_cancel && { key: 'cancel', danger: true, label: partly ? 'Take out claims not sent' : 'Cancel batch', onClick: cancel }].filter((x) => x !== false);
   return (
-    <BillingPage
-      wide
-      title={<span className="bl-row">Batch {batch.number} <PickTag list="billing_batch_status" value={batch.status} /><TestModeTag mode={batch.usage_indicator} /></span>}
-      about={<span>{label(batch, 'payer_id')} · {count(Number(batch.claim_count ?? 0), 'claim')} · <Money value={batch.total_charge} /></span>}
-      actions={(
-        <Space wrap>
-          {canSubmit && batch.file_name && <Button icon={<DownloadOutlined />} loading={busy === 'file'} onClick={() => void download()}>Download file</Button>}
-          {canSubmit && unsent && <Button type="primary" icon={<SendOutlined />} loading={busy === 'send'} onClick={askSend} disabled={transport ? !transport.ok : false}>{byHand ? 'Mark as uploaded' : 'Send'}</Button>}
-          {!unsent && can('billing.post') && <Button icon={<CloudUploadOutlined />} onClick={() => setImporting(true)}>Import acknowledgment</Button>}
-        </Space>
-      )}
-    >
-      <Back to={paths.batches} label="Batches" />
-      {batch.usage_indicator !== 'Production' && (batch.status === 'prepared' || batch.status === 'test_sent') && <Alert type="warning" showIcon className="ss-gap-bottom" title="Test file (ISA15 = T)" description="Sending records a test only. The claims stay approved until an administrator switches to production in Billing setup, under Connections." />}
-      {batch.status === 'prepared' && !byHand && transport && !transport.ok && <Alert type="warning" showIcon className="ss-gap-bottom" title={transport.message} />}
-      {['stopped', 'simulated'].includes(String(batch.status)) && <Alert type="warning" showIcon className="ss-gap-bottom" title={batch.status === 'simulated' ? 'Simulated, not sent' : 'Stopped, not sent'} description={batch.error} />}
-      {batch.status === 'failed' && <Alert type="error" showIcon className="ss-gap-bottom" title="Batch failed" description={batch.error} />}
-      {batch.status === 'transmitted' && <Alert type="info" showIcon className="ss-gap-bottom" title="Awaiting 999 acknowledgment" />}
-      {results && <Alert type={results.every((r) => r.ok) ? 'success' : 'warning'} showIcon closable onClose={() => setResults(null)} className="ss-gap-bottom" title="Send results" description={<ul className="bl-plain-list">{results.map((r) => <li key={r.file}><span className="bl-code">{r.file}</span>: {r.message}</li>)}</ul>} />}
-
-      <div className="bl-tiles">
-        <div className="bl-tile"><span className="bl-tile-label">Claims</span><span className="bl-tile-value">{batch.claim_count ?? submissions.length}</span></div>
-        <div className="bl-tile"><span className="bl-tile-label">Total charge</span><span className="bl-tile-value"><Money value={batch.total_charge} /></span></div>
-        <div className="bl-tile"><span className="bl-tile-label">Accepted</span><span className="bl-tile-value">{accepted}</span></div>
-        <div className={`bl-tile${rejected ? ' bl-tile-bad' : ''}`}><span className="bl-tile-label">Rejected</span><span className="bl-tile-value">{rejected}</span>{rejected > 0 && <Link to={`${paths.claims}?show=rejected`}>View rejected claims</Link>}</div>
-      </div>
-
-      <Descriptions size="small" bordered column={{ xs: 1, sm: 2, lg: 3 }} className="ss-gap-bottom" title="File">
-        <Descriptions.Item label="File name"><span className="bl-code">{batch.file_name ?? '—'}</span></Descriptions.Item>
-        <Descriptions.Item label="Fingerprint (SHA-256)"><span className="bl-code bl-break">{batch.file_sha256 ?? '—'}</span></Descriptions.Item>
-        <Descriptions.Item label="Format">{String(batch.file_name ?? '').includes('837I') ? '837 institutional, 005010X223A2' : '837 professional, 005010X222A1'}</Descriptions.Item>
-        <Descriptions.Item label="Interchange control (ISA13)"><span className="bl-code">{batch.interchange_control ?? '—'}</span></Descriptions.Item>
-        <Descriptions.Item label="Group control (GS06)"><span className="bl-code">{batch.group_control ?? '—'}</span></Descriptions.Item>
-        <Descriptions.Item label="Mode"><TestModeTag mode={batch.usage_indicator} /></Descriptions.Item>
-        <Descriptions.Item label="Submission method"><PickTag list="billing_transport" value={batch.transport} /></Descriptions.Item>
-        <Descriptions.Item label="Prepared">{formatDateTime(batch.created_at)} · {label(batch, 'owner_id', label(batch, 'created_by', ''))}</Descriptions.Item>
-        <Descriptions.Item label="Submitted">{batch.sent_at ? `${formatDateTime(batch.sent_at)} · ${label(batch, 'sent_by', '')}` : 'Not submitted'}</Descriptions.Item>
-        <Descriptions.Item label="Transport reference">{batch.transport_reference ?? '—'}</Descriptions.Item>
-        {batch.ack_ta1_result && <Descriptions.Item label="Envelope (TA1)">{batch.ack_ta1_result}</Descriptions.Item>}
-        <Descriptions.Item label="999 acknowledgment">{batch.ack_999_result ?? '—'}</Descriptions.Item>
-      </Descriptions>
-
-      {canSubmit && batch.file_name && (
-        <div className="bl-stack ss-gap-bottom">
-          {!file ? <Button icon={<EyeOutlined />} loading={busy === 'file'} onClick={() => void loadFile()}>Show file</Button> : (
-            <>
-              <Space wrap>
-                <Button size="small" icon={<CopyOutlined />} onClick={() => void copyText(file.text).then((ok) => (ok ? message.success('Copied') : message.error('Could not copy')))}>Copy</Button>
-                <Button size="small" onClick={() => setFile(null)}>Hide file</Button>
-                {file.sha256 && file.sha256 !== batch.file_sha256 && <Tag color="red">Fingerprint mismatch</Tag>}
-              </Space>
-              <pre className="bl-pre">{file.text.replace(/~/g, '~\n')}</pre>
-            </>
-          )}
-          <Typography.Text type="secondary">Viewing or downloading the file is logged because it contains health information.</Typography.Text>
-        </div>
-      )}
-
-      <Typography.Title level={5}>Claims in batch</Typography.Title>
-      {phone ? (
-        <div className="bl-card-list">
-          {submissions.map((s) => (
-            <Link key={s.id} to={paths.claim(s.claim_id)} className="bl-card-item">
-              <div className="bl-card-item-head"><Typography.Text strong>{claimOf.get(s.claim_id)?.number ?? s.number}</Typography.Text><PickTag list="submission_status" value={s.status} /></div>
-              <span>{claimOf.get(s.claim_id) ? label(claimOf.get(s.claim_id)!, 'member_id') : ''}</span>
-              <span className="bl-hint">Transaction {s.set_control ?? '—'}{s.ack_277_result ? ` · 277CA: ${s.ack_277_result}` : ''}</span>
-              {s.errors && <Typography.Text type="danger">{s.errors}</Typography.Text>}
-            </Link>
-          ))}
-        </div>
-      ) : (
-        <DataTable opens={{ to: (s) => paths.claim(s.claim_id) }}
-          className="bl-table" size="small" rowKey="id" pagination={false} dataSource={submissions} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Claim', key: 'c', render: (_, s) => <Link to={paths.claim(s.claim_id)} className="ss-row-link">{claimOf.get(s.claim_id)?.number ?? 'Open'}</Link> },
-            { title: 'Member', key: 'm', render: (_, s) => (claimOf.get(s.claim_id) ? label(claimOf.get(s.claim_id)!, 'member_id') : '—') },
-            { title: 'Claim status', key: 'cs', render: (_, s) => (claimOf.get(s.claim_id) ? <PickTag list="claim_status" value={claimOf.get(s.claim_id)!.status} /> : '—') },
-            { title: 'Charge', key: 'amt', align: 'right', render: (_, s) => <Money value={claimOf.get(s.claim_id)?.total_charge} /> },
-            { title: 'Submission', dataIndex: 'number' },
-            { title: 'Status', key: 's', render: (_, s) => <PickTag list="submission_status" value={s.status} /> },
-            { title: 'Transaction (ST02)', key: 'st', render: (_, s) => <span className="bl-code">{s.set_control ?? '—'}</span> },
-            { title: '999', key: '999', render: (_, s) => (s.ack_999_result ? <span>{s.ack_999_result} <span className="bl-hint">{formatDateTime(s.ack_999_at)}</span></span> : <span className="ss-empty">—</span>) },
-            { title: '277CA', key: '277', render: (_, s) => (s.ack_277_result ? <span>{s.ack_277_result} <span className="bl-hint">{formatDateTime(s.ack_277_at)}</span></span> : <span className="ss-empty">—</span>) },
-            { title: 'Errors', key: 'e', render: (_, s) => (s.errors ? <Typography.Text type="danger">{s.errors}</Typography.Text> : <span className="ss-empty">—</span>) },
-          ]}
-        />
-      )}
-
-      <Typography.Title level={5} className="ss-gap-top">History</Typography.Title>
-      <ActivityTimeline object="billing_batch" id={batch.id} canAdd={canSubmit} />
-
-      <Modal open={confirming} title={`Mark batch ${batch.number} as uploaded`} okText="Mark as uploaded" okButtonProps={{ loading: busy === 'send' }} onOk={() => void send()} onCancel={() => setConfirming(false)} destroyOnHidden>
-        <div className="bl-stack">
-          <Typography.Paragraph>Mark the batch as uploaded only after you upload the file to the payer or clearinghouse.</Typography.Paragraph>
-          <Input placeholder="Confirmation number (optional)" aria-label="Confirmation number" value={reference} maxLength={120} onChange={(e) => setReference(e.target.value)} />
-        </div>
-      </Modal>
-      <AckImportDrawer open={importing} onClose={() => setImporting(false)} />
-    </BillingPage>
+    <>
+      <Head tab="Batch" back={{ to: paths.batches, label: 'Batches' }} title={`Batch ${batch.number}`} status={<PickTag list="billing_batch_status" value={status} />} about={<>{label(batch, 'payer_id')}, {count(Number(batch.claim_count ?? 0), 'claim')}, {formatMoney(batch.total_charge)}</>}
+        actions={<><MoreActions items={items} />{now.can_send ? <Button type="primary" disabled={way ? !way.ok : false} onClick={askSend}>{byHand ? 'Record upload' : partly ? 'Send the rest' : 'Send'}</Button> : can('billing.post') && batch.sent_at && !now.refused && <Button onClick={() => setAsk('import')}>Import acknowledgment</Button>}</>} />
+      <Notice of={situations} />
+      {at !== null && <Stages label="Where the batch stands" at={at} items={[{ key: 'made', label: 'Made', note: formatDateTime(batch.created_at) }, { key: 'sent', label: 'Sent', note: batch.sent_at ? formatDateTime(batch.sent_at) : undefined }, { key: 'file', label: 'File read (999)', note: (now.refused ? 'Refused' : batch.ack_999_result) ?? undefined }, { key: 'claims', label: 'Claims answered (277CA)', note: now.refused ? undefined : Number(batch.accepted_count) || Number(batch.rejected_count) ? `${batch.accepted_count ?? 0} accepted, ${batch.rejected_count ?? 0} rejected` : undefined }]} />}
+      <Columns side={<>
+        <Side title="Files">{(files.data?.files ?? []).length ? <ul className="bl-files">{files.data!.files.map((f) => <li key={`${f.source}-${f.id}`}>{mayOpen ? <button type="button" onClick={() => setFile(f)}>{FILE_KIND[f.kind] ?? f.kind}</button> : <b>{FILE_KIND[f.kind] ?? f.kind}</b>}<span className="ss-quiet">{f.direction === 'in' ? 'Received' : batch.sent_at ? 'Sent' : 'Made'} {formatDateTime(f.at)}</span>{f.direction === 'in' && <span className={f.attention ? 'bl-attention' : 'ss-quiet'}>{f.result}</span>}</li>)}</ul> : <p className="ss-quiet">{files.isLoading ? 'Loading' : 'None'}</p>}</Side>
+        <Side title="Details"><Facts items={[
+          ['Goes by', pick('billing_transport', batch.transport)], ['Files are', test ? 'Tests' : 'Production'], ['Made by', label(batch, 'created_by', 'The system')], batch.sent_at && ['Sent by', label(batch, 'sent_by', '')], batch.transport_reference && ['Confirmation', <span key="r" className="bl-break">{batch.transport_reference}</span>], batch.ack_ta1_result && !now.refused && ['Envelope (TA1)', batch.ack_ta1_result],
+          ['Format', String(batch.file_name ?? '').includes('837I') ? '837I, 005010X223A2' : '837P, 005010X222A1'], ['Interchange number', <span key="i" className="bl-code">{batch.interchange_control ?? 'None'}</span>], ['Group number', <span key="g" className="bl-code">{batch.group_control ?? 'None'}</span>], ['Fingerprint', <span key="f" className="bl-code bl-break">{batch.file_sha256 ?? 'None'}</span>],
+        ]} /></Side>
+      </>}>
+        <Section title="Claims" count={claims.length + hidden}>
+          <DataTable<BatchClaim> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} dataSource={claims} scroll={{ x: 'max-content' }} opens={{ to: (c) => paths.claim(c.claim_id) }} cards={['Member', 'Answer', 'Charged']}
+            columns={[
+              { title: 'Claim', key: 'c', render: (_, c) => <><b className="ss-keep">{c.claim_number}</b>{c.set_control && <span className="bl-under ss-keep">Transaction {c.set_control}</span>}</> },
+              { title: 'Member', key: 'm', render: (_, c) => c.member_name },
+              { title: 'Answer', key: 'a', render: (_, c) => { const a = answerOf(c); return <><Status tone={a.tone}>{a.words}</Status>{a.at && <span className="bl-under">{formatDateTime(a.at)}{c.payer_claim_number ? `, payer number ${c.payer_claim_number}` : ''}</span>}{c.errors && c.status !== 'cancelled' && !now.refused && <span className="bl-under bl-needs bl-attention">{c.errors.replace(/^Rejected: /, '')}</span>}</>; } },
+              { title: 'Claim now', key: 's', render: (_, c) => pick('claim_status', c.claim_status) },
+              { title: 'Charged', key: 't', align: 'right', render: (_, c) => <Money value={c.total_charge} /> },
+            ]} />
+          {hidden > 0 && <p className="ss-quiet">{count(hidden, 'more claim')} your role can’t open.</p>}
+        </Section>
+        <Fold title="History" summary="Who made, sent and changed this batch"><ActivityTimeline object="billing_batch" id={batch.id} canAdd={can('billing.submit')} /></Fold>
+      </Columns>
+      <PayerFileDrawer file={file} onClose={() => setFile(null)} />
+      <AckImportDrawer open={ask === 'import'} onClose={() => setAsk(null)} />
+      <ReasonModal request={reason} onClose={() => setReason(null)} />
+      {ask === 'uploaded' && <FormDialog<{ reference?: string }> title={`Record the upload of batch ${batch.number}`} ok="Record upload" about={test ? 'Only after you uploaded the test file. The claims stay approved.' : `Only after you uploaded the file. ${count(now.waiting, 'claim')} will be marked as sent.`} onClose={() => setAsk(null)} onSave={(v) => send(v.reference)}>
+        <Form.Item name="reference" label="Confirmation number"><Input maxLength={120} /></Form.Item>
+      </FormDialog>}
+      {ask === 'way' && <FormDialog<{ transport: string }> title="Send another way" ok="Make new batch" wide disabled={!others.some((w) => w.ok)} about="A new batch is made with the same claims, and this one is cancelled. Nothing is sent yet." initial={others.filter((w) => w.ok).length === 1 ? { transport: others.find((w) => w.ok)!.key } : {}} onClose={() => setAsk(null)}
+        onSave={async (v) => { const r = await act<{ batch: Batch }>('send_batch_another_way', { batch_id: batch.id, transport: v.transport }); refresh(); void navigate(paths.batch(r.batch.id)); }}>
+        <Form.Item name="transport" label="Goes by" rules={[{ required: true, message: 'Goes by is required.' }]}><Choose options={others.map((w) => ({ value: w.key, label: w.label, note: w.message, disabled: !w.ok }))} /></Form.Item>
+      </FormDialog>}
+    </>
   );
 }

@@ -10,12 +10,13 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { createRecord, getRecord, onRecordEvent, picklistOptions, updateRecord, visibleNames } from '../../platform/engine.js';
+import { MIN_SUPPRESSION_THRESHOLD } from '../reports/suppress.js';
 import { createTask } from '../clinical/common.js';
 import { CRM_OBJECTS } from './contact-log.js';
 
 // ---------- Referral volume ----------
-const BAND = `case when n = 0 then 'none' when n < 11 then 'under_11' when n <= 25 then '11_25' when n <= 50 then '26_50' else 'over_50' end`;
-export const bandOf = (n: number) => (n === 0 ? 'none' : n < 11 ? 'under_11' : n <= 25 ? '11_25' : n <= 50 ? '26_50' : 'over_50');
+const BAND = `case when n = 0 then 'none' when n < ${MIN_SUPPRESSION_THRESHOLD} then 'under_11' when n <= 25 then '11_25' when n <= 50 then '26_50' else 'over_50' end`;
+export const bandOf = (n: number) => (n === 0 ? 'none' : n < MIN_SUPPRESSION_THRESHOLD ? 'under_11' : n <= 25 ? '11_25' : n <= 50 ? '26_50' : 'over_50');
 
 /** Works out the volume shown on partner lists. Only the band and the month of the last referral leave the care side. Without an organization: all of them (daily). */
 export async function refreshVolume(organizationId?: string): Promise<void> {

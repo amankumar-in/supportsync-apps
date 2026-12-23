@@ -39,7 +39,7 @@ const stediUrl = (text: string) => (text.includes('005010X223') ? STEDI_INSTITUT
 export function stediTransport(apiKey: string | undefined = process.env.STEDI_API_KEY, fetchImpl: typeof fetch = fetch): Transport {
   return {
     key: 'stedi', label: 'Stedi clearinghouse',
-    ready: () => (apiKey ? { ok: true, message: 'Connected with the Stedi key on this server.' } : { ok: false, message: 'The Stedi connection is not set up on this server (no API key). Download the file instead, or ask your administrator.' }),
+    ready: () => (apiKey ? { ok: true, message: 'Connected with the Stedi key on this server.' } : { ok: false, message: 'SupportSync has no connection to Stedi here yet. Use another way of sending.' }),
     async send(file) {
       if (!apiKey) return { ok: false, reference: null, message: 'The Stedi connection is not set up on this server.' };
       let response: Response;

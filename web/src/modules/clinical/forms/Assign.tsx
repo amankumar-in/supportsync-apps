@@ -1,7 +1,7 @@
 // Asking a member for a form or a packet, and handing over or sending the link. Precedent: Phreesia's "send intake" and Jotform's assignments.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, InputNumber, Select } from 'antd';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
@@ -18,13 +18,11 @@ const SEND = [{ value: 'portal', label: 'Member website' }, { value: 'link', lab
 
 export function AssignDrawer({ open, onClose, memberId, memberName }: { open: boolean; onClose: () => void; memberId?: string; memberName?: string }) {
   return (
-    <Drawer title={memberName ? `Assign forms: ${memberName}` : 'Assign forms'} open={open} onClose={onClose} size={640} destroyOnHidden className="ss-form-drawer">
-      {open && <AssignForm memberId={memberId} onClose={onClose} />}
-    </Drawer>
+    <>{open && <AssignForm title={memberName ? `Assign forms: ${memberName}` : 'Assign forms'} memberId={memberId} onClose={onClose} />}</>
   );
 }
 
-function AssignForm({ memberId, onClose }: { memberId?: string; onClose: () => void }) {
+function AssignForm({ title, memberId, onClose }: { title: string; memberId?: string; onClose: () => void }) {
   const { message } = App.useApp();
   const { can } = useMeta();
   const navigate = useNavigate();
@@ -55,18 +53,19 @@ function AssignForm({ memberId, onClose }: { memberId?: string; onClose: () => v
     } catch (e) { void message.error(errorText(e)); }
     finally { setBusy(false); }
   };
-  if (made) return <><LinkBox made={made} /><div className="cl-drawer-do"><Button onClick={onClose}>Close</Button></div></>;
-  return (
+  const panel = (body: ReactNode, footer: ReactNode) => <Drawer title={title} open onClose={onClose} size={640} destroyOnHidden className="ss-form-drawer" footer={<div className="cl-foot">{footer}</div>}>{body}</Drawer>;
+  if (made) return panel(<LinkBox made={made} />, <Button onClick={onClose}>Close</Button>);
+  return panel(
     <Form form={form} layout="vertical" requiredMark={false} initialValues={{ send: 'portal' }} onFinish={(v) => void submit(v)}>
       {!memberId && <Form.Item name="memberId" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><RecordSelect object="member" placeholder="Search members" /></Form.Item>}
       <Form.Item name="what" label="Form or packet" rules={[{ required: true, message: 'Form or packet is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select" loading={forms.isLoading} options={options} /></Form.Item>
       {(episodes.data?.length ?? 0) > 0 && <Form.Item name="episodeId" label="Episode"><Select allowClear placeholder="No episode" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: String(e._name ?? e.number ?? 'Episode') }))} /></Form.Item>}
       <div className="cl-pair">
         <Form.Item name="due" label="Due date"><DateInput aria-label="Due date" /></Form.Item>
-        <Form.Item name="remind" label="Remind every (days)"><InputNumber min={1} max={90} placeholder="No reminders" /></Form.Item>
+        <Form.Item name="remind" label="Remind every (days)"><InputNumber className="cl-days" min={1} max={90} placeholder="No reminders" /></Form.Item>
       </div>
       <Form.Item name="send" label="How the member gets it"><Choose options={SEND} /></Form.Item>
-      <div className="cl-drawer-do"><Button onClick={onClose}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Assign forms</Button></div>
-    </Form>
+    </Form>,
+    <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Assign forms</Button></>,
   );
 }

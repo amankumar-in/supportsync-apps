@@ -16,11 +16,12 @@ import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
+import { electronic, useMakeBatches } from './makeBatches';
 import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
 import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { RebillModal, rebillable } from './Rebill';
 import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
-import type { Batch, Claim } from './types';
+import type { Claim } from './types';
 
 const TABS = ['draft', 'approved', 'submitted', 'rejected', 'no_response', 'balance', 'all'] as const;
 type Tab = (typeof TABS)[number];
@@ -50,7 +51,7 @@ export function ClaimsPage() {
 }
 
 function ClaimList() {
-  const { can, meta, picklist } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const settings = useSettings();
+  const { can, meta, picklist } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const settings = useSettings();
   const silentDays = settings.data?.settings.noResponseDays ?? 30; const warnDays = settings.data?.settings.filingWarnDays ?? 30; const [params, setParams] = useSearchParams();
   const asked = params.get('tab') ?? params.get('show') ?? params.get('status') ?? ''; const old = OLD[asked]; const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as Record<Key, string | null>; if (old?.state && !p.state) p.state = old.state;
   const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : old?.tab ?? (p.member || p.batch ? 'all' : 'draft');
@@ -85,19 +86,7 @@ function ClaimList() {
     const bad = answers.filter((a) => a.tone === 'problem').length; message.success(`Status asked for ${count(answers.length, 'claim')}${bad ? `. ${count(bad, 'claim')} not found or rejected, now under Denials and follow-up` : ''}`); setChosen([]);
   });
   const markWorked = (claims: Claim[], worked: boolean) => work('worked', async () => { await billingPost('/claims/worked', { claimIds: claims.map((c) => c.id), worked }); message.success(`${count(claims.length, 'claim')} marked ${worked ? 'worked' : 'not worked'}`); setChosen([]); });
-  const groupOf = (c: Claim) => `${c.payer_id}|${c.form === '837i' ? '837i' : '837p'}`;
-  const makeBatches = (claims: Claim[]) => work('batch', async () => {
-    const made: Batch[] = []; const groups = [...new Set(claims.map(groupOf))];
-    for (const g of groups) made.push((await billingPost<{ batch: Batch }>('/batches', { claimIds: claims.filter((c) => groupOf(c) === g).map((c) => c.id) })).batch);
-    setChosen([]); message.success(`${count(made.length, 'batch', 'batches')} created`); navigate(made.length === 1 ? paths.batch(made[0]!.id) : paths.batches);
-  });
-  /** All approved claims that go electronically and are in no batch yet. Claims for a website, paper or an invoice stay where they are. */
-  const batchAll = () => work('batch', async () => {
-    const all = (await listAll<Claim>('claim', { filters: stateFilters('approved', silentDays) }, 5000)).filter(electronic);
-    if (!all.length) { message.info('Every approved claim is in a batch or goes by hand.'); return; }
-    const groups = new Set(all.map(groupOf)).size;
-    modal.confirm({ title: `Create ${count(groups, 'batch', 'batches')} from ${count(all.length, 'approved claim')}?`, okText: groups === 1 ? 'Create batch' : 'Create batches', content: 'One for each payer and billing type. Nothing is sent yet.', onOk: () => makeBatches(all) });
-  });
+  const { groupOf, makeBatches, batchAll } = useMakeBatches(work, () => setChosen([]));
   const exportCsv = () => work('export', async () => {
     const all = await listAll<Claim>('claim', listParams, 10000); const people = new Map(meta.people.map((x) => [x.id, x.name])); const places = new Map((sites.data ?? []).map((x) => [x.id, String(x._name ?? x.name)])); const words = (ids: unknown, names: Map<string, string>) => ((ids as string[] | null) ?? []).map((x) => names.get(x) ?? '').filter(Boolean).join(', ');
     saveCsv(`claims-${agencyToday()}.csv`, ['Claim', 'Type', 'Billing type', 'Status', 'Member', 'Payer', 'Payer claim number', 'Service from', 'Service to', 'Lines', 'Rendering providers', 'Sites', 'Charged', 'Expected', 'Paid', 'Adjusted', 'Member owes', 'Written off', 'Balance', 'Checks', 'Hold reasons', 'Tags', 'Batch', 'Sent', 'Last answer', 'Decided', 'Filing deadline', 'Prepared by', 'Approved by'],
@@ -180,8 +169,6 @@ function ClaimList() {
   );
 }
 const ORDER = ['errors', 'warnings', 'clean', 'sent'];
-/** Goes into a batch: approved for an electronic file and in no batch yet. */
-const electronic = (r: Claim) => r.form !== 'invoice' && !r.batch_id && !['portal', 'paper', 'invoice'].includes(String(r.approved_way ?? r.send_by ?? ''));
 
 function TagDialog({ claims, options, onClose, onDone }: { claims: Claim[]; options: Array<{ value: string; label: string }>; onClose: () => void; onDone: () => void }) {
   const used = options.filter((o) => claims.some((c) => (c.tags ?? []).includes(o.value))); const { message } = App.useApp();

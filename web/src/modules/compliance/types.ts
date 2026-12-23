@@ -3,6 +3,7 @@ import type { FieldDef, RecordRow } from '../../lib/types';
 export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
 export interface Ask extends FieldDef {
   initial?: unknown; rows?: number; /** Choices that are not a picklist of the agency. */ options?: Array<{ value: string; label: string }>; /** The values of the agency's list that fit this step. */ choices?: string[];
+  /** The text to start from, by the answer given to another question. */ drafts?: { by: string; text: Record<string, string> };
   /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string;
 }
 export interface OpenStep { key: string; label: string; primary: boolean; danger: boolean; warning: string | null; asks: Ask[] }
@@ -19,7 +20,7 @@ export interface Clock { key: string; label: string; due: string | null; at?: st
 export interface Evidence { id: string; taken_at: string; taken_by_name: string; why: string; from_at: string | null; to_at: string | null; events: number; versions: number; cut: boolean; sha256: string }
 export interface RequestItem {
   id: string; object: string; record_id: string; section: string; label: string; item_date: string | null; sensitive: boolean; state: 'included' | 'withheld' | 'hidden' | 'left_out'; state_reason: string | null;
-  asked_by: string | null; asked_by_name: string | null; asked_reason: string | null; reviewer_id: string | null; reviewer_name: string | null; reviewer_license: string | null; ground: string | null; blocking_exception: string | null; decided_at: string | null;
+  asked_by: string | null; asked_by_name: string | null; asked_reason: string | null; reviewer_id: string | null; reviewer_name: string | null; reviewer_license: string | null; ground: string | null; ground_code: string | null; blocking_exception: string | null; decided_at: string | null;
   second_reviewer_name: string | null; second_decision: string | null; second_reason: string | null; released: boolean;
 }
 export interface CaseDetail {

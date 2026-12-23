@@ -18,7 +18,7 @@ export const SEND_USES = {
   payment_receipt: { label: 'Receipt', purpose: 'operational', topic: 'billing', afterClose: true, answers: true },
   autopay_failed: { label: 'Failed payment', purpose: 'operational', topic: 'billing', afterClose: true },
   member_statement: { label: 'Statement', purpose: 'operational', topic: 'billing', afterClose: true },
-  records_ready: { label: 'Records request', purpose: 'operational', topic: 'todos', afterClose: true },
+  records_ready: { label: 'Records request', purpose: 'operational', topic: 'todos', afterClose: true, neutral: true, answers: true },
 } as const satisfies Record<string, SendUseRule>;
 export type SendUse = keyof typeof SEND_USES;
 export const isSendUse = (v: unknown): v is SendUse => typeof v === 'string' && Object.hasOwn(SEND_USES, v);

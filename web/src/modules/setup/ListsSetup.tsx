@@ -1,72 +1,118 @@
-import { ArrowDownOutlined, ArrowUpOutlined, LockOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Empty, Input, List, Select, Space, Switch, Tag, Typography } from 'antd';
-import { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+// Picklists: every list with the record types that offer it, and one page for each with its values in order. Precedent: Salesforce Setup, "Picklist Value Sets"
+// (active and inactive values, colors, where a value is used), with the order changed by dragging as in HubSpot's property options.
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Drawer, Form, Input, Result, Select, Skeleton, Space, Tabs, Tag, type FormInstance } from 'antd';
+import { useState } from 'react';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
+import { act } from '../../lib/act';
+import { ApiError } from '../../lib/api';
+import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { useRowOpens } from '../../platform/DataTable';
 import type { PicklistOption } from '../../lib/types';
+import { DataTable } from '../../platform/DataTable';
+import { DateInput } from '../../platform/FieldInput';
+import '../../styles/crm.css';
+import '../../styles/setup.css';
+import { Facts, Head, MoreActions, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
+import { SortRows } from '../crm/SortRows';
 
-const COLORS = ['default', 'blue', 'cyan', 'green', 'gold', 'orange', 'red', 'geekblue', 'magenta', 'volcano', 'lime'];
+interface ListRow { key: string; label: string; locked: boolean; own: boolean; changed: boolean; values: number; stages: string | null; used_in: string[] }
+const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+type Value = PicklistOption & { own: boolean; records: number };
+interface ListData { key: string; label: string; locked: string | null; own: boolean; changed: boolean; version: number; stages: string | null; counted: boolean; reverse: boolean; used_in: Array<{ name: string; to: string | null }>; options: Value[] }
+interface Uses { records: Array<{ name: string; n: number }>; uses: Array<{ kind: string; name: string; to: string | null }> }
+
+const COLORS: Array<[string, string]> = [['default', 'No color'], ['blue', 'Blue'], ['geekblue', 'Dark blue'], ['cyan', 'Cyan'], ['green', 'Green'], ['lime', 'Lime'], ['gold', 'Gold'], ['orange', 'Orange'], ['volcano', 'Dark orange'], ['red', 'Red'], ['magenta', 'Magenta']];
+const Named = ({ color, children }: { color?: string | null; children: string }) => <Tag variant="filled" color={color && color !== 'default' ? color : undefined}>{children}</Tag>;
+const days = (o: PicklistOption) => (o.start_date && o.end_date ? `${formatDate(o.start_date)} to ${formatDate(o.end_date)}` : o.start_date ? `From ${formatDate(o.start_date)}` : o.end_date ? `Until ${formatDate(o.end_date)}` : '');
+const pageOf = (l: { key: string; stages: string | null }) => l.stages ?? `/setup/lists/${encodeURIComponent(l.key)}`;
 
 export function ListsSetup() {
-  const rowOpens = useRowOpens<{ key: string }>();
-  const { meta, refresh } = useMeta();
-  const { message, modal } = App.useApp();
-  const [search, setSearch] = useState('');
-  // ?list=task_type opens that list straight away (links from other setup pages).
-  const [key, setKey] = useState<string | null>(() => new URLSearchParams(window.location.search).get('list'));
-  const [options, setOptions] = useState<PicklistOption[]>([]);
-  const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const lists = meta.picklists.filter((p) => p.label.toLowerCase().includes(search.toLowerCase()));
-  const current = meta.picklists.find((p) => p.key === key) ?? null;
-  const usedBy = current ? meta.objects.flatMap((o) => o.fields.filter((f) => f.picklist === current.key).map((f) => `${o.label}: ${f.label}`)) : [];
+  const [params, setParams] = useSearchParams(); const [search, setSearch] = useState(''); const query = useQuery({ queryKey: ['picklists'], queryFn: () => act<{ lists: ListRow[] }>('list_picklists', {}) }); const old = params.get('list');
+  if (old) return <Navigate to={`/setup/lists/${encodeURIComponent(old)}`} replace />;
+  const all = query.data?.lists ?? []; const locked = params.get('tab') === 'locked'; const word = search.trim().toLowerCase(); const rows = all.filter((l) => l.locked === locked && `${l.label} ${l.used_in.join(' ')}`.toLowerCase().includes(word));
+  return <Page>
+    <Head title="Picklists" tab="Picklists" />
+    <Notice of={[query.error && { tone: 'bad', title: (query.error as Error).message }]} />
+    <Tabs activeKey={locked ? 'locked' : 'open'} onChange={(k) => setParams(k === 'locked' ? { tab: k } : {}, { replace: true })} items={[{ key: 'open', label: `Editable (${all.filter((l) => !l.locked).length})` }, { key: 'locked', label: `Locked (${all.filter((l) => l.locked).length})` }]} />
+    <div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search picklists" aria-label="Search picklists" className="ss-list-search" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+    <DataTable<ListRow> rowKey="key" loading={query.isLoading} dataSource={rows} pagination={false} opens={{ to: pageOf }} cards={['Used in', 'Active values']} locale={{ emptyText: 'No picklists' }} columns={[
+      { title: 'Picklist', key: 'label', sorter: (a, b) => a.label.localeCompare(b.label), render: (_, l) => <Link className="ss-row-link" to={pageOf(l)}>{l.label}</Link> },
+      { title: 'Used in', key: 'used', className: 'fs-words', render: (_, l) => (l.used_in.length > 3 ? `${l.used_in.slice(0, 2).join(', ')} and ${l.used_in.length - 2} more` : l.used_in.join(', ')) },
+      { title: 'Active values', dataIndex: 'values', align: 'right', sorter: (a, b) => a.values - b.values },
+      ...(locked ? [] : [{ title: 'Type', key: 'type', filters: [{ text: 'Standard', value: 'standard' }, { text: 'Standard, changed', value: 'changed' }, { text: 'Custom', value: 'own' }], onFilter: (v: unknown, l: ListRow) => v === (l.own ? 'own' : l.changed ? 'changed' : 'standard'), render: (_: unknown, l: ListRow) => (l.own ? 'Custom' : l.changed ? 'Standard, changed' : 'Standard') }]),
+    ]} />
+  </Page>;
+}
 
-  useEffect(() => { if (current) { setOptions(current.options.map((o) => ({ ...o }))); setDirty(false); } }, [current]);
-  const change = (index: number, patch: Partial<PicklistOption>) => { setOptions(options.map((o, i) => (i === index ? { ...o, ...patch } : o))); setDirty(true); };
-  const move = (index: number, delta: number) => { const next = [...options]; const target = index + delta; if (target < 0 || target >= next.length) return; [next[index], next[target]] = [next[target]!, next[index]!]; setOptions(next); setDirty(true); };
-  const save = async () => {
-    if (!current) return;
-    if (options.some((o) => !o.label.trim())) { message.error('Option label is required.'); return; }
-    setBusy(true);
-    try { await api(`/api/setup/picklists/${encodeURIComponent(current.key)}`, { method: 'PUT', json: { options } }); await refresh(); setDirty(false); message.success('Picklist saved'); }
-    catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
+export function ListSetup() {
+  const { key = '' } = useParams(); const { refresh } = useMeta(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [panel, setPanel] = useState<Value | 'new' | null>(null); const [problem, setProblem] = useState<string | null>(null); const [order, setOrder] = useState<string[] | null>(null);
+  const query = useQuery({ queryKey: ['picklist', key], queryFn: () => act<ListData>('get_picklist', { key }) }); const d = query.data;
+  if (query.error) return <Result status="404" title={(query.error as Error).message || 'Picklist not found'} extra={<Link to="/setup/lists"><Button type="primary">Picklists</Button></Link>} />;
+  if (!d) return <Page><Skeleton active /></Page>;
+  if (d.stages) return <Navigate to={d.stages} replace />;
+  const reload = () => Promise.all([query.refetch(), refresh()]);
+  const run = async (name: string, input: Record<string, unknown>, said: string) => { setProblem(null); try { await act(name, { key, version: d.version, ...input }); await reload(); message.success(said); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); } finally { setOrder(null); } };
+  // A value outside its dates is still an active one: it is offered again on its days.
+  const on = (o: Value) => o.active !== false || Boolean(o.dated); const off = params.get('tab') === 'inactive'; const [active, inactive] = [d.options.filter(on), d.options.filter((o) => !on(o))]; const shown = off ? inactive : order ? order.map((v) => active.find((o) => o.value === v)!) : active; const mayEdit = !d.locked;
+  const deactivate = (o: Value) => void run('change_picklist_value', { value: o.value, active: false }, 'Value deactivated');
+  const remove = (o: Value) => modal.confirm({ title: `Delete ${o.label}?`, content: 'The value is removed from the list.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => run('delete_picklist_value', { value: o.value }, 'Value deleted') });
+  const reset = () => modal.confirm({ title: 'Reset to standard values?', content: 'Labels, colors, dates and order return to the standard. Values you added become inactive.', okText: 'Reset', onOk: () => run('reset_picklist', {}, 'Picklist reset') });
+  const row = (o: Value) => ({
+    key: o.value, name: o.label, title: <Named color={o.color}>{o.label}</Named>, onOpen: () => setPanel(o),
+    facts: [days(o) && (o.dated ? <Status tone="warn">{days(o)}</Status> : days(o)), d.reverse && o.reverse && `Other record: ${o.reverse}`, o.records > 0 && plural(o.records, 'record'), o.own && !d.own && 'Custom'],
+    menu: <MoreActions label={`Actions for ${o.label}`} items={[{ key: 'edit', label: 'Edit', onClick: () => setPanel(o) }, on(o) ? { key: 'off', label: 'Deactivate', disabled: active.length < 2, onClick: () => deactivate(o) } : { key: 'on', label: 'Activate', onClick: () => void run('change_picklist_value', { value: o.value, active: true }, 'Value activated') }, ...(o.own && d.counted ? [{ key: 'delete', label: 'Delete', danger: true, disabled: o.records > 0, onClick: () => { remove(o); } }] : [])]} />,
+  });
+  return <Page>
+    <Head title={d.label} tab={d.label} back={{ to: '/setup/lists', label: 'Picklists' }} status={d.locked ? <Status tone="none">Locked</Status> : undefined} about={d.used_in.length > 0 && <span className="fs-used">Used in {d.used_in.map((u, i) => <span key={u.name}>{i > 0 && ', '}{u.to ? <Link to={u.to}>{u.name}</Link> : u.name}</span>)}</span>} actions={mayEdit && <>
+      <MoreActions items={[{ key: 'az', label: 'Sort A to Z', disabled: active.length < 2, onClick: () => void run('order_picklist_values', { by_label: true }, 'Order saved') }, { key: 'reset', label: 'Reset to standard', disabled: !d.changed, onClick: () => { reset(); } }]} />
+      <Link to={`/setup/history?kind=picklist&item=${encodeURIComponent(key)}`}><Button>History</Button></Link><Button type="primary" onClick={() => setPanel('new')}>Add values</Button></>} />
+    <Notice of={[problem && { tone: 'bad', title: problem }, d.locked && { tone: 'info', title: 'These values cannot be changed', why: d.locked }]} />
+    {mayEdit && <Tabs activeKey={off ? 'inactive' : 'active'} onChange={(k) => setParams(k === 'inactive' ? { tab: k } : {}, { replace: true })} items={[{ key: 'active', label: `Active (${active.length})` }, { key: 'inactive', label: `Inactive (${inactive.length})` }]} />}
+    {!shown.length ? <Nothing title={off ? 'No inactive values' : 'No values'} /> : mayEdit && !off
+      ? <SortRows rows={shown.map(row)} onOrder={(keys) => { setOrder(keys); void run('order_picklist_values', { values: keys }, 'Order saved'); }} />
+      : <ol className="crm-q">{shown.map((o) => { const r = row(o); return <li key={o.value}>{mayEdit ? <button type="button" className="crm-q-open" onClick={r.onOpen}><b>{r.title}</b><span>{o.records > 0 && plural(o.records, 'record')}</span></button> : <div className="crm-q-open"><b>{r.title}</b><span>{o.records > 0 && plural(o.records, 'record')}</span></div>}{mayEdit && r.menu}</li>; })}</ol>}
+    {panel === 'new' && <NewValues data={d} onClose={() => setPanel(null)} onSaved={async (said) => { setPanel(null); setProblem(null); await reload(); message.success(said); }} />}
+    {panel && panel !== 'new' && <ValuePanel key={panel.value} data={d} value={panel} onClose={() => setPanel(null)} onSaved={async (said) => { setPanel(null); setProblem(null); await reload(); message.success(said); }} />}
+  </Page>;
+}
+
+interface PanelProps { data: ListData; onClose: () => void; onSaved: (said: string) => Promise<unknown> }
+/** Saves, and puts the server's sentence at the field it is about. */
+function useSave<T>(form: FormInstance<T>, onSaved: PanelProps['onSaved']) {
+  const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [dirty, setDirty] = useState(false); const { modal } = App.useApp();
+  const save = async (name: string, input: Record<string, unknown>, said: string) => {
+    setBusy(true); setProblem(null); try { await act(name, input); setDirty(false); await onSaved(said); }
+    catch (e) { const at = e instanceof ApiError ? e.fields.filter((f) => form.getFieldInstance(f.path as never) !== undefined) : []; if (at.length) form.setFields(at.map((f) => ({ name: f.path as never, errors: [f.message] }))); else setProblem(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
-  const reset = () => modal.confirm({ title: 'Reset to standard values?', content: 'Added options become inactive. Labels, colors and order return to the standard.', okText: 'Reset', onOk: async () => { await api(`/api/setup/picklists/${encodeURIComponent(current!.key)}`, { method: 'DELETE' }); await refresh(); } });
-  const pick = (next: string) => { if (dirty) modal.confirm({ title: 'Discard unsaved changes?', okText: 'Discard', onOk: () => setKey(next) }); else setKey(next); };
+  const leave = (close: () => void) => { if (!dirty) close(); else modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: close }); };
+  return { save, busy, problem, setDirty, leave };
+}
 
-  return (
-    <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Picklists</Typography.Title></div></header>
-      <div className="ss-setup">
-        <Card size="small" className="ss-setup-nav">
-          <Input allowClear placeholder="Search picklists" value={search} onChange={(e) => setSearch(e.target.value)} className="ss-gap-bottom" />
-          <div className="ss-column-list">
-            <List size="small" dataSource={lists} renderItem={(p) => (
-              <List.Item {...rowOpens(p, { run: (x) => pick(x.key) })} className={p.key === key ? 'ss-opens ss-here' : 'ss-opens'}>
-                <span>{p.label} {p.locked && <LockOutlined aria-label="Locked picklist" />}</span><Typography.Text type="secondary">{p.options.filter((o) => o.active !== false).length}</Typography.Text>
-              </List.Item>
-            )} />
-          </div>
-        </Card>
-        {!current ? <Empty description="Select a picklist" /> : (
-          <Card title={current.label} extra={current.locked ? <Tag icon={<LockOutlined />}>Locked</Tag> : <Space><Button onClick={reset}>Reset to standard</Button><Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button></Space>}>
-            {usedBy.length > 0 && <Typography.Paragraph type="secondary">Used in: {usedBy.join(' · ')}</Typography.Paragraph>}
-            {options.map((option, index) => (
-              <div className="ss-option-row" key={option.value || `new-${index}`}>
-                <Tag color={option.color && option.color !== 'default' ? option.color : undefined}>{index + 1}</Tag>
-                <Input value={option.label} disabled={current.locked} maxLength={120} aria-label={`Option ${index + 1} label`} onChange={(e) => change(index, { label: e.target.value })} />
-                <Select className="ss-hide-mobile" value={option.color ?? 'default'} disabled={current.locked} aria-label="Color" onChange={(color) => change(index, { color })} options={COLORS.map((c) => ({ value: c, label: c === 'default' ? 'No color' : c[0]!.toUpperCase() + c.slice(1) }))} />
-                <Switch checked={option.active !== false} disabled={current.locked} checkedChildren="Active" unCheckedChildren="Inactive" onChange={(active) => change(index, { active })} />
-                <Space.Compact className="ss-hide-mobile"><Button icon={<ArrowUpOutlined />} disabled={current.locked || index === 0} aria-label="Move up" onClick={() => move(index, -1)} /><Button icon={<ArrowDownOutlined />} disabled={current.locked || index === options.length - 1} aria-label="Move down" onClick={() => move(index, 1)} /></Space.Compact>
-                <span />
-              </div>
-            ))}
-            {!current.locked && <Button icon={<PlusOutlined />} onClick={() => { setOptions([...options, { value: '', label: '', active: true }]); setDirty(true); }}>Add option</Button>}
-            {!current.locked && <Typography.Paragraph type="secondary" className="ss-gap-top">Inactive options stay on existing records and can't be selected on new ones.</Typography.Paragraph>}
-          </Card>
-        )}
-      </div>
-    </div>
-  );
+function NewValues({ data, onClose, onSaved }: PanelProps) {
+  const [form] = Form.useForm<{ labels: string }>(); const { save, busy, problem, setDirty, leave } = useSave(form, onSaved); const close = () => leave(onClose); const linesOf = (t: string | undefined) => (t ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+  return <Drawer open size={640} className="ss-form-drawer" title="Add values" onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Add values</Button></Space>}>
+    <Notice of={[problem && { tone: 'bad', title: problem }]} />
+    <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} onFinish={(v) => void save('add_picklist_values', { key: data.key, version: data.version, labels: linesOf(v.labels) }, linesOf(v.labels).length === 1 ? 'Value added' : 'Values added')}>
+      <Form.Item name="labels" label="Values" extra="One value on each line" rules={[{ required: true, whitespace: true, message: 'Values is required.' }, { validator: async (_, t) => { const long = linesOf(t as string).find((x) => x.length > 120); if (long) throw new Error('A value can have 120 characters at most.'); } }]}><Input.TextArea autoFocus autoSize={{ minRows: 6, maxRows: 16 }} /></Form.Item>
+    </Form>
+  </Drawer>;
+}
+
+interface ValueForm { label: string; color: string; start_date: string | null; end_date: string | null; reverse?: string }
+function ValuePanel({ data, value: o, onClose, onSaved }: PanelProps & { value: Value }) {
+  const [form] = Form.useForm<ValueForm>(); const { save, busy, problem, setDirty, leave } = useSave(form, onSaved); const close = () => leave(onClose); const uses = useQuery({ queryKey: ['picklist-uses', data.key, o.value, data.version], queryFn: () => act<Uses>('get_picklist_value_uses', { key: data.key, value: o.value }) });
+  const u = uses.data;
+  return <Drawer open size={640} className="ss-form-drawer" title={o.label} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
+    <Notice of={[problem && { tone: 'bad', title: problem }]} />
+    <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse }} onValuesChange={() => setDirty(true)}
+      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, color: v.color, start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}) }, 'Value saved')}>
+      <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={120} /></Form.Item>
+      {data.reverse && <Form.Item name="reverse" label="Label on the other record"><Input maxLength={120} /></Form.Item>}
+      <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select options={COLORS.map(([value, label]) => ({ value, label: <Named color={value}>{label}</Named> }))} /></Form.Item>
+      <div className="fs-two"><Form.Item name="start_date" label="Start date"><DateInput /></Form.Item><Form.Item name="end_date" label="End date" dependencies={['start_date']} rules={[{ validator: async (_, end) => { const from = form.getFieldValue('start_date') as string | null; if (end && from && end < from) throw new Error('The end date must not be before the start date.'); } }]}><DateInput /></Form.Item></div>
+    </Form>
+    <Section title="Where used">{uses.error ? <p className="fs-none">{(uses.error as Error).message}</p> : !u ? <Skeleton active paragraph={{ rows: 2 }} title={false} /> : !u.records.length && !u.uses.length ? <p className="fs-none">{data.counted ? 'Not used' : 'Records of this screen are not counted'}</p>
+      : <Facts items={[...u.records.map((r): [string, string] => [r.name, plural(r.n, 'record')]), ...u.uses.map((x): [string, React.ReactNode] => [x.kind, x.to ? <Link to={x.to}>{x.name}</Link> : x.name])]} />}</Section>
+  </Drawer>;
 }

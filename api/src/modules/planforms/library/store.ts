@@ -6,7 +6,7 @@ import { now } from '../../../lib/clock.js';
 import { notFound } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { planById } from '../../platform-console/registry.js';
-import { builtInSets, setLibrary, type Control, type FormDef, type FormSet } from '../maps.js';
+import { builtInSets, namesFromBefore, setLibrary, type Control, type FormDef, type FormSet } from '../maps.js';
 import type { Box } from './inventory.js';
 import { boxKey, labelOf } from './inventory.js';
 import type { Proposal } from './matcher.js';
@@ -61,7 +61,7 @@ export function controlsOf(boxes: Box[], decisions: Record<string, Decision>): C
   });
 }
 export function formOf(t: Template, m: Pick<FormMap, 'id' | 'version' | 'decisions'>): FormDef {
-  return { id: t.form_key, title: t.title, number: t.number ?? '', language: t.language, url: t.url ?? '', sha256: t.sha256, pages: t.pages, purpose: '', needsAuth: t.needs_auth, ...(t.age_min !== null || t.age_max !== null ? { age: [t.age_min ?? 0, t.age_max ?? 200] as [number, number] } : {}), step: '', phase: 0, kind: t.kind, channel: t.channel ?? '', signed: t.signed, controls: controlsOf(t.boxes, m.decisions), program: t.program, mapId: m.id, mapVersion: m.version, flatten: t.flatten, ...(t.requirement ? { requirement: t.requirement as FormDef['requirement'], requirementSource: t.requirement_source ?? undefined } : {}) };
+  return { id: t.form_key, title: t.title, number: t.number ?? '', language: t.language, url: t.url ?? '', sha256: t.sha256, pages: t.pages, purpose: '', needsAuth: t.needs_auth, ...(t.age_min !== null || t.age_max !== null ? { age: [t.age_min ?? 0, t.age_max ?? 200] as [number, number] } : {}), step: '', phase: 0, kind: t.kind, channel: t.channel ?? '', signed: t.signed, controls: namesFromBefore(t.form_key, controlsOf(t.boxes, m.decisions)), program: t.program, mapId: m.id, mapVersion: m.version, flatten: t.flatten, ...(t.requirement ? { requirement: t.requirement as FormDef['requirement'], requirementSource: t.requirement_source ?? undefined } : {}) };
 }
 
 // ---------- What agencies use ----------
