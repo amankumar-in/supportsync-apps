@@ -616,6 +616,22 @@ describe.skipIf(!url)('member app journey', () => {
     expect(overview.todo_notice).toMatchObject({ sent: false });
   });
 
+  it('shows a group visit to each person on its list, who can join but cannot change it for the others', async () => {
+    const made = await call('POST', '/api/o/member', staff, { first_name: 'Otto', last_name: 'Zzothermember', date_of_birth: '1980-01-02' }); expect(made.statusCode, made.body).toBeLessThan(300); const other = made.json().id as string;
+    const at = Date.now(); const iso = (minutes: number) => new Date(at + minutes * 60_000).toISOString();
+    const make = async (location_type: string, from: number) => { const r = await call('POST', '/api/calendar/events', staff, { event: { kind: 'appointment', title: 'ZZTEST group with Otto', is_group: true, capacity: 8, roster: [{ member_id: other, status: 'enrolled' }, { member_id: memberId, status: 'enrolled' }], start_at: iso(from), end_at: iso(from + 30), location_type }, override_reason: 'Test' }); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().event.id as string; };
+    const inPerson = await make('site', 40); const video = await make('telehealth', 8);
+    const body = (await call('GET', '/api/portal/appointments', member)).body; expect(body).not.toMatch(/Otto|Zzothermember/); expect(body).not.toContain(other);
+    const list = JSON.parse(body).upcoming as Array<{ id: string; can_confirm: boolean; can_check_in: boolean; video_here: boolean; arrived: boolean }>;
+    expect(list.find((a) => a.id === inPerson)).toMatchObject({ can_confirm: false, can_check_in: false, arrived: false });
+    expect(list.find((a) => a.id === video)!.video_here).toBe(true);
+    for (const step of ['arrive', 'confirm']) expect((await call('POST', `/api/portal/appointments/${inPerson}/${step}`, member, {})).statusCode).toBe(409);
+    expect((await call('POST', `/api/portal/appointments/${inPerson}/ask`, member, { ask: 'cancel' })).json()).toMatchObject({ done: false });
+    expect((await db.query<{ status: string }>(`select status from o_calendar_event where id = $1`, [inPerson]))[0]!.status).toBe('scheduled');
+    expect((await call('POST', `/api/portal/appointments/${video}/visit`, member, { ask_staff: true })).json()).toMatchObject({ role: 'member' });
+    await db.query(`update o_calendar_event set deleted_at = now() where id = any($1::uuid[])`, [[inPerson, video]]);
+  });
+
   it('sends a standard to-do in Spanish, files an Episode to-do, and shows staff the file before they accept it', async () => {
     const make = async (body: Record<string, unknown>) => { const r = await call('POST', `/api/members/${memberId}/portal/todos`, staff, body); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
     const es = async (id: string) => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': 'es' })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === id);
@@ -762,6 +778,11 @@ describe.skipIf(!url)('member app journey', () => {
     expect(listed).toContain('Read the open one'); expect(listed).not.toContain('Read the private one');
     expect(JSON.stringify((await call('GET', '/api/portal/home', member)).json())).toContain('Read the private one');
     // Limited to another Episode: the open one goes too.
+    // A form marked restricted is named to the member only.
+    for (const [name, sensitive] of [['ZZTEST open form', false], ['ZZTEST restricted form', true]] as const) await db.query(`insert into o_form_response (agency_id, member_id, form_id, form_name, version, status, fill_source, sensitive) values ($1, $2, gen_random_uuid(), $3, 1, 'draft', 'member', $4)`, [a!.agency_id, memberId, name, sensitive]);
+    const forms = async (who: Record<string, string>) => JSON.stringify((await call('GET', '/api/portal/home', who)).json());
+    expect(await forms(nora)).toContain('ZZTEST open form'); expect(await forms(nora)).not.toContain('ZZTEST restricted form');
+    expect(await forms(member)).toContain('ZZTEST restricted form');
     await db.query(`update portal_grant set episodes = $2 where contact_id = $1`, [contact, [await episode({})]]);
     expect(JSON.stringify((await call('GET', '/api/portal/home', nora)).json())).not.toContain('Read the open one');
   });

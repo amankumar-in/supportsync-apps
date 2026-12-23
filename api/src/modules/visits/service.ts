@@ -409,7 +409,9 @@ export async function portalJoin(agency: AgencyRow, input: { eventRef: string; m
   const { id, occurrence } = parseInstanceId(input.eventRef);
   const row = await loadEventRow(agency.id, id);
   const memberIds = Array.isArray(row?.member_ids) ? (row!.member_ids as string[]) : [];
-  if (!row || row.kind !== 'appointment' || !isVideo(row) || (row.member_id !== input.memberId && !memberIds.includes(input.memberId))) throw neutral();
+  // A group's list counts like the appointment's own member (the person's seat in the room is their own).
+  const onList = Array.isArray(row?.roster) && row!.roster.some((e) => e.member_id === input.memberId && e.status === 'enrolled');
+  if (!row || row.kind !== 'appointment' || !isVideo(row) || (row.member_id !== input.memberId && !memberIds.includes(input.memberId) && !onList)) throw neutral();
   const settings = visitSettings(agency); const at = now();
   const slot = await slotFor(agency, row, occurrence, at, settings);
   if (!slot) throw neutral();

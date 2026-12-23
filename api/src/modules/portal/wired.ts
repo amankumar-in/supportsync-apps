@@ -79,19 +79,20 @@ export async function listAppointments(view: View): Promise<{ available: boolean
         const past = i.end.getTime() < at.getTime();
         const oneOff = !row.rrule;
         const video = row.location_type === 'video' || row.location_type === 'telehealth';
+        const group = inGroup(row, view.member.id);
         return {
           id: instanceId(i), start: i.start.toISOString(), end: i.end.toISOString(), time_zone: row.time_zone || view.agency.timezone,
           with_name: person?.first ?? null, with_role: roleOf(row.staff_id),
           // The kind of visit is shown to the member only. A helper sees "Appointment".
           kind_name: view.self && row.appointment_type_id && !isDvService(row.group_service) ? typeName.get(row.appointment_type_id) ?? null : null,
           how: row.location_type, where: isDvService(row.group_service) ? null : (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
-          response: row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
-          waiting_for_approval: row.status === 'requested' && !row.proposed_at, past,
-          offered: !past && row.status === 'requested' && Boolean(row.proposed_at),
-          can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
-          earlier: !past && oneOff && row.appointment_type_id ? (waiting.has(row.appointment_type_id) ? 'waiting' : 'can') : null,
-          again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - joinMinutes * 60_000,
-          prepare: !past && prepareFrom > 0 && i.start.getTime() - at.getTime() <= prepareFrom * 86_400_000, can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
+          response: group ? 'no_reply' : row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
+          waiting_for_approval: !group && row.status === 'requested' && !row.proposed_at, past,
+          offered: !past && !group && row.status === 'requested' && Boolean(row.proposed_at),
+          can_confirm: !past && !group && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
+          earlier: !past && !group && oneOff && row.appointment_type_id ? (waiting.has(row.appointment_type_id) ? 'waiting' : 'can') : null,
+          again: past && !group && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - joinMinutes * 60_000,
+          prepare: !past && prepareFrom > 0 && i.start.getTime() - at.getTime() <= prepareFrom * 86_400_000, can_check_in: !group && arrivalOpen(row, i.start, i.end, at), arrived: !group && ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
     // Soonest first; past visits are read newest first below.
@@ -107,13 +108,18 @@ export async function listAppointments(view: View): Promise<{ available: boolean
   });
 }
 
+/** A seat on a group's list. Confirming, arriving and cancelling change the visit for everybody in it, so a person in a group asks instead. */
+const onRoster = (row: EventRow, memberId: string) => Array.isArray(row.roster) && row.roster.some((e) => e.member_id === memberId && e.status === 'enrolled');
+const inGroup = (row: EventRow, memberId: string) => Boolean(row.is_group) || onRoster(row, memberId);
+
 export async function appointmentFor(view: View, id: string): Promise<{ row: EventRow; occurrence: string | null }> {
   if (!has(view, 'scheduling')) throw neutral();
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { id: rowId, occurrence } = parseInstanceId(id);
   const row = isUuid(rowId) ? await loadEventRow(view.agency.id, rowId) : null;
   const memberIds = Array.isArray(row?.member_ids) ? (row!.member_ids as string[]) : [];
-  if (!row || row.kind !== 'appointment' || (row.member_id !== view.member.id && !memberIds.includes(view.member.id))) throw neutral();
+  if (!row || row.kind !== 'appointment' || (row.member_id !== view.member.id && !memberIds.includes(view.member.id) && !onRoster(row, view.member.id))) throw neutral();
+  if (!view.self && isDvService(row.group_service)) throw neutral();
   await assertAllowed(view, { scope: 'appointments', ...(await episodeItem(view, row.episode_id)) }, 'appointment');
   return { row, occurrence };
 }
@@ -140,6 +146,7 @@ function arrivalOpen(row: EventRow, start: Date, end: Date, at: Date): boolean {
 export async function arriveAtAppointment(view: View, id: string) {
   noPreview(view);
   const { row } = await appointmentFor(view, id);
+  if (inGroup(row, view.member.id)) throw conflict('Tell the person leading the group that you are here.');
   if (['checked_in', 'in_session'].includes(row.status)) return { ok: true, message: 'We know you are here.' };
   if (!arrivalOpen(row, row.start_at, row.end_at, now())) throw conflict('You can tell us you are here from one hour before an in-person visit. Please tell the front desk.');
   // The same step the front desk and the check-in tablet take, so there is one state and staff are told the same way.
@@ -166,6 +173,7 @@ export async function requestAppointment(view: View, input: { reason: string | n
 export async function confirmAppointment(view: View, id: string) {
   noPreview(view);
   const { row } = await appointmentFor(view, id);
+  if (inGroup(row, view.member.id)) throw conflict('You have a place in this group. If you cannot come, please call us.');
   if (row.rrule) throw conflict('This appointment repeats. Please call us to confirm it.');
   if (row.status === 'requested' && row.proposed_at) {
     const { answerProposal } = await import('../scheduling/requests.js');
@@ -186,13 +194,15 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   noPreview(view);
   const { row, occurrence } = await appointmentFor(view, id);
   const start = occurrence ? null : row.start_at;
-  if (ask === 'cancel' && row.status === 'requested' && row.proposed_at) {
+  // Nothing a person in a group asks changes the visit: staff take them off its list.
+  const group = inGroup(row, view.member.id);
+  if (!group && ask === 'cancel' && row.status === 'requested' && row.proposed_at) {
     const { answerProposal } = await import('../scheduling/requests.js');
     await answerProposal(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, false, 'member website');
     return { ok: true, done: true, message: 'We will look for another time.' };
   }
   const when = start ? whenText(view, start) : `one visit in a repeating series (${occurrence})`;
-  if (ask === 'cancel' && !row.rrule && row.confirm_token && view.self) {
+  if (!group && ask === 'cancel' && !row.rrule && row.confirm_token && view.self) {
     try {
       await publicAppointmentAction(row.confirm_token, 'cancel', { reason: note ?? undefined }, view.ip);
       await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'appointment_cancelled', detail: { event: row.id } });
@@ -288,9 +298,10 @@ export async function listForms(view: View) {
   if (!has(view, 'clinical') || !allowed(view, { scope: 'todos' }).allow) return [];
   return safely('forms', [], async () => {
     const rules = await episodeRules(view);
-    const rows = await query<{ id: string; episode_id: string | null; form_name: string; due_date: string | null }>(
-      `select id, episode_id, form_name, due_date::text as due_date from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
-    return rows.filter((r) => rules.see('todos', r.episode_id)).map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: true }));
+    const rows = await query<{ id: string; episode_id: string | null; form_name: string; due_date: string | null; sensitive: boolean }>(
+      `select id, episode_id, form_name, due_date::text as due_date, coalesce(sensitive, false) as sensitive from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
+    // A form marked restricted is the member's own: its title alone can say as much as the answers.
+    return rows.filter((r) => (view.self || !r.sensitive) && rules.see('todos', r.episode_id)).map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: true }));
   });
 }
 
