@@ -13,6 +13,7 @@ import { assessmentSource, finalPlanAssessment, planAssessmentAnswers } from '..
 import { systemCtx } from '../workflow/store.js';
 import { asksAreas, createCarePlan, getCarePlan } from './careplans.js';
 import { sysCreate, sysUpdate, todayOf } from './common.js';
+import { stepsMadeFor } from './goal-steps.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
 import { addDays, carePlanDomains, planArea, toDay } from './rules.js';
 import { assistantScope } from '../assistant/scope.js';
@@ -25,6 +26,7 @@ const Goal = z.object({
   title: z.string().trim().max(200).nullish().describe('Short name.'), text: words(600).describe('The goal.'), domain: words(60).describe('Area of need.'), problem: z.string().trim().max(2000).nullish().describe('The need behind it.'), measurable: z.string().trim().max(1000).nullish().describe('How it is measured.'),
   target_days: z.number().int().min(1).max(3650).nullish().describe('Days until the target date.'), objectives: z.array(z.object({ text: words(400).describe('The objective.'), days: z.number().int().min(1).max(3650).nullish().describe('Days until it is due.') })).max(12).default([]).describe('Measurable steps.'),
   interventions: z.array(Action).max(15).default([]).describe('Actions.'), core_services: z.array(z.string().max(40)).max(7).default([]).describe('ECM core services.'),
+  steps_for: z.string().trim().max(600).nullish().describe('The wording of the goal that the objectives and actions were made for, when the goal was reworded since.'),
 });
 export type PlanGoal = z.infer<typeof Goal>;
 interface Source { kind: 'assessment' | 'template' | 'note' | 'transcript'; label: string; quote?: string | null; path?: string | null }
@@ -124,6 +126,7 @@ async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanG
   const [{ start }] = (await query<{ start: string | null }>(`select start_date::text as start from o_care_plan where id = $1`, [planId])) as [{ start: string | null }]; const today = start ?? todayOf(ctx); const [{ n }] = (await query<{ n: number }>(`select coalesce(max(position), 0)::int as n from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])) as [{ n: number }]; const due = (d?: number | null) => (d ? addDays(today, d) : null);
   for (const [i, g] of goals.entries()) {
     const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, position: n + i + 1 });
+    const madeFor = g.steps_for ?? (await stepsMadeFor(ctx, g)); if (madeFor) await sysUpdate(ctx, 'care_plan_goal', goal.id, { steps_for: madeFor });
     for (const [k, a] of g.interventions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: planId, goal_id: goal.id, member_id: memberId, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, responsible_user_id: a.responsible_type === 'staff' ? manager : null, position: k + 1 });
   }
 }

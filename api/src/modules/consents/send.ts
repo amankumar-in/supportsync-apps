@@ -190,7 +190,7 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
   const today = todayOf(ctx); const paper = signers.find((s) => s.method === 'paper'); const signedOn = paper?.verbal?.signed_on ?? today; const method = paper ? 'written' : signers.some((s) => s.method === 'verbal') ? 'verbal' : 'electronic';
   if (p.revokes) {
     await revokeConsent(ctx, p.revokes, { signedOn, receivedOn: today, method, notes: `Signed revocation: ${request.number}` });
-    if (p.from_member_app) await tellTeam(ctx, request, 'The member took back a consent', `Signed in the member app (${request.number}).`);
+    if (p.from_member_app) await tellTeam(ctx, request, 'The member took back a consent', `Signed in the member website (${request.number}).`);
     return;
   }
   const scan = paper?.verbal?.scan_id ?? null;

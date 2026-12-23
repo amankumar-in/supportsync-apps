@@ -357,7 +357,7 @@ export function evaluateSend(input: SendInput): SendDecision {
     } else if (channel === 'secure') {
       if (!input.body.trim()) fail('length', 'The message is empty.');
       if (recipient.kind !== 'member' && recipient.kind !== 'helper' && recipient.kind !== 'staff') fail('address', 'Secure messages are for members and their helpers. Use email or a text for this person.');
-      else if (recipient.appAccess === false) fail('address', `${who} does not have member app access yet, so they could not read a secure message.`);
+      else if (recipient.appAccess === false) fail('address', `${who} does not have member website access yet, so they could not read a secure message.`);
     }
   } else if (!input.body.trim()) fail('length', 'The note is empty.');
 

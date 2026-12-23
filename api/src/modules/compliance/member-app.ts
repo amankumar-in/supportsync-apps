@@ -20,7 +20,7 @@ const GRIEVANCE_STAGE: Record<string, string> = { received: 'received', acknowle
 export const TOPICS = ['quality_of_care', 'access_to_services', 'staff_conduct', 'privacy', 'discrimination', 'language_or_interpreter', 'disability_access', 'other'] as const;
 
 /** Changes from the member app belong to nobody on staff, so a care manager never counts as the author of a grievance. */
-const appCtx = (view: View): Ctx => portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip);
+const appCtx = (view: View): Ctx => portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip);
 const kindOf = (view: View): 'member' | 'helper' => (view.self ? 'member' : 'helper');
 const write = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 const ownOnly = (view: View) => { if (!view.self) throw notFound('Grievance'); };
@@ -55,7 +55,7 @@ export async function askForRecords(view: View, input: { want: 'inspect' | 'copi
   const row = await sysCreate(appCtx(view), 'records_request', {
     member_id: view.member.id, kind: input.want, requester: view.self ? 'member' : 'representative', ...(view.self ? {} : { requester_name: view.actorName, contact_id: contact }),
     received_on: agencyToday(appCtx(view)), method: view.self ? 'member_app' : 'through_a_helper', format: input.want === 'copies' ? (input.format === 'paper' ? 'paper' : 'electronic') : null,
-    for_benefits: input.for_benefits_claim === true, request_note: input.note?.trim().slice(0, 1000) || null, source: 'Member app', portal_account_id: view.account?.id ?? null,
+    for_benefits: input.for_benefits_claim === true, request_note: input.note?.trim().slice(0, 1000) || null, source: 'Member website', portal_account_id: view.account?.id ?? null,
   });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: kindOf(view), actorName: view.actorName, action: 'records_requested', detail: { id: row.id, want: input.want } });
   return { ok: true, id: row.id };
@@ -68,7 +68,7 @@ export async function askSecondReview(view: View, id: string) {
   const r = await own(ctx, 'records_request', id, view);
   if (r.requester !== 'member' || r.status !== 'completed' || r.some_withheld !== true) throw badRequest('This request has nothing to review.');
   if (r.second_review_on) throw badRequest('You already asked for a review.');
-  await sysUpdate(ctx, 'records_request', id, { second_review_on: agencyToday(ctx) }, 'Asked for in the member app');
+  await sysUpdate(ctx, 'records_request', id, { second_review_on: agencyToday(ctx) }, 'Asked for in the member website');
   await giveTask(ctx, 'records_request', r, 'second_ask', 'Assign second review of', r.assigned_to as string | null, agencyToday(ctx), 'high');
   await tell(ctx, r.assigned_to as string | null, 'records_request', id);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'second_review_requested', detail: { id } });
@@ -104,7 +104,7 @@ export async function fileGrievance(view: View, input: { topic: string; words: s
   const ctx = appCtx(view);
   const row = await sysCreate(ctx, 'grievance', {
     member_id: view.member.id, kind: 'grievance', priority: input.urgent ? 'expedited' : 'standard', received_on: agencyToday(ctx), method: 'member_app', language: view.member.written_language ?? null,
-    category: input.topic, own_words: input.words, wanted_outcome: input.wanted?.trim() || null, source: 'Member app',
+    category: input.topic, own_words: input.words, wanted_outcome: input.wanted?.trim() || null, source: 'Member website',
   });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'grievance_filed', detail: { id: row.id } });
   return { ok: true, number: row.number };
@@ -116,7 +116,7 @@ export async function appealGrievance(view: View, id: string, input: { words: st
   if (!(await listGrievances(view)).grievances.find((x) => x.id === id)?.can_appeal) throw badRequest('This grievance cannot be appealed here. Please call us.');
   const row = await sysCreate(ctx, 'grievance', {
     member_id: g.member_id, kind: 'appeal', priority: g.priority, received_on: agencyToday(ctx), method: 'member_app', language: g.language, category: g.category, program_id: g.program_id, site_id: g.site_id,
-    subject_user_id: g.subject_user_id, original_id: g.id, appeal_level: Number(g.appeal_level ?? 0) + 1, own_words: input.words, wanted_outcome: input.wanted?.trim() || null, source: 'Member app',
+    subject_user_id: g.subject_user_id, original_id: g.id, appeal_level: Number(g.appeal_level ?? 0) + 1, own_words: input.words, wanted_outcome: input.wanted?.trim() || null, source: 'Member website',
   });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'grievance_appealed', detail: { id: row.id } });
   return { ok: true, number: row.number };
@@ -134,9 +134,9 @@ export async function adoptPortalRequests(): Promise<number> {
     const [mine] = await query(`update portal_records_request set status = 'moved', updated_at = $2 where id = $1 and status = 'received' returning id`, [p.id, now()]);
     if (!mine) continue;
     const self = p.entered_as === 'member';
-    const row = await sysCreate(portalCtx(agency, 'Member app'), 'records_request', {
+    const row = await sysCreate(portalCtx(agency, 'Member website'), 'records_request', {
       member_id: p.member_id, kind: p.want === 'inspect' ? 'inspect' : 'copies', requester: self ? 'member' : 'representative', ...(self ? {} : { requester_name: p.entered_name }),
-      received_on: dayIn(agency.timezone, p.requested_at), method: self ? 'member_app' : 'through_a_helper', format: p.want === 'copies' ? p.format ?? 'electronic' : null, for_benefits: p.for_benefits_claim, request_note: p.note, source: 'Member app', portal_account_id: p.account_id,
+      received_on: dayIn(agency.timezone, p.requested_at), method: self ? 'member_app' : 'through_a_helper', format: p.want === 'copies' ? p.format ?? 'electronic' : null, for_benefits: p.for_benefits_claim, request_note: p.note, source: 'Member website', portal_account_id: p.account_id,
     });
     await query(`update portal_records_request set records_request_id = $2 where id = $1`, [p.id, row.id]);
     made += 1;

@@ -11,7 +11,7 @@ import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeReview, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
-import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
+import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, sameGoal, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
 import { rulesOf } from '../casework/program-rules.js';
 
 type Row = Record<string, unknown>;
@@ -41,6 +41,10 @@ async function children(ctx: Ctx, planId: string): Promise<{ goals: Row[]; inter
   ]);
   return { goals, interventions };
 }
+
+/** The goal was reworded, and its objectives and actions are still those of the earlier wording. */
+const stepsToReview = (g: Row, actions: Row[]): boolean => Boolean(g.steps_for) && !['met', 'discontinued'].includes(String(g.status)) && !sameGoal(String(g.steps_for), String(g.goal ?? ''))
+  && ((Array.isArray(g.objectives) && g.objectives.length > 0) || actions.some((a) => a.goal_id === g.id && a.status !== 'cancelled'));
 
 function snapshotOf(plan: Row, goals: Row[], interventions: Row[]): PlanSnapshot {
   const lineageOfGoal = new Map(goals.map((g) => [String(g.id), String(g.lineage_id ?? g.id)]));
@@ -73,7 +77,7 @@ export async function getCarePlan(ctx: Ctx, id: string) {
   const today = todayOf(ctx);
   return {
     plan, team, versions,
-    goals: goals.map((g): Row & { interventions: Row[]; notes: Row[] } => ({ ...g, interventions: interventions.filter((i) => i.goal_id === g.id), notes: goalNotes.filter((n) => n.lineage === String(g.lineage_id ?? g.id)) })),
+    goals: goals.map((g): Row & { interventions: Row[]; notes: Row[]; steps_to_review: boolean } => ({ ...g, steps_to_review: stepsToReview(g, interventions), interventions: interventions.filter((i) => i.goal_id === g.id), notes: goalNotes.filter((n) => n.lineage === String(g.lineage_id ?? g.id)) })),
     // Each state care plan area has a goal or a recorded "no need identified".
     domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing' })).filter((d) => areas || d.state !== 'missing'),
     problems: ['draft', 'returned'].includes(String(plan.status)) ? [...(settingsOf(ctx).carePlanRequiresAssessment ? [(await assessmentOf(ctx, { id: plan.episode_id, member_id: plan.member_id })).missing].filter((x): x is string => Boolean(x)) : []), ...carePlanProblems(snapshot, areas)] : [],
@@ -131,7 +135,7 @@ export async function newVersion(ctx: Ctx, planId: string, reason: string) {
   const goalIds = new Map<string, string>();
   for (const goal of goals) {
     if (goal.status === 'discontinued') continue; // dropped goals stay on the old version only
-    const copy = await sysCreate(ctx, 'care_plan_goal', { ...Object.fromEntries(goalCopy.map((k) => [k, goal[k] ?? null])), care_plan_id: draft.id, member_id: plan.member_id, lineage_id: goal.lineage_id ?? goal.id });
+    const copy = await sysCreate(ctx, 'care_plan_goal', { ...Object.fromEntries(goalCopy.map((k) => [k, goal[k] ?? null])), steps_for: goal.steps_for ?? null, care_plan_id: draft.id, member_id: plan.member_id, lineage_id: goal.lineage_id ?? goal.id });
     goalIds.set(String(goal.id), copy.id);
   }
   for (const action of interventions) {

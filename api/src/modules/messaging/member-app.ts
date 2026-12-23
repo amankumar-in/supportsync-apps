@@ -112,7 +112,7 @@ export async function moveOldAppMessages(): Promise<number> {
   for (const x of people) {
     const contact = x.thread === 'member' ? null : x.contact_id;
     const who: AppPerson = contact ? { object: 'member_contact', id: contact, memberId: x.member_id } : { object: 'member', id: x.member_id, memberId: x.member_id };
-    if (x.thread !== 'member' && !contact) { console.error('Member app messages of a helper without a contact record were left in place'); continue; }
+    if (x.thread !== 'member' && !contact) { console.error('Member website messages of a helper without a contact record were left in place'); continue; }
     if (!(await loadPerson(x.agency_id, who.object, who.id))) continue; // the member or helper was deleted: nothing to show it to
     const to = (await currentThread(x.agency_id, who)) ?? (await openThread(x.agency_id, who));
     moved += await transaction(async (q) => {

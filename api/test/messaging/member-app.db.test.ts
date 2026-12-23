@@ -36,7 +36,7 @@ describe.skipIf(!url)('secure messages, one store', () => {
 
   it('refuses a secure message nobody could open, and leaves no conversation behind', async () => {
     const r = await call('POST', `/api/members/${memberId}/portal/messages`, { thread: 'member', body: 'Hello' });
-    expect(r.statusCode).toBe(400); expect(r.json().message).toMatch(/member app access/);
+    expect(r.statusCode).toBe(400); expect(r.json().message).toMatch(/member website access/);
     expect((await db.query(`select 1 from o_conversation where agency_id = $1 and deleted_at is null`, [agencyId])).length).toBe(0);
   });
 

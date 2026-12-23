@@ -19,7 +19,7 @@ export interface MyConsent { id: string; type: string; name: string; status: str
 
 const own = (view: View) => { if (!view.self) throw notFound('Consent'); };
 const canSee = (view: View) => view.self && allowed(view, { scope: 'documents' }).allow;
-const ctxOf = (view: View) => portalCtx(view.agency, 'Member (member app)', view.ip, view.member.care_manager_id, ['consent.view', 'consent.edit', 'consent.create', 'member.view', 'signature_request.view', 'signature_request.create', 'document.view', 'document.create']);
+const ctxOf = (view: View) => portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id, ['consent.view', 'consent.edit', 'consent.create', 'member.view', 'signature_request.view', 'signature_request.create', 'document.view', 'document.create']);
 const log = (view: View, action: string, detail: Row) => logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action, detail });
 
 export async function myConsents(view: View, language: FormLanguage) {
@@ -101,7 +101,7 @@ export async function stopConsent(view: View, id: string, language: FormLanguage
     await log(view, 'consent_revocation_started', { consent: id });
     return { stopped: false, sign: true, request_id: request.id };
   }
-  await updateRecord(ctx, 'consent', id, sys({ revocation_signed_on: view.today, revocation_received_on: view.today, revocation_method: 'electronic', notes: 'Taken back by the member in the member app.' }), { system: true, reason: 'Taken back in the member app' });
+  await updateRecord(ctx, 'consent', id, sys({ revocation_signed_on: view.today, revocation_received_on: view.today, revocation_method: 'electronic', notes: 'Taken back by the member in the member website.' }), { system: true, reason: 'Taken back in the member website' });
   await log(view, 'consent_stopped', { consent: id });
   await followUp(view, 'Review the consent the member took back', `The member took back a consent on ${view.today}: ${mine.name}. Check what depends on it, such as visits, recordings or records already being shared.`, 'follow_up', `consent_change:${id}`);
   return { stopped: true, sign: false };
@@ -112,7 +112,7 @@ export async function setElectronic(view: View, on: boolean, language: FormLangu
   own(view); if (view.preview) throw badRequest('The preview is read-only.');
   const ctx = ctxOf(view);
   if (on) await recordAgreement(ctx, { memberId: view.member.id, name: view.actorName, language, template: await agreementText(view.agency, view.member as never, language) });
-  else if (await withdrawAgreement(ctx, view.member.id, 'Taken back by the member in the member app.')) await followUp(view, 'Send this member paper documents', 'The member turned off electronic documents. Print anything that still needs a signature.', 'follow_up', `consent_change:electronic:${view.member.id}`);
+  else if (await withdrawAgreement(ctx, view.member.id, 'Taken back by the member in the member website.')) await followUp(view, 'Send this member paper documents', 'The member turned off electronic documents. Print anything that still needs a signature.', 'follow_up', `consent_change:electronic:${view.member.id}`);
   await log(view, on ? 'electronic_documents_on' : 'electronic_documents_off', {});
   return { on };
 }

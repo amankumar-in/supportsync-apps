@@ -17,7 +17,7 @@ await import('./modules/imports/permissions.js').then((m) => m.grantImportPermis
 await import('./modules/platform-console/catalog-sync.js').then((m) => m.syncCatalog()).catch((error: unknown) => app.log.error(error, 'New modules could not be added to packages'));
 await import('./modules/workforce/removed-areas.js').then((m) => m.closeRemovedAreas()).catch((error: unknown) => app.log.error(error, 'Removed areas could not be closed'));
 await import('./modules/clinical/plan-start.js').then((m) => m.ensurePlanLibrary()).catch((error: unknown) => app.log.error(error, 'The care plan library could not be made'));
-await import('./modules/messaging/member-app.js').then((m) => m.moveOldAppMessages()).catch((error: unknown) => app.log.error(error, 'Older member app messages could not be moved to the Inbox'));
+await import('./modules/messaging/member-app.js').then((m) => m.moveOldAppMessages()).catch((error: unknown) => app.log.error(error, 'Older member website messages could not be moved to the Inbox'));
 await import('./platform/signatures.js').then((m) => m.repairSignatureNames()).catch((error: unknown) => app.log.error(error, 'Names of signatures could not be repaired'));
 await import('./modules/billing/old-tasks.js').then((m) => m.repairOldBillingTasks()).catch((error: unknown) => app.log.error(error, 'Old billing tasks could not be repaired'));
 await import('./modules/billing/remittance-dates.js').then((m) => m.repairRemittanceDates()).catch((error: unknown) => app.log.error(error, 'Remittance dates could not be repaired'));
@@ -27,7 +27,7 @@ await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppoi
 await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations()).catch((error: unknown) => app.log.error(error, 'Open invitations could not be given staff records'));
 await import('./modules/platform-console/first-operator.js').then((m) => m.ensureFirstOperator()).catch((error: unknown) => app.log.error(error, 'The first Operator could not be set'));
 await import('./modules/platform-console/sales/company.js').then((m) => m.translateDemoPage()).catch((error: unknown) => app.log.error(error));
-await import('./modules/compliance/member-app.js').then((m) => m.adoptPortalRequests()).catch((error: unknown) => app.log.error(error, 'Records requests from the member app could not be moved'));
+await import('./modules/compliance/member-app.js').then((m) => m.adoptPortalRequests()).catch((error: unknown) => app.log.error(error, 'Records requests from the member website could not be moved'));
 // The diagnosis codes that ship with the product, once per edition. The server does not wait for them.
 void import('./modules/clinical/icd10.js').then((m) => m.ensureCodes()).catch((error: unknown) => app.log.error(error, 'Diagnosis codes could not be loaded'));
 startClockSync(app.log);

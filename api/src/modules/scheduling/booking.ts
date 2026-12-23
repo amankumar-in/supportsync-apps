@@ -82,7 +82,7 @@ async function loadPage(agencySlug: string, pageSlug: string): Promise<{ agency:
 interface LinkRow { token: string; booking_page_id: string; member_id: string | null; preset: { appointment_type_id?: string; from?: string; to?: string; lead_id?: string; staff_id?: string; /** Started by the member in the member app. */ portal?: boolean }; expires_at: Date | null; used_at: Date | null }
 
 async function loadLink(agencyId: string, page: PageRow, token: string | undefined): Promise<LinkRow | null> {
-  if (!token) { if (page.access === 'portal') throw forbidden('Sign in to the member app to book here.'); if (page.client_rule === 'existing') throw forbidden('This page can only be opened with a personal booking link.'); return null; }
+  if (!token) { if (page.access === 'portal') throw forbidden('Sign in to the member website to book here.'); if (page.client_rule === 'existing') throw forbidden('This page can only be opened with a personal booking link.'); return null; }
   await ensureSchedulingTables();
   const [link] = await query<LinkRow>(`select * from calendar_booking_link where token = $1 and agency_id = $2 and booking_page_id = $3`, [token, agencyId, page.id]);
   if (!link) throw notFound('Booking link');
