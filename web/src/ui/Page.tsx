@@ -70,6 +70,20 @@ export function Lead({ icon, tone, title, children, actions }: { icon: IconName;
   return <section className={`pg-lead${tone ? ` is-${tone}` : ''}`}><Icon name={icon} size={24} /><div className="pg-lead-words"><h2>{title}</h2>{children && <div>{children}</div>}</div>{actions && <div className="pg-lead-do">{actions}</div>}</section>;
 }
 
+export interface Situation { tone: 'bad' | 'warn' | 'info'; title: ReactNode; /** One sentence: why, or what happens next. */ why?: ReactNode; /** The one thing to do about it. */ action?: ReactNode; /** What only an expert needs: codes, trace numbers, raw answers. Folded. */ details?: ReactNode }
+const WEIGHT = { bad: 0, warn: 1, info: 2 };
+/** What is in the way on this page, said once. A page has one of these, under its head. Give it every situation that applies: the heaviest stands on top,
+ *  the others are lines in the same box, and nothing is shown when there is none. Never a second box, banner or card about the same thing. */
+export function Notice({ of }: { of: Array<Situation | null | false | undefined | ''> }) {
+  const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => WEIGHT[a.tone] - WEIGHT[b.tone]); const [open, setOpen] = useState(false); if (!all.length) return null; const details = all.filter((x) => x.details);
+  return (
+    <section className={`pg-notice is-${all[0]!.tone}`} role={all[0]!.tone === 'bad' ? 'alert' : 'status'}>
+      <ul>{all.map((x, i) => <li key={i} className={`is-${x.tone}`}><Icon name={x.tone === 'info' ? 'info' : 'warning'} /><div><b>{x.title}</b>{x.why && <span>{x.why}</span>}</div>{x.action && <div className="pg-notice-do">{x.action}</div>}</li>)}</ul>
+      {details.length > 0 && <><button type="button" className="pg-notice-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Show details'}<Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div className="pg-notice-details">{details.map((x, i) => <div key={i}>{x.details}</div>)}</div>}</>}
+    </section>
+  );
+}
+
 /** Level three: one quiet line whose summary can always be read; it opens in place. Never for allergies, risk alerts, errors or deadlines. */
 export function Fold({ title, summary, children, open: first = false }: { title: ReactNode; summary?: ReactNode; children: ReactNode; open?: boolean }) {
   const [open, setOpen] = useState(first);

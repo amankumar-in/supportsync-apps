@@ -12,6 +12,7 @@ This repository is public: no secrets, no site addresses, no customer or competi
 | --- | --- |
 | What happens to a member, step by step, and what is still missing | `docs/ehr-flow.md` |
 | Record engine, routes, tests, web building blocks | `docs/engineering.md` |
+| How a screen is laid out: layouts, notices, dialogs, choices, phones | `docs/design-rules.md` |
 | Words on screen, and the glossary of standard terms | `docs/ui-text-brief.md` |
 | Which leading product or research screen a screen follows | `docs/requirements/screen-precedents.md` |
 | Requirements by area | `docs/requirements/` |
@@ -28,7 +29,7 @@ Never invent a rule, rate, deadline, route, signature or clinical judgment. What
 setting that says "Not confirmed". When an outside company is needed, our side is built in full and shows "Not connected".
 
 ## Pages
-- A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read "Design standard" in
+- A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read `docs/design-rules.md` and "Design standard" in
   `docs/engineering.md` first. At most one solid button, last on the right. No subtitle that explains the feature. Older screens still use
   `ss-page` and `ss-page-head`, which stand in the same frame.
 - The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work
@@ -149,6 +150,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   A test copy (`tenants/copies.ts`) is a practice agency with that setup. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
 - System health (`health.ts`) keeps address patterns, counts, codes and times: never an address, a message or a name. A new background queue is a line in `QUEUES`, a new outside connection a line in `LINKS`; a rule in
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
+- **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an
+  approved template. It checks every sending rule now and again when the message leaves, and answers with the reasons when it may not go. `queueOutbox` is for staff and for people outside only.
 - Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next
@@ -214,6 +217,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
+- **Work by hand with a plan** (`modules/planforms/hand.ts`, `methods.ts`): a plan's own blank is a row in `plan_form_blank` with its edition; a new edition is a new row and a form keeps the one it was made on. Staff send
+  it themselves: the screen never says that SupportSync sent it, and whatever staff send (form, claim, authorization request, referral status) needs proof, asked for with `ProofFields`. Each kind of work goes its own way,
+  set on the payer. An entry goes to the plan once, by hand or in a file, and changing the way is for the next ones: what is open finishes the way it went.
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
   its next version. The steps under a goal belong to its wording: after a rewording they are offered again (`clinical/goal-steps.ts`, `steps_to_review`). “No need” is recorded only from the
@@ -302,5 +308,6 @@ questionnaire and a go-live checklist per health plan and program.
 ## Checking and shipping
 - `npm run typecheck` and `npm test` in `api`; `npm run typecheck` and `npm run lint` in `web` (tests need `TEST_DATABASE_URL` and `TEST_REPORTS_DATABASE_URL`).
 - Reuse the running local servers. Look at each new screen at 1440 and 390 pixels, light and dark.
+- While you work, run the tests of what you touched. The full run happens once, on the joined version, before the daily release (`api/scripts/test-parts.mjs`). Only the main builder merges to `main` and releases.
 - `./e2e/ship.sh "<message>"` checks everything, commits what is staged, pushes and deploys. Then open the live screens.
 - Fictional people only, named so (`ZZTEST`). Files starting `e2e/_` are scratch and stay out of commits.

@@ -10,7 +10,7 @@ export interface FieldDef {
   /** For a person field: only these people are offered. */
   people?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string;
-  sensitive?: boolean; readOnly?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
+  sensitive?: boolean; offByDefault?: boolean; readOnly?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
   visibleWhen?: { field: string; in: unknown[] }; custom?: boolean; searchable?: boolean; unique?: boolean;
 }
 export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean }

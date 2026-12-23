@@ -5,7 +5,9 @@ import { requireMember } from '../lib/context.js';
 import { badRequest } from '../lib/errors.js';
 import { checkEditions } from '../modules/planforms/blanks.js';
 import '../modules/planforms/boxes.js';
+import '../modules/planforms/methods.js';
 import * as forms from '../modules/planforms/forms.js';
+import { addOwnBlank, blankOf, HAND_KINDS, lateByHand, type HandKind } from '../modules/planforms/hand.js';
 
 const id = z.object({ id: z.string().uuid() });
 const uuid = z.string().uuid();
@@ -17,6 +19,7 @@ export async function planFormRoutes(app: FastifyInstance) {
     if (process.env.DISABLE_JOBS === 'true' || timer) return;
     const tick = () => {
       forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
+      lateByHand().then((n) => { if (n) app.log.info({ forms: n }, 'Late answers of plans turned into tasks'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late plan answers check failed'));
       import('../modules/casework/authorization.js').then(async (m) => { await (await import('../modules/casework/closing.js')).makeGraduationReviews(); await m.flagExpiring(); await m.flagStreamlinedEnds(); await (await import('../modules/casework/auth-use.js')).flagUnits(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
       checkEditions().then((r) => { if (r.changed.length) app.log.warn({ changed: r.changed }, 'A plan has posted a new edition of a mapped form'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form edition check failed'));
     };
@@ -37,6 +40,17 @@ export async function planFormRoutes(app: FastifyInstance) {
     }
     if (!bytes) throw badRequest('Choose the blank PDF.');
     return forms.addBlank(ctx, String(fields.set ?? ''), String(fields.form ?? ''), bytes);
+  });
+  // A plan's own blank, or its next edition, for a plan whose forms are worked by hand.
+  app.post('/api/plan-forms/own-blanks', async (request) => {
+    const ctx = await requireMember(request); if (!request.isMultipart()) throw badRequest('Choose the blank PDF.'); const f: Record<string, string> = {}; let file: { bytes: Buffer; name: string } | null = null;
+    for await (const part of request.parts()) { if (part.type === 'file') file = { bytes: await part.toBuffer(), name: part.filename ?? 'form.pdf' }; else if (typeof part.value === 'string') f[part.fieldname] = part.value; } if (!file) throw badRequest('Choose the blank PDF.');
+    const i = z.object({ payer_id: uuid, title: z.string().max(200).default(''), kind: z.enum(Object.keys(HAND_KINDS) as [HandKind, ...HandKind[]], 'Type is required.'), number: z.string().max(80).optional(), edition: z.string().max(80).default(''), language: z.string().max(60).optional(), source: z.string().max(500).default(''), replaces: uuid.optional() }).parse(f);
+    return addOwnBlank(ctx, { payerId: i.payer_id, title: i.title, kind: i.kind, number: i.number, edition: i.edition, language: i.language, source: i.source, replaces: i.replaces }, file);
+  });
+  app.get<{ Params: { id: string } }>('/api/plan-forms/own-blanks/:id/file', async (request, reply) => {
+    const ctx = await requireMember(request); if (!ctx.can('plan_form.view')) throw badRequest('Your role cannot open plan forms.'); const b = await blankOf(ctx.agency.id, id.parse(request.params).id);
+    return reply.header('content-type', b.mime).header('cache-control', 'private, max-age=3600').header('content-disposition', `attachment; filename="${b.file_name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"`).send(b.bytes);
   });
   app.get('/api/plan-forms/statement', async (request) => { await requireMember(request); return { statement: forms.finalStatement() }; });
   app.get<{ Params: { id: string } }>('/api/plan-forms/:id', async (request) => forms.view(await requireMember(request), id.parse(request.params).id));
