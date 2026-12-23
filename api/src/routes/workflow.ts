@@ -8,7 +8,7 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, notFound, ifMissing } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
-import { agencyObjects, agencyPicklists, getRecord } from '../platform/engine.js';
+import { agencyObjects, agencyPicklists, getRecord, visibleNames } from '../platform/engine.js';
 import { getObject } from '../platform/registry.js';
 import { decide, getProcess, getRequest, installStarterApprovals, recall, saveProcess, submitForApproval } from '../modules/workflow/approvals.js';
 import { deleteRule, describeTrigger, getRule, installStarterRules, saveRule, switchRule, testRule } from '../modules/workflow/automation.js';
@@ -404,7 +404,9 @@ export async function workflowRoutes(app: FastifyInstance) {
       const { row: fresh, def } = run.step(row.step_key);
       const names = await userNames([fresh.owner_id, fresh.completed_by]);
       const events = await query(`select id, type, actor_id, actor_name, at, detail from wf_event where instance_id = $1 and step_key = $2 order by at desc, id desc limit 100`, [inst.id, row.step_key]);
-      return { step: stepView(run, fresh, def, names, dateInZone(now(), ctx.agency.timezone), true, await taskTargets([fresh])), events, sources: Object.fromEntries(def.source.sources.map((code) => [code, run.body.sources?.[code] ?? null])), canOverride: await run.canOverride(ctx) };
+      // Files given as proof, by name.
+      const files = await visibleNames(ctx, 'document', (def.evidence ?? []).filter((e) => e.type === 'attachment').map((e) => fresh.evidence?.[e.key]).filter((v): v is string => isUuid(v)));
+      return { files: Object.fromEntries(files), step: stepView(run, fresh, def, names, dateInZone(now(), ctx.agency.timezone), true, await taskTargets([fresh])), events, sources: Object.fromEntries(def.source.sources.map((code) => [code, run.body.sources?.[code] ?? null])), canOverride: await run.canOverride(ctx) };
     });
   });
 

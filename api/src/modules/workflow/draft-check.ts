@@ -113,7 +113,7 @@ async function runTest(agencyId: string, definition: DefinitionRow, version: Ver
   try {
     await rehearse(async () => {
       // From each beginning, one case after another until a case finds nothing new.
-      const from = async (name: string, start?: string) => { for (let n = 1; cases.length < MOST_CASES; n += 1) if (!(await walk(n === 1 ? name : `${name}, case ${n}`, start))) { if (n > 1) cases.pop(); break; } };
+      const from = async (name: string, start?: string) => { for (let n = 1; cases.length < MOST_CASES; n += 1) if (!(await walk(n === 1 ? name : `${name}, path ${n}`, start))) { if (n > 1) cases.pop(); break; } };
       await from('A new case');
       // Phases that a date or a record starts (a renewal, a move between places) are walked from their own first step.
       for (const phase of version.body.phases) for (const entry of phase.entry) if (!seen.has(entry) && work.some((s) => s.key === entry)) await from(`${phase.title}, started on its own`, entry);

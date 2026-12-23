@@ -190,7 +190,7 @@ export function FlowCanvas({ phase, found, onPhase }: { phase: string | null; fo
             onNodeDragStop={onDragStop} onConnect={onConnect}
             onEdgeClick={(_e, edge) => { const data = edge.data as { step: string; index: number } | undefined; if (data) setBranch(data); }}
             nodesDraggable={!readOnly} nodesConnectable={!readOnly} edgesFocusable deleteKeyCode={null} onlyRenderVisibleElements={layout.nodes.length > 80}
-            onInit={(flow) => { const wide = (frame.current?.clientWidth ?? 0) / (layout.width + 24); void flow.setViewport({ x: 12, y: 12, zoom: Math.min(1, Math.max(0.7, wide)) }); }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}
+            onInit={(flow) => { const wide = (frame.current?.clientWidth ?? 0) / (layout.width + 48); void flow.setViewport({ x: 12, y: 12, zoom: Math.min(1, Math.max(0.7, wide)) }); }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}
           >
             <Background gap={24} />
             <Controls showInteractive={false} />

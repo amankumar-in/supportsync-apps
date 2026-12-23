@@ -881,11 +881,21 @@ export class Run {
     const missing = (def.evidence ?? []).filter((e) => e.required && blank(e, input.evidence?.[e.key]));
     if (missing.length && !override) throw badRequest(`Add what is needed to finish: ${missing.map((e) => e.label).join('; ')}.`);
     for (const e of def.evidence ?? []) if (e.type === 'yes_no' && !blank(e, input.evidence?.[e.key]) && typeof input.evidence?.[e.key] !== 'boolean') throw badRequest(`Answer Yes or No: ${e.label}`);
+    await this.checkFiles(def, input.evidence);
     // Answers that belong on the record are written there first, so the steps that follow (and every screen) see them.
     const saves = Object.fromEntries((def.evidence ?? []).filter((e) => e.saveTo && !blank(e, input.evidence?.[e.key])).map((e) => [e.saveTo!, input.evidence![e.key]]));
     if (Object.keys(saves).length) await updateRecord(ctx, this.inst.subject_object, this.inst.subject_id, saves, { system: true, reason: `Answered in the workflow step “${def.title}”` });
     if (row.status === 'not_started') { row.iteration = Math.max(1, row.iteration); row.available_at = now(); await this.activatePhase(this.def.phases.get(def.phase)!); }
     await this.complete(row, def, { via: override ? 'override' : 'manual', outcome: input.outcome ?? null, evidence: input.evidence ?? null, note: override ? `Override: ${input.reason}${input.note ? `. ${input.note}` : ''}` : input.note ?? null, actor: actorOf(ctx) });
+  }
+
+  /** A file named as proof is a document of this agency, and of the member the case is about. */
+  private async checkFiles(def: StepDef, evidence: Record<string, unknown> | undefined): Promise<void> {
+    for (const e of def.evidence ?? []) {
+      const id = evidence?.[e.key]; if (e.type !== 'attachment' || !isUuid(id)) continue;
+      const [file] = await query<{ member_id: string | null }>('select member_id from o_document where id = $1 and agency_id = $2 and deleted_at is null', [id, this.inst.agency_id]);
+      if (!file || (this.inst.member_id && file.member_id && file.member_id !== this.inst.member_id)) throw badRequest(`Choose a document of this member: ${e.label}`);
+    }
   }
 
   async markInProgress(ctx: Ctx, stepKey: string): Promise<void> {
@@ -1245,7 +1255,7 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),
     bestPractice: def.source.bestPractice ?? null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, allowManual: canTick(def), open: openLink(run, def), completionMode: def.completion.mode, waitingFor: waitingFor(def, openLink(run, def)?.label ?? null, canTick(def)),
     availableAt: row.available_at, startedAt: row.started_at, completedAt: row.completed_at, completedBy: person(row.completed_by), completedVia: row.completed_via, skipReason: row.skip_reason, blockedReason: row.blocked_reason, note: row.note,
-    next: def.next.map((b) => ({ to: b.to, label: b.label ?? null, kind: b.kind })), layout: def.layout ?? null,
+    next: def.next.map((b) => ({ to: b.to, title: run.def.steps.get(b.to)?.title ?? null, label: b.label ?? null, kind: b.kind })), phaseTitle: run.def.phases.get(def.phase)?.title ?? null, memberId: run.inst.member_id, layout: def.layout ?? null,
     ...(full ? { description: def.description, source: def.source, guidance: def.guidance ?? null, alsoInvolves: def.alsoInvolves ?? [], entryConditions: def.entryConditions ?? null, completion: def.completion, deadlineRule: def.deadline ?? null, onEnter: def.onEnter ?? [], onComplete: def.onComplete ?? [], clock: def.clock ?? null } : {}),
   };
 }
