@@ -6,6 +6,7 @@ import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
 import { programLimits } from '../programs/limits.js';
 import { codingFacts, type CodingUse } from './coding-edits.js';
+import { scopeWarning } from '../workforce/license.js';
 import { agencyFindings } from './agency-checks.js';
 import { overlapKind } from './check-extras.js';
 import { codeProblem } from '../clinical/icd10.js';
@@ -458,7 +459,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     const { credentialGate } = await import('../workforce/checks.js');
     const { enrollmentActive } = await import('../workforce/service.js');
     const gate = await credentialGate(ctx.agency.id, String(line.rendering_user_id), 'sign', date);
-    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null };
+    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null, scope: await scopeWarning(ctx, String(line.rendering_user_id), line.service_code as string | null, date) };
   }
   const onCase = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
   // On a facility contract a charge may have only its revenue code; on any other it still needs a procedure code.
@@ -929,7 +930,7 @@ export async function previewCharge(ctx: Ctx, i: { member_id: string; service_da
   const mods = (r: Row) => modifiersOf(r).sort().join(' '); const same = (await rows(ctx, 'service_line', "t.member_id = $2 and t.service_date = $3 and coalesce(t.service_code, t.revenue_code) = $4 and t.status <> 'non_billable'", [i.member_id, i.service_date, code])).filter((r) => mods(r) === [...modifiers].sort().join(' '));
   const billed = rate ? await chargeRateFor(ctx, { service_code: code, modifier_1: modifiers[0], modifier_2: modifiers[1], modifier_3: modifiers[2], modifier_4: modifiers[3] }, rate as unknown as Row, i.service_date) : null;
   const price = rate && billed ? priceLine({ rate: rate.amount, chargeRate: billed.chargeRate, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: false }) : null;
-  return { code: known, name: row?.name ?? null, units, charge: price?.charge ?? null, duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })) };
+  return { code: known, name: row?.name ?? null, units, charge: price?.charge ?? null, duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })), scope: await scopeWarning(ctx, i.rendering_user_id ?? ctx.user.id, code, i.service_date) };
 }
 
 /** Typed units on a draft claim are held the same way: the full check does not run there, so the finding is kept up to date by itself. */

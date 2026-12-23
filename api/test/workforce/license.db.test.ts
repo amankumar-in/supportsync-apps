@@ -17,6 +17,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('license of a person', () => {
     expect((await lib.licenseOf(ctx, who, { types: ['physician'] })).problem).toMatch(/not a license type that counts/); expect((await lib.licenseOf(ctx, who, { on: '2099-02-01' })).problem).toMatch(/expired on/);
     for (const [change, why] of [[{ verification_status: 'pending' }, /not been verified/], [{ expiry_date: '2020-01-01' }, /expired on/], [{ expiry_date: null }, /expiration date .* not on file/], [{ license_standing: null }, /standing .* not on file/], [{ license_type: null }, /license type .* not on file/], [{ issue_date: '2098-01-01' }, /starts on/]] as Array<[object, RegExp]>) { await put({ ...change }); expect(await lib.licenseOf(ctx, who)).toMatchObject({ license: null, problem: expect.stringMatching(why) }); }
   });
+  it('says when a code lies outside the services of a license level, and nothing where no list was made', async () => {
+    const { saveWorkforceSettings } = await import('../../src/modules/workforce/settings.js'); const ask = (code: string, on?: string) => lib.scopeWarning(ctx, who, code, on);
+    await put({ license_type: 'lvn' }); expect(await ask('99211')).toBeNull(); await saveWorkforceSettings(ctx.agency.id, { scope: { lvn: ['99211', 'G9012'], none: ['G9012'] } });
+    expect(await ask('g9012')).toBeNull(); expect(await ask('90837')).toMatch(/90837 is not among the services listed for .*Licensed Vocational Nurse/);
+    // After the license ran out the person counts as somebody without one. A level that has no list is not limited, and a registration is a level of its own.
+    expect(await ask('99211', '2099-02-01')).toMatch(/no license/); await put({ license_type: 'rn' }); expect(await ask('90837')).toBeNull();
+    await saveWorkforceSettings(ctx.agency.id, { scope: { lcsw: ['90837'], 'lcsw:associate': ['G9012'] } }); await put({}); expect(await ask('90837')).toBeNull(); await put({ license_standing: 'registered' }); expect(await ask('90837')).toMatch(/registered or in training/);
+    await put({ license_type: null }); expect(await ask('90837')).toMatch(/license type of ZZTEST license is not on file/);
+    await saveWorkforceSettings(ctx.agency.id, { scope: {} });
+  });
   it('is asked by billing too: the name says clinical, the license itself has to be valid on the day of service', async () => {
     const { staffFacts } = await import('../../src/modules/billing/store.js'); await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST Clinician', $2, true, now(), now())`, [who, `${who}@example.test`]);
     const [role] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, permissions) values ($1, 'clinician', 'ZZTEST', '{}') returning id`, [ctx.agency.id]); await db.query(`insert into membership (agency_id, user_id, role_id, status) values ($1, $2, $3, 'active')`, [ctx.agency.id, who, role!.id]);

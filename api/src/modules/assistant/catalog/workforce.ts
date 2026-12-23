@@ -31,7 +31,8 @@ route('GET /api/workforce/training/transcript/:userId', 'get_training_transcript
 route('GET /api/workforce/supervision', 'get_supervision_overview', 'Get supervision overview', 'read', 'Returns supervision assignments and hours.');
 route('GET /api/workforce/supervision/hours/:userId', 'get_supervision_hours', 'Get a supervision hours log', 'read', 'Returns one person\'s supervision hours. userId: the supervisee.');
 route('POST /api/workforce/supervision/hours/submit', 'submit_supervision_hours', 'Submit supervision hours', 'final', 'Submits a week\'s supervision hours for approval.', { fields: { userId: 'staff user id', week: 'a date in the week' } });
-route('POST /api/workforce/supervision/hours/decide', 'decide_supervision_hours', 'Approve or return supervision hours', 'final', 'Approves or returns a person\'s week of hours; supervisor of record only.', { fields: { userId: 'staff user id', week: 'a date in the week' } });
+route('GET /api/workforce/supervision/hours/:userId/file', 'export_supervision_hours', 'Download a supervision hours log', 'read', 'The person\'s log as PDF or CSV, without notes or member names. userId: the supervisee.');
+skip('the person signs on the screen', 'POST /api/workforce/supervision/hours/decide', 'POST /api/workforce/supervision/hours/:id/correct');
 route('GET /api/workforce/time-off', 'get_time_off_overview', 'Get time off requests', 'read', 'Returns time off requests and calendar.');
 route('POST /api/workforce/time-off', 'request_time_off', 'Request time off', 'final', 'Sends a time off request for approval.', { fields: { userId: 'staff user id; omit for yourself' } });
 route('POST /api/workforce/time-off/:id/decide', 'decide_time_off_request', 'Approve or deny time off', 'final', 'Approves or denies a pending request of someone else. id: the request.');

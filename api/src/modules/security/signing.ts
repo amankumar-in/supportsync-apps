@@ -21,7 +21,7 @@ registerDdl(
 );
 
 /** Every route that puts a staff member's signature on a record. */
-export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend', '/api/rx/prescriptions/:id/approve']);
+export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend', '/api/rx/prescriptions/:id/approve', '/api/workforce/supervision/hours/decide', '/api/workforce/supervision/hours/:id/correct']);
 /** Downloads that name the people behind a sensitive matter. The password is asked for here whatever the agency chose for signatures. */
 export const RELEASE_ROUTES = new Set(['/api/compliance/privacy/:id/affected/report', '/api/compliance/privacy/:id/evidence/:row']);
 /** Deleting a draft asks who is there too (CLIN-081). */
@@ -58,7 +58,7 @@ export function registerSigning(app: FastifyInstance): void {
     const release = RELEASE_ROUTES.has(request.routeOptions.url ?? ''); if (request.method !== 'POST' || !checked(request)) return;
     const ctx = await requireMember(request); const { signingCheck, signingMinutes } = policyOf(ctx.agency); if (signingCheck === 'off' && !release) return;
     // Returning work to its author signs nothing.
-    if ((request.body as { decision?: string } | null)?.decision === 'returned') return;
+    if ((request.body as { decision?: string } | null)?.decision === 'returned' || (request.body as { approve?: boolean } | null)?.approve === false) return;
     const session = await sessionOf(request); const minutes = signingCheck === 'each' || release ? ONE_SIGNATURE_MINUTES : signingMinutes;
     // The check is used up before the signature, in one step, so that two signatures sent at the same moment can't share it. A file that names people always uses up its own.
     const from = new Date(now().getTime() - minutes * 60_000); const each = signingCheck === 'each' || release;

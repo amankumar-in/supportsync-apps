@@ -870,6 +870,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('supervision notes are signed by the supervisor, acknowledged by the staff member, and counted', async () => {
+      await engine.updateRecord(manager, 'staff_profile', (await db.query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [manager.agency.id, supervisor.user.id]))[0]!.id, { can_supervise: true }, { system: true });
+      await engine.createRecord(manager, 'supervision_assignment', { supervisee_id: trainee.user.id, supervisor_id: supervisor.user.id, supervisee_type: 'mft_trainee', start_date: today }, { system: true });
       const session = await engine.createRecord(supervisor, 'supervision_session', { supervisee_id: trainee.user.id, session_date: today, duration_minutes: 60, format: 'individual', notes: 'Reviewed three cases and note quality.', counts_toward_hours: true });
       expect((await error(() => supervision.signSupervision(admin, session.id))).statusCode).toBe(403);
       expect((await error(() => supervision.acknowledgeSupervision(trainee, session.id))).message).toMatch(/has not signed/);

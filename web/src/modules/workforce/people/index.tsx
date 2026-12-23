@@ -15,7 +15,7 @@ registerModule({
     { path: '/workforce/staff/:userId', element: page(() => import('./StaffPage'), 'StaffPage') },
     { path: '/workforce/credentials', element: page(() => import('./CredentialsPage'), 'CredentialsPage') },
     { path: '/workforce/training', element: page(() => import('./TrainingPage'), 'TrainingPage') },
-    { path: '/workforce/supervision', element: page(() => import('./SupervisionPage'), 'SupervisionPage') },
+    { path: '/workforce/supervision', element: page(() => import('../../clinical/supervision/SupervisionPage'), 'OldSupervision') },
     { path: '/workforce/time-off', element: page(() => import('./TimeOffPage'), 'TimeOffPage') },
     { path: '/workforce/onboarding', element: page(() => import('./OnboardingPage'), 'OnboardingPage') },
     { path: '/workforce/productivity', element: page(() => import('./ProductivityPage'), 'ProductivityPage') },

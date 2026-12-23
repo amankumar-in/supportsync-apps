@@ -326,6 +326,7 @@ export async function cosignNote(ctx: Ctx, id: string, input: { comment?: string
   assertMaySee(ctx, note, 'note');
   if (note.status !== 'pending_cosign') throw badRequest('This note is not waiting for a co-signature.');
   if (note.author_id === ctx.user.id || note.signed_by === ctx.user.id) throw forbidden('You cannot co-sign your own note.');
+  await (await import('../workforce/supervision.js')).assertSupervises(ctx, note.author_id as string | null);
   if (!(await unchanged(ctx, note))) throw badRequest('This note changed after it was signed. Return it to the author.');
   const signer = signerOf(ctx);
   // The co-signature records its own time; the author's signature time is not touched.

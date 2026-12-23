@@ -167,7 +167,7 @@ export interface LineFacts {
   /** Present only for a charge in a Community Supports program. */
   cs?: CommunitySupportsFacts | null;
   /** The rendering staff member's credentials and payer enrollment on the date of service, from Workforce. */
-  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null } | null;
+  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null; /** The code lies outside what the agency lists for the person's license level. */ scope?: string | null } | null;
   /** Set when the claim would carry a member’s CIN that does not have the usual form. */
   cinProblem?: string | null;
   /** Present only for a Medicare Part B charge. */
@@ -213,6 +213,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (f.workforce) {
     for (const b of f.workforce.credential.blocks) add('provider_credential_expired', 'hold', 'provider_credential_expired', `The rendering provider’s ${b.name} expired on ${readableDay(b.expiredOn)}, before the date of service. Renew it under Staff > Credentials.`, 'Credentialing');
     for (const w of f.workforce.credential.warnings) add('provider_credential_warning', 'warning', 'other', `The rendering provider’s ${w.name} expired on ${readableDay(w.expiredOn)}, before the date of service.`, 'Credentialing');
+    if (f.workforce.scope) add('outside_scope', 'warning', 'other', f.workforce.scope, 'Credentialing');
     if (f.workforce.enrollment?.known && !f.workforce.enrollment.active) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `The rendering provider’s payer enrollment is not active on ${L.service_date}. Check Staff > Credentials > Payer enrollment.`, 'Credentialing');
   }
 

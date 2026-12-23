@@ -43,7 +43,7 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'clinical', label: 'Clinical', icon: 'clinical', pages: [
     { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Group sessions', path: '/notes/groups', object: 'group_session', more: true }, { label: 'Assessments', path: '/forms' }, { label: 'Form responses', path: '/forms/responses', more: true }, { label: 'Care plans', object: 'care_plan' },
-    { label: 'Group sessions', object: 'group_session', more: true }, { label: 'Transitions of care', path: '/clinical/hospital-follow-ups', more: true }, { label: 'Supervision and review', path: '/supervision', more: true },
+    { label: 'Group sessions', object: 'group_session', more: true }, { label: 'Transitions of care', path: '/clinical/hospital-follow-ups', more: true }, { label: 'Supervision', path: '/supervision', keywords: 'review queue co-sign caseload hours log BBS licensure supervisor of record supervisees trainee approve substitute' },
     { label: 'Consents', object: 'consent', more: true }, { label: 'Medications', path: '/medications', permission: 'feature.medications', keywords: 'MAR eMAR medication pass administration doses controlled count' }, { label: 'Prescriptions', path: '/prescriptions', permission: 'feature.prescribing', keywords: 'e-prescribing eRx EPCS pharmacy renewal refill controlled substance' }, { label: 'Orders and results', path: '/orders', permission: 'clinical_order.view', keywords: 'lab imaging DME equipment results requisition', more: true }, { label: 'Immunization registry', path: '/clinical/immunization-registry', permission: 'immunization.view', keywords: 'CAIR CAIR2 vaccines state registry HL7 VXU reporting', more: true }, { label: 'Outside records', path: '/clinical/outside-records', object: 'outside_record', keywords: 'C-CDA CCD FHIR HL7 import hospital health summary care everywhere reconcile', more: true },
   ] },
   { key: 'billing', label: 'Billing', icon: 'billing', pages: [
@@ -59,7 +59,6 @@ const AREAS: AreaDef[] = [
     { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff', own: true }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles users accounts invite add user deactivate password reset access' },
     { label: 'Credentials', path: '/workforce/credentials', keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
     { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
-    { label: 'Supervision', path: '/workforce/supervision', keywords: 'hours log BBS licensure supervisor of record supervisees trainee approve', more: true },
     { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
     { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking', more: true },
     { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office', more: true },
