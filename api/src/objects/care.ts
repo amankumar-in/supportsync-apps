@@ -481,7 +481,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'), ref('site_id', 'Site', 'site'),
     ref('referral_id', 'Referral', 'referral'), ref('prior_episode_id', 'Earlier episode', 'episode'),
-    pick('stage', 'Stage', 'episode_stage', { required: true, default: 'referral', ownControl: true }), pick('engagement_status', 'Engagement status', 'engagement_status'), date('engagement_status_date', 'Engagement status date'), text('engagement_reason', 'Reason for the engagement status', { maxLength: 300 }),
+    pick('stage', 'Stage', 'episode_stage', { required: true, default: 'referral', ownControl: true }), pick('engagement_status', 'Engagement status', 'engagement_status'), date('engagement_status_date', 'Engagement status date'), datetime('assign_reminded_at', 'Reminded to assign', { readOnly: true }), text('engagement_reason', 'Reason for the engagement status', { maxLength: 300 }),
     multi('populations', 'ECM populations of focus', 'ecm_population'), pick('acuity', 'Acuity', 'priority'),
     // What a qualified reviewer has ascertained, apart from what the plan's file or the referral says (research CM-R05: blank means not ascertained).
     multi('populations_confirmed', 'Confirmed populations of focus', 'ecm_population'), area('populations_evidence', 'Population of focus evidence'),
@@ -549,6 +549,8 @@ defineObject({
       if (next.populations_confirmed !== undefined) await confirmPopulations(ctx, next, existing);
       if (!existing || next.program_id !== undefined || (next.stage === 'enrolled' && existing.stage !== 'enrolled')) await refuseSecondCareManagement(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, (existing?.id as string | undefined) ?? null);
       const stage = (next.stage ?? existing?.stage) as string;
+      // An enrolled member always has a lead care manager: it is changed to somebody, not emptied (MEMB-156).
+      if (!ctx.system && next.care_manager_id === null && existing?.care_manager_id && (stage === 'enrolled' || stage === 'closing')) throw fieldError('care_manager_id', 'This member is enrolled. Choose the new lead care manager instead of leaving it empty.');
       // Excluding somebody says why; staff then choose the closure reason that goes with it (MEMB-203).
       if (!ctx.system && next.engagement_status === 'excluded' && existing?.engagement_status !== 'excluded' && !String(next.engagement_reason ?? '').trim()) throw fieldError('engagement_reason', 'Say why the member is excluded.');
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;

@@ -29,14 +29,16 @@ export type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates'
 const CLOSED = ['converted', 'declined', 'duplicate'];
 const isOpen = (status: unknown) => !CLOSED.includes(String(status));
 
-export interface IntakeSettings { notOpenedHours: number | null; staleDays: number }
+export interface IntakeSettings { notOpenedHours: number | null; staleDays: number; assignDays: number }
 export const intakeSettings = (ctx: Pick<Ctx, 'agency'>): IntakeSettings => {
   const raw = (ctx.agency.settings as { intake?: Partial<IntakeSettings> } | null)?.intake ?? {};
   const hours = Number(raw.notOpenedHours);
   // The research leaves the time to the agency; until it sets one, one working day is used and the screen says so.
   const days = Number(raw.staleDays);
   // How long a status may stand before its owner is reminded is the agency's choice; a month is a default no plan has confirmed.
-  return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24, staleDays: Number.isFinite(days) && days > 0 ? days : 30 };
+  // Time to name a lead care manager: the agency's own setting, not a plan deadline (MEMB-161).
+  const assign = Number(raw.assignDays);
+  return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24, staleDays: Number.isFinite(days) && days > 0 ? days : 30, assignDays: Number.isFinite(assign) && assign > 0 ? assign : 5 };
 };
 
 /** Other open referrals or members that look like the same person (same CIN, or same last name and birth date). */
@@ -344,7 +346,19 @@ export async function escalateUnopened(): Promise<number> {
   const agencies = await query<{ id: string; settings: Record<string, unknown> | null }>(`select id, settings from agency where status <> 'suspended'`);
   let sent = 0;
   for (const agency of agencies) await inAgency(agency.id, async () => {
-    const { notOpenedHours: hours, staleDays } = intakeSettings({ agency } as unknown as Ctx);
+    const { notOpenedHours: hours, staleDays, assignDays } = intakeSettings({ agency } as unknown as Ctx);
+    // Once for each case, to its supervisor or the first one.
+    const unassigned = await query<{ id: string; supervisor_id: string | null }>(
+      `update o_episode e set assign_reminded_at = $2 from o_referral r where r.agency_id = e.agency_id and r.id = e.referral_id and e.agency_id = $1 and e.deleted_at is null and e.care_manager_id is null
+          and e.assign_reminded_at is null and e.stage in ('referral', 'outreach') and agency_day($1, r.received_at) <= agency_day($1, $2::timestamptz) - $3::int returning e.id, e.supervisor_id`, [agency.id, now(), assignDays]);
+    if (unassigned.length) {
+      const [first] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor' order by m.user_id limit 1`, [agency.id]);
+      for (const e of unassigned) {
+        const to = e.supervisor_id ?? first?.user_id; if (!to) continue;
+        await notify(agency.id, to, { event: 'referral.not_assigned', kind: 'warning', title: `A case has had no care manager for ${count(assignDays, 'day')} after its referral`, body: 'This is your agency’s own setting, not a plan deadline.', link: `/o/episode/${e.id}` });
+        sent++;
+      }
+    }
     const stale = await query<{ id: string; owner_id: string | null }>(
       `update o_referral set status_reminded_at = $3 where agency_id = $1 and deleted_at is null and status <> all($2::text[]) and status_reminded_at is null and owner_id is not null
           and coalesce(direction, 'in') <> 'out' and coalesce(status_date, agency_day($1, received_at)) <= agency_day($1, $3::timestamptz) - $4::int returning id, owner_id`,

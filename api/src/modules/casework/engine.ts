@@ -23,7 +23,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createTask } from '../clinical/common.js';
+import { closeTask, createTask } from '../clinical/common.js';
 import { NOT_A_CONTACT } from '../clinical/note-rules.js';
 import { isMemberContact } from './standing.js';
 import { dueDatePatch, renewedPlanDue } from './due-dates.js';
@@ -197,6 +197,12 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   if (created && stage === 'referral' && !patch.stage) { const { askForCoverage, outreachGaps } = await import('./care-rules.js'); if ((await outreachGaps(query, ctx.agency.id, { ...episode, ...patch })).includes('check the member’s coverage')) await askForCoverage(ctx, episode); }
   // A new lead: somebody tells the member who it is and how to reach them.
   if (!created && changes.care_manager_id?.from && changes.care_manager_id.to && stage === 'enrolled') await createTask(ctx, { subject: 'Tell the member who their new care manager is', assignee_id: String(changes.care_manager_id.to), member_id: String(episode.member_id), episode_id: String(episode.id), due_date: addDays(todayIn(ctx), 2), source: 'Case', source_key: `episode:${String(episode.id)}:new-lead:${String(changes.care_manager_id.to)}` });
+  // An enrolled case has a backup on record (MEMB-157): somebody is asked to name one.
+  if (changes.stage?.to === 'enrolled' && !episode.backup_care_manager_id) {
+    const to = (episode.supervisor_id as string | null) ?? (episode.care_manager_id as string | null);
+    if (to) await createTask(ctx, { subject: 'Name a backup care manager', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: episode.id, source: 'system', source_key: `episode:${episode.id}:backup` });
+  }
+  if (changes.backup_care_manager_id?.to) await closeTask(ctx, `episode:${episode.id}:backup`);
   if (created || changes.populations || changes.hard_to_reach) Object.assign(patch, (await outreachState(ctx, episode)).patch);
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');

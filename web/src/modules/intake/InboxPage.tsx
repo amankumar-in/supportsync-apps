@@ -16,6 +16,7 @@ import { DataTable } from '../../platform/DataTable';
 import { StatusWork } from './StatusWork';
 import { EmailInbox } from './EmailInbox';
 import { Head } from '../../ui/Page';
+import { Timing, type TimingValues } from './Timing';
 import '../../styles/intake.css';
 
 type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all' | 'status' | 'email';
@@ -24,7 +25,7 @@ export interface InboxRow {
   received_at: string; age_hours: number; owner_id: string | null; backup_owner_id: string | null; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; opened_at: string | null;
   episode_id: string | null; missing: number; duplicates: Array<{ object: string; id: string; number: string | null; name: string; why: string }>; late: boolean; not_opened: boolean; ack_late: boolean;
 }
-interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: { notOpenedHours: number | null } }
+interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: TimingValues }
 
 const VIEWS: Array<{ key: View; label: string; hint: string }> = [
   { key: 'open', label: 'Open', hint: 'Every referral waiting for a decision' },
@@ -56,6 +57,7 @@ export function InboxPage() {
   const [owner, setOwner] = useState<string | null>(null);
   const [backup, setBackup] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [timing, setTiming] = useState(false);
   const inbox = useQuery({
     queryKey: ['intake', 'inbox', view, q, programId],
     queryFn: () => api<Inbox>(`/api/intake/referrals?view=${view === 'status' || view === 'email' ? 'open' : view}${q ? `&q=${encodeURIComponent(q)}` : ''}${programId ? `&programId=${programId}` : ''}`),
@@ -114,7 +116,9 @@ export function InboxPage() {
                 <Button icon={<UserAddOutlined />} onClick={() => { setOwner(null); setBackup(null); setAssigning(selected); }}>Assign</Button>
               </Space>
             )}
+            {can('setup.agency') && inbox.data && <Button type="text" className="ri-timing" onClick={() => setTiming(true)}>Timing</Button>}
           </div>
+          {timing && inbox.data && <Timing now={inbox.data.settings} onClose={(changed) => { setTiming(false); if (changed) void refresh(); }} />}
           {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           {inbox.error && <Alert type="error" showIcon title="Referrals could not be loaded" action={<Button size="small" onClick={() => void inbox.refetch()}>Retry</Button>} />}
           <DataTable<InboxRow> opens={{ to: (r) => `/referrals/${r.id}` }}
