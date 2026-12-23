@@ -1,4 +1,5 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
+import { DeathNotice } from './DeathNotice';
 import { lazy } from 'react';
 import { registerListColumn, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { AuthorizationStanding } from './AuthorizationsPage';
@@ -22,7 +23,7 @@ registerListColumn('member', { title: 'Next step', useValues: useNextStep });
 
 registerRecordExtras('authorization', (record) => ({ banner: <AuthorizationStanding authorization={record} /> }));
 
-registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <StickyNotes memberId={record.id} />, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
+registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.

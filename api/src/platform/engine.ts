@@ -370,6 +370,8 @@ export interface ListOptions {
   page?: number;
   pageSize?: number;
   deleted?: boolean;
+  /** The list people start from: records out of use are left out unless there is a search or a filter on their state. */
+  current?: boolean;
   /** Skip the permission check (used by internal jobs acting for the system). */
   system?: boolean;
 }
@@ -383,6 +385,8 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   const filters = (options.filters ?? []).map((f) => filterSql(object, f, sql, ctx));
   if (filters.length) where.push(`(${filters.join(options.match === 'or' ? ' or ' : ' and ')})`);
   const q = options.q?.trim();
+  const out = object.base.outOfUse;
+  if (options.current && out && !q && !options.filters?.some((f) => f.field === out.field)) where.push(`not coalesce(t."${out.field}" = any(${sql.p(out.values)}::text[]), false)`);
   if (q) {
     // Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and
     // "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
@@ -530,11 +534,14 @@ export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20,
   // Choosing a linked record only needs its name, so "view" on the target is not required beyond being a member.
   if (key === GROUP_FIELD) system = false; // A private group's name is not offered to others.
   const sql = new Sql();
-  const where = whereSql(ctx, object, await withGroups(ctx, { q, filters, system }, system), sql);
+  // Records out of use are offered only to someone who is looking for them by name, after the others and marked.
+  const out = object.base.outOfUse; const chooses = out && !filters?.some((f) => f.field === out.field);
+  const where = whereSql(ctx, object, await withGroups(ctx, { q, filters, system, current: true }, system), sql);
+  const retired = chooses ? `coalesce(t."${out.field}" = any(${sql.p(out.values)}::text[]), false)` : 'false';
   // A second line that tells similar names apart: record number and date of birth when the record has them.
   const extras = ['number', 'date_of_birth'].filter((k) => object.fieldMap.has(k));
   const rows = await query<{ id: string; name: string | null; number?: string | null; date_of_birth?: string | Date | null }>(
-    `select t.id, ${nameExpr(object.base)} as name${extras.map((k) => `, t."${k}"`).join('')} from ${tableOf(object.base)} t where ${where} order by ${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
+    `select t.id, ${nameExpr(object.base)} || case when ${retired} then ' (' || replace(t."${chooses ? out.field : 'id'}"::text, '_', ' ') || ')' else '' end as name${extras.map((k) => `, t."${k}"`).join('')} from ${tableOf(object.base)} t where ${where} order by ${retired}, ${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
     sql.params,
   );
   const dob = (v: unknown) => { if (!v) return null; const d = typeof v === 'string' ? v.slice(0, 10) : (v as Date).toISOString().slice(0, 10); return `born ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}/${d.slice(0, 4)}`; };

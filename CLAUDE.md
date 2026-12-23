@@ -174,6 +174,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **A field that keeps a list of people or records** is `json(key, label, { listOf: 'user' | '<record type>' })`; forms and pages then show a picker and names.
 - **Named action from a screen**: `act(name, input)`; when it can answer 409 `schedule_conflict`, call it with
   `cal('/api/actions/<name>')` inside `useCalActions().run`, which asks for the override reason and sends it again.
+- **Out of use**: an object with `outOfUse` (members: inactive, deceased) is left out of the list people start from (`current`) and of pickers until searched or filtered. A list of your own for choosing a member asks the same way.
 - **A member's numbers and addresses**: what may stand on paper or in a file is `memberReach` (`modules/members/contact-use.ts`; on screen `get_print_contact`); what to know before using a number
   (do not call, no voicemail, confidential) is `phoneNotes` (`web/src/lib/phone-note.ts`), which `FieldValue` shows wherever a number appears. A head that states a field lists it in `shown`, so Key facts does not repeat it.
 - **Member record**: `registerRecordExtras('member', …)` adds a tab, an action or a banner, and
