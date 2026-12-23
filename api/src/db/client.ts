@@ -15,10 +15,6 @@ pg.types.setTypeParser(20, (value) => Number(value));
 export const pool = new pg.Pool({ connectionString: appUrl(), max: 10 });
 pool.on('connect', (client) => { client.query(`prepare ss_scope(text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true)`).catch((error: unknown) => console.error('A database connection could not be prepared', error)); });
 
-export const db = drizzle(pool, { schema, casing: 'snake_case' });
-
-export type Database = typeof db;
-
 /** A rehearsal: everything inside it runs on one connection, sees its own changes, and is taken back at the end. */
 interface Rehearsal { client: Client; ask: (scope: Scope, text: string, params: unknown[]) => Promise<pg.QueryResult>; depth: number; /** False for work that is kept: see atOnce. */ trial: boolean }
 const rehearsal = new AsyncLocalStorage<Rehearsal>();
@@ -31,7 +27,7 @@ const Base = pg.Query as unknown as new (config: { text: string; values: unknown
  *  can never stay on the connection for the next person, and nothing is added to the time on the way. */
 class ScopedQuery extends Base {
   private named = false;
-  constructor(text: string, values: unknown[], private readonly scope: [role: string, agency: string], done: (error: Error | null, result: pg.QueryResult) => void) { super({ text, values, queryMode: 'extended' }, done); }
+  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string], done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); }
   override prepare(c: Wire) { c.bind({ portal: '', statement: 'ss_scope', values: this.scope }); c.execute({ portal: '', rows: 0 }); super.prepare(c); }
   // The first answer is the one to the naming.
   override handleDataRow(m: unknown) { if (this.named) super.handleDataRow(m); }
@@ -45,15 +41,26 @@ function scoped(): Scope {
   return scope;
 }
 /** One question on one connection, as the agency or the named way of the work that asks. */
-function ask(client: Client, scope: Scope, text: string, params: unknown[]): Promise<pg.QueryResult> {
+function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown } = {}): Promise<pg.QueryResult> {
   const from = new Error();
   return new Promise((resolve, reject) => {
-    client.query(new ScopedQuery(text, params, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? ''], (error, result) => {
+    client.query(new ScopedQuery({ text, values: params, ...more }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? ''], (error, result) => {
       if (!error) return resolve(result);
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);
   });
 }
+
+/** The pool of the sign-in library (auth/auth.ts): people, sessions and second steps, which work inside an agency cannot reach. */
+class SignInPool {
+  async query(config: { text: string; rowMode?: 'array'; types?: unknown }, params?: unknown[]) { const client = await this.connect(); try { return await client.query(config, params); } finally { client.release(); } }
+  async connect() {
+    const client = await pool.connect();
+    const query = (config: { text: string; rowMode?: 'array'; types?: unknown }, params: unknown[] = []) => /^\s*(begin|commit|rollback|savepoint|release)\b/i.test(config.text) ? client.query(config.text) : ask(client, { agency: null, way: 'sign-in' }, config.text, params, config);
+    return { query, release: () => client.release() };
+  }
+}
+export const db = drizzle(new SignInPool() as unknown as pg.Pool, { schema, casing: 'snake_case' });
 
 /** Plain SQL with parameters, for the record engine. */
 export async function query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
