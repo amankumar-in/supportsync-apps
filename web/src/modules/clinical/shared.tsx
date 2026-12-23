@@ -96,7 +96,7 @@ export function Letterhead() {
 }
 
 /** A page laid out for paper: the app's menu and header are hidden when printing (see clinical.css). */
-export function PrintPage({ title, sub, back, watermark, children }: { title: ReactNode; sub?: ReactNode; back?: string; watermark?: string | null; children: ReactNode }) {
+export function PrintPage({ title, sub, back, watermark, noHealth, children }: { /** Nothing about anybody's health or care is on it, such as a partner's details. */ noHealth?: boolean; title: ReactNode; sub?: ReactNode; back?: string; watermark?: string | null; children: ReactNode }) {
   const { meta } = useMeta();
   return (
     <div className="ss-page cl-print-page">
@@ -112,7 +112,7 @@ export function PrintPage({ title, sub, back, watermark, children }: { title: Re
           {sub && <div className="cl-print-sub">{sub}</div>}
         </header>
         {children}
-        <footer className="cl-print-foot">{meta.agency.branding.printFooter && <p>{meta.agency.branding.printFooter}</p>}Printed by {meta.user.name} on {formatDateTime(new Date().toISOString())}. Confidential: contains protected health information.</footer>
+        <footer className="cl-print-foot">{meta.agency.branding.printFooter && <p>{meta.agency.branding.printFooter}</p>}Printed by {meta.user.name} on {formatDateTime(new Date().toISOString())}. {noHealth ? 'Confidential.' : 'Confidential: contains protected health information.'}</footer>
       </article>
     </div>
   );

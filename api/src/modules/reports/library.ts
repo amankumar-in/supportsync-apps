@@ -231,10 +231,9 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
   }),
   // ----- Relationships (CRM) -----
   report('lead_funnel', 'Lead funnel', 'Relationships', 'Leads by status, from new to converted.', { object: 'lead', rows: [g('status')], measures: [count('Leads')], chart: chart('funnel') }),
-  report('source_roi_by_campaign', 'Source results by campaign', 'Relationships', 'Leads each campaign brought in, how many converted, and the cost per converted lead.', {
+  report('source_roi_by_campaign', 'Source results by campaign', 'Relationships', 'Leads each campaign brought in and how many converted.', {
     object: 'lead', filters: [f('campaign_id', 'is_not_empty')], rows: [g('campaign_id')],
-    measures: [count('Leads', undefined, 'leads'), count('Converted', [f('status', 'in', ['converted'])], 'converted'), rate('conversion', 'Conversion rate', 'converted', 'leads'), { id: 'cost', fn: 'max', field: 'campaign_id.actual_cost', label: 'Campaign cost', format: 'currency', decimals: 0 },
-      { id: 'cost_per', fn: 'formula', formula: 'cost / converted', label: 'Cost per converted lead', format: 'currency', decimals: 0 }],
+    measures: [count('Leads', undefined, 'leads'), count('Converted', [f('status', 'in', ['converted'])], 'converted'), rate('conversion', 'Conversion rate', 'converted', 'leads')],
     sort: { by: 'leads', dir: 'desc' }, chart: chart('bar', 'leads'), showTotals: false,
   }),
   report('leads_by_source', 'Leads by source', 'Relationships', 'Where leads come from and how many convert.', {

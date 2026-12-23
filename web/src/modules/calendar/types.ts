@@ -14,7 +14,7 @@ export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlist
   evidence?: 'signature' | 'remote_identity' | 'staff_verified'; evidence_at?: string; makeup_for?: { event_id: string; date: string }; makeup_event_id?: string }
 export interface EventLabels {
   staff_id?: string | null; organizer_id?: string | null; member_id?: string | null; member_phones?: string[]; appointment_type_id?: string | null; site_id?: string | null; room_id?: string | null;
-  payer_id?: string | null; payer_2_id?: string | null; payer_3_id?: string | null; referring_provider_id?: string | null;
+  payer_id?: string | null; payer_2_id?: string | null; payer_3_id?: string | null; referring_provider_id?: string | null; lead_id?: string | null; opportunity_id?: string | null; contact_id?: string | null; organization_id?: string | null;
   program_id?: string | null; calendar_id?: string | null; resources?: Record<string, string>; members?: Record<string, string | null>; users?: Record<string, string>;
 }
 

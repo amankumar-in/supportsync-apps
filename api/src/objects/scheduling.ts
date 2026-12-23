@@ -278,7 +278,7 @@ defineObject({
     ref('request_id', 'Appointment request', 'appointment_request', { readOnly: true }), datetime('proposed_at', 'Time proposed', { readOnly: true }), user('proposed_by', 'Proposed by', { readOnly: true }), pick('decline_reason', 'Decline reason', 'appointment_request_decline', { readOnly: true }),
     // A make-up session names the session it replaces; the missed one keeps its own outcome.
     ref('makeup_for_id', 'Make-up for', 'calendar_event', { readOnly: true }), datetime('roll_call_at', 'Roll call confirmed', { readOnly: true }), user('roll_call_by', 'Roll call by', { readOnly: true }),
-    ref('booking_page_id', 'Booking page', 'booking_page', { readOnly: true }), ref('lead_id', 'Lead', 'lead'), ref('opportunity_id', 'Opportunity', 'opportunity'), json('booking_answers', 'Booking answers'), bool('booked_online', 'Booked online', { readOnly: true }),
+    ref('booking_page_id', 'Booking page', 'booking_page', { readOnly: true }), ref('lead_id', 'Lead', 'lead'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('contact_id', 'Contact', 'contact'), ref('organization_id', 'Organization', 'organization'), json('booking_answers', 'Booking answers'), bool('booked_online', 'Booked online', { readOnly: true }),
     text('external_source', 'External calendar', { readOnly: true }), text('external_id', 'External event ID', { readOnly: true, maxLength: 1024 }), text('external_etag', 'External version', { readOnly: true, maxLength: 200 }),
     text('ics_uid', 'iCalendar UID', { readOnly: true, maxLength: 300 }), num('sequence', 'Revision', { readOnly: true }), tags('tags', 'Tags'),
   ],

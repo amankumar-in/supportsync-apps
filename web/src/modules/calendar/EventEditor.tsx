@@ -48,6 +48,9 @@ interface Values {
 const DV_GROUPS = ['dv_survivor', 'dv_accountability'];
 const GROUP_SERVICES = ['parenting_class', 'county_counseling', ...DV_GROUPS, 'bh_plan', 'bh_county', 'bh_ffs'];
 
+/** What a meeting with a partner or an inquiry is about. It is set where the meeting is started. */
+const PARTNER_LINKS = ['lead_id', 'opportunity_id', 'contact_id', 'organization_id'];
+
 const asKind = (k: unknown): Kind => (['appointment', 'event', 'out_of_office', 'focus_time', 'blocked'].includes(String(k)) ? (k as Kind) : 'event');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -77,7 +80,7 @@ function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | nu
     attendees: ((e.attendees as Attendee[] | null) ?? []), guest_permissions: { modify: false, invite: true, see_guests: true, ...((e.guest_permissions as object) ?? {}) },
     color: (e.color as string | null) ?? null, visibility: ((e.visibility as Values['visibility']) ?? 'default'), show_as: ((e.show_as as Values['show_as']) ?? (e.kind === 'out_of_office' ? 'busy' : 'busy')),
     reminders: (e.reminders as Reminder[] | null) ?? [], use_default_reminders: e.use_default_reminders !== false && !((e.reminders as Reminder[] | null)?.length),
-    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, attachments: (e.attachments as Values['attachments'] | null) ?? [], more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || k === 'open_registration' || k === 'group_service' || k.startsWith('c_')) && x !== null && x !== undefined)),
+    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, attachments: (e.attachments as Values['attachments'] | null) ?? [], more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || PARTNER_LINKS.includes(k) || k === 'open_registration' || k === 'group_service' || k.startsWith('c_')) && x !== null && x !== undefined)),
   };
 }
 
@@ -518,7 +521,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         <div className="cal-editor-foot">
           <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>{event ? 'Notify guests and member' : 'Send invitations'}</Checkbox>
           {notify && v.attendees.some((a) => a.type === 'guest') && <Input size="small" placeholder="Note to guests" value={notifyNote} onChange={(e) => setNotifyNote(e.target.value)} maxLength={300} aria-label="Note to guests" className="cal-editor-notenote" />}
-          <Typography.Text type="secondary" className="cal-note">The member is messaged only if they agreed to that kind of contact.</Typography.Text>
+          {(v.member_id || v.is_group) && <Typography.Text type="secondary" className="cal-note">The member is messaged only if they agreed to that kind of contact.</Typography.Text>}
         </div>
       )}
       {customOpen && <CustomRepeat day={v.start_day} value={v.rrule} onClose={() => setCustomOpen(false)} onSave={(rule) => { set('rrule', rule); setCustomOpen(false); }} />}

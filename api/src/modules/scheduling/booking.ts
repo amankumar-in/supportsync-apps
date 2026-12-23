@@ -81,7 +81,7 @@ async function loadPage(agencySlug: string, pageSlug: string): Promise<{ agency:
   return { agency, page, types };
 }
 
-interface LinkRow { token: string; booking_page_id: string; member_id: string | null; preset: { appointment_type_id?: string; from?: string; to?: string; lead_id?: string; staff_id?: string; /** Started by the member in the member app. */ portal?: boolean }; expires_at: Date | null; used_at: Date | null }
+interface LinkRow { token: string; booking_page_id: string; member_id: string | null; preset: { appointment_type_id?: string; from?: string; to?: string; lead_id?: string; contact_id?: string; staff_id?: string; /** Started by the member in the member app. */ portal?: boolean }; expires_at: Date | null; used_at: Date | null }
 
 async function loadLink(agencyId: string, page: PageRow, token: string | undefined): Promise<LinkRow | null> {
   if (!token) { if (page.access === 'portal') throw forbidden('Sign in to the member website to book here.'); if (page.client_rule === 'existing') throw forbidden('This page can only be opened with a personal booking link.'); return null; }
@@ -344,7 +344,10 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
     if (link && !(await q(`update calendar_booking_link set used_at = $2 where token = $1 and used_at is null returning token`, [link.token, now()])).length) throw conflict('This link was already used.');
     const ctx = systemCtx(agency, 'Online booking', ip, staffId);
     let leadId: string | null = null;
-    if (!link?.member_id && visitorHandler?.fits(agency)) {
+    // A link made for a contact books a meeting with that contact, and nobody becomes a new inquiry.
+    const [contact] = link?.preset.contact_id ? await query<{ id: string; organization_id: string | null }>(`select id, organization_id from o_contact where id = $1 and agency_id = $2 and deleted_at is null`, [link.preset.contact_id, agency.id]) : [];
+    if (contact) leadId = null;
+    else if (!link?.member_id && visitorHandler?.fits(agency)) {
       leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization: clip(input.organization, 200), okText: input.ok_text === true, answers, labelled: labelledAnswers(page, answers), pageName: page.name, leadId: link?.preset.lead_id ?? null, campaign: campaignOf(input.campaign) }, true);
     } else if (!link?.member_id && link?.preset.lead_id) leadId = link.preset.lead_id;
     else if (!link?.member_id) {
@@ -355,7 +358,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
     const event = await createRecord(ctx, 'calendar_event', {
       title: link?.member_id ? type.name : `${type.name}: ${[firstName, lastName].filter(Boolean).join(' ')}`.slice(0, 300), kind: 'appointment', calendar_id: calendarId, appointment_type_id: type.id,
       status: page.mode === 'instant' ? 'scheduled' : 'requested', start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), time_zone: tz,
-      staff_id: staffId, organizer_id: staffId, owner_id: staffId, attendees: others.map((id) => ({ type: 'staff', user_id: id })), member_id: link?.member_id ?? null, lead_id: leadId, program_id: page.program_id,
+      staff_id: staffId, organizer_id: staffId, owner_id: staffId, attendees: others.map((id) => ({ type: 'staff', user_id: id })), member_id: link?.member_id ?? null, lead_id: leadId, contact_id: contact?.id ?? null, organization_id: contact?.organization_id ?? null, program_id: page.program_id,
       location_type: page.location_type ?? type.default_location_type ?? null, site_id: page.site_id, service_code: type.service_code, place_of_service: type.place_of_service,
       ...(plan.roomAt.has(start.getTime()) ? { room_id: plan.roomAt.get(start.getTime()) } : {}), booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: labelledAnswers(page, answers), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { organization: clip(input.organization, 200) || null, first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
     }, { system: true });
@@ -539,16 +542,17 @@ export async function publicRescheduleSlots(token: string, input: { from?: strin
 
 // ---------- Staff side: single-use links, asking for confirmation, analytics ----------
 
-export async function createBookingLink(ctx: Ctx, pageId: string, input: { member_id?: string | null; lead_id?: string | null; appointment_type_id?: string | null; expires_in_days?: number }) {
+export async function createBookingLink(ctx: Ctx, pageId: string, input: { member_id?: string | null; lead_id?: string | null; contact_id?: string | null; appointment_type_id?: string | null; expires_in_days?: number }) {
   await ensureSchedulingTables();
   const [page] = await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2 and deleted_at is null`, [pageId, ctx.agency.id]);
   if (!page) throw notFound('Booking page');
   if (input.member_id) { const [m] = await query(`select 1 from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [input.member_id, ctx.agency.id]); if (!m) throw badRequest('Choose a member from the list.'); }
   if (input.lead_id) { const [l] = await query(`select 1 from o_lead where id = $1 and agency_id = $2 and deleted_at is null`, [input.lead_id, ctx.agency.id]); if (!l) throw badRequest('Choose a lead from the list.'); }
+  if (input.contact_id) { const [c] = await query(`select 1 from o_contact where id = $1 and agency_id = $2 and deleted_at is null`, [input.contact_id, ctx.agency.id]); if (!c) throw badRequest('Choose a contact from the list.'); }
   const token = randomBytes(18).toString('base64url');
   const expires = new Date(now().getTime() + Math.min(Math.max(1, Number(input.expires_in_days ?? 14)), 90) * 86_400_000);
   await query(`insert into calendar_booking_link (token, agency_id, booking_page_id, member_id, preset, expires_at, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [token, ctx.agency.id, page.id, input.member_id ?? null, JSON.stringify({ ...(input.appointment_type_id ? { appointment_type_id: input.appointment_type_id } : {}), ...(input.lead_id ? { lead_id: input.lead_id } : {}) }), expires, ctx.user.id, now()]);
+    [token, ctx.agency.id, page.id, input.member_id ?? null, JSON.stringify({ ...(input.appointment_type_id ? { appointment_type_id: input.appointment_type_id } : {}), ...(input.lead_id ? { lead_id: input.lead_id } : {}), ...(input.contact_id ? { contact_id: input.contact_id } : {}) }), expires, ctx.user.id, now()]);
   return { token, url: `${publicBaseUrl()}/book/${ctx.agency.slug}/${page.slug}?link=${token}`, expires_at: expires.toISOString() };
 }
 

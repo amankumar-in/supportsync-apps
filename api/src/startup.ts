@@ -14,7 +14,7 @@ import { ensureStarterConsentForms } from './modules/consents/forms.js';
 import { prepareCrm } from './modules/crm/start.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole } from './modules/compliance/role-sync.js';
-import { grantImportPermissions } from './modules/imports/permissions.js';
+import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
 import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
@@ -38,6 +38,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'group_sessions', failed: 'Group sessions could not be moved to the calendar', run: () => moveGroupsToCalendar() },
   { key: 'plan_areas', failed: 'Care plan areas without a need could not be marked', run: markAreasWithoutNeed },
   { key: 'import_permissions', failed: 'Import permissions could not be granted', run: grantImportPermissions },
+  { key: 'lead_export_health', failed: 'The permission to export leads with health information could not be granted', run: grantExportOfHealthLeads },
   { key: 'catalog', failed: 'New modules could not be added to packages', run: syncCatalog },
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },

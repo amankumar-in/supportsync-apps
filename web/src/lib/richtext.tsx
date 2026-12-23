@@ -3,7 +3,7 @@
 // again when saved, so pasted text from Word or a web page cannot carry scripts or styles.
 import { BoldOutlined, ItalicOutlined, LinkOutlined, OrderedListOutlined, StrikethroughOutlined, UnderlineOutlined, UnorderedListOutlined, ClearOutlined } from '@ant-design/icons';
 import { Button, Input, Popover, Space, Tooltip } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'P', 'DIV', 'UL', 'OL', 'LI', 'A', 'SPAN', 'BLOCKQUOTE', 'CODE', 'PRE', 'H3', 'H4']);
 const DROP_WITH_CONTENT = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'NOSCRIPT', 'SVG', 'MATH', 'HEAD', 'TITLE', 'META', 'LINK']);
@@ -55,17 +55,38 @@ export function RichTextView({ html, className }: { html: string | null | undefi
   return <div className={`ss-richtext ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: safe }} />;
 }
 
+/** A list that opens while typing: "@" and a name, or "." and the name of a phrase. What is chosen takes the place of what was typed. */
+export interface Suggest { sign: '@' | '.'; options: Array<{ key: string; label: string; more?: string; text: string }> }
+interface Typing { sign: Suggest['sign']; word: string; node: Text; from: number; to: number }
+const SIGNS: Array<[Suggest['sign'], RegExp]> = [['@', /(?:^|[\s(])@([\p{L}\p{N}.' -]{0,40})$/u], ['.', /(?:^|\s)\.([a-z][a-z0-9_-]{0,30})$/i]];
+function typed(root: HTMLElement | null): Typing | null {
+  const sel = window.getSelection(); const node = sel?.anchorNode; if (!root || !sel?.isCollapsed || !node || node.nodeType !== Node.TEXT_NODE || !root.contains(node)) return null;
+  const before = (node.textContent ?? '').slice(0, sel.anchorOffset).replace(/\u00a0/g, ' ');
+  for (const [sign, rule] of SIGNS) { const m = rule.exec(before); if (m) return { sign, word: m[1]!.toLowerCase(), node: node as Text, from: before.length - m[1]!.length - 1, to: before.length }; }
+  return null;
+}
+const fits = (label: string, word: string) => { const l = label.toLowerCase(); return l.startsWith(word) || l.split(/\s+/).some((p) => p.startsWith(word)); };
+
 /**
  * A small formatted-text editor. Toolbar buttons and the usual shortcuts (Ctrl or Cmd + B, I, U, K).
  * `value` and `onChange` carry sanitized HTML, so it works as an Ant Design form control.
  */
-export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, minRows = 4, disabled }: { value?: string | null; onChange?: (html: string) => void; placeholder?: string; id?: string; ariaLabel?: string; minRows?: number; disabled?: boolean }) {
+export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, minRows = 4, disabled, short, focus, suggest, onSubmit }: { /** Only the marks a note needs. */ short?: boolean; focus?: boolean; suggest?: Suggest[]; /** Ctrl or Cmd + Enter. */ onSubmit?: () => void; value?: string | null; onChange?: (html: string) => void; placeholder?: string; id?: string; ariaLabel?: string; minRows?: number; disabled?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef<string>('');
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkText, setLinkText] = useState('https://');
   const saved = useRef<Range | null>(null);
-  const [empty, setEmpty] = useState(!value);
+  const [empty, setEmpty] = useState(!value); const [at, setAt] = useState<Typing | null>(null); const [pick, setPick] = useState(0); const listId = useId();
+  const found = at ? (suggest?.find((s) => s.sign === at.sign)?.options ?? []).filter((o) => fits(o.label, at.word)).slice(0, 6) : [];
+  const look = () => { if (!suggest?.length) return; const next = typed(ref.current); setAt((was) => (was && next && was.node === next.node && was.from === next.from && was.word === next.word ? was : next)); setPick(0); };
+  const take = (o: (typeof found)[number] | undefined) => {
+    const sel = window.getSelection(); if (!at || !o || !sel) return; ref.current?.focus();
+    const range = document.createRange(); range.setStart(at.node, at.from); range.setEnd(at.node, Math.min(at.to, at.node.length)); sel.removeAllRanges(); sel.addRange(range);
+    if (o.text.includes('\n')) document.execCommand('insertHTML', false, textToHtml(o.text)); else document.execCommand('insertText', false, `${o.text} `);
+    setAt(null); emit();
+  };
+  useEffect(() => { if (focus) ref.current?.focus(); }, [focus]);
 
   // Only write into the editor when the value changed from outside, so typing never jumps the cursor.
   useEffect(() => {
@@ -110,8 +131,8 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
       <Space size={0} className="ss-rte-toolbar" wrap role="toolbar" aria-label="Formatting">
         {tool('Bold (Ctrl+B)', <BoldOutlined />, 'bold')}
         {tool('Italic (Ctrl+I)', <ItalicOutlined />, 'italic')}
-        {tool('Underline (Ctrl+U)', <UnderlineOutlined />, 'underline')}
-        {tool('Strikethrough', <StrikethroughOutlined />, 'strikeThrough')}
+        {!short && tool('Underline (Ctrl+U)', <UnderlineOutlined />, 'underline')}
+        {!short && tool('Strikethrough', <StrikethroughOutlined />, 'strikeThrough')}
         {tool('Bulleted list', <UnorderedListOutlined />, 'insertUnorderedList')}
         {tool('Numbered list', <OrderedListOutlined />, 'insertOrderedList')}
         <Popover
@@ -120,17 +141,23 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
         >
           <Tooltip title="Link (Ctrl+K)"><Button type="text" size="small" icon={<LinkOutlined />} aria-label="Add a link" disabled={disabled} onMouseDown={(e) => e.preventDefault()} /></Tooltip>
         </Popover>
-        {tool('Remove formatting', <ClearOutlined />, 'removeFormat')}
+        {!short && tool('Remove formatting', <ClearOutlined />, 'removeFormat')}
       </Space>
       <div
         ref={ref} id={id} role="textbox" aria-multiline="true" aria-label={ariaLabel ?? placeholder ?? 'Text'} tabIndex={0}
         contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} data-empty={empty ? 'true' : undefined}
         className={`ss-rte-body ss-richtext ss-rte-rows-${Math.min(Math.max(minRows, 2), 10)}`}
-        onInput={emit} onBlur={emit}
+        aria-controls={found.length ? listId : undefined} aria-activedescendant={found.length ? `${listId}-${pick}` : undefined}
+        onInput={() => { emit(); look(); }} onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) look(); }} onBlur={() => { emit(); setAt(null); }}
         onKeyDown={(e) => {
+          if (found.length && !e.nativeEvent.isComposing && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) {
+            e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') setAt(null); else if (e.key === 'ArrowDown') setPick((pick + 1) % found.length); else if (e.key === 'ArrowUp') setPick((pick + found.length - 1) % found.length); else take(found[pick]);
+            return;
+          }
           if (!(e.metaKey || e.ctrlKey)) return;
           const key = e.key.toLowerCase();
           if (key === 'k') { e.preventDefault(); keepSelection(); setLinkOpen(true); }
+          if (key === 'enter' && onSubmit) { e.preventDefault(); onSubmit(); }
         }}
         onPaste={(e) => {
           // Paste keeps simple formatting only.
@@ -141,6 +168,11 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
           emit();
         }}
       />
+      {found.length > 0 && (
+        <ul className="ss-rte-pick" role="listbox" id={listId} aria-label={at!.sign === '@' ? 'People' : 'Text phrases'}>
+          {found.map((o, i) => <li key={o.key} id={`${listId}-${i}`} role="option" aria-selected={i === pick} onMouseDown={(e) => { e.preventDefault(); take(o); }}><strong>{o.label}</strong>{o.more && <span>{o.more}</span>}</li>)}
+        </ul>
+      )}
     </div>
   );
 }

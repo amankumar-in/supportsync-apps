@@ -99,10 +99,10 @@ export interface FrameProps {
   search?: ReactNode; tools: ReactNode; create?: ReactNode;
   /** The bar at the bottom of a phone: up to four areas, the same in Admin and Settings, then More. */
   phone?: MenuArea[]; phoneMore?: ReactNode;
-  mainId: string; beside?: ReactNode; children: ReactNode; className?: string;
+  mainId: string; beside?: ReactNode; /** Work that goes on over several pages, under the top bar. */ going?: ReactNode; children: ReactNode; className?: string;
 }
 
-export function Frame({ menu, brand, search, tools, create, phone: bottom = [], phoneMore, mainId, beside, children, className }: FrameProps) {
+export function Frame({ menu, brand, search, tools, create, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
   const { pathname, search: asked } = useLocation(); const how = useNavigationType();
   const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
   useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []);
@@ -134,6 +134,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
           {create && <div className="fr-create">{create}</div>}
         </header>
         <Notices />
+        {going}
         <main id={mainId} className="ss-content" tabIndex={-1}><BarSlot value={slot}>{children}</BarSlot></main>
       </div>
       {beside}

@@ -2,13 +2,14 @@ import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
 import { fromNow, initials } from '../lib/format';
+import { useRecent } from '../lib/recent';
 import { isCompany, useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
@@ -20,11 +21,12 @@ import { confirmSignOut } from '../modules/time/sign-out';
 import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
+import { RunBar } from '../modules/tasks/run';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
-import { useMarked, useTrail } from '../lib/way-back';
+import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
 import '../styles/nav.css';
 
@@ -38,7 +40,7 @@ interface Notice { id: string; kind: string; title: string; body: string | null;
 function GlobalSearch() {
   const navigate = useNavigate();
   const [text, setText] = useState('');
-  const [term, setTerm] = useState('');
+  const [term, setTerm] = useState(''); const [open, setOpen] = useState(false); const recent = useRecent(undefined, open);
   const ref = useRef<{ focus: () => void } | null>(null);
   useEffect(() => { const t = setTimeout(() => setTerm(text.trim()), 250); return () => clearTimeout(t); }, [text]);
   useEffect(() => {
@@ -52,13 +54,15 @@ function GlobalSearch() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const { data, isFetching } = useQuery({ queryKey: ['search', term], queryFn: () => api<{ groups: Array<{ object: string; label: string; results: Array<{ id: string; name: string }> }> }>(`/api/search?q=${encodeURIComponent(term)}`), enabled: term.length >= 2 });
-  const options = (data?.groups ?? []).map((group) => ({ label: group.label, options: group.results.map((r) => ({ value: `${group.object}:${r.id}`, label: r.name })) }));
+  // Before anything is typed: the records this person opened last.
+  const options = term.length >= 2 ? (data?.groups ?? []).map((group) => ({ label: group.label, options: group.results.map((r) => ({ value: `${group.object}:${r.id}`, label: r.name as ReactNode })) }))
+    : !text && recent.data?.length ? [{ label: 'Recently viewed', options: recent.data.map((r) => ({ value: `${r.object}:${r.id}`, label: <span className="fr-recent"><span>{r.name}</span><small>{r.label}</small></span> as ReactNode })) }] : [];
   return (
     <AutoComplete
       className="ss-global-search"
       value={text}
       options={options}
-      onSearch={setText}
+      onSearch={setText} onOpenChange={setOpen}
       onSelect={(value: string) => { const [object, id] = value.split(':'); setText(''); navigate(`/o/${object}/${id}`); }}
       notFoundContent={term.length >= 2 ? (isFetching ? <Spin size="small" /> : 'No matches') : null}
       popupMatchSelectWidth={360}
@@ -119,7 +123,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
-  useTrail(); const marked = useMarked();
+  const marked = useMarked();
   const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
   const [, kindKey, kindId] = /^\/o\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname) ?? []; const kind = kindKey ? meta.objects.find((o) => o.key === kindKey) : undefined;
@@ -192,7 +196,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<RunBar />} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
       phoneMore={(
         <>
           {createMenu}

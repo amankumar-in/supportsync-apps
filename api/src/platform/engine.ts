@@ -18,7 +18,7 @@ import { AGENCY_WIDE } from './agency-wide.js';
 import { maySaveBeyond } from './lookup-purposes.js';
 import { nameSignatures } from './signatures.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
-import type { FieldDef, Filter, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
+import type { FieldDef, Filter, FilterSet, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
 
 // ---------- An agency's version of each record type ----------
 
@@ -253,7 +253,8 @@ type GroupFilter = Filter & { groups?: GroupRow[]; of?: ResolvedObject };
 export const GROUP_FIELD = 'member_group';
 /** What a group can be of. A record of another type is found through its member. */
 export const GROUP_OBJECTS = ['member', 'contact', 'lead', 'organization'];
-export async function withGroups<T extends { filters?: ListOptions['filters'] }>(ctx: Ctx, options: T, system = false, object = 'member'): Promise<T> {
+export async function withGroups<T extends { filters?: ListOptions['filters']; within?: FilterSet[] }>(ctx: Ctx, options: T, system = false, object = 'member'): Promise<T> {
+  if (options.within?.length) options = { ...options, within: await Promise.all(options.within.map((s) => withGroups(ctx, s, system, object))) };
   if (!options.filters?.some((f) => f.field === GROUP_FIELD)) return options;
   const of = await resolveObject(ctx.agency.id, GROUP_OBJECTS.includes(object) ? object : 'member');
   const filters = await Promise.all(options.filters.map(async (f) => {
@@ -291,6 +292,12 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
   const isArray = field.type === 'multipicklist' || field.type === 'tags';
   const isText = ['text', 'textarea', 'richtext', 'email', 'phone', 'url', 'autonumber', 'picklist', 'user'].includes(field.type);
   let value = filter.value;
+  // My team is everyone on it today, not who was on it when the view was saved. Somebody without a team is on their own.
+  if (field.type === 'user' && ['in', 'not_in'].includes(filter.op) && Array.isArray(value) && value.includes('my_team')) {
+    const team = ctx.membership.team_id; const one = { ...filter, op: 'in' as const, value: [...value.filter((v) => v !== 'my_team'), 'me'] }; const mine = filterSql(object, one, sql, ctx, system, alias);
+    const all = team ? `(${mine} or ${col} in (select tm.user_id from membership tm where tm.agency_id = ${sql.p(ctx.agency.id)}::uuid and tm.team_id = ${sql.p(team)}::uuid))` : mine;
+    return filter.op === 'in' ? all : `(${col} is null or not ${all})`;
+  }
   if (field.type === 'user' && value === 'me') value = ctx.user.id;
   if (field.type === 'user' && Array.isArray(value)) value = value.map((v) => (v === 'me' ? ctx.user.id : v));
   const isDate = field.type === 'date' || field.type === 'datetime';
@@ -393,6 +400,8 @@ export interface ListOptions {
   filters?: Array<Filter & { op: Filter['op'] | 'relative' }>;
   /** "and" (default) or "or" between the filters. */
   match?: 'and' | 'or';
+  /** Filters in brackets, each set joined to the rest by `match`. */
+  within?: FilterSet[];
   sort?: Array<{ field: string; dir: 'asc' | 'desc' }>;
   page?: number;
   pageSize?: number;
@@ -403,17 +412,25 @@ export interface ListOptions {
   system?: boolean;
 }
 
+/** One set of filters as a condition; null when it asks for nothing. */
+function setSql(object: ResolvedObject, set: Pick<ListOptions, 'filters' | 'match' | 'within'>, sql: Sql, ctx: Ctx, system = false): string | null {
+  const parts = [...(set.filters ?? []).map((f) => filterSql(object, f, sql, ctx, system)), ...(set.within ?? []).map((s) => setSql(object, s, sql, ctx, system))].filter((p): p is string => p !== null);
+  return parts.length ? `(${parts.join(set.match === 'or' ? ' or ' : ' and ')})` : null;
+}
+/** Every filter of a list, also those in brackets. */
+export const allFilters = (set: Pick<ListOptions, 'filters' | 'within'>): NonNullable<ListOptions['filters']> => [...(set.filters ?? []), ...(set.within ?? []).flatMap(allFilters)];
+
 function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: Sql): string {
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted ? 't.deleted_at is not null' : 't.deleted_at is null'];
   const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
   if (restricted) where.push(restricted);
-  const filters = (options.filters ?? []).map((f) => filterSql(object, f, sql, ctx, options.system));
-  if (filters.length) where.push(`(${filters.join(options.match === 'or' ? ' or ' : ' and ')})`);
+  const asked = setSql(object, options, sql, ctx, options.system);
+  if (asked) where.push(asked);
   const q = options.q?.trim();
   const out = object.base.outOfUse;
-  if (options.current && out && !q && !options.filters?.some((f) => f.field === out.field)) where.push(`not coalesce(t."${out.field}" = any(${sql.p(out.values)}::text[]), false)`);
+  if (options.current && out && !q && !allFilters(options).some((f) => f.field === out.field)) where.push(`not coalesce(t."${out.field}" = any(${sql.p(out.values)}::text[]), false)`);
   if (q) {
     // Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and
     // "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
@@ -428,7 +445,13 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   return where.join(' and ');
 }
 
-function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], system = false): string {
+/** Where each value of a dropdown stands, so that a list sorts by the order the agency gave it and not by the stored word. */
+type ListOrder = Map<string, string[]>;
+async function listOrder(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort']): Promise<ListOrder> {
+  if (!sort?.some((s) => object.fieldMap.get(s.field)?.type === 'picklist')) return new Map();
+  return new Map((await agencyPicklists(ctx.agency.id)).map((l) => [l.key, l.options.map((o) => o.value)]));
+}
+function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], lists: ListOrder, system = false): string {
   const list = sort?.length ? sort : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
   const parts = list.map(({ field: key, dir }) => {
     const field = fieldFor(object, key);
@@ -437,6 +460,8 @@ function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], s
       const ref = getObject(field.ref);
       if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${columnExpr(field)}) ${direction}`;
     }
+    const values = field.type === 'picklist' ? lists.get(field.picklist!) : undefined;
+    if (values?.length) { const col = askable(ctx, object, field, system); return `case when ${col} is null then null else coalesce(array_position(array[${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')}]::text[], ${col}::text), ${values.length + 1}) end ${direction}, ${col} ${direction}`; }
     if (field.type === 'user') return `(select u.name from "user" u where u.id = ${columnExpr(field)}) ${direction}`;
     return `${askable(ctx, object, field, system)} ${direction}`;
   });
@@ -517,7 +542,7 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
   const sql = new Sql();
   const where = whereSql(ctx, object, options, sql);
   const table = tableOf(object.base);
-  const order = orderSql(ctx, object, options.sort, options.system);
+  const order = orderSql(ctx, object, options.sort, await listOrder(ctx, object, options.sort), options.system);
   const [rows, count] = await Promise.all([
     query(`select t.*, ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${table} t where ${where} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, sql.params),
     query<{ count: number }>(`select count(*)::int as count from ${table} t where ${where}`, sql.params),
@@ -525,10 +550,26 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
   return { records: await present(ctx, object, rows, options.system), total: count[0]?.count ?? 0, page, pageSize };
 }
 
+/** The most records that can be chosen at once. */
+export const MOST_CHOSEN = 5000;
+/** Every record a list holds, for work on all of them: their ids in the order of the list, how many, and the first names to show before anything runs. */
+export async function listIds(ctx: Ctx, key: string, options: ListOptions = {}): Promise<{ ids: string[]; total: number; names: string[] }> {
+  const whole = await resolveObject(ctx.agency.id, key); const object = fieldsFor(ctx, whole); assertObjectPermission(ctx, object, 'view');
+  const asked = await withGroups(ctx, askedOf(ctx, whole, { ...options, deleted: false, system: false }), false, key); const sql = new Sql(); const where = whereSql(ctx, object, asked, sql); const table = tableOf(object.base);
+  const [count] = await query<{ n: number }>(`select count(*)::int as n from ${table} t where ${where}`, sql.params); const total = count?.n ?? 0; if (total > MOST_CHOSEN) return { ids: [], total, names: [] };
+  const rows = await query<{ id: string; name: string | null }>(`select t.id, ${nameExpr(object.base)} as name from ${table} t where ${where} order by ${orderSql(ctx, object, asked.sort, await listOrder(ctx, object, asked.sort))}`, sql.params);
+  return { ids: rows.map((r) => r.id), total, names: rows.slice(0, 5).map((r) => r.name || 'Untitled') };
+}
+/** How many records of a list may not be exported without a permission of their own (ObjectDef.exportNeeds). */
+export async function heldFromExport(ctx: Ctx, key: string, options: ListOptions): Promise<number> {
+  const whole = await resolveObject(ctx.agency.id, key); const needs = whole.base.exportNeeds; if (!needs || ctx.can(needs.permission)) return 0; const object = fieldsFor(ctx, whole); const sql = new Sql(); const where = whereSql(ctx, object, await withGroups(ctx, askedOf(ctx, whole, options), false, key), sql);
+  return (await query<{ n: number }>(`select count(*)::int as n from ${tableOf(object.base)} t where ${where} and (${needs.when})`, sql.params))[0]?.n ?? 0;
+}
+
 /** A list that filters by a field the role does not see would tell what the field holds, so it is refused; an order by one is left out. */
 function askedOf(ctx: Ctx, object: ResolvedObject, options: ListOptions): ListOptions {
   const hidden = options.system ? [] : hiddenFields(ctx, object); if (!hidden.length) return options;
-  if (options.filters?.some((f) => hidden.includes(f.field))) throw badRequest('This list filters by a field that your role does not see. Remove that filter.');
+  if (allFilters(options).some((f) => hidden.includes(f.field))) throw badRequest('This list filters by a field that your role does not see. Remove that filter.');
   return { ...options, sort: options.sort?.filter((x) => !hidden.includes(x.field)) };
 }
 
@@ -547,12 +588,12 @@ const mayLink = (ctx: Ctx, key: string): boolean => AGENCY_WIDE.has(key) && allO
 /** Which of these records this person may open, under their role and caseload. One query, for screens that show many at once. */
 export const visibleIds = async (ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> => new Set((await visibleNames(ctx, key, ids)).keys());
 /** The same, with the name of each record. */
-export async function visibleNames(ctx: Ctx, key: string, ids: string[]): Promise<Map<string, string>> {
+export async function visibleNames(ctx: Ctx, key: string, ids: string[], options: { deleted?: boolean } = {}): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
   const object = await resolveObject(ctx.agency.id, key);
   if (!ctx.can(`${object.key}.view`)) return new Map();
   const sql = new Sql();
-  const where = whereSql(ctx, object, {}, sql);
+  const where = whereSql(ctx, object, options, sql);
   const rows = await query<{ id: string; _name: string | null }>(`select t.id, ${nameExpr(object.base)} as _name from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
   return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
@@ -1041,11 +1082,17 @@ export async function deleteRecord(ctx: Ctx, key: string, id: string, options: W
   await emit({ type: 'deleted', ctx, object: key, record, previous: record, changes: {} });
 }
 
+/** Since when a deleted record can still be brought back: the agency's own period, or no limit. */
+export function restorableSince(ctx: Ctx): Date | null {
+  const days = (ctx.agency.settings.records as { restore_days?: number | null } | undefined)?.restore_days;
+  return days ? new Date(now().getTime() - days * 86_400_000) : null;
+}
 export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<RecordRow> {
   const object = await resolveObject(ctx.agency.id, key);
   if (!ctx.can('data.restore')) throw forbidden();
-  const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null returning id`, [id, ctx.agency.id, now(), ctx.user.id]);
-  if (!rows.length) throw notFound(object.label);
+  await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
+  const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null and ($5::timestamptz is null or deleted_at >= $5) returning id`, [id, ctx.agency.id, now(), ctx.user.id, since]);
+  if (!rows.length) throw since ? badRequest('The time to restore this record is over.') : notFound(object.label);
   const record = await getRecord(ctx, key, id, { system: true });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restore', object: key, recordId: id, recordLabel: String(record._name ?? ''), ip: ctx.ip, userAgent: ctx.userAgent });
   await emit({ type: 'restored', ctx, object: key, record, previous: null, changes: {} });

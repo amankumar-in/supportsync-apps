@@ -1,4 +1,4 @@
-// Beside a lead: whether the plan covers the person, and why the lead has its score.
+// Beside a lead: whether the plan covers the person. The score is not on the screen for now; what counts toward it is kept.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, Modal } from 'antd';
 import { useState } from 'react';

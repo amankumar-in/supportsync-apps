@@ -105,6 +105,8 @@ async function moreLabels(ctx: Ctx, row: EventRow): Promise<Record<string, strin
   const custom = (await resolveObject(ctx.agency.id, 'calendar_event')).fields.filter((f) => f.custom && f.type === 'lookup' && f.ref);
   const wanted = [...[['payer_id', 'payer'], ['payer_2_id', 'payer'], ['payer_3_id', 'payer'], ['referring_provider_id', 'contact']].map(([key, ref]) => ({ key: key!, ref: ref!, id: row[key!] })), ...custom.map((f) => ({ key: f.key, ref: f.ref!, id: row.custom?.[f.key] }))];
   const out: Record<string, string | null> = {};
+  // Whom a partner meeting is about is named only to people who may open that record.
+  for (const ref of ['lead', 'opportunity', 'contact', 'organization']) { const id = row[`${ref}_id`]; if (typeof id === 'string') { const found = await getRecord(ctx, ref, id, { audit: false }).catch(() => null); out[`${ref}_id`] = found ? String(found._name ?? '') || null : null; } }
   for (const w of wanted) if (typeof w.id === 'string') { const found = await getRecord(ctx, w.ref, w.id, { system: true, audit: false }).catch(ifMissing(null)); out[w.key] = found ? String(found._name ?? found.name ?? '') || null : null; }
   return out;
 }

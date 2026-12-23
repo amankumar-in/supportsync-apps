@@ -6,6 +6,7 @@ import { agencyToday } from '../../lib/agency-date.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { listViews } from '../../platform/saved-views.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
@@ -385,7 +386,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
   // Saved list views for documents. Declared here because "/api/o/document/:id" below would otherwise read "views" as a record.
   app.get('/api/o/document/views', async (request) => {
     const ctx = await requireMember(request);
-    return { views: await query(`select id, name, config, position, user_id is null as shared, user_id from saved_view where agency_id = $1 and object = 'document' and (user_id is null or user_id = $2) order by position, created_at`, [ctx.agency.id, ctx.user.id]) };
+    return { views: await listViews(ctx, 'document') };
   });
   app.get<{ Params: { id: string } }>('/api/o/document/:id', async (request) => {
     const ctx = await requireMember(request);

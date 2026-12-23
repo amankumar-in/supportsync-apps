@@ -72,6 +72,16 @@ describe.skipIf(!url)('booking and check-in', () => {
     const ics = await b.publicAppointmentIcs(row.confirm_token); expect(ics).toContain('SUMMARY:Appointment'); expect(ics).not.toMatch(/Home visit|ZZTEST Book/);
   });
 
+  it('books a meeting with the contact a link was made for, and makes nobody a new inquiry', async () => {
+    const b = await booking(); const p = await page(); const org = await make('organization', { name: 'ZZTEST Partner' }); const contact = await make('contact', { first_name: 'ZZTEST', last_name: 'Planner', organization_id: org.id });
+    const inquiries = async () => (await db.query<any>(`select count(*)::int as n from o_lead where agency_id = $1`, [admin.agency.id]))[0].n; const before = await inquiries();
+    const link = await b.createBookingLink(admin, String(p.id), { contact_id: String(contact.id) }); const token = new URL(link.url).searchParams.get('link')!;
+    const slots = (await b.publicSlots(admin.agency.slug, String(p.slug), { type: typeId, from: '2027-05-03', to: '2027-05-06', link: token })).slots;
+    const made = await b.publicBook(admin.agency.slug, String(p.slug), { ...guest, start: slots[0]!.start, appointment_type_id: typeId, link: token }, '127.0.0.1');
+    const [row] = await db.query<any>(`select contact_id, organization_id, lead_id, member_id from o_calendar_event where confirm_token = $1`, [made.manage_token]); expect(row).toEqual({ contact_id: contact.id, organization_id: org.id, lead_id: null, member_id: null }); expect(await inquiries()).toBe(before);
+    await expect(b.createBookingLink(admin, String(p.id), { contact_id: typeId })).rejects.toThrow('contact from the list');
+  });
+
   it('books a visitor only with the right code, and stops guessing', async () => {
     const b = await booking(); const p = await page({ verify_contact: true }); const start = at(5, 9);
     const book = (code?: string) => b.publicBook(admin.agency.slug, String(p.slug), { ...guest, start, appointment_type_id: typeId, code }, '127.0.0.1');

@@ -6,6 +6,7 @@ import { App, Button, Skeleton, Tabs } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { belongsTo } from '../../lib/belongs';
+import { useSeen } from '../../lib/recent';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -68,7 +69,7 @@ function stagesOf(object: string, r: Record<string, unknown>, all: Array<{ value
 export function CasePage() {
   const { slug, id } = useParams(); const object = SLUG[slug ?? '']; const [params, setParams] = useSearchParams();
   const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp();
-  const { can, object: getObject, option, picklist } = useMeta();
+  const { object: getObject, option, picklist, can } = useMeta(); useSeen(object, id);
   const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false); const [adding, setAdding] = useState(false); const [allSteps, setAllSteps] = useState(false);
   const key = ['compliance', 'case', object, id];
   const q = useQuery({ queryKey: key, queryFn: () => api<CaseDetail>(`/api/compliance/case/${object}/${id}`), enabled: Boolean(object && id) });

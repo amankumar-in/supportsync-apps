@@ -10,9 +10,10 @@ import { formatDate } from '../../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../../lib/meta';
 import type { FieldDef, Filter, RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
-import { DateInput, LookupInput, UserInput } from '../../platform/FieldInput';
+import { LookupInput } from '../../platform/FieldInput';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { FilterBuilder, filterIsComplete } from '../../platform/FilterBuilder';
+import { TasksDialog } from '../../platform/list/Chosen';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Notice, Page, Status } from '../../ui/Page';
@@ -115,7 +116,7 @@ export function GroupPage() {
       {open === 'edit' && <GroupDialog group={g} onClose={() => setOpen(null)} onSaved={refresh} />}
       {open === 'add' && <PickRecords id={id} of={of} onClose={() => setOpen(null)} onDone={refresh} />}
       {open === 'copy' && <CopyDialog group={g} onClose={() => setOpen(null)} onSaved={(to) => { refresh(); go(`/member-groups/${to}`); }} />}
-      {open === 'tasks' && <TasksDialog id={id} total={total} onClose={() => setOpen(null)} />}
+      {open === 'tasks' && <TasksDialog total={total} owner="Lead care manager" save={(v) => act('create_group_tasks', { group_id: id, ...v, assign_to: v.assign_to ?? 'care_manager' })} onClose={() => setOpen(null)} />}
       {open === 'letters' && <LettersDialog id={id} total={total} onClose={() => setOpen(null)} />}
     </Page>
   );
@@ -134,20 +135,6 @@ function PickRecords({ id, of, onClose, onDone }: { id: string; of: Of; onClose:
 function CopyDialog({ group, onClose, onSaved }: { group: RecordRow; onClose: () => void; onSaved: (id: string) => void }) {
   const { message } = App.useApp(); const [name, setName] = useState(`${String(group.name)} copy`);
   return <Modal open title="Copy group" okText="Copy group" okButtonProps={{ disabled: !name.trim() }} onOk={() => void act<{ group: { id: string } }>('copy_member_group', { group_id: group.id, name }).then((r) => onSaved(r.group.id), (e: unknown) => message.error(errorText(e)))} onCancel={onClose} width={480}><Form layout="vertical"><Form.Item label="Name" required><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} /></Form.Item></Form></Modal>;
-}
-function TasksDialog({ id, total, onClose }: { id: string; total: number; onClose: () => void }) {
-  const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const who = Form.useWatch('who', form);
-  const save = async () => { const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); try { const r = await act<{ tasks: number; assigned_to_you: number }>('create_group_tasks', { group_id: id, subject: v.subject, due_date: v.due_date ?? null, assign_to: v.who === 'person' ? v.person : 'care_manager', ...(v.description ? { description: v.description } : {}) }); void message.success(`${r.tasks} tasks created${r.assigned_to_you ? `. ${r.assigned_to_you} without a care manager went to you` : ''}`); onClose(); } catch (e) { void message.error(errorText(e)); setBusy(false); } };
-  return (
-    <Modal open title={`Create ${total} ${total === 1 ? 'task' : 'tasks'}`} okText={total === 1 ? 'Create task' : 'Create tasks'} okButtonProps={{ loading: busy, disabled: !total }} onOk={() => void save()} onCancel={onClose} width={480} destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={{ who: 'care_manager' }}>
-        <Form.Item name="subject" label="Subject" rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}><Input maxLength={200} autoFocus /></Form.Item>
-        <Form.Item name="who" label="Assign to" required><Choose options={[{ value: 'care_manager', label: 'Lead care manager' }, { value: 'person', label: 'One person' }]} /></Form.Item>
-        {who === 'person' && <Form.Item name="person" label="Person" rules={[{ required: true, message: 'Person is required.' }]}><UserInput /></Form.Item>}
-        <Form.Item name="due_date" label="Due date"><DateInput /></Form.Item><Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item>
-      </Form>
-    </Modal>
-  );
 }
 interface Letter { member_id: string; name: string; document_id: string | null; missing: string[]; problem: string | null }
 function LettersDialog({ id, total, onClose }: { id: string; total: number; onClose: () => void }) {

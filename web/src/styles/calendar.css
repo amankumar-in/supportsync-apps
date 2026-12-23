@@ -438,6 +438,11 @@
 .ss-rte-body[data-empty='true']::before { content: attr(data-placeholder); color: var(--ant-color-text-placeholder); pointer-events: none; position: absolute; }
 .ss-rte-rows-2 { min-height: 48px; } .ss-rte-rows-3 { min-height: 70px; } .ss-rte-rows-4 { min-height: 92px; } .ss-rte-rows-5 { min-height: 114px; } .ss-rte-rows-6 { min-height: 136px; } .ss-rte-rows-7 { min-height: 158px; } .ss-rte-rows-8 { min-height: 180px; } .ss-rte-rows-9 { min-height: 202px; } .ss-rte-rows-10 { min-height: 224px; }
 .ss-rte-link-input.ant-input { width: 240px; }
+.ss-rte-pick { margin: 0; padding: var(--ss-4); border-top: 1px solid var(--ss-line); list-style: none; }
+.ss-rte-pick li { display: flex; align-items: baseline; gap: var(--ss-8); min-width: 0; padding: var(--ss-8); border-radius: var(--ss-radius); cursor: pointer; }
+.ss-rte-pick li:is(:hover, [aria-selected='true']) { background: var(--ss-selected); }
+.ss-rte-pick strong { flex: none; max-width: 100%; font-weight: 600; }
+.ss-rte-pick span { overflow: hidden; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); text-overflow: ellipsis; white-space: nowrap; }
 
 /* ===================== Phones and tablets ===================== */
 @media (max-width: 991px) {

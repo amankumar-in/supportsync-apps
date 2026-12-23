@@ -20,6 +20,7 @@ import { recordPath } from '../../platform/FieldValue';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
 import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
+import { useRun } from './run';
 import { dateFormats } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
@@ -43,6 +44,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const { message, modal } = App.useApp();
   const phone = useSize() === 'phone';
   const client = useQueryClient();
+  const { run, id: runs, next, stop } = useRun(); const inRun = run && runs === taskId;
   const tz = meta.agency.timezone;
   const task = useQuery({ queryKey: ['record', 'task', taskId], queryFn: () => api<TaskRow>(`/api/o/task/${taskId}`), enabled: Boolean(taskId) });
   const off = useOff(task.data?.due_date ?? null);
@@ -75,7 +77,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
 
   const save = async (values: Record<string, unknown>, done?: string) => {
     if (!t) return;
-    try { await api(`/api/o/task/${t.id}`, { method: 'PATCH', json: values }); if (done) void message.success(done); void task.refetch(); void history.refetch(); onChanged(); }
+    try { await api(`/api/o/task/${t.id}`, { method: 'PATCH', json: values }); if (inRun && ['done', 'cancelled'].includes(String(values.status))) { onChanged(); next(values.status === 'done'); return; } if (done) void message.success(done); void task.refetch(); void history.refetch(); onChanged(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); void task.refetch(); }
   };
   // Status: the five fixed ones, with the agency's own statuses (To Do setup) listed under the one they belong to.
@@ -152,7 +154,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
           {editable && (
-            <Button type={done ? 'default' : 'primary'} icon={<CheckOutlined />} onClick={() => (fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
+            <Button type={done ? 'default' : 'primary'} icon={<CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {fromWorkflow ? 'Complete step' : done ? 'Reopen' : 'Mark complete'}
             </Button>
           )}
@@ -160,6 +162,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
       ) : null}>
       {task.isLoading ? <Skeleton active /> : task.error || !t ? <Alert type="error" showIcon title="Task could not be loaded." action={<Button size="small" onClick={() => void task.refetch()}>Try again</Button>} /> : (
         <div className="tk-detail">
+          {inRun && <div className="tk-run is-inside"><span className="tk-run-at">{run.at + 1} of {run.ids.length}</span><span className="tk-run-do"><Button onClick={() => next(false)}>Skip</Button><Button type="text" onClick={() => { stop(); onClose(); }}>End</Button></span></div>}
           {(t.source || t.recurrence) && (
             <div className="tk-detail-head">
               {t.source && sourceLabel(t.source) && <Tag icon={fromWorkflow ? <BranchesOutlined /> : undefined}>{sourceLabel(t.source)}</Tag>}
@@ -293,7 +296,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
         </div>
       )}
       {stepOpen && step.data?.stepId && (
-        <StepDrawer stepId={step.data.stepId} onClose={() => { setStepOpen(false); void task.refetch(); void client.invalidateQueries({ queryKey: ['records', 'task'] }); onChanged(); }} actions={stepActions} canEdit={step.data.subject ? can(`${step.data.subject.object}.edit`) : false} recordLink={step.data.subject ? { to: recordPath(step.data.subject.object, step.data.subject.id), label: 'Open case' } : undefined} />
+        <StepDrawer stepId={step.data.stepId} onClose={() => { setStepOpen(false); void task.refetch().then((r) => { if (inRun && r.data?.status === 'done') next(true); }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); onChanged(); }} actions={stepActions} canEdit={step.data.subject ? can(`${step.data.subject.object}.edit`) : false} recordLink={step.data.subject ? { to: recordPath(step.data.subject.object, step.data.subject.id), label: 'Open case' } : undefined} />
       )}
       {copying && t && <CopyTask task={t} onClose={() => setCopying(false)} onCopied={(ids) => { setCopying(false); onChanged(); if (ids.length === 1) onOpenTask(ids[0]!); }} />}
       {/* The step's Complete, Skip and Hand over dialogs. */}
