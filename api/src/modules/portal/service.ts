@@ -72,7 +72,7 @@ export interface PortalSettings {
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
-export const DEFAULT_SETTINGS: PortalSettings = { invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
+export const DEFAULT_SETTINGS: PortalSettings = { show_conditions: true, invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
 export const portalSettings = (agency: Pick<AgencyRow, 'settings'>): PortalSettings => ({ ...DEFAULT_SETTINGS, ...((agency.settings?.portal as Partial<PortalSettings> | undefined) ?? {}) });
 
 // ---------- Small helpers ----------

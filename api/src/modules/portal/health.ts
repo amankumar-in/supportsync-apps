@@ -44,7 +44,7 @@ export async function health(view: View) {
   const since = await lastOpened(view); const A = [view.agency.id, view.member.id];
   // The problem list is shown only where the agency releases it, and never a restricted or closed Episode to someone without access to it.
   const rules = await episodeRules(view);
-  const problems = view.settings.show_conditions ? seen(view, await query<{ id: string; description: string; sensitive: boolean | null; episode_id: string | null }>(
+  const problems = view.settings.show_conditions !== false ? seen(view, await query<{ id: string; description: string; sensitive: boolean | null; episode_id: string | null }>(
     `select id, description, sensitive, episode_id from o_diagnosis where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and coalesce(kind, 'diagnosis') <> 'social_need' order by lower(description)`, A)).filter((d) => rules.see('health', d.episode_id)) : null;
   const [medications, tests, allergies, vaccines] = await Promise.all([
     meds(view), results(view),

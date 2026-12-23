@@ -794,9 +794,8 @@ describe.skipIf(!url)('member app journey', () => {
     expect(tasks).toHaveLength(1); expect(tasks[0]!.subject).not.toContain('Lisinopril'); expect(tasks[0]!.description).toContain('Amount left: 3 days');
     expect((await call('GET', '/api/portal/health', staff)).statusCode).toBe(403);
     // Conditions show only where the agency releases them, and never a social need code.
-    expect(seen.conditions).toBeNull();
+    expect(seen.conditions).toEqual([]);
     await make('diagnosis', { kind: 'problem', description: 'ZZTEST asthma', status: 'active' }); await make('diagnosis', { kind: 'social_need', description: 'ZZTEST housing need', status: 'active' });
-    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"show_conditions": true}') where id = $1`, [a!.agency_id]);
     expect((await call('GET', '/api/portal/health', member)).json().conditions.map((c: { name: string }) => c.name)).toEqual(['ZZTEST asthma']);
     // A correction to the record needs what is wrong, and goes on the same register as other records requests.
     expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment' })).statusCode).toBe(400);
