@@ -193,7 +193,7 @@ export async function copyForwardNote(ctx: Ctx, input: { memberId: string; fromN
   let previousId = input.fromNoteId;
   if (!previousId) {
     const rows = await query<{ id: string }>(
-      `select id from o_note where agency_id = $1 and member_id = $2 and author_id = $3 and deleted_at is null and status in ('signed','amended','pending_cosign') ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} order by service_date desc, created_at desc limit 1`,
+      `select id from o_note where agency_id = $1 and member_id = $2 and author_id = $3 and deleted_at is null and status in ('signed','amended','pending_cosign') ${ctx.can('phi.sensitive') ? '' : 'and (coalesce(sensitive, false) = false or created_by = $3)'} order by service_date desc, created_at desc limit 1`,
       [ctx.agency.id, input.memberId, ctx.user.id],
     );
     if (!rows[0]) throw badRequest('There is no earlier note of yours for this member to copy from.');
@@ -347,7 +347,7 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   if (scope === 'mine') who = `and n.author_id = $${params.push(ctx.user.id)}`;
   else if (options.userId) who = `and n.author_id = $${params.push(options.userId)}`;
   else if (scope === 'team') who = `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${params.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${params.push(ctx.membership.team_id)}` : ''}))`;
-  const sensitive = ctx.can('phi.sensitive') ? '' : 'and coalesce(n.sensitive, false) = false';
+  const sensitive = ctx.can('phi.sensitive') ? '' : `and (coalesce(n.sensitive, false) = false or n.created_by = $${params.push(ctx.user.id)})`;
   const rows = await query<Record<string, unknown>>(
     `select n.id, n.number, n.type, n.status, n.service_date, n.start_time, n.member_id, m.first_name, m.last_name, n.author_id, u.name as author_name, n.entered_at, n.late_entry, n.sign_due_at,
             n.cosigner_id, cu.name as cosigner_name, n.signed_at, n.returned_at, n.return_comment, n.autosaved_at
