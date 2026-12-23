@@ -14,8 +14,8 @@ route('DELETE /api/documents/:id/links/:object/:record', 'unlink_document_from_r
 route('POST /api/documents/bulk', 'bulk_update_documents', 'Change many documents at once', 'final', 'Moves, tags, categorizes, stars, trashes or restores up to 200 documents.', { fields: { ids: 'document ids', action: 'move, tag, untag, category, trash, restore, star or unstar' } });
 route('GET /api/documents/record/:object/:id', 'list_record_documents', 'List a record\'s documents', 'read', 'Lists the documents on a record, and for a member the required-document checklist. object: the record type. id: the record.');
 
-route('POST /api/documents/folders', 'create_document_folder', 'Create a document folder', 'final', 'Creates a folder; allowed_roles or allowed_users limit who can open it and need the permission to customize setup.', { fields: { allowed_roles: 'role ids', allowed_users: 'user ids', parent_id: 'id of the parent folder' } });
-route('PATCH /api/documents/folders/:id', 'update_document_folder', 'Change a document folder', 'final', 'Renames or moves a folder or changes who can open it. id: the folder.', { fields: { allowed_roles: 'role ids', allowed_users: 'user ids' } });
+route('POST /api/documents/folders', 'create_document_folder', 'Create a document folder', 'final', 'Creates a folder.', { fields: { parent_id: 'id of the parent folder' } });
+route('PATCH /api/documents/folders/:id', 'update_document_folder', 'Change a document folder', 'final', 'Renames, moves, colors, or stars a folder. id: the folder.');
 route('DELETE /api/documents/folders/:id', 'delete_document_folder', 'Delete an empty folder', 'change', 'Deletes a folder that has no files or folders in it. id: the folder.');
 route('PUT /api/documents/settings', 'update_document_settings', 'Change document and signing settings', 'change', 'Changes signing expiry, reminders, expiry notices, storage limit and whether verbal consent is allowed. Needs the permission to customize setup.', { fields: { verbal_consent_reference: 'where plan acceptance of verbal consent is written down' } });
 route('POST /api/documents/starter', 'add_starter_document_templates', 'Add starter document templates', 'change', 'Adds the built-in starter folders and templates.');
@@ -41,3 +41,6 @@ route('PATCH /api/documents/sends/:id', 'record_document_send_result', 'Record w
 skip('file upload', 'POST /api/documents/upload', 'POST /api/documents/verify', 'POST /api/documents/:id/versions');
 skip('file download', 'GET /api/documents/:id/content', 'POST /api/documents/zip', 'POST /api/documents/templates/preview-pdf');
 skip('the person confirms their own review on the screen', 'POST /api/documents/drafts/:id/finalize');
+skip('file upload in parts, the file stays with the person', 'POST /api/documents/uploads', 'GET /api/documents/uploads/:id', 'PUT /api/documents/uploads/:id', 'POST /api/documents/uploads/:id/finish', 'DELETE /api/documents/uploads/:id', 'POST /api/documents/scan', 'POST /api/documents/intake/test');
+skip('pictures of pages made in the browser', 'GET /api/documents/:id/thumbnail', 'PUT /api/documents/:id/thumbnail', 'POST /api/documents/:id/redact');
+skip('file contents shown on screen', 'GET /api/documents/:id/view', 'GET /api/documents/cover-sheet');

@@ -1,0 +1,92 @@
+// Admin, Documents: storage, sharing rules, the Trash period, refused types, category setup, tag colors, and what left
+// the agency or could be reached from outside.
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { forbidden } from '../../lib/errors.js';
+import { defineAction } from '../../platform/actions.js';
+import { agencyPicklists, getRecord, resolveObject } from '../../platform/engine.js';
+import { listDocuments, storageUsage } from './files.js';
+import { librarySettings, saveLibrarySettings } from './library-settings.js';
+import { ALLOWED_TYPES } from './storage.js';
+
+export interface CategorySetup { category: string; required_fields: string[]; folders: Record<string, string> }
+/** Records that have a chart of folders: a view over the documents linked to them, never copies. */
+export const CHART_OBJECTS = ['member', 'organization', 'staff_profile', 'claim'] as const;
+/** Details a category can ask for when a document is filed under it. */
+export const REQUIRED_DETAILS = ['document_date', 'expires_on', 'member_id', 'description'] as const;
+
+export const categorySetups = (agencyId: string) => query<CategorySetup>(`select category, required_fields, folders from doc_category_setup where agency_id = $1`, [agencyId]);
+
+export async function librarySetup(ctx: Ctx) {
+  const [setups, colors, picklists, fields] = await Promise.all([
+    categorySetups(ctx.agency.id), query<{ tag: string; color: string }>(`select tag, color from doc_tag_color where agency_id = $1 order by tag`, [ctx.agency.id]),
+    agencyPicklists(ctx.agency.id), resolveObject(ctx.agency.id, 'document'),
+  ]);
+  const byCategory = new Map(setups.map((s) => [s.category, s]));
+  const categories = (picklists.find((p) => p.key === 'document_category')?.options ?? []).filter((o) => o.active !== false)
+    .map((o) => ({ value: o.value, label: o.label, color: o.color ?? null, required_fields: byCategory.get(o.value)?.required_fields ?? [], folders: byCategory.get(o.value)?.folders ?? {} }));
+  return { settings: librarySettings(ctx.agency), categories, tags: colors, custom_fields: fields.fields.filter((f) => f.custom).map((f) => ({ key: f.key, label: f.label, type: f.type })), types: Object.keys(ALLOWED_TYPES) };
+}
+
+/** The folders of one record's chart: its documents grouped by where each category stands. */
+export async function chartFolders(ctx: Ctx, object: (typeof CHART_OBJECTS)[number], id: string) {
+  await getRecord(ctx, object, id);
+  const { documents } = await listDocuments(ctx, { object, recordId: id, viaRecord: true, pageSize: 500 });
+  const setups = new Map((await categorySetups(ctx.agency.id)).map((s) => [s.category, s]));
+  const labels = new Map((await agencyPicklists(ctx.agency.id)).find((p) => p.key === 'document_category')?.options.map((o) => [o.value, o.label]));
+  const folders = new Map<string, { name: string; categories: Set<string>; count: number }>();
+  const name = (category: string | null) => (category ? setups.get(category)?.folders[object] || labels.get(category) || category : 'No category');
+  // Folders the template names show even while empty.
+  for (const setup of setups.values()) if (setup.folders[object]) folders.set(setup.folders[object]!, { name: setup.folders[object]!, categories: new Set([setup.category]), count: 0 });
+  for (const doc of documents) {
+    const at = folders.get(name(doc.category)) ?? { name: name(doc.category), categories: new Set<string>(), count: 0 };
+    at.categories.add(doc.category ?? ''); at.count += 1; folders.set(at.name, at);
+  }
+  return { folders: [...folders.values()].map((f) => ({ ...f, categories: [...f.categories] })).sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
+export async function outsideReport(ctx: Ctx, days: number) {
+  const since = new Date(now().getTime() - days * 86400_000);
+  const [sends, links, shares, downloads, events] = await Promise.all([
+    query(`select s.number, s.destination, s.route, s.sent_at, d.number as document, u.name as by_name, s.member_id is not null as about_member from o_document_send s left join o_document d on d.id = s.document_id left join "user" u on u.id = s.sent_by where s.agency_id = $1 and s.deleted_at is null and s.sent_at >= $2 order by s.sent_at desc limit 500`, [ctx.agency.id, since]),
+    query(`select l.id, l.kind, l.target_type, l.expires_at, l.opens, l.uploads, l.created_at, l.revoked_at, u.name as by_name, d.number as document from doc_public_link l left join "user" u on u.id = l.created_by left join o_document d on d.id = l.target_id where l.agency_id = $1 and (l.created_at >= $2 or (l.revoked_at is null and l.expires_at > $3)) order by l.created_at desc limit 500`, [ctx.agency.id, since, now()]),
+    query(`select count(*)::int as grants from doc_grant where agency_id = $1`, [ctx.agency.id]),
+    // Large: a zip of several documents, or one file of 10 MB or more.
+    query(`select a.at, a.user_name, a.record_label, a.summary, a.ip, d.size from audit_log a left join o_document d on d.id::text = a.record_id::text where a.agency_id = $1 and a.action = 'document_download' and a.at >= $2 and (d.size >= 10485760 or a.summary = 'Downloaded in a zip file') order by a.at desc limit 500`, [ctx.agency.id, since]),
+    query(`select at, user_name, record_label, summary from audit_log where agency_id = $1 and action = 'security_event' and at >= $2 order by at desc limit 200`, [ctx.agency.id, since]),
+  ]);
+  return { sends, links, grants: (shares[0] as { grants: number }).grants, downloads, events };
+}
+
+const admin = (ctx: Ctx) => { if (!ctx.can('setup.customize')) throw forbidden('Only an administrator can change how documents are kept and shared.'); };
+
+defineAction({ name: 'read_document_setup', title: 'See document settings', effect: 'read', permission: ['setup.customize'], description: 'Storage use, sharing rules, Trash period, refused types, categories, and tag colors.', input: z.object({}), run: async (ctx) => ({ ...(await librarySetup(ctx)), usage: await storageUsage(ctx) }) });
+defineAction({
+  name: 'update_document_settings', title: 'Change document settings', effect: 'final', permission: ['setup.customize'], description: 'Changes sharing rules, the Trash period, refused file types, and the storage warning.',
+  input: z.object({ public_links: z.boolean().optional().describe('Allow links anyone can open.'), upload_links: z.boolean().optional().describe('Allow upload links.'), trash_days: z.number().int().min(1).max(3650).optional().describe('Days kept in Trash.'), blocked_types: z.array(z.string().regex(/^[a-z0-9]{1,8}$/)).max(60).optional().describe('File endings refused.'), storage_warn_percent: z.number().int().min(50).max(100).optional().describe('Warn at this percent of the limit.') }),
+  run: (ctx, i) => { admin(ctx); return saveLibrarySettings(ctx, i); },
+});
+defineAction({
+  name: 'set_document_category_rules', title: 'Set up a document category', effect: 'change', permission: ['setup.customize'], description: 'The details a category requires and the folder it stands in for members, organizations, staff, and claims.',
+  input: z.object({ category: z.string().min(1).max(60).describe('Category.'), required_fields: z.array(z.enum(REQUIRED_DETAILS)).describe('Required details.'), folders: z.partialRecord(z.enum(CHART_OBJECTS), z.string().trim().max(80)).describe('Folder name per record type.') }),
+  run: async (ctx, i) => {
+    admin(ctx);
+    const folders = Object.fromEntries(Object.entries(i.folders).filter(([, v]) => v));
+    await query(`insert into doc_category_setup (agency_id, category, required_fields, folders) values ($1,$2,$3,$4) on conflict (agency_id, category) do update set required_fields = excluded.required_fields, folders = excluded.folders`, [ctx.agency.id, i.category, i.required_fields, JSON.stringify(folders)]);
+    return librarySetup(ctx);
+  },
+});
+defineAction({
+  name: 'set_document_tag_color', title: 'Color a document tag', effect: 'change', permission: ['setup.customize'], description: 'Gives a tag a color, or removes it.',
+  input: z.object({ tag: z.string().trim().min(1, 'Tag is required.').max(40).describe('The tag.'), color: z.enum(['blue', 'green', 'gold', 'orange', 'red', 'purple', 'cyan']).nullable().describe('Color, or null.') }),
+  run: async (ctx, i) => {
+    admin(ctx);
+    if (i.color) await query(`insert into doc_tag_color (agency_id, tag, color) values ($1,$2,$3) on conflict (agency_id, tag) do update set color = excluded.color`, [ctx.agency.id, i.tag, i.color]);
+    else await query(`delete from doc_tag_color where agency_id = $1 and tag = $2`, [ctx.agency.id, i.tag]);
+    return librarySetup(ctx);
+  },
+});
+defineAction({ name: 'read_outside_sharing_report', title: 'See what left the agency', effect: 'read', permission: ['setup.customize'], description: 'Sends, links, large downloads, and security events on documents.', input: z.object({ days: z.number().int().min(1).max(366).default(90).describe('How far back.') }), run: (ctx, i) => outsideReport(ctx, i.days) });
+defineAction({ name: 'list_record_folders', title: 'See a record’s document folders', effect: 'read', permission: ['document.view'], description: 'The folders of a member, organization, staff member, or claim, with counts.', input: z.object({ object: z.enum(CHART_OBJECTS).describe('Record type.'), record_id: z.string().uuid().describe('The record.') }), run: (ctx, i) => chartFolders(ctx, i.object, i.record_id) });

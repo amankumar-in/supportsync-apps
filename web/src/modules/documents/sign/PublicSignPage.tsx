@@ -31,7 +31,7 @@ interface PublicState {
   explanation?: { summary: string | null; what_it_means: string | null; question: string; options: string[]; tries_left: number } | null;
   fields?: SignField[]; /** The words of the page, when this signer is the only one. */ words?: Words | null; other_signers?: Array<{ name: string; status: string }>;
   /** The agency's own approved agreement text, by language. Null shows the six points. */ terms?: { en: Terms | null; es: Terms | null } | null;
-  /** The agreement holds for every document until it is taken back (members), not only for this request. */ lasting?: boolean;
+  /** The agreement holds for every document until it is taken back (members), not only for this request. */ lasting?: boolean; sample_opened?: boolean;
   document_language?: 'english' | 'spanish' | null; reading?: string | null; wants_paper?: boolean; packet?: { position: number; of: number } | null;
 }
 interface Terms { title: string; body: string }
@@ -139,7 +139,13 @@ function Identity({ token, state, t, onDone }: { token: string; state: PublicSta
 
 function Consent({ token, state, t, onDone, onPaper }: { token: string; state: PublicState; t: Strings; onDone: () => void; onPaper: () => void }) {
   const [agree, setAgree] = useState(false);
-  const [busy, setBusy] = useState<'agree' | 'paper' | null>(null);
+  const [busy, setBusy] = useState<'agree' | 'paper' | 'sample' | null>(null);
+  // The person opens a sample first, to show this device can read a PDF.
+  const [sample, setSample] = useState(Boolean(state.sample_opened));
+  const openSample = async () => {
+    setBusy('sample'); setProblem(null);
+    try { saveBytes(await bytes(token, '/sample', t.lang), 'application/pdf', t.sampleName); setSample(true); } catch (e) { setProblem(say(e, t)); } finally { setBusy(null); }
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const terms = state.terms?.[t.lang] ?? null;
   const topics = t.consentTopics(Boolean(state.lasting));
@@ -160,8 +166,9 @@ function Consent({ token, state, t, onDone, onPaper }: { token: string; state: P
         </>
       )}
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" role="alert" />}
+      <Button size="large" block className="ss-gap-bottom" loading={busy === 'sample'} onClick={() => void openSample()}>{t.openSample}</Button>
       <Checkbox className="ss-sign-check" checked={agree} onChange={(e) => setAgree(e.target.checked)}>{t.consentAgree(Boolean(state.lasting))}</Checkbox>
-      <Button type="primary" size="large" block className="ss-gap-top" disabled={!agree} loading={busy === 'agree'} onClick={() => void run('agree', () => call(token, '/consent', t.lang, { agree: true, language: t.lang }), onDone)}>{t.continue}</Button>
+      <Button type="primary" size="large" block className="ss-gap-top" disabled={!agree || !sample} loading={busy === 'agree'} onClick={() => void run('agree', () => call(token, '/consent', t.lang, { agree: true, language: t.lang }), onDone)}>{t.continue}</Button>
       <Button size="large" block className="ss-gap-top" loading={busy === 'paper'} onClick={() => void run('paper', () => call(token, '/ask', t.lang, { ask: 'paper', language: t.lang }), onPaper)}>{t.consentPaper}</Button>
     </Card>
   );

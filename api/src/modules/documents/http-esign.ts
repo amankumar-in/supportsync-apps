@@ -6,7 +6,7 @@ import { assertCan, requireMember } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import {
-  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSendCode, publicSign, publicSignedCopy, publicState,
+  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSample, publicSendCode, publicSign, publicSignedCopy, publicState,
   recordVerbal, remind, requestDetail, saveSetup, sendRequest, staffExplained, startInPerson, suggestSigners, verifyRequest, voidRequest,
 } from './esign.js';
 import { faxAdapter } from './fax.js';
@@ -99,6 +99,11 @@ export async function esignRoutes(app: FastifyInstance) {
     throttle(request);
     const body = z.object({ date_of_birth: z.string().max(10).optional(), phone_last4: z.string().max(10).optional(), code: z.string().max(10).optional() }).parse(request.body ?? {});
     return publicIdentity(request.params.token, body, request.ip);
+  });
+  app.get<{ Params: { token: string } }>('/api/public/sign/:token/sample', async (request, reply) => {
+    throttle(request);
+    const bytes = await publicSample(request.params.token, request.ip);
+    return reply.header('content-type', 'application/pdf').header('content-disposition', disposition('Sample.pdf', true)).header('cache-control', 'private, no-store').send(bytes);
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/consent', async (request) => {
     throttle(request);

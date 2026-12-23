@@ -18,6 +18,7 @@ import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
 import { picklistOptions } from '../../platform/engine.js';
 import '../forms/tables.js';
+import { linkRow, splitToken } from '../forms/access.js';
 import { closedReason, refuseRepeats, rulesOf } from '../forms/rules.js';
 import { formSettings, translationHash, type TranslationReview } from '../forms/governance.js';
 import { refuseSummaries } from '../assistant/quotes.js';
@@ -657,38 +658,54 @@ export async function createMemberLink(ctx: Ctx, id: string, days = 7) {
 }
 
 interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }
-export async function byToken(token: string): Promise<{ row: LinkRow; def: FormDefinition }> {
+export interface FillRow extends LinkRow { form_id: string }
+export async function byToken(given: string): Promise<{ row: FillRow; def: FormDefinition }> {
+  const { token, item } = splitToken(given);
   if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) throw notFound('Form');
-  const rows = await query<LinkRow>(`select * from o_form_response where link_token_hash = $1 and deleted_at is null`, [sha(token)]);
+  let rows: FillRow[]; let expires: Date | string | null = null;
+  if (item === null) rows = await query<FillRow>(`select * from o_form_response where link_token_hash = $1 and deleted_at is null`, [sha(token)]);
+  else {
+    // One form of a list: the list's own link opens it.
+    const link = await linkRow(token);
+    if (link?.kind !== 'assignment') throw notFound('Form');
+    expires = link.expires_at;
+    rows = await query<FillRow>(`select r.* from o_form_assignment a, jsonb_array_elements(a.items) with ordinality i(item, n) join o_form_response r on r.id = (i.item->>'response_id')::uuid
+      where a.id = $1 and a.agency_id = $2 and a.status <> 'cancelled' and a.deleted_at is null and i.n = $3 and r.agency_id = $2 and r.deleted_at is null`, [link.target_id, link.agency_id, item + 1]);
+  }
   const row = rows[0];
   if (!row) throw notFound('Form');
-  if (row.link_used_at || row.status !== 'draft') throw new HttpError(410, 'already_submitted', 'This form was already sent in. Thank you.');
-  if (new Date(row.link_expires_at).getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
-  const versions = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [row.agency_id, row.form_version_id]);
-  if (!versions[0]) throw notFound('Form');
-  return { row, def: versions[0].definition };
+  if ((item === null && row.link_used_at) || row.status !== 'draft') throw new HttpError(410, 'already_submitted', 'This form was already sent in. Thank you.');
+  if (new Date((expires ?? row.link_expires_at) as string).getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
+  return { row, def: await openVersion(row) };
+}
+/** The version this copy was started on. A form past its closing date takes nothing more. */
+export async function openVersion(row: FillRow): Promise<FormDefinition> {
+  const [v] = await query<{ definition: FormDefinition; closes: string | null; timezone: string }>(`select v.definition, f.rules->>'closesOn' as closes, a.timezone from o_form_version v join o_form_definition f on f.id = v.form_id join agency a on a.id = v.agency_id where v.agency_id = $1 and v.id = $2`, [row.agency_id, row.form_version_id]);
+  if (!v) throw notFound('Form');
+  if (v.closes && dayIn(v.timezone, now()) > v.closes) throw new HttpError(410, 'form_closed', 'This form is closed. Ask your care team if you still need to send it.');
+  return v.definition;
 }
 // What the member typed through the link is kept apart from what staff prefilled, so the link never shows record data.
 const memberAnswers = (row: LinkRow): Answers => [...(row.history ?? [])].reverse().find((h) => h.source === 'member')?.answers ?? {};
 
-/** The form as the member sees it through a link. No sign-in; nothing from the member's record is shown. */
-export async function publicForm(token: string) {
-  const { row, def } = await byToken(token);
+/** The form as the member sees it through a link or on their own sign-in. Nothing from their record is shown beyond what they sent. */
+export function formFor(row: FillRow, def: FormDefinition) {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
   const answers = memberAnswers(row);
   const { alerts: _alerts, stops: _stops, scoring: _scoring, writeback: _writeback, prefill: _prefill, ...shown } = def;
   const evaluation = evaluateForm({ ...def, alerts: [], scoring: [] }, answers, { lang });
   return { title: tr(def.title, lang), language: lang, definition: shown, answers, visible: evaluation.visible, required: evaluation.required, expiresAt: row.link_expires_at };
 }
+export async function publicForm(token: string) { const { row, def } = await byToken(token); return formFor(row, def); }
+export async function publicSave(token: string, answers: Answers, submit: boolean) { const { row, def } = await byToken(token); return saveFor(row, def, answers, submit, 'link'); }
 
-export async function publicSave(token: string, answers: Answers, submit: boolean) {
-  const { row, def } = await byToken(token);
+export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website') {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
   const at = now();
   const known = new Set(allFields(def).map((f) => f.key));
   const before = memberAnswers(row);
   const clean: Answers = keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!))));
-  // A file answer may only name files sent through this link: never another record's.
+  // A file answer may only name files sent with this form: never another record's.
   const mine = new Set((await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id])).map((l) => l.document_id));
   for (const f of allFields(def)) if (f.type === 'file' && Array.isArray(clean[f.key])) clean[f.key] = (clean[f.key] as Array<{ id?: string }>).filter((x) => x.id && mine.has(x.id));
   const history = [...(row.history ?? []).filter((h) => h.source !== 'member'), { at: at.toISOString(), by: 'member', by_name: 'Member', answers: clean, source: 'member' }];
@@ -710,24 +727,23 @@ export async function publicSave(token: string, answers: Answers, submit: boolea
     (error as HttpError & { fields?: unknown }).fields = evaluation.errors.map((e) => ({ path: e.field, message: e.message }));
     throw error;
   }
-  const [form] = await query<{ form_id: string }>(`select form_id from o_form_response where id = $1 and agency_id = $2`, [row.id, row.agency_id]);
-  await refuseRepeats(row.agency_id, form!.form_id, row.id, def, evaluation.values);
+  await refuseRepeats(row.agency_id, row.form_id, row.id, def, evaluation.values);
   const final = finalAnswers(def, merged, evaluation);
   const result = resultFields(def, evaluation);
   await query(
-    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', verified = false,
+    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', answer_source = null, verified = false,
             scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $12, updated_at = $5
       where id = $1 and agency_id = $2 and status = 'draft' and link_used_at is null`,
     [row.id, row.agency_id, JSON.stringify(final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, result.stop_reason],
   );
-  await audit({ agencyId: row.agency_id, userName: 'Member (form link)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: 'The member sent in the form through a link', changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
+  await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : 'The member sent in the form on the member website', changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.
   const urgent = evaluation.alerts.some((a) => a.severity === 'critical') || evaluation.stop?.severity === 'critical';
   await query(
     `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
      values ($1,$2,$3,$2,$3,$2,$4,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
     [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Check the form the member sent in (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
-      'The member completed this form through a link. Check the answers, then choose what is saved to their record.', `form_response:${row.id}:verify`],
+      'The member completed this form. Check the answers, then choose what is saved to their record.', `form_response:${row.id}:verify`],
   );
   if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action','A form a member sent in needs your attention today','Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at]);
   const after = await (await import('../forms/after.js')).afterMember(row.agency_id, row.id, def, evaluation);

@@ -70,6 +70,8 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
   if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); }
+  // What waits in the unfiled queue may be about anyone: only the people who file, and whoever added it.
+  if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or ${sharedFile})`);
   if (!options.viaRecord && ctx.role.record_access !== 'all') {
@@ -221,6 +223,10 @@ export async function indexDocument(agencyId: string, id: string, content?: { te
     return;
   }
   const text = (content?.text ?? '').replace(/\u0000/g, ''); // eslint-disable-line no-control-regex
+  // A scan or a picture has no text of its own: it waits to be read by text recognition.
+  if (!text.trim()) await query(
+    `insert into doc_ocr (document_id, agency_id, sha256, queued_at) select id, agency_id, sha256, $3 from o_document where id = $1 and agency_id = $2 and (mime = 'application/pdf' or mime in ('image/png','image/jpeg','image/tiff','image/webp','image/bmp'))
+     on conflict (document_id) do update set sha256 = excluded.sha256, status = 'waiting', queued_at = excluded.queued_at where doc_ocr.sha256 <> excluded.sha256`, [id, agencyId, now()]);
   await query(
     `insert into doc_text (document_id, agency_id, content, tsv, extracted_with, updated_at) values ($1,$2,$3, setweight(to_tsvector('simple', $4), 'A') || to_tsvector('simple', left($3, 300000)), $5, $6)
      on conflict (document_id) do update set content = excluded.content, tsv = excluded.tsv, extracted_with = excluded.extracted_with, updated_at = excluded.updated_at`,

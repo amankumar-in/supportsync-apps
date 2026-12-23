@@ -187,7 +187,11 @@ export const blobStream = (agencyId: string, sha256: string) => createReadStream
 export async function readBlob(agencyId: string, sha256: string): Promise<Buffer> {
   let data: Buffer;
   try { data = await readFile(blobPath(agencyId, sha256)); } catch { throw new HttpError(404, 'file_missing', 'The contents of this file could not be found in storage. Tell your administrator.'); }
-  if (sha256Of(data) !== sha256) throw new HttpError(409, 'integrity', 'This file no longer matches its recorded fingerprint. Stop and tell your administrator before using it.');
+  if (sha256Of(data) !== sha256) {
+    const { recordMismatch } = await import('./vault.js');
+    await recordMismatch(agencyId, sha256);
+    throw new HttpError(409, 'integrity', 'This file no longer matches its recorded hash. Stop and tell your administrator before using it.');
+  }
   return data;
 }
 
