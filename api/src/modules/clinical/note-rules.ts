@@ -259,7 +259,7 @@ export async function rulesView(ctx: Ctx, note: RecordRow, template: FormDefinit
   const content = (note.content ?? {}) as Answers;
   const fields = template ? allFields(template) : [];
   const risk = fields.some((f) => RISK_FIELDS.includes(f.key));
-  const [safety] = risk ? await query<{ id: string; number: string; on: string }>(`select id, number, to_char(coalesce(administered_on, created_at::date), 'YYYY-MM-DD') as "on" from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and form_key = 'safety_plan' and status <> 'draft' order by completed_at desc nulls last limit 1`, [ctx.agency.id, note.member_id]) : [];
+  const [safety] = risk ? await query<{ id: string; number: string; on: string }>(`select id, number, to_char(coalesce(administered_on, agency_day(agency_id, created_at)), 'YYYY-MM-DD') as "on" from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and form_key = 'safety_plan' and status <> 'draft' order by completed_at desc nulls last limit 1`, [ctx.agency.id, note.member_id]) : [];
   const frozen = note.frozen_at ? { since: note.frozen_at, message: frozenMessage, canReopen: ctx.can('notes.cosign') && note.author_id !== ctx.user.id } : null;
   const staff = cosignFor(ctx, String(note.author_id));
   return {
