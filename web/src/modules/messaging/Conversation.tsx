@@ -60,7 +60,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
   if (m.channel === 'event') return <li className="msg-event"><span>{m.body}</span> <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time></li>;
   const status = MESSAGE_STATUS[m.status];
   const outsideChannel = m.channel === 'sms' || m.channel === 'email';
-  const shown = m.direction === 'out' && outsideChannel ? m.outside_body ?? m.body : m.body;
+  const shown = m.direction === 'out' && outsideChannel && !(m.channel === 'email' && m.outside_body?.includes(m.body) && m.body) ? m.outside_body ?? m.body : m.body;
   const read = m.direction === 'out' && m.channel === 'secure' ? m.read_at : null;
   const simulated = m.meta?.simulated === true; const warnings = Array.isArray(m.meta?.warnings) ? (m.meta.warnings as string[]) : []; const email = m.channel === 'email';
   const kind = m.channel === 'note' ? 'note' : m.direction === 'in' ? 'in' : 'out';
@@ -76,7 +76,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
         {(m.cc?.length || m.bcc?.length) ? <div className="msg-meta">{m.cc?.length ? <span>Cc {names(m.cc)}</span> : null}{m.bcc?.length ? <span>Bcc {names(m.bcc)}</span> : null}</div> : null}
         <div className="msg-bubble">
           {m.subject && m.channel === 'email' ? <div className="msg-bubble-subject">{m.subject}</div> : null}
-          {m.doc ? <RichText doc={m.doc} /> : <BodyText text={shown} />}
+          {m.doc && (m.direction === 'in' || !m.outside_body || m.outside_body.includes(m.body)) ? <RichText doc={m.doc} /> : <BodyText text={shown} />}
           {m.quoted && <button type="button" className="msg-quoted-toggle" aria-expanded={quoted} aria-label={quoted ? 'Hide earlier messages' : 'Show earlier messages'} onClick={() => setQuoted(!quoted)}><Icon name="more" /></button>}
           {m.quoted && quoted && <div className="msg-quoted"><RichText doc={m.quoted} /></div>}
           <MessageFiles m={m} canSave={canFile} onChanged={onChanged} />
@@ -193,7 +193,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const more = [
     { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, { key: 'print', label: 'Print', icon: <Icon name="print" /> },
     ...(canEdit ? [
-      { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting on member' },
+      { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting for reply' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
       { key: 'tags', label: 'Tags' }, { key: 'unread', label: 'Mark as unread' }, { type: 'divider' as const },
       { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'task', label: 'Create task' },

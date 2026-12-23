@@ -2,7 +2,7 @@
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
 import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from './rich-text.js';
-import { aboutMember, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
+import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
 import { agreementFacts, agreementsOf } from './agreements.js';
 import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
@@ -277,7 +277,7 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const lastEmail = messages.findLast((m) => m.channel === 'email' && m.direction === 'in');
   const others = lastEmail ? await othersOn(ctx.agency, lastEmail.cc, lastEmail.from_address) : [];
   const drafts = await query<{ id: string; user_id: string; user_name: string; shared: boolean; content: unknown; version: number; updated_at: Date }>(`select d.id, d.user_id, u.name as user_name, d.shared, d.content, d.version, d.updated_at from msg_draft d join "user" u on u.id = d.user_id where d.thread_id = $1 and (d.user_id = $2 or d.shared) order by d.updated_at desc`, [id, ctx.user.id]);
-  return { others, drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
+  return { others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
 }
 
 export async function markRead(ctx: Ctx, threadId: string, read = true): Promise<void> {
@@ -680,6 +680,8 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   const signature = input.channel === 'email' ? mine.signature : null; const signatureDoc = input.channel === 'email' ? mine.signature_doc : null;
   const cc = input.channel === 'email' ? await findCopies(ctx, input.cc ?? []) : NO_COPIES; const bcc = input.channel === 'email' ? await findCopies(ctx, (input.bcc ?? [])) : NO_COPIES; const copies = [...cc.copies, ...bcc.copies];
   const answer = input.channel !== 'secure' && await isAnswer(ctx.agency.id, threadId, at);
+  // An answer without a subject keeps the one of the email it answers, so that it stays in the other person's thread too.
+  if (input.channel === 'email' && !subject && purpose === 'operational') subject = answerSubject((await query<{ subject: string }>(`select subject from msg_message where thread_id = $1 and channel = 'email' and subject is not null and status <> 'cancelled' and deleted_at is null order by created_at desc limit 1`, [threadId]))[0]?.subject);
   const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body, subject, fromApprovedTemplate, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
   const copyReasons = [...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email only says that something waits. Take the copies out.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...copyReasons];
@@ -726,7 +728,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   await claimFiles(ctx, threadId, files); if (input.draftId) await dropDraft(ctx, input.draftId);
   if (built.decision.urgentOverride) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, recordLabel: thread.subject, summary: 'Sent a message during quiet hours as urgent', reason: input.urgentReason, ip: ctx.ip });
   if (templateId) await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
-  await touchThread(threadId, { direction: 'out', channel: input.channel, body, at });
+  await touchThread(threadId, { direction: 'out', channel: input.channel, body: input.keepState ? `Forwarded to ${person?.name ?? participant?.name ?? built.address ?? 'another person'}` : body, at });
   if (!input.keepState) await query(`update ${T} set status = $2, waiting_since = null, first_responded_at = coalesce(first_responded_at, $3), snoozed_until = null, closed_at = case when $2 = 'closed' then $3 else null end where id = $1`, [threadId, input.thenStatus ?? 'pending', at]);
   await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
   await markRead(ctx, threadId);

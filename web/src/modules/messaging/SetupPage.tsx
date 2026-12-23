@@ -75,7 +75,7 @@ function Rules({ data, onSaved }: { data: SettingsData; onSaved: () => void }) {
     setSaving(true);
     try {
       const time = (x: unknown) => (x && dayjs.isDayjs(x) ? x.format('HH:mm') : null);
-      await api('/api/messaging/settings', { method: 'PATCH', json: { ...v, quietStart: time(v.quietStart), quietEnd: time(v.quietEnd), helpPhone: v.helpPhone || null, secureLink: v.secureLink || null, smsNumber: v.smsNumber || null, inboundEmail: v.inboundEmail || null } });
+      await api('/api/messaging/settings', { method: 'PATCH', json: { ...v, quietStart: time(v.quietStart), quietEnd: time(v.quietEnd), helpPhone: v.helpPhone || null, secureLink: v.secureLink || null, smsNumber: v.smsNumber || null, inboundEmail: v.inboundEmail || null, emailNotice: v.emailNotice || null } });
       message.success('Saved'); onSaved();
     } catch (e) { message.error(errorText(e, 'Could not save.')); } finally { setSaving(false); }
   };
@@ -118,6 +118,9 @@ function Rules({ data, onSaved }: { data: SettingsData; onSaved: () => void }) {
           <Form.Item name="inboundEmail" label="Inbound email"><Input maxLength={120} placeholder="care@example.org" /></Form.Item>
         </Space>
       </Card>
+      <Card title="Under every email" className="ss-gap-top">
+        <Form.Item name="emailNotice" label="Confidentiality notice (optional)" extra="Stands under the signature of every email. Have your counsel approve the words."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+      </Card>
       {data.canManage && <div className="msg-settings-save"><Button type="primary" htmlType="submit" loading={saving}>Save</Button></div>}
     </Form>
   );
@@ -152,6 +155,8 @@ function Queues() {
           <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={80} /></Form.Item>
           <Form.Item name="description" label="Description"><Input.TextArea autoSize maxLength={300} /></Form.Item>
           <Form.Item name="member_ids" label="Members"><UserInput multiple /></Form.Item>
+          <Form.Item name="email_address" label="Email address (optional)" extra="Email to this address comes to this inbox, and replies leave from it." rules={[{ type: 'email', message: 'Enter an email address such as care@example.org.' }]}><Input maxLength={120} /></Form.Item>
+          <Form.Item name="from_name" label="Sender name (optional)" extra="Shown to the person who gets the email. Empty: the agency’s name."><Input maxLength={80} /></Form.Item>
           <Form.Item name="assignment_method" label="Assignment method"><PicklistInput picklist="queue_assignment" /></Form.Item>
           <Form.Item name="max_open_per_person" label="Open conversation limit"><InputNumber min={1} max={500} /></Form.Item>
           <Form.Item name="first_response_minutes" label="First reply target (minutes)" extra="Warns at 25% of the time left, then overdue."><InputNumber min={1} max={43200} /></Form.Item>

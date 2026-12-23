@@ -5,6 +5,7 @@ import { WriteWithAi } from '../ai/WriteWithAi';
 import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Dropdown, Input, Mentions, Modal, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import type { JSONContent } from '@tiptap/core';
 import { api, ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -36,7 +37,7 @@ export function ChecksList({ checks }: { checks: Check[] }) {
 
 export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot: Bootstrap; onSent: () => void; onTyping: (typing: boolean) => void; canSend: boolean }>(function Composer({ detail, boot, onSent, onTyping, canSend }, ref) {
   const { message, modal, notification } = App.useApp();
-  const { meta } = useMeta();
+  const { meta, can } = useMeta();
   const threadId = detail.thread.id;
   const firstAvailable = (): Channel => {
     const last = detail.thread.channel as Channel | null;
@@ -148,7 +149,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       )}
       {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
         <div className="msg-composer-hints">
-          {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
+          {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one. {can('setup.integrations') && <Link to="/setup/messaging">Set up</Link>}</span></div>}
           {option?.note && option.holdUntil && (
             <div className="msg-hint msg-hint-info">
               <ClockCircleOutlined />
@@ -179,7 +180,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
           {template.missing.length > 0 && <Tag color="error">Missing: {template.missing.join(', ')}</Tag>}
         </div>
       )}
-      {channel === 'email' && !neutral && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" maxLength={200} className="msg-subject" aria-label="Subject" suffix={!copies && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>} />}
+      {channel === 'email' && !neutral && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={detail.replySubject ?? 'Subject'} maxLength={200} className="msg-subject" aria-label="Subject" suffix={<span>{!copies && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}</span>} />}
       {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Cc" value={cc} onChange={setCc} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
       {neutral
         ? <Alert type="info" className="msg-composer-alert" title={purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} description={PURPOSE_HELP[purpose]} />

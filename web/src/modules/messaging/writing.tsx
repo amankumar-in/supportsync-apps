@@ -35,7 +35,7 @@ export function CopyField({ label, value, onChange, autoFocus }: { label: string
   const read = (v: { value: string; label?: React.ReactNode }): Copy => { const had = value.find((c) => keyOf(c) === v.value); if (had) return had; const at = v.value.indexOf(':'); const kind = v.value.slice(0, at); const id = v.value.slice(at + 1); const name = String(v.label ?? id); return kind === 'address' ? { address: id, name: id } : kind === 'user' ? { userId: id, name } : { object: kind, id, name }; };
   return (
     <div className="msg-copy-row"><span className="msg-compose-label">{label}</span>
-      <Select mode="multiple" labelInValue variant="borderless" className="ss-full" autoFocus={autoFocus} aria-label={label} suffixIcon={null} placeholder="Name or email" value={value.map((c) => ({ value: keyOf(c), label: c.name ?? c.address }))} options={options}
+      <Select mode="multiple" labelInValue variant="borderless" className="ss-full" autoFocus={autoFocus} aria-label={label} suffix={null} placeholder="Name or email" value={value.map((c) => ({ value: keyOf(c), label: c.name ?? c.address }))} options={options}
         showSearch={{ filterOption: false, onSearch: setTerm, searchValue: term }} notFoundContent={q.length < 2 ? null : isFetching ? <Spin size="small" /> : 'No results'}
         onChange={(next: Array<{ value: string; label?: React.ReactNode }>) => { setTerm(''); onChange(next.map(read)); }} onBlur={() => { if (typed && !value.some((c) => c.address === typed)) onChange([...value, { address: typed, name: typed }]); setTerm(''); }} />
     </div>

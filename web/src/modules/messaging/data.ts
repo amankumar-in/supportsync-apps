@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import type { JSONContent } from '@tiptap/core';
 import type { Person } from '../../lib/types';
+import dayjs from 'dayjs';
 import { zoned } from '../../lib/format';
 
 export type Channel = 'secure' | 'sms' | 'email' | 'note';
@@ -32,14 +33,14 @@ export interface ThreadDetail {
   thread: Thread; participants: Participant[]; messages: Message[]; links: Array<{ object: string; record_id: string; name: string | null }>;
   presence: Array<{ user_id: string; user_name: string | null; state: 'viewing' | 'replying'; at: string }>; queue: { id: string; name: string; first_response_minutes: number | null } | null;
   channels: ChannelOption[]; person: { object: string; id: string; name: string; language: string | null; safetyHold: boolean; memberId: string | null; memberName: string | null; kind: string } | null; primaryParticipantId: string | null;
-  /** Who else is on the last email, for Reply all. */ others: Copy[]; drafts: Array<{ id: string; user_id: string; user_name: string; shared: boolean; content: Record<string, unknown>; version: number; updated_at: string }>;
+  /** Who else is on the last email, for Reply all. */ others: Copy[]; replySubject: string | null; drafts: Array<{ id: string; user_id: string; user_name: string; shared: boolean; content: Record<string, unknown>; version: number; updated_at: string }>;
 }
 export interface Template { id: string; name: string; channel: 'any' | 'secure' | 'sms' | 'email'; purpose: Purpose; language: string | null; variant_of_id: string | null; subject: string | null; body: string; approved: boolean | null; active: boolean | null; scope: string | null; owner_id: string | null; folder: string | null; shortcut: string | null }
-export interface Queue { id: string; name: string; description: string | null; member_ids: string[] | null; assignment_method: string | null; first_response_minutes: number | null; max_open_per_person: number | null; categories: string[] | null; is_default: boolean | null; active: boolean | null }
+export interface Queue { id: string; name: string; description: string | null; member_ids: string[] | null; assignment_method: string | null; first_response_minutes: number | null; max_open_per_person: number | null; categories: string[] | null; is_default: boolean | null; active: boolean | null; email_address?: string | null; from_name?: string | null }
 export interface Connection { channel: 'sms' | 'email'; connected: boolean; mode: 'live' | 'simulator' | 'off'; provider: string | null; from: string | null; message: string; missing: string[] }
 export interface Settings {
   displayName: string; quietStart: string | null; quietEnd: string | null; capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean; givenTopics: string[]; freeTextSms: boolean; requireVerified: boolean; maxSmsLength: number | null;
-  responseTargetMinutes: number | null; helpPhone: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; autoCloseDays: number | null; defaultLanguage: string;
+  responseTargetMinutes: number | null; helpPhone: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; emailNotice: string | null; autoCloseDays: number | null; defaultLanguage: string;
 }
 export interface Bootstrap {
   counts: Record<View | 'unread', number>; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: Array<{ key: string; label: string }>;
@@ -51,7 +52,7 @@ export interface SendResult {
   missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null; noNotice?: string[];
 }
 
-export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting on member', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions' };
+export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions' };
 export const CHANNEL_LABELS: Record<string, string> = { secure: 'Secure message', sms: 'Text message', email: 'Email', note: 'Internal note', todo: 'Member to-do', event: 'Activity' };
 export const PURPOSE_LABELS: Record<Purpose, string> = { operational: 'Operational notice', action_prompt: 'Action prompt', secure_prompt: 'Secure message prompt', sensitive: 'Sensitive' };
 export const PURPOSE_HELP: Record<Purpose, string> = {
@@ -60,7 +61,7 @@ export const PURPOSE_HELP: Record<Purpose, string> = {
   secure_prompt: 'Only says “You have a new secure message”. Your own words stay in the secure inbox.',
   sensitive: 'Only says “Please call us”. Use for anything private or during a safety hold.',
 };
-export const STATUS_LABELS: Record<string, string> = { open: 'Open', pending: 'Waiting on member', closed: 'Closed' };
+export const STATUS_LABELS: Record<string, string> = { open: 'Open', pending: 'Waiting for reply', closed: 'Closed' };
 export const MESSAGE_STATUS: Record<string, { label: string; color: string }> = {
   queued: { label: 'Sending', color: 'processing' }, scheduled: { label: 'Waiting to send', color: 'gold' }, sent: { label: 'Sent', color: 'default' }, delivered: { label: 'Delivered', color: 'success' },
   failed: { label: 'Not delivered', color: 'error' }, blocked: { label: 'Not sent', color: 'error' }, cancelled: { label: 'Canceled', color: 'default' }, received: { label: 'Received', color: 'default' },
@@ -90,7 +91,8 @@ export function shortWhen(value: string | null | undefined): string {
   return d.year() === today.year() ? d.format('MMM D') : d.format('MMM D, YYYY');
 }
 export const fullWhen = (value: string | null | undefined) => (value ? zoned(value).format('ddd, MMM D, YYYY h:mm A') : '');
-export const dayLabel = (value: string) => { const d = zoned(value); const t = zoned(); return sameDay(d, t) ? 'Today' : sameDay(d, t.subtract(1, 'day')) ? 'Yesterday' : d.format(d.year() === t.year() ? 'dddd, MMMM D' : 'MMMM D, YYYY'); };
+/** Takes a day of the agency (YYYY-MM-DD), not a moment: a moment would move it by the time zone. */
+export const dayLabel = (day: string) => { const t = zoned(); const d = dayjs(day); return day === t.format('YYYY-MM-DD') ? 'Today' : day === t.subtract(1, 'day').format('YYYY-MM-DD') ? 'Yesterday' : d.format(d.year() === t.year() ? 'dddd, MMMM D' : 'MMMM D, YYYY'); };
 
 export function slaText(sla: Thread['sla']): { text: string; color: string } | null {
   const left = sla.minutesLeft ?? 0;

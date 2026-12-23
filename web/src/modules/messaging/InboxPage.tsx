@@ -4,7 +4,7 @@ import {
   CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PaperClipOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Alert, App, Avatar, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Result, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { App, Avatar, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Result, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -25,7 +25,7 @@ const VIEW_ORDER: View[] = ['mine', 'unassigned', 'team', 'all', 'waiting', 'sno
 const SORTS = [{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }, { value: 'due', label: 'Reply due soonest' }, { value: 'waiting', label: 'Waiting longest' }];
 const EMPTY_TEXT: Record<View, string> = {
   mine: 'No conversations assigned to you', unassigned: 'No unassigned conversations', team: 'No team inbox conversations', all: 'No conversations yet',
-  waiting: 'No conversations waiting on a member', closed: 'No closed conversations', snoozed: 'No snoozed conversations', mentions: 'No mentions',
+  waiting: 'No conversations waiting for a reply', closed: 'No closed conversations', snoozed: 'No snoozed conversations', mentions: 'No mentions',
 };
 
 function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }: { t: Thread; active: boolean; cursor: boolean; selected: boolean; onOpen: () => void; onSelect: (checked: boolean, shift: boolean) => void; selectable: boolean }) {
@@ -43,7 +43,7 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
         <span className="msg-row-tags">
           {t.channel && <span className="msg-row-channel">{channelIcon(t.channel)} {CHANNEL_LABELS[t.channel] ?? ''}</span>}
           <SlaTag sla={t.sla} />
-          {t.status === 'pending' ? <Tag color="gold" variant="filled">Waiting on member</Tag> : t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
+          {t.status === 'pending' ? <Tag color="gold" variant="filled">Waiting for reply</Tag> : t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
           {t.snoozed ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed</Tag> : null}
           {t.priority === 'urgent' ? <Tag color="red" variant="filled">Urgent</Tag> : t.priority === 'high' ? <Tag color="orange" variant="filled">High</Tag> : null}
           {(t.tags ?? []).slice(0, 2).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
@@ -153,7 +153,6 @@ export function InboxPage() {
   const counts = boot?.counts;
   const showList = !phone || !openId;
   const showConversation = Boolean(openId);
-  const offline = (boot?.connections ?? []).filter((c) => !c.connected);
 
   const views = (
     <nav className="msg-views" aria-label="Inbox views">
@@ -216,13 +215,12 @@ export function InboxPage() {
                 <Dropdown trigger={['click']} menu={{ items: [{ key: 'me', label: 'Me' }, { key: 'none', label: 'Unassigned' }, ...meta.people.filter((p) => p.status === 'active' && p.id !== meta.user.id).map((p) => ({ key: p.id, label: p.name }))], className: 'msg-menu-scroll', onClick: ({ key }) => void bulk({ assigneeId: key === 'me' ? meta.user.id : key === 'none' ? null : key }, 'Assigned') }}><Button size="small" icon={<UserSwitchOutlined />}>Assign</Button></Dropdown>
                 <Button size="small" icon={<CheckOutlined />} onClick={() => void bulk({ status: 'closed' }, 'Closed')}>Close</Button>
                 <Button size="small" icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')}>Snooze</Button>
-                <Dropdown trigger={['click']} menu={{ items: [{ key: 'read', label: 'Mark as read' }, { key: 'unread', label: 'Mark as unread' }, { key: 'open', label: 'Reopen' }, { key: 'pending', label: 'Mark as waiting on member' }, { type: 'divider' }, { key: 'urgent', label: 'Set priority: urgent' }, { key: 'normal', label: 'Set priority: normal' },
+                <Dropdown trigger={['click']} menu={{ items: [{ key: 'read', label: 'Mark as read' }, { key: 'unread', label: 'Mark as unread' }, { key: 'open', label: 'Reopen' }, { key: 'pending', label: 'Mark as waiting for reply' }, { type: 'divider' }, { key: 'urgent', label: 'Set priority: urgent' }, { key: 'normal', label: 'Set priority: normal' },
                   ...(boot?.tags.length ? [{ type: 'divider' as const }, { key: 'tag', label: 'Add tag', children: boot.tags.slice(0, 20).map((x) => ({ key: `tag:${x}`, label: x })) }] : [])],
                   onClick: ({ key }) => { if (key === 'read' || key === 'unread') void bulk({ read: key === 'read' }, key === 'read' ? 'Marked as read' : 'Marked as unread'); else if (key === 'open' || key === 'pending') void bulk({ status: key }, 'Changed'); else if (key === 'urgent' || key === 'normal') void bulk({ priority: key }, 'Priority set'); else if (key.startsWith('tag:')) void bulk({ addTags: [key.slice(4)] }, 'Tagged'); } }}><Button size="small">More</Button></Dropdown>
               </div>
             )}
           </header>
-          {offline.length > 0 && <Alert type="warning" banner showIcon className="msg-offline" title={offline.length === 2 ? 'Texting and email are not connected' : offline[0]!.channel === 'sms' ? 'Texting is not connected' : 'Email is not connected'} action={can('setup.integrations') ? <Link to="/setup/messaging">Set up</Link> : undefined} />}
           <div className="msg-rows-scroll">
             {list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} className="msg-pad" />
               : list.error ? <Result status="warning" title="Could not load conversations" subTitle={errorText(list.error)} extra={<Button onClick={() => void list.refetch()}>Retry</Button>} />

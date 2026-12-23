@@ -2,16 +2,21 @@
 import { useMeta } from '../../lib/meta';
 import { fromAgencyWall, toAgencyWall } from '../../lib/agencyTime';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Form, Input, Select, Space } from 'antd';
+import { Alert, App, Button, Card, Form, Segmented, Select, Space } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { UserInput } from '../../platform/FieldInput';
+import type { JSONContent } from '@tiptap/core';
+import { EmailEditor } from './EmailEditor';
+import { docOf } from './rich';
 import { errorText, useBootstrap, useRefreshMessaging } from './data';
 import { dateFormats } from '../../lib/dates-input';
 
-interface Mine { signature: string | null; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
+interface Mine { signature: string | null; signatureDoc: JSONContent | null; undoSeconds: number; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
+
+const SignatureField = ({ value, onChange, id }: { value?: JSONContent | null; onChange?: (v: JSONContent | null) => void; id?: string }) => <EmailEditor id={id} label="Signature" doc={value ?? null} onChange={(v) => onChange?.(v)} />;
 
 export function MySettings() {
   const tz = useMeta().meta.agency.timezone;
@@ -21,20 +26,21 @@ export function MySettings() {
   const { data, refetch, isLoading } = useQuery({ queryKey: ['messaging', 'me'], queryFn: () => api<Mine>('/api/messaging/me') });
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (data) form.setFieldsValue({ signature: data.signature ?? '', range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? toAgencyWall(data.outOfOffice.from, tz) : null, data.outOfOffice.until ? toAgencyWall(data.outOfOffice.until, tz) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form, tz]);
+  useEffect(() => { if (data) form.setFieldsValue({ signatureDoc: data.signatureDoc ?? (data.signature ? docOf(data.signature) : null), undoSeconds: data.undoSeconds, range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? toAgencyWall(data.outOfOffice.from, tz) : null, data.outOfOffice.until ? toAgencyWall(data.outOfOffice.until, tz) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form, tz]);
   const away = Boolean(data && (data.outOfOffice.from || data.outOfOffice.until) && (!data.outOfOffice.from || dayjs(data.outOfOffice.from).isBefore(dayjs())) && (!data.outOfOffice.until || dayjs(data.outOfOffice.until).isAfter(dayjs())));
-  const save = async (v: { signature?: string; range?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null; coverUserId?: string; coverQueueId?: string }) => {
+  const save = async (v: { signatureDoc?: JSONContent | null; undoSeconds?: number; range?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null; coverUserId?: string; coverQueueId?: string }) => {
     setSaving(true);
     try {
-      await api('/api/messaging/me', { method: 'PATCH', json: { signature: v.signature?.trim() || null, outOfOffice: { from: v.range?.[0] ? fromAgencyWall(v.range[0].startOf('day'), tz) : null, until: v.range?.[1] ? fromAgencyWall(v.range[1].endOf('day'), tz) : null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
+      await api('/api/messaging/me', { method: 'PATCH', json: { signatureDoc: v.signatureDoc ?? null, undoSeconds: v.undoSeconds, outOfOffice: { from: v.range?.[0] ? fromAgencyWall(v.range[0].startOf('day'), tz) : null, until: v.range?.[1] ? fromAgencyWall(v.range[1].endOf('day'), tz) : null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
       message.success('Saved'); await refetch(); void refresh();
     } catch (e) { message.error(errorText(e, 'Could not save.')); } finally { setSaving(false); }
   };
   return (
     <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
       <Space orientation="vertical" size="middle" className="ss-full">
-        <Card title="Email signature" loading={isLoading}>
-          <Form.Item name="signature" label="Signature" extra="Added to emails only, not texts or secure messages."><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
+        <Card title="Email" loading={isLoading}>
+          <Form.Item name="signatureDoc" label="Signature (optional)" extra="Added to emails only, not texts or secure messages."><SignatureField /></Form.Item>
+          <Form.Item name="undoSeconds" label="Time to undo sending" extra="Texts and emails wait this long before they leave."><Segmented options={[{ value: 0, label: 'Off' }, ...[5, 10, 20, 30].map((n) => ({ value: n, label: `${n} sec` }))]} /></Form.Item>
         </Card>
         <Card title="Time away" loading={isLoading}>
           {away && <Alert type="info" showIcon className="ss-gap-bottom" title="Away now · New replies go to your cover" />}

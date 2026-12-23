@@ -137,12 +137,12 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
               </div>
             </div>
           )}
-          {options.some((o) => !o.available) && (
+          {options.length > 0 && !options.some((o) => o.available) && (
             <ul className="msg-channel-why">{options.filter((o) => !o.available).map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {o.reasons.join(' ')}</li>)}</ul>
           )}
           {outside && option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
           {outside && option?.note && option.holdUntil && <div className="msg-hint msg-hint-info"><span>{option.note}</span></div>}
-          {channel === 'email' && !neutral && <Input variant="borderless" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Email subject" maxLength={200} className="msg-compose-subject" aria-label="Email subject" suffix={!copies && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>} />}
+          {channel === 'email' && !neutral && <Input variant="borderless" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Email subject" maxLength={200} className="msg-compose-subject" aria-label="Email subject" suffix={<span>{!copies && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}</span>} />}
           {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Cc" value={cc} onChange={setCc} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
           <div className="msg-compose-tools">
             <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" disabled={!channel} placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select"
@@ -180,7 +180,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
               <Space.Compact>
                 <Button type="primary" icon={<SendOutlined />} loading={busy} disabled={!channel || option?.available === false} onClick={() => void send()}>{option?.holdUntil && outside ? 'Send when allowed' : 'Send'}</Button>
                 <Dropdown trigger={['click']} disabled={!channel || option?.available === false} menu={{ items: [{ key: 'closed', label: 'Send and close' }, { key: 'pending', label: 'Send and mark waiting' }, ...(outside ? [{ key: 'later', label: 'Send later' }] : [])], onClick: ({ key }) => { if (key === 'later') setLater(true); else void send({ thenStatus: key as 'pending' | 'closed' }); } }}>
-                  <Button type="primary" aria-label="More ways to send" icon={<SendOutlined rotate={90} />} />
+                  <Button type="primary" aria-label="More ways to send" icon={<Icon name="down" size={12} />} />
                 </Dropdown>
               </Space.Compact>
               {channel !== 'sms' && <AttachButton files={files} />}

@@ -103,10 +103,12 @@ export async function inboxOf(addresses: string[]): Promise<{ agencyId: string; 
 }
 
 /** "RE: Fwd: [Team] Visit" and "Visit" are one subject. */
-export const baseSubject = (subject: string | null | undefined): string => {
+export const baseSubject = (subject: string | null | undefined): string => bareSubject(subject).toLowerCase();
+export const answerSubject = (subject: string | null | undefined): string | null => { const bare = bareSubject(subject); return bare ? `Re: ${bare}`.slice(0, 200) : null; };
+const bareSubject = (subject: string | null | undefined): string => {
   let s = (subject ?? '').trim(); let before;
   do { before = s; s = s.replace(/^\s*((re|fw|fwd|rv|res|aw|wg|antw)(\[\d+\])?\s*:|\[[^\]]{1,40}\])\s*/i, ''); } while (s !== before);
-  return s.replace(/\s+/g, ' ').trim().toLowerCase();
+  return s.replace(/\s+/g, ' ').trim();
 };
 
 // ---------- What an email that arrived says about itself ----------

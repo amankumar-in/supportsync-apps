@@ -90,7 +90,8 @@ export async function messagingRoutes(app: FastifyInstance) {
       subject: z.string().max(200).optional(), person: personRef.nullable().optional(), memberId: uuid.nullable().optional(), linked: z.object({ object: z.string(), id: uuid }).nullable().optional(), queueId: uuid.nullable().optional(),
       assigneeId: z.string().nullable().optional(), category: z.string().nullable().optional(), priority: z.string().optional(), sensitive: z.boolean().optional(), tags: z.array(z.string().max(40)).optional(), message: sendSchema.optional(),
     }).parse(request.body);
-    const thread = await svc.createThread(ctx, body);
+    // The conversation is named after its first email, unless the person named it.
+    const thread = await svc.createThread(ctx, { ...body, subject: body.subject?.trim() || (body.message?.channel === 'email' && !body.sensitive && body.message.subject?.trim()) || undefined });
     // A first message the rules refuse leaves no empty conversation behind: the person sees why and can change it.
     const discard = () => query(`update o_conversation set deleted_at = $2 where id = $1`, [thread.id, now()]);
     let result: Awaited<ReturnType<typeof svc.sendMessage>> | null = null;

@@ -47,12 +47,13 @@ export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: b
 
 /** Sends a message on. About a member it is a disclosure: purpose and kinds of information are asked, consent is checked and it is logged. */
 export function ForwardPanel({ detail, m, onClose, onDone }: { detail: ThreadDetail; m: Message | null; onClose: () => void; onDone: () => void }) {
-  return <Drawer title="Forward" open={Boolean(m)} onClose={onClose} size={640} destroyOnHidden rootClassName="ss-form-drawer" footer={null}>{m && <ForwardForm detail={detail} m={m} onClose={onClose} onDone={onDone} />}</Drawer>;
+  const { can } = useMeta(); const [busy, setBusy] = useState(false); const about = Boolean(detail.thread.member_id ?? detail.person?.memberId); const may = !about || can('disclosure.create');
+  return <Drawer title="Forward" open={Boolean(m)} onClose={onClose} size={640} destroyOnHidden rootClassName="ss-form-drawer" footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" htmlType="submit" form="msg-forward" loading={busy} disabled={!may}>Forward</Button></div>}>{m && <ForwardForm detail={detail} m={m} onClose={onClose} onDone={onDone} setBusy={setBusy} may={may} about={about} />}</Drawer>;
 }
-function ForwardForm({ detail, m, onClose, onDone }: { detail: ThreadDetail; m: Message; onClose: () => void; onDone: () => void }) {
-  const { meta, can } = useMeta(); const after = useAfterSend(); const about = Boolean(detail.thread.member_id ?? detail.person?.memberId);
+function ForwardForm({ detail, m, onClose, onDone, setBusy, may, about }: { detail: ThreadDetail; m: Message; onClose: () => void; onDone: () => void; setBusy: (on: boolean) => void; may: boolean; about: boolean }) {
+  const { meta } = useMeta(); const after = useAfterSend();
   const [to, setTo] = useState<Copy[]>([]); const [subject, setSubject] = useState(`Fwd: ${m.subject ?? detail.thread.subject}`); const [doc, setDoc] = useState<JSONContent | null>(null); const [files, setFiles] = useState(m.attachments.map((f) => f.id));
-  const [purpose, setPurpose] = useState<string | null>(null); const [kinds, setKinds] = useState<string[]>([]); const [why, setWhy] = useState<string[]>([]); const [bad, setBad] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false);
+  const [purpose, setPurpose] = useState<string | null>(null); const [kinds, setKinds] = useState<string[]>([]); const [why, setWhy] = useState<string[]>([]); const [bad, setBad] = useState<Record<string, string>>({});
   const options = meta.picklists.find((p) => p.key === 'disclosure_category')?.options ?? [];
   const send = async () => {
     const missing = { ...(to.length ? {} : { to: 'To is required.' }), ...(about && !purpose ? { purpose: 'Purpose is required.' } : {}), ...(about && !kinds.length ? { categories: 'Information shared is required.' } : {}) }; setBad(missing); setWhy([]); if (Object.keys(missing).length) return;
@@ -62,9 +63,9 @@ function ForwardForm({ detail, m, onClose, onDone }: { detail: ThreadDetail; m: 
       if (r.outcome === 'blocked') { setWhy(r.reasons); return; } after(r, 'email'); onDone(); onClose();
     } catch (e) { const f = e instanceof ApiError ? e.fields : []; if (f.length) setBad(Object.fromEntries(f.map((x) => [x.path, x.message]))); else setWhy([errorText(e)]); } finally { setBusy(false); }
   };
-  if (about && !can('disclosure.create')) return <Notice of={[{ tone: 'warn', title: 'Your role can’t share a member’s messages outside the agency', why: 'Ask the member’s care manager to send it.' }]} />;
+  if (!may) return <Notice of={[{ tone: 'warn', title: 'Your role can’t share a member’s messages outside the agency', why: 'Ask the member’s care manager to send it.' }]} />;
   return (
-    <Form layout="vertical" onFinish={() => void send()} requiredMark={false}>
+    <Form id="msg-forward" layout="vertical" onFinish={() => void send()} requiredMark={false}>
       <Notice of={[why.length > 0 && { tone: 'bad', title: 'Not sent', why: why.join(' ') }]} />
       <Form.Item validateStatus={bad.to ? 'error' : undefined} help={bad.to}><div className="msg-copies"><CopyField label="To" value={to} onChange={(v) => setTo(v.slice(-1))} autoFocus /></div></Form.Item>
       <Form.Item label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} /></Form.Item>
@@ -72,7 +73,6 @@ function ForwardForm({ detail, m, onClose, onDone }: { detail: ThreadDetail; m: 
       {m.attachments.length > 0 && <Form.Item label="Files (optional)"><Checkbox.Group className="msg-stack" value={files} onChange={setFiles} options={m.attachments.map((f) => ({ value: f.id, label: `${f.name} ${fileSize(f.size)}` }))} /></Form.Item>}
       {about && <Form.Item label="Purpose" validateStatus={bad.purpose ? 'error' : undefined} help={bad.purpose}><PicklistInput picklist="disclosure_purpose" value={purpose ?? undefined} onChange={(v) => setPurpose((v as string | null) ?? null)} /></Form.Item>}
       {about && <Form.Item label="Information shared" validateStatus={bad.categories ? 'error' : undefined} help={bad.categories}><Select mode="multiple" value={kinds} onChange={setKinds} options={options.map((o) => ({ value: o.value, label: o.label }))} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" /></Form.Item>}
-      <div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Forward</Button></div>
     </Form>
   );
 }
