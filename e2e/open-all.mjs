@@ -70,16 +70,19 @@ const work = async () => {
     };
     const walk = async (path) => {
       if (path.length >= DEPTH) return; if (!(await back(path))) return; const list = await p.evaluate(collect, args);
+      let straight = 0;
       for (const t of list) {
+        // A menu of values that are set at once: three of them say enough.
+        if (t.kind === 'menu item' && straight >= 3 && straight === list.indexOf(t)) break;
         if (rec.pressed >= LIMIT) { rec.more = true; return; } if (/^(cancel|close|done|sign out|leave quickly|take over|undo|redo|bold|italic)$/i.test(t.label) || (path.length && t.kind === 'tab')) continue;
         if (!(await back(path))) continue; const was = here(); const before = await p.evaluate(look, OVER); stopped = 0; rec.pressed++; if (!(await press(t.sig, t.kind))) continue; const now = await p.evaluate(look, OVER); const name = [...path, t].map((x) => x.label).join(' > ');
-        if (here() !== was) { rec.goes.push(`${name} -> ${here()}`); clean = false; continue; } if (stopped) { rec.saves.push(name); if (now.kind !== 'confirmation' && now.sum === before.sum) continue; }
+        if (here() !== was) { rec.goes.push(`${name} -> ${here()}`); clean = false; continue; } if (stopped) { rec.saves.push(name); if (t.kind === 'menu item') straight++; if (now.kind !== 'confirmation' && now.sum === before.sum) continue; }
         if (!now.n || now.sum === before.sum) { if (!stopped) rec.dead.push(name); continue; } if (seen.has(now.sum)) continue; seen.add(now.sum);
         const pic = `${key}--${rec.opened.length + 1}`; await p.waitForTimeout(150); for (const th of themes) { if (themes.length > 1) { await p.emulateMedia({ colorScheme: th }); await p.waitForTimeout(250); } await p.screenshot({ path: `${out}/${pic}-${th}.jpg`, type: 'jpeg', quality: 70 }); } if (themes.length > 1) await p.emulateMedia({ colorScheme: themes[0] });
         rec.opened.push({ name, kind: now.kind, title: now.title, foot: now.foot, wrong: now.wrong, pic }); if (now.kind !== 'drop-down' && now.kind !== 'calendar') { await walk([...path, { ...t, sum: now.sum }]); }
       }
     };
-    try { await load(); await walk([]); } catch (e) { rec.fail = String(e).slice(0, 200); } rec.errors = [...new Set(rec.errors)]; await c.close();
+    try { await load(); await walk([]); } catch (e) { rec.fail = String(e).slice(0, 200); } rec.errors = [...new Set(rec.errors)]; await p.goto('about:blank').catch(() => {}); await p.waitForTimeout(300); await c.close();
     const kinds = Object.entries(rec.opened.reduce((a, x) => ({ ...a, [x.kind]: (a[x.kind] ?? 0) + 1 }), {})).map(([k, n]) => `${n} ${k}`).join(', '); console.log(`${j.path} ${j.size}: pressed ${rec.pressed}${rec.more ? '+' : ''}, opened ${rec.opened.length} (${kinds}), leaves ${rec.goes.length}, saves at once ${rec.saves.length}${rec.fail ? ` FAILED ${rec.fail}` : ''}${rec.errors.length ? ` errors ${rec.errors.length}` : ''}`); for (const x of rec.opened) if (x.wrong.length) console.log(`   ${x.pic} ${x.name}: ${x.wrong.join('; ')}`);
   }
 };
