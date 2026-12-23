@@ -692,7 +692,7 @@
 {"method":"POST","path":"/api/esign/requests/:id/offers","body":{"type":"object","properties":{"field_ids":{"maxItems":100,"type":"array","items":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"}}},"required":["field_ids"]}},
 {"method":"POST","path":"/api/esign/requests/:id/questions/:question/answer","body":{"type":"object","properties":{"answer":{"type":"string","maxLength":2000}},"required":["answer"]}},
 {"method":"POST","path":"/api/esign/requests/:id/remind"},
-{"method":"POST","path":"/api/esign/requests/:id/send"},
+{"method":"POST","path":"/api/esign/requests/:id/send","body":{"type":"object","properties":{"paper":{"type":"boolean"}}}},
 {"method":"POST","path":"/api/esign/requests/:id/signers/:signer/correct","body":{"type":"object","properties":{"name":{"type":"string","maxLength":160},"email":{"anyOf":[{"type":"string","maxLength":200},{"type":"null"}]},"phone":{"anyOf":[{"type":"string","maxLength":40},{"type":"null"}]},"language":{"type":"string","enum":["en","es"]},"message":{"anyOf":[{"type":"string","maxLength":2000},{"type":"null"}]},"identity":{"type":"string","enum":["none","dob_phone","code"]}}}},
 {"method":"POST","path":"/api/esign/requests/:id/signers/:signer/explained","body":{"type":"object","properties":{"note":{"type":"string","maxLength":1000}},"required":["note"]}},
 {"method":"POST","path":"/api/esign/requests/:id/signers/:signer/in-person"},

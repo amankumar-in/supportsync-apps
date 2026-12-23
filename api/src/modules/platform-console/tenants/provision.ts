@@ -92,6 +92,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null, reason: 'First package' }, operator);
     await ensureStarterAppointmentTypes();
     await (await import('../../clinical/plan-start.js')).ensurePlanLibrary(id);
+    await (await import('../../consents/forms.js')).ensureStarterConsentForms(id);
     const { seedWorkflowDefaults } = await import('../../workflow/seed.js');
     // A test copy starts with the setup of its agency, and nothing beside it.
     if (!input.copyOf) await seedWorkflowDefaults(id);

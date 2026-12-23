@@ -100,6 +100,8 @@ export async function getForm(ctx: Ctx, id: string) {
   const draft = form.draft as FormDefinition | null;
   return {
     form, versions,
+    // Whether there is anything to publish. Saving a form's settings moves its date without changing what people fill in.
+    changed: Boolean(draft) && (versions[0] as { checksum?: string } | undefined)?.checksum !== hashOf(draft!),
     problems: draft ? checkDefinition(draft) : ['This form has no content yet.'],
     wordingPending: draft ? pendingWording(draft) : [],
     missingTranslations: draft ? Object.fromEntries(draft.languages.filter((l) => l !== 'en').map((l) => [l, missingTranslations(draft, l)])) : {},
@@ -675,7 +677,7 @@ export async function createMemberLink(ctx: Ctx, id: string, days = 7) {
   return { token, path: `/form/${token}`, expiresAt: expires.toISOString(), check, code };
 }
 
-interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }
+interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; carried?: { from: string; values: Answers } | null; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }
 export interface FillRow extends LinkRow { form_id: string }
 export async function byToken(given: string): Promise<{ row: FillRow; def: FormDefinition }> {
   const { token, item } = splitToken(given);
@@ -706,18 +708,32 @@ export async function openVersion(row: FillRow): Promise<FormDefinition> {
 // What the member typed through the link is kept apart from what staff prefilled, so the link never shows record data.
 const memberAnswers = (row: LinkRow): Answers => [...(row.history ?? [])].reverse().find((h) => h.source === 'member')?.answers ?? {};
 
-/** The form as the member sees it through a link or on their own sign-in. Nothing from their record is shown beyond what they sent. */
-export function formFor(row: FillRow, def: FormDefinition) {
+/** Answers carried from the member's last copy that this person may be shown: never a sensitive one, a file or a signature. */
+function carriedFor(row: FillRow, def: FormDefinition, shown: boolean): Answers {
+  if (!shown || !row.carried) return {};
+  const fields = new Map(allFields(def).map((f) => [f.key, f]));
+  return Object.fromEntries(Object.entries(row.carried.values).filter(([k]) => { const f = fields.get(k); return f && !f.sensitive && !f.hidden && f.type !== 'file' && !isSignature(f); }));
+}
+/**
+ * The form as the member sees it through a link or on their own sign-in. Nothing from their record is shown beyond what they sent, except
+ * what was carried from their last copy, and that only to someone who has shown who they are (`known`): signed in, or past the link's check.
+ */
+export function formFor(row: FillRow, def: FormDefinition, known = false) {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
-  const answers = memberAnswers(row);
+  const carried = carriedFor(row, def, known);
+  const own = memberAnswers(row);
+  const words = Object.fromEntries(Object.keys(carried).flatMap((k) => (row.answers[otherKey(k)] !== undefined ? [[otherKey(k), row.answers[otherKey(k)]]] : [])));
+  const answers = { ...carried, ...words, ...own };
+  // Marked until they change it or say it is still right.
+  const marked = Object.fromEntries(Object.entries(carried).filter(([k, v]) => JSON.stringify(answers[k] ?? null) === JSON.stringify(v)));
   const { alerts: _alerts, stops: _stops, scoring: _scoring, writeback: _writeback, prefill: _prefill, ...shown } = def;
   const evaluation = evaluateForm({ ...def, alerts: [], scoring: [] }, answers, { lang });
-  return { title: tr(def.title, lang), language: lang, definition: shown, answers, visible: evaluation.visible, required: evaluation.required, expiresAt: row.link_expires_at };
+  return { title: tr(def.title, lang), language: lang, definition: shown, answers, carried: marked, visible: evaluation.visible, required: evaluation.required, expiresAt: row.link_expires_at };
 }
 export async function publicForm(token: string) { const { row, def } = await byToken(token); return formFor(row, def); }
 export async function publicSave(token: string, answers: Answers, submit: boolean) { const { row, def } = await byToken(token); return saveFor(row, def, answers, submit, 'link'); }
 
-export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website') {
+export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[] } = {}) {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
   const at = now();
   const known = new Set(allFields(def).map((f) => f.key));
@@ -727,8 +743,12 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   const mine = new Set((await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id])).map((l) => l.document_id));
   for (const f of allFields(def)) if (f.type === 'file' && Array.isArray(clean[f.key])) clean[f.key] = (clean[f.key] as Array<{ id?: string }>).filter((x) => x.id && mine.has(x.id));
   const history = [...(row.history ?? []).filter((h) => h.source !== 'member'), { at: at.toISOString(), by: 'member', by_name: 'Member', answers: clean, source: 'member' }];
+  // What they were shown from last time and changed or confirmed loses its mark.
+  const shown = carriedFor(row, def, options.known ?? false);
+  const carried = row.carried ? Object.fromEntries(Object.entries(row.carried.values).filter(([k, v]) => !(k in shown) || (!options.confirmed?.includes(k) && JSON.stringify(clean[k] ?? null) === JSON.stringify(v)))) : null;
+  const carriedNow = carried && Object.keys(carried).length ? JSON.stringify({ from: row.carried!.from, values: carried }) : null;
   if (!submit) {
-    await query(`update o_form_response set history = $3, updated_at = $4 where id = $1 and agency_id = $2`, [row.id, row.agency_id, JSON.stringify(history), at]);
+    await query(`update o_form_response set history = $3, updated_at = $4, carried = $5 where id = $1 and agency_id = $2`, [row.id, row.agency_id, JSON.stringify(history), at, carriedNow]);
     return { saved: true, submitted: false };
   }
   // Age and record facts are needed for some rules; they are read here and never sent back.
@@ -738,7 +758,9 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   const dob = members[0]?.date_of_birth ? String(members[0].date_of_birth).slice(0, 10) : null;
   let age: number | null = null;
   if (dob) { age = Number(today.slice(0, 4)) - Number(dob.slice(0, 4)); if (today.slice(5) < dob.slice(5)) age--; }
-  const merged = { ...row.answers, ...clean };
+  // An answer carried from last time counts only as the member sent it back: one they were never shown is not theirs.
+  const base = Object.fromEntries(Object.entries(row.answers ?? {}).filter(([k]) => !(row.carried && k.split('__')[0]! in row.carried.values)));
+  const merged = { ...base, ...clean };
   const evaluation = evaluateForm(def, merged, { ctx: { member: { age, sex_at_birth: members[0]?.sex_at_birth ?? null } }, today, lang });
   if (!evaluation.complete) {
     const error = new HttpError(400, 'invalid_input', 'Some answers need attention.');
@@ -749,10 +771,10 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   const final = finalAnswers(def, merged, evaluation);
   const result = resultFields(def, evaluation);
   await query(
-    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', answer_source = null, verified = false,
-            scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $12, updated_at = $5
+    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', answer_source = null, verified = false, carried = $12,
+            scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $13, updated_at = $5
       where id = $1 and agency_id = $2 and status = 'draft' and link_used_at is null`,
-    [row.id, row.agency_id, JSON.stringify(final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, result.stop_reason],
+    [row.id, row.agency_id, JSON.stringify(final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, carriedNow, result.stop_reason],
   );
   await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : 'The member sent in the form on the member website', changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.

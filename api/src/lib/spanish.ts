@@ -66,7 +66,13 @@ const ES: Record<string, string> = {
   // Signing
   'This request does not use a one-time code.': 'Esta solicitud no usa un código.',
   'A code was just sent. Wait a minute before asking for another.': 'Acabamos de enviar un código. Espere un minuto antes de pedir otro.',
-  'There is no email address or mobile number to send a code to. Call the person who sent you this link.': 'No hay correo ni teléfono para enviar un código. Llame a quien le envió este enlace.',
+  'We may not send you a code. Call the person who sent you this link.': 'No podemos enviarle un código. Llame a la persona que le envió este enlace.',
+  'You asked for paper, so this cannot be signed on a screen. We will give you a paper copy to sign.': 'Usted pidió papel, así que esto no se puede firmar en pantalla. Le daremos una copia en papel para firmar.',
+  'You only receive a copy of this document.': 'Usted solo recibe una copia de este documento.',
+  'Choose what your signature means: author, reviewer or approver.': 'Elija qué significa su firma: autor, revisor o aprobador.',
+  'Only staff can use a saved signature. Members sign each time.': 'Solo el personal puede usar una firma guardada. Los miembros firman cada vez.',
+  'You have no saved signature.': 'Usted no tiene una firma guardada.',
+  'This document cannot be passed to another person. Call the person who sent it.': 'Este documento no se puede pasar a otra persona. Llame a quien lo envió.',
   'You already signed this document.': 'Usted ya firmó este documento.',
   'Please confirm who you are first.': 'Primero confirme quién es usted.',
   'Agree to use electronic records first.': 'Primero acepte usar documentos electrónicos.',
@@ -105,8 +111,17 @@ const ES: Record<string, string> = {
   'This appointment can no longer be confirmed online. Please call us.': 'Esta cita ya no se puede confirmar en línea. Llámenos.',
   'This appointment can no longer be canceled online. Please call us.': 'Esta cita ya no se puede cancelar en línea. Llámenos.',
   'This appointment can no longer be changed online. Please call us.': 'Esta cita ya no se puede cambiar en línea. Llámenos.',
+  // Forms filled through a private link.
+  'This form was already sent in. Thank you.': 'Este formulario ya se envió. Gracias.',
+  'This link is locked after too many tries. Ask your care team for a new one.': 'Este enlace se bloqueó después de demasiados intentos. Pida uno nuevo a su equipo de atención.',
+  'This link no longer works. Ask your care team for a new one.': 'Este enlace ya no funciona. Pida uno nuevo a su equipo de atención.',
+  'Enter your date of birth to open this form.': 'Escriba su fecha de nacimiento para abrir este formulario.',
+  'Enter the code your care team gave you.': 'Escriba el código que le dio su equipo de atención.',
+  'This form is closed. Ask your care team if you still need to send it.': 'Este formulario está cerrado. Pregunte a su equipo de atención si todavía necesita enviarlo.',
+  'Some answers need attention.': 'Revise algunas respuestas.',
 };
 const PATTERNS: Array<[RegExp, (m: RegExpExecArray) => string]> = [
+  [/^That does not match our records\. You have (\d+) (?:try|tries) left\.$/, (m) => `No coincide con nuestros datos. Le ${m[1] === '1' ? 'queda 1 intento' : `quedan ${m[1]} intentos`}.`],
   [/^Choose one answer for “(.+)”\.$/s, (m) => `Elija una respuesta para “${m[1]}”.`],
   [/^You can pay up to (\$[\d.]+)\.$/, (m) => `Puede pagar hasta ${m[1]}.`],
   [/^Please answer: (.+)$/s, (m) => `Responda: ${m[1]}`],

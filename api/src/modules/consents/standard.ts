@@ -98,7 +98,7 @@ export const STARTER_FORMS: StarterForm[] = [
       'I agree to receive [ENHANCED CARE MANAGEMENT OR COMMUNITY SUPPORTS SERVICE] from {{agency.name}}.', '', 'I understand that:',
       '- These services are voluntary. I can say no or stop at any time by telling my care team.', '- [WHAT HAPPENS TO OTHER MEDI-CAL SERVICES IF THE MEMBER SAYS NO]',
       '- My care team may share information with my health plan and providers as described in the Notice of Privacy Practices. Sharing that needs my separate permission is asked for separately.',
-      '- I can ask questions at any time: {{agency.phone}}.',
+      '- I can ask questions at any time: {{agency.phone | phone}}.',
     ].join('\n'),
     spanish: {
       title: 'Consentimiento para recibir servicios', summary: 'Usted acepta recibir administración de cuidados de nuestra agencia.', what_it_means: 'Participar es su decisión. Puede decir que no o dejar de participar en cualquier momento avisando a su equipo de cuidado.',
@@ -107,7 +107,7 @@ export const STARTER_FORMS: StarterForm[] = [
         'Acepto recibir [SERVICIO DE ADMINISTRACIÓN DE CUIDADOS MEJORADA O APOYOS COMUNITARIOS] de {{agency.name}}.', '', 'Entiendo que:',
         '- Estos servicios son voluntarios. Puedo decir que no o dejar de participar en cualquier momento avisando a mi equipo de cuidado.', '- [QUÉ PASA CON OTROS SERVICIOS DE MEDI-CAL SI EL MIEMBRO DICE QUE NO]',
         '- Mi equipo de cuidado puede compartir información con mi plan de salud y mis proveedores como se describe en el Aviso de prácticas de privacidad. Lo que necesita mi permiso por separado se pide por separado.',
-        '- Puedo hacer preguntas en cualquier momento: {{agency.phone}}.',
+        '- Puedo hacer preguntas en cualquier momento: {{agency.phone | phone}}.',
       ].join('\n'),
     },
   },
@@ -138,6 +138,60 @@ export const STARTER_FORMS: StarterForm[] = [
       title: 'Aviso de prácticas de privacidad: recibo', summary: 'Usted confirma que recibió nuestro aviso de privacidad.', what_it_means: 'Firmar significa que recibió el aviso. No da ningún permiso nuevo.',
       check_question: '¿Firmar da algún permiso nuevo para compartir su información?', check_option_0: 'No', check_option_1: 'Sí',
       body: ['Recibí el Aviso de prácticas de privacidad de {{agency.name}}, con fecha [FECHA DEL AVISO].', '', 'El aviso explica cómo se puede usar y compartir mi información, y mis derechos. Puedo pedir otra copia en cualquier momento.'].join('\n'),
+    },
+  },
+  {
+    // Everything that 45 CFR 164.508(c), 42 CFR 2.31(a) and Civil Code 56.11(b) ask for. Who shares what with whom, why and until when is
+    // written after the first paragraph for each release (releaseLines in send.ts); who signs for the member, and by what right, stands there too.
+    name: 'Release of information', consent_type: 'release_of_information', source: `${OURS} Written from 45 CFR 164.508, 42 CFR 2.31 and California Civil Code 56.11, as read in December 2026.`,
+    summary: 'You allow us to share the information listed on this form with the person or organization named on it.', what_it_means: 'Only what is listed is shared, only with who is named, and only until the end date. You can take it back in writing at any time.',
+    check_question: 'Can you take back this permission later?', check_options: ['Yes, in writing at any time', 'No, never', 'Only after one year'], check_answer: 'Yes, in writing at any time',
+    body: [
+      'I, {{member.full_name}}, born {{member.date_of_birth | date}}, allow {{agency.name}} to share the information listed on this form with the person or organization named on it.',
+      '## What is shared', 'Only the kinds of information listed on this form. It does not cover psychotherapy notes or substance use counseling notes. Those need a form of their own.',
+      '## What it is used for', 'Only the purpose written on this form. Whoever receives it may not use it for anything else, unless I agree or the law allows it.',
+      '## This is my choice', 'I do not have to sign. If I do not sign, {{agency.name}} does not share this information. My care, my health plan and my benefits do not depend on it.',
+      '## I can take it back', 'I can take back this permission at any time, in writing: on paper to {{agency.name}}, or in the member website under Consents. Questions: {{agency.phone | phone}}. Taking it back does not undo what was shared before {{agency.name}} received my request.',
+      '## After it is shared', 'Whoever receives my information might share it again, and federal privacy law might then no longer protect it.',
+      'Records of substance use treatment have extra federal protection (42 CFR Part 2). This form does not allow anyone to use them in a civil, criminal, administrative or legislative case against me.',
+      '## My copy', 'I have the right to a copy of this form. {{agency.name}} gives me one when I sign, and I can ask for more copies, on paper or as a file.',
+    ].join('\n'),
+    spanish: {
+      title: 'Autorización para compartir información', summary: 'Usted nos permite compartir la información que aparece en este formulario con la persona u organización que se nombra en él.', what_it_means: 'Solo se comparte lo que aparece en la lista, solo con quien se nombra y solo hasta la fecha final. Puede retirar el permiso por escrito en cualquier momento.',
+      check_question: '¿Puede retirar este permiso más adelante?', check_option_0: 'Sí, por escrito en cualquier momento', check_option_1: 'No, nunca', check_option_2: 'Solo después de un año',
+      body: [
+        'Yo, {{member.full_name}}, con fecha de nacimiento {{member.date_of_birth | date}}, permito que {{agency.name}} comparta la información que aparece en este formulario con la persona u organización que se nombra en él.',
+        '## Qué se comparte', 'Solo los tipos de información que aparecen en este formulario. No incluye notas de psicoterapia ni notas de consejería por consumo de sustancias. Para esas notas se necesita otro formulario.',
+        '## Para qué se usa', 'Solo para el propósito escrito en este formulario. Quien la reciba no puede usarla para otra cosa, a menos que yo lo acepte o la ley lo permita.',
+        '## Es mi decisión', 'No tengo que firmar. Si no firmo, {{agency.name}} no comparte esta información. Mi atención, mi plan de salud y mis beneficios no dependen de esto.',
+        '## Puedo retirarlo', 'Puedo retirar este permiso en cualquier momento, por escrito: en papel a {{agency.name}}, o en el sitio web para miembros, en Consentimientos. Preguntas: {{agency.phone | phone}}. Retirarlo no cambia lo que se compartió antes de que {{agency.name}} recibiera mi solicitud.',
+        '## Después de compartirla', 'Quien reciba mi información podría compartirla otra vez, y es posible que la ley federal de privacidad ya no la proteja.',
+        'Los registros de tratamiento por consumo de sustancias tienen protección federal adicional (42 CFR Parte 2). Este formulario no permite que nadie los use en un caso civil, penal, administrativo o legislativo en mi contra.',
+        '## Mi copia', 'Tengo derecho a una copia de este formulario. {{agency.name}} me da una cuando firmo, y puedo pedir más copias, en papel o como archivo.',
+      ].join('\n'),
+    },
+  },
+  {
+    name: 'Text messages', consent_type: 'text_messaging', source: OURS,
+    summary: 'You choose if we may text you about appointments and your care.', what_it_means: 'Saying no does not change your services. You can stop the texts at any time by replying STOP.',
+    check_question: 'How can you stop the texts?', check_options: ['Reply STOP', 'They cannot be stopped', 'Only by letter'], check_answer: 'Reply STOP',
+    body: [
+      '{{agency.name}} asks for your permission to send text messages to the mobile number in your record.', '',
+      '- What about: appointments, reminders, forms to complete, and messages from your care team.', '- Some texts are sent automatically. How many you get depends on your care.', '- Your phone company may charge for messages and data.',
+      '- Texts are not fully private. Someone who can see your phone may read them, so we keep health details out of them.', '- You do not have to agree. Your services do not depend on it.',
+      '- To stop, reply STOP to any text. For help, reply HELP or call {{agency.phone | phone}}. Tell us if your number changes.',
+    ].join('\n'),
+    questions: [{ key: 'text', text: 'May we send you text messages?', answers: YES_NO, yes: 0, consent_type: 'text_messaging' }],
+    spanish: {
+      title: 'Mensajes de texto', summary: 'Usted elige si podemos enviarle mensajes de texto sobre sus citas y su atención.', what_it_means: 'Decir que no no cambia sus servicios. Puede detener los mensajes en cualquier momento respondiendo STOP.',
+      check_question: '¿Cómo puede detener los mensajes?', check_option_0: 'Responder STOP', check_option_1: 'No se pueden detener', check_option_2: 'Solo por carta',
+      body: [
+        '{{agency.name}} le pide permiso para enviar mensajes de texto al número de celular que está en su expediente.', '',
+        '- Sobre qué: citas, recordatorios, formularios por completar y mensajes de su equipo de cuidado.', '- Algunos mensajes se envían automáticamente. La cantidad depende de su atención.', '- Su compañía telefónica puede cobrarle por mensajes y datos.',
+        '- Los mensajes de texto no son totalmente privados. Quien pueda ver su teléfono podría leerlos, por eso no incluimos detalles de salud.', '- No tiene que aceptar. Sus servicios no dependen de esto.',
+        '- Para detenerlos, responda STOP a cualquier mensaje. Para obtener ayuda, responda HELP o llame al {{agency.phone | phone}}. Avísenos si cambia su número.',
+      ].join('\n'),
+      question_text: '¿Podemos enviarle mensajes de texto?', answer_text_0: 'Sí', answer_text_1: 'No',
     },
   },
   {
@@ -188,8 +242,8 @@ export function checkQuestions(value: unknown): SignerQuestion[] {
 
 /** The lines a release of information adds under the agency's own text. */
 export const RELEASE_FRAME = {
-  english: { what: 'Information that may be shared', who: 'Who may receive it', why: 'Purpose', ends: 'This permission ends' },
-  spanish: { what: 'Información que se puede compartir', who: 'Quién puede recibirla', why: 'Propósito', ends: 'Este permiso termina' },
+  english: { from: 'Who shares it', what: 'Information that may be shared', who: 'Who may receive it', why: 'Purpose', asked: 'At the member’s request', ends: 'This permission ends', atLatest: 'and at the latest one year after it is signed', signsFor: 'Signs for the member', authority: 'Authority to sign' },
+  spanish: { from: 'Quién la comparte', what: 'Información que se puede compartir', who: 'Quién puede recibirla', why: 'Propósito', asked: 'A petición del miembro', ends: 'Este permiso termina', atLatest: 'y a más tardar un año después de la firma', signsFor: 'Firma por el miembro', authority: 'Autoridad para firmar' },
 };
 export const CATEGORY_NAMES_ES: Record<string, string> = {
   general_medical: 'Información médica', health_insurance: 'Información del seguro médico', mental_health: 'Información de salud mental', sud_part2: 'Registros de tratamiento por consumo de sustancias (Parte 2)', sud_other: 'Información sobre consumo de sustancias no cubierta por la Parte 2',

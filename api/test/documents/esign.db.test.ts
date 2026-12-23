@@ -62,9 +62,62 @@ describe.skipIf(!url)('signature requests', () => {
       await recordWithdrawal(ana, give);
       expect((await agreement.agreementOf(ana.agency, m.id as string)).state).toBe('withdrawn');
       expect((await db.query<any>(`select notes from o_consent where member_id = $1 and type = 'electronic_records'`, [m.id]))[0].notes).toContain('by phone, recorded by Ana Ortiz');
-      expect((await db.query<any>(`select wants_paper_at from sig_signer where request_id = $1`, [waiting.id]))[0].wants_paper_at).toBeTruthy();
-      await expect(esign.sendRequest(ana, (await draft(m)).id)).rejects.toThrow('took back their agreement');
+      await expect(esign.sendRequest(ana, (await draft(m)).id)).rejects.toThrow('takes documents on paper');
       await expect(recordWithdrawal(ana, give)).rejects.toThrow('no agreement');
+    });
+  });
+
+  describe('after electronic consent is taken back, every door offers paper', () => {
+    const today = async () => (await import('../../src/lib/agency-date.js')).dayIn('America/Los_Angeles', (await import('../../src/lib/clock.js')).now());
+    let m: any; let out: { id: string }; let token: string; let outSigner: string;
+    const modules = async () => ({ agreement: await import('../../src/modules/consents/agreement.js'), withdraw: await import('../../src/modules/consents/withdraw.js'), after: await import('../../src/modules/documents/sign-after.js') });
+    const refused = (promise: Promise<unknown>) => expect(promise).rejects.toMatchObject({ code: 'paper_only' });
+    beforeAll(async () => {
+      const { agreement, withdraw } = await modules();
+      m = await person({ ok_email: true }); await agreement.recordAgreement(ctx, { memberId: m.id, name: 'ZZTEST', language: 'english' });
+      out = await draft(m); await esign.sendRequest(ana, out.id, { quiet: true });
+      const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [out.id]); outSigner = s.id;
+      token = (await esign.startInPerson(ana, out.id, outSigner)).token;
+      await withdraw.recordWithdrawal(ana, { memberId: m.id, givenBy: 'The member', how: 'in_person', on: await today() });
+    });
+    it('a request already out stops taking a screen signature and says so to staff, who can record paper', async () => {
+      expect(await esign.publicState(token)).toMatchObject({ step: 'problem', problem: 'paper' });
+      await expect(esign.publicConsent(token, true, '', 't')).rejects.toThrow('asked for paper');
+      await expect(esign.publicSign(token, { method: 'tap' }, '', 't')).rejects.toThrow('asked for paper');
+      await expect(esign.publicDocument(token, '', 't')).rejects.toThrow('asked for paper');
+      expect((await esign.requestDetail(ana, out.id)).paper_only).toEqual([outSigner]);
+    });
+    it('send, sign in person, remind, resend and correct are refused', async () => {
+      const fresh = await draft(m);
+      await refused(esign.sendRequest(ana, fresh.id)); await refused(esign.sendRequest(ana, fresh.id, { inPerson: true })); await refused(esign.sendRequest(ana, fresh.id, { quiet: true }));
+      await refused(esign.remind(ana, out.id)); await refused(esign.startInPerson(ana, out.id, outSigner));
+      await expect(esign.issueLink(ana, out.id, outSigner)).rejects.toThrow('takes documents on paper');
+      const { after } = await modules(); expect(await after.correctSigner(ana, out.id, outSigner, { language: 'es' })).toMatchObject({ delivered: false, refused: expect.stringContaining('on paper') });
+      const before = (await sent(out.id)).length; await db.query(`update o_signature_request set sent_at = now() - interval '10 days', last_reminded_at = null where id = $1`, [out.id]); await esign.signatureSweep(); expect(await sent(out.id)).toHaveLength(before);
+    });
+    it('send to many leaves them out by name, and makes no draft for them', async () => {
+      const { after } = await modules(); const t = await template();
+      const result = await after.sendMany(ana, { template_id: t.id as string, member_ids: [m.id] });
+      expect(result.results).toMatchObject([{ request_id: null, problem: esign.PAPER_ONLY }]);
+    });
+    it('a consent can be given on paper only, and so can a form that asks for a signature', async () => {
+      const forms = await import('../../src/modules/consents/forms.js'); const send = await import('../../src/modules/consents/send.js');
+      const key = (await forms.saveForm(ctx, { name: `ZZTEST paper consent ${++serial}`, consent_type: 'services', body: 'I agree.' })).form.key;
+      await expect(send.sendConsents(ana, { member_id: m.id, forms: [key], delivery: 'send' })).rejects.toThrow('On paper');
+      await expect(send.sendConsents(ana, { member_id: m.id, forms: [key], delivery: 'in_person' })).rejects.toThrow('On paper');
+      const paper = await send.sendConsents(ana, { member_id: m.id, forms: [key], delivery: 'paper' });
+      expect(await db.query(`select 1 from sig_signer where request_id = $1 and wants_paper_at is not null`, [paper.requests[0]!.id])).toHaveLength(1);
+      expect(await sent(paper.requests[0]!.id)).toEqual([]);
+      await refused(send.signInPerson(ana, paper.requests[0]!.id));
+      const asked = await draft(m); const { signNow } = await import('../../src/modules/forms/after.js');
+      await refused(signNow(ana, asked.id, 'member'));
+      expect((await esign.requestDetail(ana, asked.id)).request.status).toBe('sent');
+    });
+    it('opens again when the member agrees anew', async () => {
+      const { agreement } = await modules(); await agreement.recordAgreement(ctx, { memberId: m.id, name: 'ZZTEST', language: 'english' });
+      expect((await esign.requestDetail(ana, out.id)).paper_only).toEqual([]);
+      expect((await esign.publicState((await esign.startInPerson(ana, out.id, outSigner)).token)).step).not.toBe('problem');
+      await expect(esign.sendRequest(ana, (await draft(m)).id)).resolves.toBeTruthy();
     });
   });
 

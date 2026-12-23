@@ -88,7 +88,7 @@ export async function esignRoutes(app: FastifyInstance) {
     return requestDetail(ctx, request.params.id);
   });
 
-  app.post<{ Params: { id: string } }>('/api/esign/requests/:id/send', async (request) => sendRequest(await requireMember(request), request.params.id));
+  app.post<{ Params: { id: string } }>('/api/esign/requests/:id/send', async (request) => sendRequest(await requireMember(request), request.params.id, z.object({ paper: z.boolean().optional() }).parse(request.body ?? {})));
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/remind', async (request) => remind(await requireMember(request), request.params.id));
   app.get<{ Params: { id: string } }>('/api/esign/requests/:id/verify', async (request) => verifyRequest(await requireMember(request), request.params.id));
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/void', async (request) => {

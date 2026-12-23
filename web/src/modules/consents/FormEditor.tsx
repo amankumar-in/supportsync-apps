@@ -6,12 +6,9 @@ import { useMeta } from '../../lib/meta';
 import { ApiError } from '../../lib/api';
 import { act } from '../cards/data';
 import { errorText } from '../clinical/api';
-import type { FormView } from './data';
+import { CONSENT_FIELDS, type FormView } from './data';
 import { MergeEditor } from '../documents/merge/MergeEditor';
-import type { Group } from '../documents/merge/model';
 
-/** The fields a consent form may print. */
-const CONSENT_FIELDS: Group[] = [{ key: 'agency', label: 'Your agency', fields: [{ path: 'agency.name', label: 'Name' }, { path: 'agency.phone', label: 'Phone' }] }, { key: 'member', label: 'Member', fields: [{ path: 'member.full_name', label: 'Full name' }] }];
 
 interface Values {
   name: string; consent_type: string; valid_months: number | null; body: string; summary?: string; what_it_means?: string; questions: Array<{ key?: string; text: string; answers: string[]; yes: number; consent_type?: string | null }>;

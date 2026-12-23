@@ -178,7 +178,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
         : state === 'error' ? <span role="alert">Not saved</span>
           : <span role="status">{state === 'saving' ? 'Saving…' : 'Unsaved changes'}</span>;
 
-  const unpublished = !form.published_version || state !== 'saved' || new Date(form.updated_at) > new Date(form.published_at ?? 0);
+  const unpublished = !form.published_version || state !== 'saved' || detail.changed;
   const asked = (form as unknown as { publish_request?: { by: string; byName: string; checksum: string } | null }).publish_request;
   const approving = Boolean(asked && asked.by !== meta.user.id);
   const canPublish = mayPublish && !pending.length && fieldCount > 0 && !problems.length && form.status !== 'retired' && !(asked && asked.by === meta.user.id && !unpublished);
@@ -214,7 +214,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
               {!readOnly && <Tooltip title="Undo (Ctrl or ⌘ + Z)"><Button icon={<Icon name="undo" />} aria-label="Undo" disabled={!past.length} onClick={undo} /></Tooltip>}
               {!readOnly && <Tooltip title="Redo (Ctrl or ⌘ + Shift + Z)"><Button icon={<Icon name="refresh" />} aria-label="Redo" disabled={!future.length} onClick={redo} /></Tooltip>}
             </MoreActions>
-            {mayPublish && !(locked && form.published_version) && <Button type="primary" loading={busy} disabled={!canPublish || (!unpublished && form.status === 'published')} onClick={() => void publish()}>{approving ? 'Approve and publish' : form.published_version ? 'Publish changes' : 'Publish'}</Button>}
+            {mayPublish && !(locked && form.published_version) && <Button type={writer.reading || (!unpublished && form.status === 'published') ? 'default' : 'primary'} loading={busy} disabled={writer.reading || !canPublish || (!unpublished && form.status === 'published')} onClick={() => void publish()}>{approving ? 'Approve and publish' : form.published_version ? 'Publish changes' : 'Publish'}</Button>}
           </>
         )}
       />

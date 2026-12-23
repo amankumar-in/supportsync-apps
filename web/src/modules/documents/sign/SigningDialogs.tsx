@@ -1,6 +1,6 @@
 // The signing settings and sending one template to many people, both opened from the inbox.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, InputNumber, Select, Switch } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
@@ -38,9 +38,9 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             {days('Days before the first reminder', 'first_reminder_days', 0, 60)}
             {days('Days between reminders', 'reminder_days', 0, 30)}
           </div>
-          <Form.Item label="Verbal consent" name="verbal_consent_allowed" valuePropName="checked"><Switch aria-label="Verbal consent" /></Form.Item>
+          <Form.Item name="verbal_consent_allowed" valuePropName="checked"><Checkbox>Allow verbal consent</Checkbox></Form.Item>
           <Form.Item label="Plan’s written acceptance" name="verbal_consent_reference" required={verbal} extra="The email or letter, with its date."><Input maxLength={300} /></Form.Item>
-          <Form.Item label="Staff state the meaning of their signature" name="require_meaning" valuePropName="checked"><Switch aria-label="Staff state the meaning of their signature" /></Form.Item>
+          <Form.Item name="require_meaning" valuePropName="checked"><Checkbox>Staff state the meaning of their signature</Checkbox></Form.Item>
           <Form.Item label="Lawyer approval of the electronic records notice" name="disclosure_approval" extra={data.disclosure_approval ? undefined : 'Until this is filled in, the shipped wording is a template for your lawyer.'}><Input maxLength={300} placeholder="Name and date" /></Form.Item>
         </Form>
       )}

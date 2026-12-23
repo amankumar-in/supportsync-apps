@@ -7,8 +7,9 @@ const en = {
   language: 'Language', english: 'English', spanish: 'Español',
   loading: 'Opening your document…',
   askedBy: (agency: string) => `${agency} asked you to sign a document.`,
-  problemTitle: { not_found: 'This link does not work', expired: 'This link has expired', voided: 'This request was canceled', declined: 'This request is closed', not_your_turn: 'It is not your turn yet', not_sent: 'This request is not ready yet', locked: 'This link is locked' } as Record<string, string>,
+  problemTitle: { not_found: 'This link does not work', expired: 'This link has expired', voided: 'This request was canceled', declined: 'This request is closed', not_your_turn: 'It is not your turn yet', not_sent: 'This request is not ready yet', locked: 'This link is locked', paper: 'You asked for paper' } as Record<string, string>,
   problemText: {
+    paper: 'This cannot be signed on a screen. We will give you a paper copy to sign.',
     not_found: 'Check that you opened the whole link. If it still does not work, ask the person who sent it for a new one.',
     expired: 'Ask the person who sent it for a new link.',
     voided: 'You do not need to do anything.',
@@ -88,8 +89,9 @@ const es: Strings = {
   language: 'Idioma', english: 'English', spanish: 'Español',
   loading: 'Abriendo su documento…',
   askedBy: (agency) => `${agency} le pide que firme un documento.`,
-  problemTitle: { not_found: 'Este enlace no funciona', expired: 'Este enlace ha vencido', voided: 'Esta solicitud fue cancelada', declined: 'Esta solicitud está cerrada', not_your_turn: 'Todavía no es su turno', not_sent: 'Esta solicitud aún no está lista', locked: 'Este enlace está bloqueado' },
+  problemTitle: { not_found: 'Este enlace no funciona', expired: 'Este enlace ha vencido', voided: 'Esta solicitud fue cancelada', declined: 'Esta solicitud está cerrada', not_your_turn: 'Todavía no es su turno', not_sent: 'Esta solicitud aún no está lista', locked: 'Este enlace está bloqueado', paper: 'Usted pidió papel' },
   problemText: {
+    paper: 'Esto no se puede firmar en pantalla. Le daremos una copia en papel para firmar.',
     not_found: 'Revise que abrió el enlace completo. Si aún no funciona, pida uno nuevo a quien se lo envió.',
     expired: 'Pida un enlace nuevo a quien se lo envió.',
     voided: 'No necesita hacer nada.',

@@ -355,6 +355,11 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('POST', '/api/portal/electronic-documents', member, { on: false })).json()).toEqual({ on: false });
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> };
     expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'send' })).json().message).toMatch(/took back their agreement/);
+    // On the member website too: a paper request can be seen there, and nothing on it can be signed on the screen.
+    expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'paper' })).statusCode).toBe(200);
+    const onPaper = await openMine(/ZZTEST services/);
+    expect((await call('GET', `/api/public/sign/${onPaper}`, {})).json()).toMatchObject({ step: 'problem', problem: 'paper' });
+    expect((await call('POST', `/api/public/sign/${onPaper}/sign`, {}, { method: 'tap' })).json().message).toMatch(/asked for paper/);
     expect((await call('POST', '/api/portal/electronic-documents', member, { on: true, language: 'es' })).json()).toEqual({ on: true });
     expect((await mine()).electronic.on).toBe(true);
   });

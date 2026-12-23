@@ -10,14 +10,14 @@ import { FormRenderer, focusFormField, useFormEvaluation, type FileValue } from 
 import { allFields, isInput, tr, type Answers, type FormDefinition, type Lang } from '../forms-eval';
 import '../../../styles/clinical.css';
 
-export interface FillView { title: string; language: Lang; definition: FormDefinition; answers: Answers; expiresAt?: string | null; ctx?: Record<string, unknown>; theme?: FormTheme; agency?: string }
+export interface FillView { title: string; language: Lang; definition: FormDefinition; answers: Answers; expiresAt?: string | null; /** Answers carried from their last form, still unconfirmed. */ carried?: Answers; ctx?: Record<string, unknown>; theme?: FormTheme; agency?: string }
 export interface FormTheme { accent: string; background: string; logo?: string | null }
 export interface Sent { saved: boolean; submitted: boolean; closing?: string | null; sign?: string | null }
 export const themeClass = (theme?: FormTheme) => (theme ? `ff-theme ff-accent-${theme.accent} ff-bg-${theme.background}` : 'ff-theme ff-accent-blue ff-bg-plain');
 
 const WORDS = {
-  en: { saved: 'Saved', saving: 'Saving…', offline: 'No connection. Your answers are kept on this device and sent when it’s back.', review: 'Check my answers', send: 'Send my answers', next: 'Next', back: 'Back', edit: 'Change', done: 'Thank you', doneSub: 'Your answers were sent. Your care team will go over them with you.', sign: 'Sign now', print: 'Print or save a copy', fix: 'Fix these before sending', expires: 'You can come back to this link until', checkTitle: 'Check your answers', step: 'of' },
-  es: { saved: 'Guardado', saving: 'Guardando…', offline: 'Sin conexión. Sus respuestas se guardan en este dispositivo y se envían cuando vuelva.', review: 'Revisar mis respuestas', send: 'Enviar mis respuestas', next: 'Siguiente', back: 'Atrás', edit: 'Cambiar', done: 'Gracias', doneSub: 'Sus respuestas fueron enviadas. Su equipo de atención las revisará con usted.', sign: 'Firmar ahora', print: 'Imprimir o guardar una copia', fix: 'Corrija esto antes de enviar', expires: 'Puede volver a este enlace hasta el', checkTitle: 'Revise sus respuestas', step: 'de' },
+  en: { saved: 'Saved', saving: 'Saving…', offline: 'No connection. Your answers are kept on this device and sent when it’s back.', review: 'Check my answers', send: 'Send my answers', next: 'Next', back: 'Back', edit: 'Change', done: 'Thank you', doneSub: 'Your answers were sent. Your care team will go over them with you.', sign: 'Sign now', print: 'Print or save a copy', fix: 'Fix these before sending', expires: 'You can come back to this link until', checkTitle: 'Check your answers', step: 'of', carried: 'From your last form. Is it still right?', right: 'Still right' },
+  es: { saved: 'Guardado', saving: 'Guardando…', offline: 'Sin conexión. Sus respuestas se guardan en este dispositivo y se envían cuando vuelva.', review: 'Revisar mis respuestas', send: 'Enviar mis respuestas', next: 'Siguiente', back: 'Atrás', edit: 'Cambiar', done: 'Gracias', doneSub: 'Sus respuestas fueron enviadas. Su equipo de atención las revisará con usted.', sign: 'Firmar ahora', print: 'Imprimir o guardar una copia', fix: 'Corrija esto antes de enviar', expires: 'Puede volver a este enlace hasta el', checkTitle: 'Revise sus respuestas', step: 'de', carried: 'De su formulario anterior. ¿Sigue correcto?', right: 'Sigue correcto' },
 };
 
 /** Answers waiting for a connection. Nothing else is kept on a device, and this goes once they are sent. */
@@ -31,12 +31,15 @@ export interface FillingProps {
   /** Names the copy kept on the device while offline. Never holds anything about the person. */
   storageKey: string;
   lang: Lang;
-  save: (answers: Answers, submit: boolean) => Promise<Sent>;
+  save: (answers: Answers, submit: boolean, confirmed: string[]) => Promise<Sent>;
   upload?: (field: string, file: File) => Promise<FileValue>;
   onSent?: () => void;
   /** Where "Sign now" leads. */
   onSign?: (url: string) => void;
 }
+
+/** An answer from the server that says no. A lost connection, or a server that is starting again, is not one: the answers are kept and sent later. */
+const refused = (e: unknown): e is ApiError => e instanceof ApiError && e.status > 0 && ![502, 503, 504].includes(e.status);
 
 export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }: FillingProps) {
   const def = view.definition; const t = WORDS[lang];
@@ -57,16 +60,28 @@ export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }
     return pages.flatMap((p) => p.sections.flatMap((s) => s.fields.filter((f) => evaluation?.visible[f.key] !== false && !f.hidden && f.type !== 'hidden').map((f) => ({ key: f.key, def: { ...def, pages: [{ ...p, sections: [{ ...s, fields: [f] }] }] } }))));
   }, [def, evaluation, oneByOne]);
   const step = steps[Math.min(at, Math.max(steps.length - 1, 0))];
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const confirmedNow = useRef(confirmed);
+  const marks = Object.fromEntries(Object.entries(view.carried ?? {}).filter(([k, v]) => !confirmed.includes(k) && JSON.stringify(answers[k] ?? null) === JSON.stringify(v))
+    .map(([k]) => [k, <span key={k} className="cl-ff-mark-carried">{t.carried}<Button size="small" className="cl-no-print" onClick={() => setConfirmed((list) => [...list, k])}>{t.right}</Button></span>]));
   const latest = useRef(answers); useEffect(() => { latest.current = answers; }, [answers]);
   const timer = useRef<number | undefined>(undefined);
   const store = useCallback(async () => {
     setState('saving');
-    try { await save(latest.current, false); keep(storageKey, null); setState('saved'); }
-    catch (e) { if (e instanceof ApiError) { setState('saved'); setProblem(e.message); } else { keep(storageKey, latest.current); setState('offline'); } }
+    try { await save(latest.current, false, confirmedNow.current); keep(storageKey, null); setState('saved'); }
+    catch (e) { if (refused(e)) { setState('saved'); setProblem(e.message); } else { keep(storageKey, latest.current); setState('offline'); } }
   }, [save, storageKey]);
   const onChange = (next: Answers) => { setAnswers(next); latest.current = next; setProblem(''); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void store(), 1500); };
+  // "Still right" is saved at once, with the answers as they stand.
+  useEffect(() => {
+    if (confirmed.length === confirmedNow.current.length) return;
+    confirmedNow.current = confirmed; window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void store(), 0);
+  }, [confirmed, store]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => { const again = () => { if (read(storageKey)) void store(); }; window.addEventListener('online', again); return () => window.removeEventListener('online', again); }, [store, storageKey]);
+  // A server that was starting again sends no "online": try again every few seconds until it goes through.
+  useEffect(() => { if (state !== 'offline') return; const every = window.setInterval(() => void store(), 8000); return () => window.clearInterval(every); }, [state, store]);
 
   const goTo = (key: string) => {
     const i = steps.findIndex((s) => (s.def ? s.key === key : def.pages.find((p) => p.key === s.key)?.sections.some((x) => x.fields.some((f) => f.key === key))));
@@ -76,8 +91,8 @@ export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }
   const toReview = () => { setShowErrors(true); if (errors.length) { goTo(errors[0]!.field); return; } setReview(true); window.scrollTo({ top: 0 }); };
   const submit = async () => {
     setBusy(true); setProblem(''); window.clearTimeout(timer.current);
-    try { const r = await save(answers, true); keep(storageKey, null); setSent(r); onSent?.(); }
-    catch (e) { if (e instanceof ApiError) setProblem(e.message); else { keep(storageKey, answers); setState('offline'); } }
+    try { const r = await save(answers, true, confirmed); keep(storageKey, null); setSent(r); onSent?.(); }
+    catch (e) { if (refused(e)) setProblem(e.message); else { keep(storageKey, answers); setState('offline'); } }
     finally { setBusy(false); }
   };
 
@@ -103,7 +118,7 @@ export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }
       ]} />
       {review
         ? <><h2 className="cl-fill-title">{t.checkTitle}</h2><FormRenderer def={def} answers={answers} evaluation={evaluation} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="rv" /></>
-        : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} />}
+        : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} marks={marks} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} />}
       <div className="cl-fill-nav cl-no-print">
         {(review || at > 0) && <Button size="large" onClick={() => { if (review) setReview(false); else setAt(at - 1); window.scrollTo({ top: 0 }); }}>{review ? t.edit : t.back}</Button>}
         <span className="ss-toolbar-spacer" />

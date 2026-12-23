@@ -20,7 +20,7 @@ export function FormFillPage() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['portal', 'form', id], queryFn: () => papi<FillView>(`/api/portal/forms/${id}`), retry: false, staleTime: Infinity, gcTime: 0 });
-  const save = (answers: Answers, submit: boolean) => asApi(papi<Sent>(`/api/portal/forms/${id}`, { json: { answers, submit } }));
+  const save = (answers: Answers, submit: boolean, confirmed: string[]) => asApi(papi<Sent>(`/api/portal/forms/${id}`, { json: { answers, submit, confirmed } }));
   const upload = (field: string, file: File) => { const form = new FormData(); form.append('file', file, file.name); return asApi(papi<FileValue>(`/api/portal/forms/${id}/files/${field}`, { form })); };
   return (
     <div className={themeClass(q.data?.theme)}>

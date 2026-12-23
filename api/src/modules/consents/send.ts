@@ -6,14 +6,14 @@ import { query } from '../../db/client.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
-import { createRecord, getRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
 import { now } from '../../lib/clock.js';
 import { carryCriteria, consentInForce, revokeConsent } from '../clinical/consents.js';
 import { addMonths, ascmiAnswers, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
 import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
-import { buildMergeData } from '../documents/merge.js';
+import { buildMergeData, fieldNames } from '../documents/merge.js';
 import { renderTemplate } from '../documents/template.js';
 import { agreementOf } from './agreement.js';
 import { allForms, draftAllowed, formTexts, getForm, wordingProblem, type ConsentForm, type FormLanguage } from './forms.js';
@@ -28,7 +28,7 @@ interface ConsentPayload {
   signers: string[]; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; requested_by: string | null; from_member_app?: boolean;
   /** Release of information: who may receive what, and when it ends. */ release?: ReleaseInput | null;
 }
-export interface ReleaseInput { categories: string[]; recipient_name?: string | null; recipient_organization_id?: string | null; purpose?: string | null; expires_on?: string | null; expiry_event?: string | null }
+export interface ReleaseInput { categories: string[]; recipient_name?: string | null; recipient_organization_id?: string | null; purpose?: string | null; expires_on?: string | null; expiry_event?: string | null; /** The member asked for an end date more than a year away. */ longer_asked?: boolean | null }
 
 const longDay = (day: string, language: FormLanguage) => new Date(`${day}T12:00:00Z`).toLocaleDateString(language === 'spanish' ? 'es-US' : 'en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
 const OPEN = `('sent','viewed','partly_signed')`;
@@ -39,8 +39,8 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId); const today = todayOf(ctx); const draftOk = draftAllowed(ctx.agency, member as Record<string, unknown>);
   const [forms, { signers, safetyHold }, agreement, waiting, episodes] = await Promise.all([
     allForms(ctx.agency.id), suggestSigners(ctx, memberId), agreementOf(ctx.agency, memberId),
-    query<{ id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: Date | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean }>(
-      `select r.id, r.number, r.title, r.document_id, r.payload->>'form_key' as form_key, r.status, r.sent_at, s.id as signer_id, s.name as signer_name, s.wants_paper_at is not null as wants_paper, s.staff_explain_needed
+    query<{ id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: Date | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean; recipient: string | null }>(
+      `select r.id, r.number, r.title, r.document_id, r.payload->>'form_key' as form_key, r.status, r.sent_at, s.id as signer_id, s.name as signer_name, s.wants_paper_at is not null as wants_paper, s.staff_explain_needed, r.payload->'release'->>'recipient_name' as recipient
          from o_signature_request r join lateral (select * from sig_signer x where x.request_id = r.id and x.status not in ('signed','declined') order by x.position, x.created_at limit 1) s on true
         where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ${OPEN} and r.payload->>'kind' = 'consent_form' order by r.sent_at, (r.payload->>'packet_position')::int`, [ctx.agency.id, memberId]),
     query<{ id: string; number: string; a: boolean | null; b: boolean | null; j: boolean | null }>(`select id, number, ab133_managed_care as a, ab133_bh_services as b, ab133_ji_prerelease as j from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' order by created_at desc`, [ctx.agency.id, memberId]),
@@ -76,8 +76,9 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
     if (found.blocked) throw fieldError('signers', `${found.name} cannot sign. ${found.blocked}`);
     signers.push({ kind: ref.kind, name: String(found.name), email: found.email as string | null, phone: found.phone as string | null, member_id: input.member_id, contact_id: (found.contact_id as string | undefined) ?? null, relationship: ref.kind === 'helper' ? (found.relationship as string | null) : null, language: String(found.language) });
   }
+  // Signing on this device is electronic too: a member who took the agreement back gets paper.
+  if (input.delivery !== 'paper' && options.agreement.state === 'withdrawn' && signers.some((s) => s.kind === 'member')) throw fieldError('delivery', 'This member took back their agreement to electronic documents. Choose On paper.');
   if (input.delivery === 'send') {
-    if (options.agreement.state === 'withdrawn' && signers.some((s) => s.kind === 'member')) throw fieldError('delivery', 'This member took back their agreement to electronic documents. Choose Paper.');
     if (signers.some((s) => !s.email && !s.phone)) throw fieldError('delivery', `${signers.find((s) => !s.email && !s.phone)!.name} has no email address or phone number. Choose In person or Paper.`);
   }
   const wanted: FormLanguage = input.language ?? (signers[0]!.language === 'es' ? 'spanish' : 'english');
@@ -91,15 +92,18 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
       form = await getForm(ctx.agency.id, ascmiFormFor(input.criteria));
       if (plan.some((p) => p.form.key === form.key)) continue;
     }
-    const waiting = options.waiting.find((w) => w.form_key === form.key);
+    // Releases to different people are different permissions and may wait side by side.
+    const waiting = options.waiting.find((w) => w.form_key === form.key && (form.consent_type !== 'release_of_information' || (w.recipient ?? '').trim().toLowerCase() === (input.release?.recipient_name ?? '').trim().toLowerCase()));
     if (waiting) throw fieldError('forms', `${form.name} is already waiting for a signature (${waiting.number}).`);
-    if (form.consent_type === 'release_of_information') checkRelease(input.release);
+    if (form.consent_type === 'release_of_information') checkRelease(input.release, todayOf(ctx));
     let language = wanted; let problem = wordingProblem(form, language, draftOk);
     if (problem && language !== 'english' && input.english_if_missing) { language = 'english'; problem = wordingProblem(form, language, draftOk); }
     if (problem) throw fieldError(language === 'english' ? 'forms' : 'language', problem);
     plan.push({ form, language });
   }
   if (input.criteria && plan.some((p) => isAscmi(p.form.key))) await carryCriteria(ctx, input.member_id, input.criteria);
+  // The paper names the recipient, also when only the organization was chosen.
+  if (input.release && !input.release.recipient_name?.trim() && input.release.recipient_organization_id) input = { ...input, release: { ...input.release, recipient_name: String((await getRecord(ctx, 'organization', input.release.recipient_organization_id))._name) } };
   const packet = randomUUID(); const requests: Array<{ id: string; number: string; form: string; language: FormLanguage }> = [];
   for (const [index, { form, language }] of plan.entries()) {
     const request = await makeRequest(ctx, member, form, language, signers, { packet, position: index + 1, criteria: input.criteria, release: input.release, episodeId: options.episode_id });
@@ -109,7 +113,7 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   let link: string | null = null; let delivered = false;
   for (const [index, request] of requests.entries()) {
     // One message for the whole set: each finished document opens the next.
-    const sent = await sendRequest(ctx, request.id, input.delivery === 'send' ? { quiet: index > 0 } : { inPerson: true });
+    const sent = await sendRequest(ctx, request.id, input.delivery === 'send' ? { quiet: index > 0 } : input.delivery === 'paper' ? { paper: true } : { inPerson: true });
     if (index === 0 && input.delivery === 'send') { link = sent.links[0]?.url ?? null; delivered = Boolean(sent.links[0]?.delivered); }
   }
   let sign_path: string | null = null;
@@ -119,10 +123,13 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   return { requests, sign_path, link, delivered };
 }
 
-function checkRelease(release: ReleaseInput | null | undefined): asserts release is ReleaseInput {
+function checkRelease(release: ReleaseInput | null | undefined, today: string): asserts release is ReleaseInput {
   if (!release?.categories?.length) throw fieldError('release.categories', 'Information covered is required.');
   if (!release.recipient_name?.trim() && !release.recipient_organization_id) throw fieldError('release.recipient_name', 'Recipient is required.');
   if (!release.expires_on && !release.expiry_event?.trim()) throw fieldError('release.expires_on', 'End date or end event is required.');
+  if (release.expires_on && release.expires_on < today) throw fieldError('release.expires_on', 'The end date cannot be in the past.');
+  // Civil Code 56.11(b)(8): one year or less, unless the person who signs asks for a later date.
+  if (release.expires_on && release.expires_on > addMonths(today, 12) && !release.longer_asked) throw fieldError('release.expires_on', 'A release ends within one year, unless the member asks for a later date.');
 }
 
 interface MakeInput { packet: string; position: number; criteria?: Criteria | null; release?: ReleaseInput | null; episodeId?: string | null; revokes?: string | null; fromMemberApp?: boolean }
@@ -151,9 +158,10 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
   } else {
     const data = await buildMergeData(ctx, { memberId: member.id, episodeId: more.episodeId ?? null });
     const merged = renderTemplate(t.body!, data, today);
-    if (merged.missing.length) throw badRequest(`${form.name} needs information that is not on file: ${merged.missing.join(', ')}.`);
+    if (merged.missing.length) throw badRequest(`${form.name} needs information that is not on file: ${(await fieldNames(ctx, merged.missing)).join(', ')}.`);
     body = merged.text;
-    if (payload.release) body += releaseLines(payload.release, language, await categoryLabels(ctx));
+    // What, with whom, why and until when come first; the rights follow.
+    if (payload.release) { const facts = releaseLines(payload.release, language, await categoryLabels(ctx), { from: ctx.agency.name, signsFor: helper ? await representative(ctx, helper, language) : null }); const at = body.indexOf('\n## '); body = at < 0 ? body + facts : `${body.slice(0, at)}${facts}\n${body.slice(at)}`; }
     if (words.questions.length) body += `\n\n${frame.mark}`;
   }
   const draft = form.wording[language].status !== 'approved';
@@ -171,9 +179,18 @@ async function categoryLabels(ctx: Ctx): Promise<Map<string, string>> {
   const { picklistOptions } = await import('../../platform/engine.js');
   return new Map((await picklistOptions(ctx.agency.id, 'disclosure_category')).map((o) => [o.value, o.label]));
 }
-function releaseLines(r: ReleaseInput, language: FormLanguage, labels: Map<string, string>): string {
+/** Who signs for the member and by what right: a release is not valid without it (45 CFR 164.508(c)(1)(vi)). */
+async function representative(ctx: Ctx, helper: SignerInput, language: FormLanguage): Promise<string[]> {
+  const w = RELEASE_FRAME[language]; const [c] = helper.contact_id ? await query<{ authority_basis: string | null; relationship: string | null }>(`select authority_basis, relationship from o_member_contact where id = $1 and agency_id = $2`, [helper.contact_id, ctx.agency.id]) : [];
+  const { picklistOptions } = await import('../../platform/engine.js'); const relation = c?.relationship ? (await picklistOptions(ctx.agency.id, 'relationship')).find((o) => o.value === c.relationship)?.label ?? null : null;
+  return [`**${w.signsFor}**\n${[helper.name, relation].filter(Boolean).join(', ')}`, ...(c?.authority_basis?.trim() ? [`**${w.authority}**\n${c.authority_basis.trim()}`] : [])];
+}
+function releaseLines(r: ReleaseInput, language: FormLanguage, labels: Map<string, string>, more: { from: string; signsFor: string[] | null }): string {
   const w = RELEASE_FRAME[language];
-  return ['', '', `**${w.what}**`, ...r.categories.map((c) => `- ${(language === 'spanish' ? CATEGORY_NAMES_ES[c] : undefined) ?? labels.get(c) ?? c}`), '', `**${w.who}:** ${r.recipient_name ?? ''}`, ...(r.purpose ? [`**${w.why}:** ${r.purpose}`] : []), `**${w.ends}:** ${r.expires_on ? longDay(r.expires_on, language) : r.expiry_event}`].join('\n');
+  const ends = r.expires_on ? longDay(r.expires_on, language) : `${r.expiry_event!.trim().replace(/[.\s]+$/, '')}, ${w.atLatest}`;
+  // Each heading on a line of its own: only a whole line is printed bold.
+  const lines = [`**${w.from}**\n${more.from}`, `**${w.who}**\n${r.recipient_name ?? ''}`, `**${w.why}**\n${r.purpose?.trim() || w.asked}`, `**${w.ends}**\n${ends}`, ...(more.signsFor ?? [])];
+  return ['', '', `**${w.what}**`, ...r.categories.map((c) => `- ${(language === 'spanish' ? CATEGORY_NAMES_ES[c] : undefined) ?? labels.get(c) ?? c}`), ...lines.flatMap((l) => ['', l])].join('\n');
 }
 
 // ---------- When the form is signed or declined ----------
@@ -207,11 +224,15 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
   } else {
     const form = await getForm(ctx.agency.id, p.form_key).catch(ifMissing(null));
     const said = Object.fromEntries(p.questions.map((q) => [form?.questions.find((x) => x.key === q.key)?.text ?? q.text, form?.questions.find((x) => x.key === q.key)?.answers[answers.get(q.key)!] ?? q.answers[answers.get(q.key)!]]));
-    const signed = { signed_on: signedOn, received_on: today, expires_on: p.release ? p.release.expires_on ?? null : p.valid_months ? addMonths(signedOn, p.valid_months) : null };
+    const signed = { signed_on: signedOn, received_on: today, expires_on: p.release ? p.release.expires_on ?? addMonths(signedOn, 12) : p.valid_months ? addMonths(signedOn, p.valid_months) : null };
     const typed = p.questions.filter((q) => q.consent_type);
-    if (!typed.length) await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...(p.release ? { categories: p.release.categories, recipient_name: p.release.recipient_name ?? null, recipient_organization_id: p.release.recipient_organization_id ?? null, purpose: p.release.purpose ?? null, expiry_event: p.release.expiry_event ?? null } : {}) });
+    // Who may get what goes onto the release itself, whether or not the form asks a question for it.
+    const covers = p.release ? { categories: p.release.categories, recipient_name: p.release.recipient_name ?? null, recipient_organization_id: p.release.recipient_organization_id ?? null, purpose: p.release.purpose ?? null, expiry_event: p.release.expiry_event ?? null } : {};
+    if (!typed.length) await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...covers });
     // A form can ask for more than one permission: each yes is its own consent, each no is recorded as declined.
-    for (const q of typed) await save({ type: q.consent_type, ...(answers.get(q.key) === q.yes ? signed : { declined: true, declined_on: signedOn, signed_on: null }) });
+    for (const q of typed) await save({ type: q.consent_type, ...(q.consent_type === 'release_of_information' ? covers : {}), ...(answers.get(q.key) === q.yes ? signed : { declined: true, declined_on: signedOn, signed_on: null }) });
+    // The answer about texts is the member's permission to be texted: one place, read by every message.
+    const texts = typed.find((q) => q.consent_type === 'text_messaging'); if (texts) await updateRecord(ctx, 'member', request.member_id, { ok_text: answers.get(texts.key) === texts.yes }, { system: true, reason: `Signed form ${request.number}` });
   }
   await closeTask(ctx, `consent_offer:${request.member_id}`);
 }

@@ -70,6 +70,28 @@ describe.skipIf(!url)('forms', () => {
     expect((await start(id)).b.message).toMatch(/closed on/);
   });
 
+  it('shows answers carried from last time only to a member who has shown who they are, and sends nothing they were not shown', async () => {
+    const id = await published([{ key: 'town', type: 'short_text', label: 'Town' }, { key: 'pet', type: 'short_text', label: 'Pet' }, { key: 'more', type: 'short_text', label: 'More' }]);
+    expect((await act('admin', 'save_form_rules', { form_id: id, rules: { carryForward: true } })).s).toBe(200);
+    const one = (await start(id)).b.response; expect((await complete(one.id, { town: 'Lompoc', pet: 'Cat' })).s).toBe(200);
+    // No check on the link: whoever holds it sees nothing from last time, and none of it is sent for them.
+    const two = (await start(id)).b.response; expect(two.answers.town).toBe('Lompoc');
+    const bare = await link(two.id);
+    const unseen = await open('GET', bare.token); expect(unseen.b.answers).toEqual({}); expect(unseen.b.carried).toEqual({});
+    expect((await open('POST', bare.token, { answers: { more: 'x' }, submit: true })).s).toBe(200);
+    expect((await read('form_response', two.id)).answers).toEqual({ more: 'x' });
+    expect((await act('admin', 'save_form_rules', { form_id: id, rules: { carryForward: true, linkCheck: 'dob' } })).s).toBe(200);
+    expect((await complete((await start(id)).b.response.id, { town: 'Lompoc', pet: 'Cat' })).s).toBe(200);
+    const three = (await start(id)).b.response; const sure = await link(three.id);
+    const proof = (await open('POST', `${sure.token}/identity`, { date_of_birth: '1980-01-31' })).b.proof;
+    const seen = await open('GET', sure.token, undefined, proof); expect(seen.b.carried).toEqual({ town: 'Lompoc', pet: 'Cat' });
+    expect((await open('POST', sure.token, { answers: seen.b.answers, confirmed: ['town'] }, proof)).s).toBe(200);
+    expect((await open('GET', sure.token, undefined, proof)).b.carried).toEqual({ pet: 'Cat' });
+    // Cleared by the member stays cleared.
+    expect((await open('POST', sure.token, { answers: { town: 'Lompoc' }, submit: true }, proof)).s).toBe(200);
+    expect((await read('form_response', three.id)).answers).toEqual({ town: 'Lompoc' });
+  });
+
   it('asks for the date of birth, locks after five tries, takes a file and never a drawn signature', async () => {
     const id = await published([{ key: 'story', type: 'short_text', label: 'Story', required: true }, { key: 'pic', type: 'file', label: 'Photo', validation: { fileTypes: ['.png'], maxFiles: 1 } }, { key: 'sig', type: 'signature', label: 'Signature', required: true }]);
     await act('admin', 'save_form_rules', { form_id: id, rules: { linkCheck: 'dob', notify: [{ user_id: people.sol!.id }], approver: { user_id: people.sol!.id } } });

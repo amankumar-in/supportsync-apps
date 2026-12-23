@@ -73,7 +73,8 @@ export async function afterMember(agencyId: string, responseId: string, def: For
 /** Puts the signing page in front of the signer: on the member's own session, or on a device a staff member hands over. */
 export async function signNow(ctx: Ctx, requestId: string, kind: 'member' | 'helper'): Promise<string> {
   const [request] = await query<{ status: string }>(`select status from o_signature_request where agency_id = $1 and id = $2`, [ctx.agency.id, requestId]);
-  if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true });
+  // A member who takes paper still gets the request, to be printed and recorded; nothing opens on a screen.
+  if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true }).catch(async (error: unknown) => { if ((error as { code?: string }).code === 'paper_only') await sendRequest(ctx, requestId, { paper: true }); throw error; });
   const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and kind = $3 and status <> 'signed'`, [ctx.agency.id, requestId, kind]);
   return (await startInPerson(ctx, requestId, signer!.id)).url;
 }
