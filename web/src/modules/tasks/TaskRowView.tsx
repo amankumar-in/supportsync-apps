@@ -47,7 +47,7 @@ export function useTaskActions(onOpen: (id: string) => void) {
 
 /** Tasks that wait on an unfinished one, asked once for every list on the screen. */
 export function useWaiting(): Set<string> {
-  const ids = useQuery({ queryKey: ['tasks', 'waiting'], queryFn: () => act<{ ids: string[] }>('waiting_tasks', {}), staleTime: 30_000 }).data?.ids;
+  const ids = useQuery({ queryKey: ['tasks', 'waiting'], queryFn: () => act<{ ids: string[] }>('list_waiting_tasks', {}), staleTime: 30_000 }).data?.ids;
   return new Set(ids);
 }
 

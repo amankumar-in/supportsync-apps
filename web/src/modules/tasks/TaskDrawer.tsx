@@ -263,7 +263,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
                 <Mentions value={comment} onChange={setComment} rows={2} placeholder="Comment" aria-label="Comment" prefix="@"
                   options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: `[${p.name}](${p.id})`, label: p.title ? `${p.name} · ${p.title}` : p.name, key: p.id }))}
                   filterOption={(input, option) => String((option as { label?: unknown } | undefined)?.label ?? '').toLowerCase().includes(input.toLowerCase())} />
-                <Button type="primary" size="small" onClick={() => void postComment()} disabled={!comment.trim()} loading={posting} className="tk-post">Post</Button>
+                <Button size="small" onClick={() => void postComment()} disabled={!comment.trim()} loading={posting} className="tk-post">Post</Button>
                 {comments.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No comments yet" /> : comments.map((a) => (
                   <div key={a.id} className="tk-comment-row">
                     <Avatar size={28} className="ss-avatar">{initials(a.user_name ?? '?')}</Avatar>
@@ -279,7 +279,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
                       {editingComment?.id === a.id ? (
                         <div className="tk-comment-edit">
                           <Input.TextArea autoFocus value={editingComment.text} onChange={(e) => setEditingComment({ id: a.id, text: e.target.value })} autoSize maxLength={5000} aria-label="Edit comment" />
-                          <Space><Button size="small" onClick={() => setEditingComment(null)}>Cancel</Button><Button size="small" type="primary" onClick={() => void saveComment()} disabled={!editingComment.text.trim()}>Save comment</Button></Space>
+                          <Space><Button size="small" onClick={() => setEditingComment(null)}>Cancel</Button><Button size="small" onClick={() => void saveComment()} disabled={!editingComment.text.trim()}>Save comment</Button></Space>
                         </div>
                       ) : <div><CommentText text={a.body ?? a.subject ?? ''} /></div>}
                     </div>

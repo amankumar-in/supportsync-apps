@@ -26,13 +26,17 @@
 .tk-group-title.ant-typography { display: block; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ant-color-text-secondary); }
 .tk-group-title.is-bad { color: var(--ant-color-error-text); }
 .tk-group-count { font-weight: 400; margin-inline-start: 4px; }
-.tk-row { display: grid; grid-template-columns: 24px 24px minmax(220px, 1fr) auto 100px minmax(120px, 170px); align-items: center; gap: 8px; padding: 4px 12px; min-height: 48px; }
+.tk-row { display: grid; grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(220px, 1fr) auto 100px minmax(120px, 170px); align-items: center; gap: 8px; padding: 4px 12px; min-height: 48px; }
 .tk-row:hover { background: var(--ss-hover); }
 .tk-row.is-open { background: var(--ss-selected); }
 .tk-row.is-selected { background: var(--ant-color-primary-bg); }
-.tk-check { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ant-color-border); background: var(--ant-color-bg-container); display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--ant-color-white); font-size: 11px; }
-.tk-check:hover { border-color: var(--ant-color-success); }
-.tk-check.is-on { background: var(--ant-color-success); border-color: var(--ant-color-success); }
+/* The round box: 32 to press (the rows' rule), 22 to look at. */
+.tk-check { position: relative; width: var(--ant-control-height); height: var(--ant-control-height); border: 0; background: none; display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--ant-color-white); font-size: var(--ss-text-small); }
+.tk-check::before { content: ''; position: absolute; inset: 0; margin: auto; width: 1.6em; height: 1.6em; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--ant-color-border); background: var(--ant-color-bg-container); }
+.tk-check > * { position: relative; }
+.tk-check:hover::before { border-color: var(--ant-color-success); }
+.tk-check.is-on::before { background: var(--ant-color-success); border-color: var(--ant-color-success); }
+.tk-check-gap { width: var(--ant-control-height); }
 .tk-main { border: 0; background: none; padding: 4px 0; text-align: start; font: inherit; color: var(--ant-color-text); cursor: pointer; display: grid; gap: 2px; min-width: 0; }
 .tk-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-row.is-done .tk-subject { text-decoration: line-through; color: var(--ant-color-text-tertiary); }
@@ -83,9 +87,6 @@
 
 /* Rework (Dec 2026): bigger touch targets, assignee shown on every width, chips under quick add, board move menu. */
 .tk-row .tk-select .ant-checkbox, .tk-list-head .ant-checkbox { transform: scale(1.15); }
-.tk-check { width: 24px; height: 24px; }
-.tk-check::after { content: ''; position: absolute; inset: -10px; }
-.tk-check { position: relative; }
 .tk-assignee.ant-select { width: 100%; }
 .tk-assignee-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .tk-assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -124,11 +125,11 @@
 .tk-weekdays { display: flex; gap: 4px; }
 @media (min-width: 992px) and (max-width: 1199px) {
   .tk-layout { grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
-  .tk-row { grid-template-columns: 24px 24px minmax(160px, 1fr) 92px 120px; }
+  .tk-row { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(160px, 1fr) 92px 120px; }
   .tk-row .tk-priority-cell { display: none; }
 }
 @media (max-width: 767px) {
-  .tk-row { grid-template-columns: 24px 24px minmax(0, 1fr) 84px; grid-template-areas: 'sel chk main due' 'sel chk who who'; row-gap: 0; }
+  .tk-row { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(0, 1fr) 84px; grid-template-areas: 'sel chk main due' 'sel chk who who'; row-gap: 0; }
   .tk-row .tk-select { grid-area: sel; } .tk-row .tk-check { grid-area: chk; } .tk-row .tk-main { grid-area: main; } .tk-row .tk-due { grid-area: due; }
   .tk-row .tk-assignee, .tk-row .tk-claim { display: inline-flex; grid-area: who; justify-self: start; width: auto; }
   .tk-search.ant-input-affix-wrapper, .tk-search.ant-input { width: 100%; }
@@ -142,8 +143,8 @@
 .tk-quick-wrap:not(:focus-within) .tk-quick-hint { display: none; }
 
 /* My tasks (Asana My Tasks): sections, inline add, drag targets, board and month calendar. */
-.tk-row-my { grid-template-columns: 24px minmax(220px, 1fr) auto 104px 32px; }
-.tk-row-my:has(> .tk-select) { grid-template-columns: 24px 24px minmax(220px, 1fr) auto 104px auto; }
+.tk-row-my { grid-template-columns: var(--ant-control-height) minmax(220px, 1fr) auto 104px 32px; }
+.tk-row-my:has(> .tk-select) { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(220px, 1fr) auto 104px auto; }
 .tk-row-my[draggable="true"] { cursor: grab; }
 .tk-section { padding-bottom: 4px; }
 .tk-section.is-drop { background: var(--ant-color-fill-quaternary); }
@@ -152,7 +153,7 @@
 .tk-section-toggle .anticon { font-size: 10px; color: var(--ant-color-text-secondary); transition: transform 0.15s; }
 .tk-section-toggle .anticon.is-closed { transform: rotate(-90deg); }
 .tk-section-name { font-size: 14px; }
-.tk-inline-add { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 46px; color: var(--ant-color-text-tertiary); }
+.tk-inline-add { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 52px; color: var(--ant-color-text-tertiary); }
 .tk-inline-add .ant-input { padding-inline: 0; }
 .tk-add-section.ant-btn { margin: 6px 8px 10px; color: var(--ant-color-text-secondary); }
 .tk-empty-my.ant-empty { margin: 16px 0 4px; }
@@ -218,7 +219,6 @@
 .tk-wl-cell.is-over .tk-wl-bar { background: var(--ant-color-error); }
 .tk-wl-cell.is-over .tk-wl-n { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-wl-n { margin-top: 6px; }
-.tk-check-gap { width: 20px; }
 .tk-queue-sort.ant-select { margin-inline-start: auto; min-width: 130px; }
 .tk-age.ant-tag { margin: 0; }
 .tk-cal-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; align-items: start; }

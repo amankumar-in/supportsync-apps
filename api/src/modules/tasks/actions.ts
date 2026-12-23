@@ -73,7 +73,7 @@ async function waitingTasks(ctx: Ctx): Promise<{ ids: string[] }> {
 }
 
 defineAction({
-  name: 'waiting_tasks', title: 'See which tasks are waiting', effect: 'read', permission: ['task.view'],
+  name: 'list_waiting_tasks', title: 'See which tasks are waiting', effect: 'read', permission: ['task.view'],
   description: 'The open tasks that wait on another task which is not finished.',
   input: z.object({}),
   run: waitingTasks,

@@ -149,7 +149,7 @@ describe.skipIf(!url)('task access and links', () => {
     const linked = await db.query<{ record_id: string }>(`select record_id from doc_link where agency_id = $1 and document_id = $2`, [admin.agency.id, file.id]);
     expect(linked.map((r) => r.record_id).sort()).toEqual([task.id, ids[0]!].sort());
     const next = await engine.createRecord(admin, 'task', { subject: 'Zztest waits', blocked_by_id: task.id });
-    const waiting = async () => (await runAction(admin, 'waiting_tasks', {}) as { ids: string[] }).ids;
+    const waiting = async () => (await runAction(admin, 'list_waiting_tasks', {}) as { ids: string[] }).ids;
     expect(await waiting()).toContain(next.id);
     await engine.updateRecord(admin, 'task', task.id, { status: 'done' });
     expect(await waiting()).not.toContain(next.id);

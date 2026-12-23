@@ -42,7 +42,8 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
   return (
     <>
       <Button icon={<Icon name="tasks" />} onClick={() => setOpen(true)} aria-label={`Tasks for ${memberName}: ${list.data?.total ?? 0} open`}><span className="pg-word">Tasks</span>{Boolean(list.data?.total) && <Count n={list.data!.total} tone={rows.some((t) => t.due_date && t.due_date < today) ? 'late' : undefined} />}</Button>
-      <Drawer open={open} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden>
+      {/* One panel at a time: the list steps aside while a task is open and comes back when it closes. */}
+      <Drawer open={open && !taskId} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden>
         {can('task.create') && (
           <div className="tk-inline-add tk-inline-add-boxed">
             <PlusOutlined aria-hidden />
