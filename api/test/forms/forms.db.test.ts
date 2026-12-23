@@ -92,6 +92,17 @@ describe.skipIf(!url)('forms', () => {
     expect((await read('form_response', three.id)).answers).toEqual({ town: 'Lompoc' });
   });
 
+  it('creates an alert’s follow-up task when the member sends the form, and no second one when staff check it', async () => {
+    const id = await published([{ key: 'mood', type: 'single_choice', label: 'Mood', options: [{ value: 'good', label: 'Good' }, { value: 'bad', label: 'Bad' }] }],
+      { alerts: [{ key: 'low', when: { field: 'mood', op: 'eq', value: 'bad' }, severity: 'high', message: 'Today is bad.', task: { subject: 'ZZTEST call them', assignTo: 'author' } }] });
+    const one = (await start(id)).b.response; const { token } = await link(one.id);
+    const tasks = async () => db.query<{ assignee_id: string; status: string }>(`select assignee_id, status from o_task where agency_id = $1 and source_key = $2`, [agencyId, `form_response:${one.id}:low`]);
+    expect((await open('POST', token, { answers: { mood: 'bad' }, submit: true })).s).toBe(200);
+    expect(await tasks()).toEqual([{ assignee_id: people.ana!.id, status: 'open' }]);
+    const checked = await request('ana', 'POST', `/api/clinical/responses/${one.id}/verify`, { acceptFields: [] }); expect(checked.s, JSON.stringify(checked.b)).toBe(200);
+    expect(await tasks()).toHaveLength(1);
+  });
+
   it('asks for the date of birth, locks after five tries, takes a file and never a drawn signature', async () => {
     const id = await published([{ key: 'story', type: 'short_text', label: 'Story', required: true }, { key: 'pic', type: 'file', label: 'Photo', validation: { fileTypes: ['.png'], maxFiles: 1 } }, { key: 'sig', type: 'signature', label: 'Signature', required: true }]);
     await act('admin', 'save_form_rules', { form_id: id, rules: { linkCheck: 'dob', notify: [{ user_id: people.sol!.id }], approver: { user_id: people.sol!.id } } });

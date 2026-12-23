@@ -408,7 +408,8 @@ function resultFields(def: FormDefinition, evaluation: FormEvaluation) {
   };
 }
 
-async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string) {
+/** The follow-up tasks and supervisor notice a form's rules ask for. Raised once, when the answers arrive. */
+export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string) {
   const practice = response.practice_mode === true;
   const episodeId = response.episode_id as string | null;
   const items = [
@@ -502,7 +503,8 @@ export async function verifyResponse(ctx: Ctx, id: string, acceptFields: string[
   const at = now().toISOString();
   const writeback = (await applyWriteback(ctx, response, def, evaluation, true, acceptFields)).map((c) => ({ ...c, decided: true }));
   const saved = await sysUpdate(ctx, 'form_response', id, { verified: true, verified_by: ctx.user.id, verified_at: at, writeback });
-  const tasks = response.verified ? [] : await raiseFollowUps(ctx, saved, evaluation, ctx.user.id);
+  // A member's form raised its follow-ups when they sent it: checking their answers raises nothing again.
+  const tasks: RecordRow[] = [];
   if (!response.verified) await closeTask(ctx, `form_response:${id}:verify`);
   return { ...presentResponse(ctx, saved, def, evaluation), tasks };
 }

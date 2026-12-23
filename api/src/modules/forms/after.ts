@@ -65,6 +65,9 @@ export async function afterMember(agencyId: string, responseId: string, def: For
   // In the name of the person who started the form, so that a signature request has someone who asked for it.
   const [who] = await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [response.created_by]);
   const ctx = who ? { ...system, user: who } : system;
+  // An alert does not wait for someone to check the answers: its task is there the moment the member sends the form.
+  const { raiseFollowUps } = await import('../clinical/forms.js');
+  await raiseFollowUps(ctx, response, evaluation, String(response.created_by)).catch(logFailure('The follow-up for a member’s form was not created'));
   const saved = await afterComplete(ctx, response, def, evaluateForm(def, evaluation.values, { today: todayOf(ctx) }));
   if (!saved.signature_request_id) return { sign: null };
   return { sign: await signNow(ctx, String(saved.signature_request_id), 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)) };
