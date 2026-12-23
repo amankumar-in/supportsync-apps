@@ -100,7 +100,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
             <DataTable<Detail['admins'][number]> rowKey="user_id" size="small" pagination={false} opens={null} dataSource={d.admins} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No administrators' }} columns={[
               { title: 'Name', dataIndex: 'name' }, { title: 'Email', dataIndex: 'email' },
               { title: 'Status', render: (_, a) => <Tag color={a.status === 'active' ? 'green' : 'blue'}>{a.status === 'active' ? 'Active' : 'Invited'}</Tag> },
-              { title: 'Two-factor sign-in', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
+              { title: 'Two-step verification', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
               ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r.url); }}>Resend invitation</Button> : null) }] : []),
             ]} />
           </Card>

@@ -375,7 +375,7 @@ function NoteLocked({ view, reload }: { view: NoteView; reload: () => void }) {
         {note.status === 'pending_cosign' && !view.can.cosign && <Alert type="warning" showIcon title="Pending co-signature" description={`Signed by ${note.signer_name ?? 'the author'} · ${formatDateTime(note.signed_at)} · ${note.cosigner_name || note._labels?.cosigner_id ? `Sent to ${note.cosigner_name ?? note._labels?.cosigner_id}` : 'Shared co-signature queue'}. Excluded from billing and reports until co-signed.`} />}
         {view.can.cosign && <ReviewCard note={note} onDone={done} />}
         {signature.data?.signed && signature.data.intact === false && <Alert type="error" showIcon title="Note differs from the signed copy" description="Notify your privacy officer. The audit trail shows what changed." />}
-        <Card className="cl-card cln-locked-card" title={!draft ? <span><LockOutlined /> Signed note</span> : 'Note'} extra={signature.data?.signed && signature.data.intact ? <span className="cln-intact"><SafetyCertificateOutlined /> Unchanged since signing</span> : null}>
+        <Card className="cl-card cln-locked-card" title={!draft ? <span><LockOutlined /> {note.status === 'closed_unsigned' ? 'Unsigned note' : 'Signed note'}</span> : 'Note'} extra={signature.data?.signed && signature.data.intact ? <span className="cln-intact"><SafetyCertificateOutlined /> Unchanged since signing</span> : null}>
           <NoteDocument note={note} template={view.template?.definition} goals={view.goals} />
         </Card>
       </div>

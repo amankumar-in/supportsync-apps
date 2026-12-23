@@ -1,7 +1,7 @@
 // An onboarding plan: stages, their steps, who does each and when it is due (Rocketlane and GuideCX project plans).
 // The client and SupportSync see the same plan; SupportSync can also change it.
 import { CheckCircleFilled, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Checkbox, Descriptions, Drawer, Form, Input, Modal, Progress, Select, Space, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Descriptions, Drawer, Form, Input, Modal, Progress, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { errorText } from '../console/api';
@@ -18,8 +18,12 @@ export interface PlanActions {
 }
 
 const sideName = (side: Side, agency: string) => (side === 'client' ? agency : 'SupportSync');
+/** The page a step is done on, so that its button can name it. */
+const PAGE: Record<string, string> = { '/setup/agency': 'agency profile', '/o/site': 'sites', '/o/program': 'programs', '/setup/workflows': 'workflows', '/readiness': 'health plans and go-live', '/workforce/staff': 'staff directory', '/setup/roles': 'roles and permissions', '/admin/security': 'security settings', '/o/payer_contract': 'payer contracts', '/o/billing_provider': 'billing providers' };
 /** Steps that finish when the work in the product is done cannot be ticked by the client. */
 const canTick = (task: Task, side: Side) => (side === 'supportsync' || (task.side === 'client' && (!task.auto_key || task.auto_key === 'members')));
+
+const whoTicks = (task: Task, side: Side) => (canTick(task, side) ? null : task.side === 'supportsync' ? 'Marked done by SupportSync' : 'Marked done when the work is complete');
 
 export function PlanSummary({ view }: { view: ProjectView }) {
   const { project } = view;
@@ -64,7 +68,7 @@ export function PlanBoard({ view, side, actions, onQuestionnaire, linkFor }: { v
             <DataTable<Task>
               size="small" rowKey="id" dataSource={rows} pagination={false} showHeader={false} tableLayout="fixed" opens={{ run: (t) => setOpen(t.id) }}
               columns={[
-                { key: 'tick', width: 44, render: (_, t) => (t.auto_key && t.status === 'done' && t.automatic ? <CheckCircleFilled className="ob-auto-done" aria-label="Done" /> : <Checkbox checked={t.status === 'done'} disabled={locked || !canTick(t, side) || busy === t.id} aria-label={`Done: ${t.title}`} onChange={(e) => void run(t.id, () => actions.changeTask(t.id, { status: e.target.checked ? 'done' : 'not_started' }))} />) },
+                { key: 'tick', width: 44, render: (_, t) => (t.auto_key && t.status === 'done' && t.automatic ? <CheckCircleFilled className="ob-auto-done" aria-label="Done" /> : <Tooltip title={whoTicks(t, side)}><Checkbox checked={t.status === 'done'} disabled={locked || !canTick(t, side) || busy === t.id} aria-label={`Done: ${t.title}`} onChange={(e) => void run(t.id, () => actions.changeTask(t.id, { status: e.target.checked ? 'done' : 'not_started' }))} /></Tooltip>) },
                 { key: 'title', render: (_, t) => <span className={t.status === 'done' || t.status === 'not_needed' ? 'ob-title is-closed' : 'ob-title'}>{t.title}{t.status === 'in_progress' && <Tag color="blue">In progress</Tag>}{t.status === 'not_needed' && <Tag>Not needed</Tag>}</span> },
                 { key: 'who', width: 190, responsive: ['md'], ellipsis: true, render: (_, t) => <Typography.Text type="secondary">{t.assignee_name ?? sideName(t.side, project.agency_name)}</Typography.Text> },
                 { key: 'due', width: 118, align: 'right', render: (_, t) => (t.due_on ? <Typography.Text type={t.due_on < project.today && !['done', 'not_needed'].includes(t.status) ? 'danger' : 'secondary'}>{formatDate(t.due_on)}</Typography.Text> : null) },
@@ -111,8 +115,8 @@ function TaskDrawer({ task, view, side, actions, onClose, onQuestionnaire, linkF
     <Drawer open onClose={onClose} title={task.title} size={520}
       extra={staff && actions.removeTask && !locked ? <Button danger type="text" icon={<DeleteOutlined />} aria-label="Remove step" onClick={() => modal.confirm({ title: 'Remove this step?', okText: 'Remove', okButtonProps: { danger: true }, onOk: async () => { await actions.removeTask!(task.id); onClose(); } })} /> : null}>
       {task.description && <Typography.Paragraph className="ob-desc">{task.description}</Typography.Paragraph>}
-      {task.link === 'questionnaire' && <Button type="primary" className="ss-gap-bottom" onClick={onQuestionnaire}>Open questionnaire</Button>}
-      {path && !staff && <Link to={path}><Button type="primary" className="ss-gap-bottom">Open</Button></Link>}
+      {task.link === 'questionnaire' && <Button className="ss-gap-bottom" onClick={onQuestionnaire}>Open questionnaire</Button>}
+      {path && !staff && <Link to={path}><Button className="ss-gap-bottom">Open {PAGE[path] ?? 'page'}</Button></Link>}
       <Form form={form} layout="vertical" disabled={!editable} initialValues={{ status: task.status, assignee_name: task.assignee_name ?? '', assignee_email: task.assignee_email ?? '', due_on: task.due_on ?? '', title: task.title, description: task.description ?? '' }} onFinish={(v) => void save(v)}>
         {staff && <Form.Item name="title" label="Title" rules={[{ required: true, message: 'Title is required.' }]}><Input maxLength={200} /></Form.Item>}
         <Form.Item name="status" label="Status"><Select options={[...new Set([...statuses, task.status])].map((s) => ({ value: s, label: STATUS_LABEL[s] }))} /></Form.Item>

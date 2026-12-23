@@ -23,7 +23,7 @@ export function OperatorsPage() {
             <DataTable<Op> rowKey="user_id" pagination={false} dataSource={operators} opens={{ run: setOpen }} scroll={{ x: 'max-content' }} columns={[
               { title: 'Name', render: (_, o) => <><strong>{o.name}</strong><br /><Typography.Text type="secondary">{o.email}</Typography.Text></> }, { title: 'Title', dataIndex: 'title' },
               { title: 'Access', render: (_, o) => (o.role === 'admin' ? <Tag color="blue">Administrator</Tag> : `${o.keys.length} of ${Object.keys(keys).length} permissions`) },
-              { title: 'Agencies', render: (_, o) => o.scope_agency ?? 'All' }, { title: 'Two-factor sign-in', render: (_, o) => <Tag color={o.two_factor ? 'green' : 'gold'}>{o.two_factor ? 'On' : 'Off'}</Tag> }, { title: 'End date', render: (_, o) => formatDate(o.ends_on) },
+              { title: 'Agencies', render: (_, o) => o.scope_agency ?? 'All' }, { title: 'Two-step verification', render: (_, o) => <Tag color={o.two_factor ? 'green' : 'gold'}>{o.two_factor ? 'On' : 'Off'}</Tag> }, { title: 'End date', render: (_, o) => formatDate(o.ends_on) },
             ]} />
             {open && <OperatorDrawer key={open === 'new' ? 'new' : open.user_id} value={open === 'new' ? null : open} keys={keys} onClose={() => setOpen(null)} />}
           </>
