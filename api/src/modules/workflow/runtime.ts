@@ -450,10 +450,14 @@ export class Run {
     if (def.evidence?.some((e) => e.required)) lines.push(`Needed to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);
     const type = def.task?.taskType ?? (def.source.humanSignature ? 'signature_needed' : def.kind === 'decision' ? 'review' : def.kind === 'document' ? 'document_needed' : deadline?.confirmed && deadline.date ? 'deadline' : 'to_do');
     const remindAt = deadline && !deadline.confirmed && deadline.date ? new Date(startOfDayInZone(deadline.date, this.ctx.agency.timezone).getTime() + 9 * 3600_000).toISOString() : null;
+    // The case's backup is the task's backup too (TASK-075).
+    const [backup] = this.inst.subject_object === 'episode' ? await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [this.inst.subject_id, this.inst.agency_id]) : [];
     try {
       const task = await createRecord(this.ctx, 'task', {
         subject: (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255), description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
-        status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: this.versionName(), ...taskLinks(this.inst.subject_object, subject),
+        status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
+        // Task views list, filter and group by what a deadline rests on (TASK-054).
+        ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: this.versionName(), ...taskLinks(this.inst.subject_object, subject),
       }, { system: true });
       row.task_id = task.id;
       await this.save(row);

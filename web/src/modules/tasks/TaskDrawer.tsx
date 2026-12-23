@@ -74,6 +74,11 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const [addedFor, setAddedFor] = useState<{ id: string | null; labels: string[] }>({ id: null, labels: [] });
   const added = addedFor.id === taskId ? addedFor.labels : [];
   const setAdded = (labels: string[]) => setAddedFor({ id: taskId, labels });
+  // Set from the blocking side: the other task then waits on this one (TASK-031).
+  const blocks = async (other: string | null) => {
+    if (!other || !t) return;
+    try { await api(`/api/o/task/${other}`, { method: 'PATCH', json: { blocked_by_id: t.id } }); message.success('That task now waits on this one'); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
   const blocker = useQuery({ queryKey: ['record', 'task', t?.blocked_by_id ?? null], queryFn: () => api<TaskRow>(`/api/o/task/${t!.blocked_by_id}`), enabled: Boolean(t?.blocked_by_id), retry: false });
   const fromNote = useQuery({ queryKey: ['tasks', 'step-note', taskId], queryFn: () => act<{ note_id: string | null }>('get_step_note', { task_id: taskId! }), enabled: Boolean(t?.source_key?.startsWith('note_step:')) }).data?.note_id;
   const [checklist, setChecklistState] = useState<ChecklistItem[]>([]);
@@ -211,6 +216,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               { label: 'Member', set: Boolean(t.member_id), node: <div><dt>Member</dt><dd><LookupSelect object="member" value={t.member_id} label={labels.member_id} placeholder="No member" disabled={!editable || fromWorkflow} onChange={(v) => void save({ member_id: v })} ariaLabel="Member" link /></dd></div> },
               { label: 'Episode', set: Boolean(t.episode_id), when: Boolean(t.episode_id || t.member_id), node: <div><dt>Episode</dt><dd><LookupSelect object="episode" value={t.episode_id} label={labels.episode_id} placeholder="No episode" disabled={!editable || fromWorkflow} onChange={(v) => void save({ episode_id: v })} ariaLabel="Episode" filter={t.member_id ? { field: 'member_id', value: t.member_id } : undefined} link /></dd></div> },
               { label: 'Waiting on', set: Boolean(t.blocked_by_id), node: <div><dt>Waiting on</dt><dd><LookupSelect object="task" value={t.blocked_by_id} label={labels.blocked_by_id} placeholder="None" disabled={!editable} onChange={(v) => void save({ blocked_by_id: v })} ariaLabel="Waiting on task" onOpen={onOpenTask} /></dd></div> },
+              { label: 'Blocks', set: false, node: <div><dt>Blocks</dt><dd><LookupSelect object="task" value={null} placeholder="Choose a task that waits on this one" disabled={!editable} onChange={(v) => void blocks(v)} ariaLabel="Blocks" /></dd></div> },
             ];
             const here = fields.filter((x) => x.when !== false);
             const empty = here.filter((x) => !x.set && !added.includes(x.label));
