@@ -219,7 +219,7 @@ async function signerLines(view: View): Promise<SignerLine[]> {
 
 export async function listToSign(view: View) {
   if (!has(view, 'documents') || !allowed(view, { scope: 'todos' }).allow) return [];
-  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: l.staff_explain_needed, paper: Boolean(l.wants_paper_at) })));
+  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: false, paper: Boolean(l.wants_paper_at) })));
 }
 
 /** Opens one request the member just started, such as taking a consent back. */

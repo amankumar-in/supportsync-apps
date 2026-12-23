@@ -124,7 +124,7 @@ const METHOD_LABEL: Record<string, string> = {
 const EVENT_LABEL: Record<string, string> = {
   created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', visit_signing_started: 'Signing started during a video visit', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
-  check_missed: 'Answered the understanding question incorrectly', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
+  check_missed: 'Answered the understanding question incorrectly', summary_read: 'Read what the document is about', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
   screen_again: 'Chose to sign on a screen after all', signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Voided', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
   corrected: 'Recipient or fields corrected', transferred: 'Handed to another sender', passed_on: 'Passed to another person', question_asked: 'Asked a question', question_answered: 'Question answered', attached: 'Attached a file',
   sample_opened: 'Opened the sample record', record_updated: 'Answers saved to the member’s record',
@@ -272,7 +272,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     const file = !template.body?.trim() && template.blank_document_id ? template.blank_document_id : null;
     if (!template.body?.trim() && !file) throw badRequest('This template has no text yet.');
     await templateGate(ctx, template, subject.memberId);
-    const explain = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, question: template.check_question ?? undefined, options: template.check_options ?? undefined, answer: template.check_answer ?? undefined, verbal_script: template.verbal_script ?? undefined, placed: (template.placed_fields as FieldInput[] | null) ?? undefined };
+    const explain = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, verbal_script: template.verbal_script ?? undefined, placed: (template.placed_fields as FieldInput[] | null) ?? undefined };
     if (file) {
       document = await signablePdf(ctx, await getDocument(ctx, file));
       explanation = { ...explain, template_body_sha256: document.sha256 };
@@ -324,7 +324,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     member_id: subject.memberId ?? document.member_id, episode_id: subject.episodeId, related_object: subject.object, related_id: subject.recordId, order_mode: 'sequential', identity_check: 'none',
     expires_at: new Date(now().getTime() + settings.signing_expiry_days * 86400_000).toISOString(), remind_every_days: settings.reminder_days,
     first_reminder_days: settings.first_reminder_days, expiry_warning_days: settings.expiry_warning_days, may_pass_on: false, parts,
-    require_explanation: Boolean(explanation?.question), explanation, verbal_allowed: Boolean(template?.verbal_allowed ?? input.text?.template?.verbal), category: template?.category ?? document.category ?? 'consent',
+    require_explanation: false, explanation, verbal_allowed: Boolean(template?.verbal_allowed ?? input.text?.template?.verbal), category: template?.category ?? document.category ?? 'consent',
     source_sha256: document.sha256, progress: 'Not sent yet', payload: input.payload ?? null,
   }), { system: true })) as RequestRow;
   await record(ctx.agency.id, request.id, null, 'created', { by: ctx.user.id, by_name: ctx.user.name, document_sha256: document.sha256, template_id: template?.id ?? null, template_version: template?.version ?? null });
@@ -343,7 +343,6 @@ export async function saveSetup(ctx: Ctx, id: string, input: SetupInput): Promis
   const request = await getRequest(ctx, id);
   if (request.status !== 'draft') throw badRequest('This request has been sent. To change it, void it and send a new one.');
   const settings = documentSettings(ctx.agency);
-  if (input.require_explanation && !request.explanation?.question) throw badRequest('“Explain before signing” needs a template that has an explanation and a question. This document has none.');
   const { signers, fields, ...rest } = input;
   if (Object.keys(rest).length) await updateRecord(ctx, 'signature_request', id, internal(rest as Record<string, unknown>), { system: true });
 
@@ -469,7 +468,7 @@ export async function requestDetail(ctx: Ctx, id: string) {
     verbal: await verbalAccepted(ctx, request.member_id),
     questions,
     authority: member ? (({ why, short }) => ({ why, short }))(authorityFor(member, todayIn(ctx.agency.timezone))) : null,
-    request: { ...request, explanation: { ...explanation, has_question: Boolean(request.explanation?.question) } },
+    request: { ...request, explanation: { ...explanation, has_question: false } },
     document: document ? { id: document.id, name: document.name, sha256: document.sha256, pages } : null,
     signers: signers.map((s) => publicSigner(s, active)),
     fields,
@@ -666,7 +665,7 @@ export async function staffExplained(ctx: Ctx, id: string, signerId: string, not
   if (!note.trim()) throw badRequest('Say how you explained the document.');
   const { request, signer } = await staffSigner(ctx, id, signerId);
   { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
-  if (!signer.staff_explain_needed) throw badRequest(`${signer.name} does not need a staff explanation.`);
+  if (signer.status === 'signed') throw badRequest(`${signer.name} already signed.`);
   await query(`update sig_signer set staff_explain_needed = false, check_tries = 0, staff_explained_by = $2, staff_explained_note = $3 where id = $1`, [signerId, ctx.user.id, `${way === 'phone' ? 'By phone' : 'In person'}: ${note.trim()}`]);
   await closeTask(ctx, `sign_explain:${id}:${signerId}`);
   await record(ctx.agency.id, id, signerId, 'staff_explained', { by: ctx.user.id, by_name: ctx.user.name, way, how: `${way === 'phone' ? 'By phone' : 'In person'}: ${note.trim()}` });
@@ -684,7 +683,6 @@ export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input
   if (signer.kind === 'staff') throw badRequest('Staff sign for themselves.');
   if (!input.script_read) throw badRequest('Confirm that you read the script to the person before recording their answer.');
   const witness = await staffWitness(ctx.agency.id, input.witness, input.recording_reference, ctx.user.name);
-  if (request.require_explanation && request.explanation?.question && input.answer !== request.explanation.answer) throw badRequest('The person’s answer to the understanding question does not match the correct answer. Explain the document again before recording consent.');
   const boxes = (await loadFields(ctx.agency.id, id)).filter((f) => f.signer_id === signerId && f.type === 'checkbox'); const ticked = new Set(input.ticked ?? []);
   for (const choice of new Set(boxes.flatMap((f) => (f.choice ? [f.choice] : [])))) if (boxes.filter((f) => f.choice === choice && ticked.has(f.id)).length !== 1) throw badRequest(`Record the answer given for “${choice}”.`);
   const at = now();
@@ -858,13 +856,10 @@ export async function publicState(token: string) {
   const questions = await query(`select id, question, asked_at, answer, answered_name, answered_at from sig_question where agency_id = $1 and signer_id = $2 order by asked_at`, [agency.id, signer.id]);
   const [saved] = signer.kind === 'staff' && signer.user_id ? await query<{ image: Buffer }>(`select image from sig_staff_signature where user_id = $1`, [signer.user_id]) : [];
   const doc = await query<{ sha256: string }>(`select sha256 from o_document where id = $1 and agency_id = $2`, [request.document_id, signer.agency_id]);
-  // A member, or their helper, reads the plain summary and what signing means before any signature control (PORT-104), also
-  // where no question follows.
-  const about = (signer.kind === 'member' || signer.kind === 'helper') && !signer.explained_at && (request.explanation?.summary || request.explanation?.what_it_means);
-  const explanation = request.require_explanation && request.explanation?.question
-    ? { summary: request.explanation.summary ?? null, what_it_means: request.explanation.what_it_means ?? null, question: request.explanation.question, options: request.explanation.options ?? [], tries_left: MAX_CHECK_TRIES - signer.check_tries }
-    : about ? { summary: request.explanation!.summary ?? null, what_it_means: request.explanation!.what_it_means ?? null, question: null, options: [] as string[], tries_left: 0 } : null;
-  const step = !signer.consent_at ? 'consent' : signer.staff_explain_needed ? 'staff_explain' : explanation && !signer.explained_at ? 'explain' : 'sign';
+  // Before any signature control the signer reads the plain summary and what signing means (PORT-104). Nothing is asked.
+  const about = signer.kind !== 'staff' && !signer.explained_at && (request.explanation?.summary || request.explanation?.what_it_means);
+  const explanation = about ? { summary: request.explanation!.summary ?? null, what_it_means: request.explanation!.what_it_means ?? null, question: null, options: [] as string[], tries_left: 0 } : null;
+  const step = !signer.consent_at ? 'consent' : explanation ? 'explain' : 'sign';
   return {
     ...base, step: step as 'consent' | 'staff_explain' | 'explain' | 'sign', title: request.title, role: signer.role, questions, wants: signer.wants ?? [], attached: (signer.attached ?? []).map((a) => ({ key: a.key, name: a.name })),
     signing_for: whose?.name ?? null, meaning_required: signer.kind === 'staff' && documentSettings(agency).require_meaning, saved_signature: saved ? `data:image/png;base64,${saved.image.toString('base64')}` : null, may_pass_on: canPassOn(request, signer), sample_opened: Boolean(signer.sample_at),
@@ -970,34 +965,13 @@ export async function publicConsent(token: string, agree: boolean, ip: string, u
   return { ok: true };
 }
 
-export async function publicExplain(token: string, answer: string, ip: string) {
+export async function publicExplain(token: string, _answer: string, ip: string) {
   const { signer, request, agency } = await ready(token);
   if (!signer.consent_at) throw badRequest('Agree to use electronic records first.');
-  if (signer.staff_explain_needed) throw badRequest('A staff member needs to explain this document to you before you can continue.');
-  const correct = request.explanation?.answer;
-  if (!request.require_explanation || !correct) {
-    // Nothing to answer: going on says the summary was shown.
-    await query(`update sig_signer set explained_at = coalesce(explained_at, $2) where id = $1`, [signer.id, now()]);
-    return { ok: true };
-  }
-  if (answer === correct) {
-    await query(`update sig_signer set explained_at = $2 where id = $1`, [signer.id, now()]);
-    await record(agency.id, request.id, signer.id, 'explained', { to: signer.name, ip });
-    return { ok: true };
-  }
-  const tries = signer.check_tries + 1;
-  const stuck = tries >= MAX_CHECK_TRIES;
-  await query(`update sig_signer set check_tries = $2, staff_explain_needed = $3 where id = $1`, [signer.id, tries, stuck]);
-  await record(agency.id, request.id, signer.id, 'check_missed', { tries, ip });
-  if (stuck) {
-    await record(agency.id, request.id, signer.id, 'staff_explain_needed', {});
-    {
-      const assignee = (request.owner_id as string | null) ?? request.created_by;
-      await createTask(await systemCtx(agency.id, assignee), { subject: `Explain ${request.number} to the signer`, type: 'call', due_date: todayIn(agency.timezone), assignee_id: assignee, member_id: request.member_id, episode_id: request.episode_id, source: 'Signing page', source_key: `sign_explain:${request.id}:${signer.id}`, description: 'They could not answer the question about the document. Explain it, then record that you did on the request.' });
-      await tellSender(request, 'A signer needs the document explained', `Request ${request.number}`, 'action');
-    }
-  }
-  return { ok: false, staff_explain_needed: stuck, tries_left: Math.max(0, MAX_CHECK_TRIES - tries) };
+  // Going on says the summary was shown to them.
+  const shown = await query(`update sig_signer set explained_at = $2 where id = $1 and explained_at is null returning 1`, [signer.id, now()]);
+  if (shown.length) await record(agency.id, request.id, signer.id, 'summary_read', { ip });
+  return { ok: true };
 }
 
 /** The sender hears about it the way they chose in Settings. No member name and nothing from the document. */
@@ -1050,8 +1024,6 @@ export async function publicSign(token: string, input: SignInput & { language?: 
   const { signer, request, agency } = await ready(token);
   if (!signer.consent_at) throw badRequest('Agree to use electronic records first.');
   if (!signer.viewed_at) throw badRequest('Open and read the document before signing.');
-  if (signer.staff_explain_needed) throw badRequest('A staff member needs to explain this document to you before you can sign.');
-  if (request.require_explanation && request.explanation?.question && !signer.explained_at) throw badRequest('Answer the question about the document before signing.');
 
   let image: Buffer | null = null;
   let typed: string | null = null;

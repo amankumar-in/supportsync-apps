@@ -214,7 +214,7 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/explain', async (request) => {
     throttle(request);
-    return publicExplain(request.params.token, z.object({ answer: z.string().max(300) }).parse(request.body).answer, request.ip);
+    return publicExplain(request.params.token, z.object({ answer: z.string().max(300).optional() }).parse(request.body ?? {}).answer ?? '', request.ip);
   });
   app.get<{ Params: { token: string } }>('/api/public/sign/:token/document', async (request, reply) => {
     throttle(request);

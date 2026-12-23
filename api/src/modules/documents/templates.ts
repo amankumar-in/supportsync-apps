@@ -321,9 +321,8 @@ export async function createStarterContent(ctx: Ctx): Promise<{ created: string[
     await createRecord(ctx, 'document_template', {
       name: 'Consent to care coordination (example)', kind: 'signable', status: 'active', category: 'consent', body: SAMPLE_CONSENT, font_size: 14,
       summary: 'This says you agree to get care coordination from us.', what_it_means: 'We will work with your doctors and other providers. You can stop at any time and it will not change your health plan benefits.',
-      check_question: 'Can you stop taking part later?', check_options: ['Yes, at any time', 'No, never', 'Only after one year'], check_answer: 'Yes, at any time',
       verbal_allowed: true, verbal_script: 'I am going to read you a short consent. Please tell me if you agree after I finish. You agree to receive care coordination from us. Taking part is your choice and you can stop at any time. Do you agree?',
-      description: 'A fictional example of a document to sign, with an explanation and a question that checks understanding.',
+      description: 'A fictional example of a document to sign, with an explanation in plain words.',
     }, { system: true });
     created.push('Template: Consent to care coordination (example)');
   }

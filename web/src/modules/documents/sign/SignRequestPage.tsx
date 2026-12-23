@@ -1,7 +1,7 @@
 // One signature request. A draft is prepared on the canvas (Prepare.tsx); once sent, this is where it stands, what is in the way,
 // and what can still be done about it. Precedent: the DocuSign envelope page.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Radio, Skeleton, Tooltip, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Skeleton, Tooltip, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -24,7 +24,7 @@ import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
 
 const stateOf = (s: Signer, open: boolean, paper: boolean): [Tone, string] => (open && paper ? ['warn', 'Paper only'] : !open && s.status !== 'signed' && s.status !== 'declined' ? ['none', 'Not signed'] : s.status === 'signed' ? ['good', s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed'] : s.status === 'declined' ? ['bad', 'Declined']
-  : s.role === 'copy' ? ['none', 'Gets a copy'] : s.staff_explain_needed ? ['warn', 'Needs explanation'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'Not sent']
+  : s.role === 'copy' ? ['none', 'Gets a copy'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'Not sent']
     : s.status === 'viewed' ? ['info', 'Opened'] : s.active ? ['info', 'Waiting'] : ['none', 'Not their turn']);
 
 /** Why each way of sending was refused, one line each. */
@@ -103,7 +103,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
     ...(s.active && s.kind !== 'staff' && !detail.paper_only.includes(s.id) ? [
       { key: 'here', label: 'Sign in person', onClick: () => void run('here', async () => { void navigate((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); }) },
       ...(s.role !== 'in_person' ? [{ key: 'link', label: s.email || s.phone ? 'Send a new link' : 'Get a new link', onClick: () => void run('link', async () => { setLinks([{ ...(await post<LinkResult>(`/signers/${s.id}/link`)), name: s.name }]); onChanged(); }) }] : []),
-      ...(s.staff_explain_needed ? [{ key: 'explain', label: 'Record explanation', onClick: () => ask({ kind: 'explain', signer: s }) }] : []),
+      ...(s.kind === 'member' || s.kind === 'helper' ? [{ key: 'explain', label: 'Record explanation', onClick: () => ask({ kind: 'explain', signer: s }) }] : []),
       ...(request.verbal_allowed ? [{ key: 'verbal', label: 'Record verbal consent', onClick: () => ask({ kind: 'verbal', signer: s }) }] : []),
       { key: 'paper', label: 'Record paper signature', onClick: () => ask({ kind: 'paper', signer: s }) },
     ] : []),
@@ -141,7 +141,6 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         ...(open ? waiting.filter((s) => detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} takes documents on paper`, why: 'They took back their agreement to electronic documents. Print it and record the signed copy.', action: manage ? <Button onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
         ...(detail.stopped ?? []).map((x) => ({ tone: 'warn' as const, title: `${signers.find((s) => s.id === x.signer_id)?.name ?? 'A recipient'} can’t open their link`, why: x.why })),
         ...(open ? waiting.filter((s) => s.not_sent && !detail.paper_only.includes(s.id) && !(detail.stopped ?? []).some((x) => x.signer_id === s.id)).map((s) => ({ tone: 'warn' as const, title: `Nothing was sent to ${s.name}`, why: 'They can sign on the member website, in person, or on paper.', details: <Reasons text={s.not_sent!} /> })) : []),
-        ...(open ? waiting.filter((s) => s.staff_explain_needed).map((s) => ({ tone: 'warn' as const, title: `Explain the document to ${s.name}`, why: 'They could not answer the question about it.', action: manage ? <Button onClick={() => ask({ kind: 'explain', signer: s })}>Record explanation</Button> : undefined })) : []),
         ...(open ? waiting.filter((s) => s.wants_paper_at && !detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} asked to sign on paper`, action: manage ? <Button onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
       ]} />
       <Columns side={(
@@ -233,9 +232,6 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         <p>It is recorded as verbal consent, never as a signature. Recording a call needs everyone’s agreement.</p>
         <div className="ss-sig-script ss-gap-bottom">{request.explanation.verbal_script || 'No script. Read the full document aloud.'}</div>
         <Form form={verbalForm} layout="vertical" requiredMark="optional">
-          {request.require_explanation && request.explanation.has_question && (
-            <Form.Item name="answer" label={request.explanation.question} rules={[{ required: true, message: 'Answer is required.' }]}><Radio.Group options={(request.explanation.options ?? []).map((o) => ({ value: o, label: o }))} /></Form.Item>
-          )}
           {signer && <ChoiceAnswers fields={detail.fields} signerId={signer.id} />}
           <Form.Item name="script_read" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm the signer heard the script and agreed.'))) }]}><Checkbox>Script read; signer agreed</Checkbox></Form.Item>
           <Form.Item name="witness_id" label="Staff witness" dependencies={['recording_reference']} rules={[({ getFieldValue }) => ({ validator: (_, v) => (v || String(getFieldValue('recording_reference') ?? '').trim() ? Promise.resolve() : Promise.reject(new Error('Name a staff witness or give the recording reference.'))) })]}><UserInput /></Form.Item>
