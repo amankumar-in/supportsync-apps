@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL; const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name).replaceAll('\\', '/')] : []));
 it('is started by the server and by nothing else', () => {
-  const uses = files('src').filter((f) => /server-operator\.js|grantFromServer/.test(readFileSync(f, 'utf8'))).sort(); expect(uses).toEqual(['src/index.ts', 'src/modules/platform-console/server-operator.ts']);
+  const uses = files('src').filter((f) => /server-operator\.js|grantFromServer/.test(readFileSync(f, 'utf8'))).sort(); expect(uses).toEqual(['src/modules/platform-console/server-operator.ts', 'src/startup.ts']);
 });
 describe.skipIf(!url)('an Operator from the server setting', () => {
   let db: typeof import('../../src/db/client.js'); let m: typeof import('../../src/modules/platform-console/server-operator.js'); const tag = Date.now(); const id = `zztest-server-op-${tag}`; const email = `server-op@zz${tag}.test`;

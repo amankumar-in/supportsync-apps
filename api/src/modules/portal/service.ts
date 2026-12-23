@@ -16,7 +16,7 @@ import { createRecord, normalizePhone, picklistOptions, updateRecord, visibleIds
 import { closeTask, createTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
-  decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_FACTS, TODO_KINDS, type TodoFact, type UploadCategory,
+  decide, effectiveScopes, GRANT_BASES, inviteUsable, MAX_INVITE_ATTEMPTS, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_FACTS, TODO_KINDS, type TodoFact, type UploadCategory,
   DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer, ageOn, contactProblem,
 } from './access.js';
 import { sendToPerson } from '../messaging/send.js';
@@ -25,7 +25,13 @@ import { pendingChange } from './changes.js';
 import { STANDARD_TODOS, standardSpanish } from './standard-todos.js';
 import { addressOf, addressState, loadPerson } from '../messaging/people.js';
 import { itemWords, langOf } from '../messaging/rules.js';
-import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { env } from '../../env.js';
+import { isAway } from '../messaging/rules.js';
+import { userSetting } from '../messaging/settings.js';
+import { takeForMessage } from './uploads.js';
+import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, sentAlready, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
 import './tables.js';
 import { canDisclose } from '../clinical/consents.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
@@ -50,7 +56,9 @@ export interface PortalSettings {
   /** Youngest age for a member's own sign-in. Research default 12, a design choice, not statute. */
   min_member_age: number;
   /** Staff send member to-dos from templates only (PORT-096). */
-  todo_templates_only: boolean;
+  todo_templates_only: boolean; message_topics?: boolean;
+  privacy_notice?: string;
+  privacy_notice_es?: string;
   /** Sentence shown above the message box about how fast the team answers. Empty until the agency writes one. */
   response_time_text: string;
   /** Where the quick-exit button goes. A neutral, everyday site. */
@@ -247,6 +255,16 @@ export async function requireView(request: FastifyRequest): Promise<View> {
   return { ...base, member: first.member, viewer: { kind: 'helper', accountId: account.id, grant: first.grant, contact: first.contact }, self: false, scopes: shownOf(agency, first.scopes) };
 }
 
+/** A helper whose access a second person has not approved yet. Said plainly, and only when approval is the one thing missing. */
+async function awaitingApproval(userId: string): Promise<boolean> {
+  const rows = await query(`select 1 from portal_account pa
+    join portal_grant g on g.agency_id = pa.agency_id and g.account_id = pa.id and g.revoked_at is null and g.approved_at is null
+    join o_member m on m.agency_id = g.agency_id and m.id = g.member_id and m.deleted_at is null
+   where pa.user_id = $1 and pa.status = 'active' and g.expires_on > agency_day(pa.agency_id, $2::timestamptz)
+     and coalesce(m.safety_hold, false) = false and coalesce(m.is_minor_consent, false) = false limit 1`, [userId, now()]);
+  return rows.length > 0;
+}
+
 /** A helper with an account but nobody to help right now still gets a calm screen, not an error page. */
 export async function describeMe(request: FastifyRequest) {
   let view: View;
@@ -254,7 +272,7 @@ export async function describeMe(request: FastifyRequest) {
   catch (error) {
     if (error instanceof HttpError && error.code === 'nothing_to_show' && !isUuid(request.headers['x-portal-member'])) {
       const user = await requireUser(request);
-      return { signed_in: true, name: user.name, nothing: true, message: NEUTRAL, people: [], acting: null };
+      return { signed_in: true, name: user.name, nothing: true, message: NEUTRAL, waiting: await awaitingApproval(user.id), people: [], acting: null };
     }
     throw error;
   }
@@ -264,7 +282,7 @@ export async function describeMe(request: FastifyRequest) {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
     agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
-    quick_exit_url: view.settings.quick_exit_url, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
+    quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
     billing: Boolean((view.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on),
@@ -280,6 +298,18 @@ export async function assertAllowed(view: View, item: Item, what: string): Promi
   if (decision.allow) return;
   if (!view.preview) await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'refused', detail: { what, reason: decision.reason } });
   throw neutral();
+}
+/** What a helper's access covers by Episode (modules/members/episode-privacy.ts). Every item that belongs to one is asked through decide(). */
+export async function episodeRules(view: View) {
+  const sensitive = view.self ? null : await sensitiveEpisodes(view.agency.id, view.member.id);
+  const see = (scope: Scope, ...ids: Array<string | null | undefined>) => allowed(view, { scope }).allow
+    && ids.every((id) => !id || allowed(view, { scope, episodeId: id, episodeSensitive: Boolean(sensitive?.has(id)) }).allow);
+  return { see };
+}
+/** The two facts decide() asks about the Episode of one item, so a refusal is logged with its true reason. */
+export async function episodeItem(view: View, episodeId: string | null | undefined): Promise<Pick<Item, 'episodeId' | 'episodeSensitive'>> {
+  if (!episodeId || view.self) return {};
+  return { episodeId, episodeSensitive: (await sensitiveEpisodes(view.agency.id, view.member.id)).has(episodeId) };
 }
 const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : 'helper');
 export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
@@ -367,7 +397,8 @@ const presentTodo = (lang: 'en' | 'es') => (todo: TodoRow) => ({
 });
 
 export async function listTodos(view: View) {
-  const todos = visibleTodos(view.viewer, view.member, await memberTodos(view.agency.id, view.member.id), view.today);
+  const rules = await episodeRules(view);
+  const todos = visibleTodos(view.viewer, view.member, await memberTodos(view.agency.id, view.member.id), view.today).filter((t) => rules.see('todos', t.episode_id));
   const recent = now().getTime() - 30 * 86_400_000;
   return {
     open: todos.filter(todoIsOpen).map(presentTodo(view.lang)),
@@ -393,7 +424,8 @@ async function todoFor(view: View, id: string): Promise<TodoRow> {
   const [todo] = await query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and id = $2`, [view.agency.id, id]);
   // A to-do the viewer may not see answers exactly like one that does not exist.
   if (!todo || todo.status === 'cancelled') throw neutral();
-  const decision = todoDecision(view.viewer, view.member, todo, view.today);
+  const own = todoDecision(view.viewer, view.member, todo, view.today);
+  const decision = own.allow && !(await episodeRules(view)).see('todos', todo.episode_id) ? { allow: false as const, reason: 'outside_episode' as const } : own;
   if (!decision.allow) {
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'refused', detail: { what: 'todo', id, reason: decision.reason } });
     throw neutral();
@@ -420,9 +452,24 @@ export async function respondTodo(view: View, id: string, input: { text?: string
   await closeTodoWork(staffSide, todo.id, ['call', 'overdue', 'ask']);
   if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, `Update what the member says changed: “${todo.title}”`, `Reported: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
   else if (todo.kind === 'rsvp' && input.choice === 'change') await followUp(view, `Change what the member asked to change: “${todo.title}”`, `The member asked: ${response.text ?? ''}`, 'follow_up', todoKey(todo.id, 'change'), todo.created_by);
-  else if (todo.kind !== 'review') await followUp(view, `Check what the member sent for “${todo.title}”`, 'Verify it on the member’s record, or return it with the reason.', 'follow_up', todoKey(todo.id, 'check'), todo.created_by);
+  else if (todo.kind !== 'review') await followUp(view, input.category === 'directive' ? 'Review and file the advance directive the member sent' : `Check what the member sent for “${todo.title}”`, 'Verify it on the member’s record, or return it with the reason.', 'follow_up', todoKey(todo.id, 'check'), todo.created_by === FROM_MEMBER ? null : todo.created_by);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_responded', detail: { id: todo.id, kind: todo.kind } });
   return { ok: true, message: 'Sent. Your care team will check it.' };
+}
+
+const FROM_MEMBER = 'member';
+const SENT_FILE: Record<UploadCategory, [string, string]> = {
+  id: ['File sent: ID', 'Archivo enviado: identificación'], insurance: ['File sent: insurance card', 'Archivo enviado: tarjeta del seguro'], income: ['File sent: proof of income', 'Archivo enviado: comprobante de ingresos'],
+  directive: ['File sent: advance directive', 'Archivo enviado: instrucciones anticipadas'], other: ['A file you sent', 'Un archivo que envió'],
+};
+export async function assertCanSendFile(view: View) { noPreview(view); await assertAllowed(view, { scope: 'documents' }, 'upload'); }
+/** A file sent from Documents waits for staff exactly like one sent for a to-do: same queue, same review, same way back (PORT-154). */
+export async function sentFileTodo(view: View, category: UploadCategory): Promise<string> {
+  const [title, es] = SENT_FILE[category]; const at = now();
+  const [row] = await query<{ id: string }>(
+    `insert into portal_todo (agency_id, member_id, kind, title, status, only_member, spanish, created_by, created_by_name, created_at, updated_at) values ($1,$2,'upload',$3,'open',$4,$5,$6,$7,$8,$8) returning id`,
+    [view.agency.id, view.member.id, title, view.member.is_minor_consent, JSON.stringify({ title: es, question: null, detail: null }), FROM_MEMBER, view.actorName, at]);
+  return row!.id;
 }
 
 export async function callMeTodo(view: View, id: string) {
@@ -446,17 +493,68 @@ const personOf = (view: View): AppPerson => {
   return { object: 'member_contact', id: contact.id, memberId: view.member.id };
 };
 
+/** What a member may write about, when the agency turns topics on. The team that takes each one is set on the team inbox. */
+export const MESSAGE_TOPICS = ['Care question', 'Appointment', 'Billing', 'Documents'] as const;
+/** The conversations this person has here. A helper's own conversation that staff linked to an Episode outside the helper's access is left out. */
+async function myMessages(view: View) {
+  const rows = await appMessages(view.agency.id, personOf(view));
+  if (view.self) return rows;
+  const linked = await query<{ thread_id: string; episode_id: string }>(`select thread_id, record_id as episode_id from msg_thread_link where agency_id = $1 and object = 'episode' and thread_id = any($2::uuid[])`, [view.agency.id, [...new Set(rows.map((m) => m.thread_id))]]);
+  const rules = await episodeRules(view);
+  const closed = new Set(linked.filter((l) => !rules.see('messages', l.episode_id)).map((l) => l.thread_id));
+  return rows.filter((m) => !closed.has(m.thread_id));
+}
+export const assertCanMessage = async (view: View) => { noPreview(view); await assertAllowed(view, { scope: 'messages' }, 'messages'); };
+
+/** Who is away among those who answer, and until when, so that the member does not wait on an empty chair (PORT-165). */
+async function away(agencyId: string, userIds: string[]) {
+  const found = new Map<string, { name: string; until: string | null; cover: string | null }>();
+  for (const id of userIds) {
+    const ooo = (await userSetting(agencyId, id)).out_of_office;
+    if (!isAway(ooo, now())) continue;
+    const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[id, ooo.coverUserId ?? '']])).map((u) => [u.id, u.name]));
+    const first = (who?: string | null) => (who ? names.get(who)?.split(' ')[0] ?? null : null);
+    found.set(id, { name: first(id) ?? '', until: ooo.until, cover: first(ooo.coverUserId) });
+  }
+  return found;
+}
+
 export async function listMessages(view: View) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const rows = await appMessages(view.agency.id, personOf(view));
+  const rows = await myMessages(view);
+  const marks = new Map((view.account ? await query<{ thread_id: string; saved: boolean; hidden_at: Date | null }>(`select thread_id, saved, hidden_at from portal_thread_mark where account_id = $1 and agency_id = $2`, [view.account.id, view.agency.id]) : []).map((m) => [m.thread_id, m]));
+  const gone = await away(view.agency.id, [...new Set(rows.flatMap((m) => (m.assignee_id ? [m.assignee_id] : [])))]);
+  const threads = [...new Set(rows.map((m) => m.thread_id))].map((id) => {
+    const mine = rows.filter((m) => m.thread_id === id); const last = mine[mine.length - 1]!; const mark = marks.get(id);
+    return {
+      id, topic: last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.body.slice(0, 120),
+      unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
+      // Put away until something new is written in it.
+      hidden: Boolean(mark?.hidden_at && mark.hidden_at >= last.created_at), away: last.assignee_id ? gone.get(last.assignee_id) ?? null : null,
+    };
+  }).sort((a, b) => b.last_at.getTime() - a.last_at.getTime());
   // Staff appear by first name and role only.
-  return { can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name })) })), response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text) };
+  return {
+    can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [], threads,
+    messages: rows.map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
+    response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text),
+  };
+}
+
+export async function markThread(view: View, threadId: string, patch: { saved?: boolean; hidden?: boolean }) {
+  await assertCanMessage(view);
+  if (!view.account || !(await myMessages(view)).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
+  await query(
+    `insert into portal_thread_mark (agency_id, account_id, thread_id, saved, hidden_at) values ($1,$2,$3,coalesce($4, false),$5)
+     on conflict (account_id, thread_id) do update set saved = coalesce($4, portal_thread_mark.saved), hidden_at = case when $6 then $5 else portal_thread_mark.hidden_at end`,
+    [view.agency.id, view.account.id, threadId, patch.saved ?? null, patch.hidden ? now() : null, patch.hidden !== undefined]);
+  return { ok: true };
 }
 
 /** A file is opened only from a message this person can see. */
 export async function messageFile(view: View, fileId: string): Promise<{ name: string; mime: string; storage_key: string }> {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const mine = (await appMessages(view.agency.id, personOf(view))).some((m) => m.attachments.some((a) => a.id === fileId));
+  const mine = (await myMessages(view)).some((m) => m.attachments.some((a) => a.id === fileId));
   const [row] = mine ? await query<{ name: string; mime: string; storage_key: string }>(`select name, mime, storage_key from attachment where id = $1 and agency_id = $2 and deleted_at is null`, [fileId, view.agency.id]) : [];
   if (!row || !row.storage_key.startsWith('messaging')) throw notFound('File');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_file_opened', detail: { id: fileId } });
@@ -464,17 +562,44 @@ export async function messageFile(view: View, fileId: string): Promise<{ name: s
 }
 
 export async function unreadMessages(view: View): Promise<number> {
-  return allowed(view, { scope: 'messages' }).allow ? appUnread(view.agency.id, personOf(view)) : 0;
+  if (!allowed(view, { scope: 'messages' }).allow) return 0;
+  return view.self ? appUnread(view.agency.id, personOf(view)) : (await myMessages(view)).filter((m) => m.direction === 'out' && !m.read_at).length;
 }
 
-export async function sendMessage(view: View, body: string) {
-  noPreview(view);
-  await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const text = clip(body, 4000);
-  if (!text) throw badRequest('Write a message first.');
-  const id = await fromApp(view.agency.id, personOf(view), text);
-  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_sent', detail: { id } });
+export interface NewMessage { body: string; thread_id?: string | null; topic?: (typeof MESSAGE_TOPICS)[number] | null; uploads?: string[]; key?: string | null }
+export async function sendMessage(view: View, input: NewMessage) {
+  await assertCanMessage(view);
+  const text = clip(input.body, 4000);
+  const uploads = input.uploads ?? [];
+  if (!text && !uploads.length) throw badRequest('Write a message first.');
+  const key = input.key ? `${view.account?.id}:${input.key}` : null;
+  const before = key ? await sentAlready(view.agency.id, key) : null;
+  if (before) return { ok: true, id: before };
+  // Every file is checked before a conversation is made, so a refused one leaves nothing half sent.
+  const files: Array<Awaited<ReturnType<typeof takeForMessage>>> = [];
+  for (const id of uploads) files.push(await takeForMessage(view, id));
+  const id = await fromApp(view.agency.id, personOf(view), text || (view.lang === 'es' ? 'Archivo adjunto' : 'File attached'), {
+    threadId: input.thread_id, category: input.thread_id || !view.settings.message_topics ? null : input.topic, key,
+    files: async (threadId) => {
+      const kept = [];
+      for (const file of files) kept.push(await messageAttachment(view.agency.id, threadId, file));
+      return kept;
+    },
+  });
+  for (const file of files) await file.done();
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_sent', detail: { id, files: files.length } });
   return { ok: true, id };
+}
+
+/** Kept where the Inbox keeps its own attachments, so staff open them from the message. */
+async function messageAttachment(agencyId: string, threadId: string, file: { name: string; mime: string; size: number; bytes: Buffer }) {
+  const [row] = await query<{ id: string }>(`insert into attachment (agency_id, object, record_id, name, mime, size, storage_key, category, created_at) values ($1,'conversation',$2,$3,$4,$5,'pending','message',$6) returning id`,
+    [agencyId, threadId, file.name, file.mime, file.size, now()]);
+  const storageKey = path.join('messaging', agencyId, row!.id);
+  await mkdir(path.dirname(path.resolve(env.UPLOAD_DIR, storageKey)), { recursive: true });
+  await writeFile(path.resolve(env.UPLOAD_DIR, storageKey), file.bytes);
+  await query(`update attachment set storage_key = $2 where id = $1`, [row!.id, storageKey]);
+  return { id: row!.id, name: file.name, mime: file.mime, size: file.size };
 }
 
 export async function markMessagesRead(view: View) {
@@ -689,9 +814,11 @@ export async function acceptInvite(token: string, input: { password?: string; em
   if (input.accept_terms !== true) throw badRequest('Please tick the box to agree before you continue.');
   if (invite.kind === 'link' && !invite.contact_id) {
     // A second check that was not in the link itself (PORT-017). Wrong answers lock the invitation.
-    if (!input.date_of_birth || input.date_of_birth !== member.date_of_birth) {
-      const [row] = await query<{ attempts: number }>(`update portal_invite set attempts = attempts + 1 where id = $1 returning attempts`, [invite.id]);
-      if (!inviteUsable({ ...invite, attempts: row!.attempts }, now())) {
+    // The try is counted before the answer is known, so that many guesses sent at the same moment are many tries.
+    const [row] = await query<{ attempts: number }>(`update portal_invite set attempts = attempts + 1 where id = $1 and attempts < $2 returning attempts`, [invite.id, MAX_INVITE_ATTEMPTS]); if (!row) throw expiredLink();
+    if (input.date_of_birth && input.date_of_birth === member.date_of_birth) await query(`update portal_invite set attempts = greatest(attempts - 1, 0) where id = $1`, [invite.id]);
+    else {
+      if (!inviteUsable({ ...invite, attempts: row.attempts }, now())) {
         await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The date of birth was entered wrongly too many times. The invitation no longer works. Check with the member before making a new one.');
         throw expiredLink();
       }
@@ -707,25 +834,29 @@ export async function acceptInvite(token: string, input: { password?: string; em
   if (invite.contact_id && !contact) throw expiredLink();
   const name = contact ? `${contact.first_name} ${contact.last_name}`.trim() : displayName(member);
 
+  // One invitation, one account: it is used up before the account is made, and given back when that fails.
+  const claim = async () => { if (!(await query(`update portal_invite set used_at = $2 where id = $1 and used_at is null and revoked_at is null returning id`, [invite.id, now()])).length) throw expiredLink(); };
+  const giveBack = (e: unknown): never => { void query(`update portal_invite set used_at = null where id = $1 and used_account_id is null`, [invite.id]).catch(logFailure('Invitation could not be given back')); throw e; };
   let [user] = await query<{ id: string }>(`select id from "user" where lower(email) = $1`, [email]);
   if (user) {
     // An existing sign-in is linked only by the person who holds it: they must be signed in with it right now.
     const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
     if (session?.user.id !== user.id) throw conflict('This email already has a sign-in. Sign in with it first, then open this link again.');
+    await claim();
   } else {
     const password = String(input.password ?? '');
     if (password.length < 12) throw badRequest('Use at least 12 characters for your password.');
     if (password.length > 128) throw badRequest('Use 128 characters or fewer for your password.');
     const problem = await passwordProblem(password, { name, email });
     if (problem) throw badRequest(problem);
-    const created = await auth.api.signUpEmail({ body: { name, email, password } });
+    await claim(); const created = await auth.api.signUpEmail({ body: { name, email, password } }).catch(giveBack);
     user = { id: created.user.id };
   }
   const at = now();
   const lang = input.lang === 'es' ? 'es' : 'en';
   const kind = contact ? 'helper' : 'member';
   const [existing] = await query<{ id: string; kind: string; member_id: string | null }>(`select id, kind, member_id from portal_account where agency_id = $1 and user_id = $2`, [agency.id, user.id]);
-  if (existing && kind === 'member' && existing.member_id && existing.member_id !== member.id) throw conflict('This sign-in already belongs to another person. Each person needs their own sign-in.');
+  if (existing && kind === 'member' && existing.member_id && existing.member_id !== member.id) giveBack(conflict('This sign-in already belongs to another person. Each person needs their own sign-in.'));
   let accountId: string;
   if (existing) {
     accountId = existing.id;
@@ -790,12 +921,11 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
       };
     }),
     todos, threads, todo_templates: [...STANDARD_TODOS.map((s) => ({ id: `std:${s.key}`, name: s.en.title, todo_kind: s.kind, title: s.en.title, body: s.en.question ?? s.en.detail ?? '', detail: s.en.question ? null : s.en.detail, spanish: true, es: s.es })), ...templates], todo_templates_only: settings.todo_templates_only,
-    episodes: await query<{ id: string; label: string }>(`select e.id, concat_ws(' · ', e.number, p.name) as label from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed' order by e.created_at desc`, [ctx.agency.id, memberId]),
+    episodes: (await query<{ id: string; number: string; program: string | null; stage: string | null }>(`select e.id, e.number, p.name as program, e.stage from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null order by e.created_at`, [ctx.agency.id, memberId]))
+      .map((e) => ({ ...e, label: [e.number, e.program].filter(Boolean).join(' · '), open: e.stage !== 'closed', sensitive: sensitive.has(e.id), never: sensitive.get(e.id)?.never === true })),
     facts: (await Promise.all(TODO_FACTS.map(async (fact) => ({ fact, value: await verifiedFact(ctx.agency.id, memberId, fact) })))).filter((f) => f.value),
     change: await pendingChange(ctx.agency.id, memberId),
     todo_notice: await noticePreview(ctx, memberId, member.written_language),
-    grant_episodes: (await query<{ id: string; number: string; program: string | null; stage: string | null }>(`select e.id, e.number, p.name as program, e.stage from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null order by e.created_at`, [ctx.agency.id, memberId]))
-      .map((e) => ({ ...e, sensitive: sensitive.has(e.id), never: sensitive.get(e.id)?.never === true })),
     settings: { ...settings, not_confirmed: ['invite_hours', 'assisted_minutes', 'min_member_age'] },
   };
 }
@@ -946,10 +1076,15 @@ async function helpersFor(agency: AgencyRow, member: MemberRow, todo: TodoRow): 
   const grants = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g join portal_account pa on pa.id = g.account_id and pa.status = 'active' where g.agency_id = $1 and g.member_id = $2 and g.revoked_at is null`, [agency.id, member.id]);
   const contacts = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [agency.id, member.id]);
   const today = todayIn(agency.timezone);
-  return grants.flatMap((grant) => {
+  const episodeSensitive = Boolean(todo.episode_id && (await sensitiveEpisodes(agency.id, member.id)).has(todo.episode_id));
+  const out: ContactRow[] = [];
+  for (const grant of grants) {
     const contact = contacts.find((c) => c.id === grant.contact_id);
-    return contact && todoDecision({ kind: 'helper', accountId: grant.account_id!, grant, contact }, member, todo, today).allow ? [contact] : [];
-  });
+    if (!contact) continue;
+    const viewer = { kind: 'helper' as const, accountId: grant.account_id!, grant: { ...grant, sensitive_ok: await sensitiveAllowed(agency, grant, contact) }, contact };
+    if (todoDecision(viewer, member, todo, today).allow && decide(viewer, member, { scope: 'todos', episodeId: todo.episode_id, episodeSensitive }, today).allow) out.push(contact);
+  }
+  return out;
 }
 const NO_ACCOUNT = 'The member has no account on the member website yet, so no text or email was sent.';
 const hasAccount = async (agencyId: string, memberId: string) => (await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active' limit 1`, [agencyId, memberId])).length > 0;
@@ -1030,7 +1165,7 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : input.in_spanish ? { title: input.in_spanish.title, question, detail } : standardSpanish(input.kind, { title, question, detail });
   const at = now();
   const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish, episode_id, fact, source_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15) returning id`,
-    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? Boolean(input.episode_id)), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null]);
+    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? false), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null]);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {

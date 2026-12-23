@@ -724,7 +724,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const transitions = await import('../../src/modules/clinical/transitions.js');
       const release = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'custody_release', admit_date: daysAgo(1), source: 'facility', source_detail: 'ZZTEST county jail discharge planner', backup_user_id: supervisor.user.id });
       const tasks = await openTasks(`transition:${release.id}:%`);
-      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Contact the member after release from custody', 'Check coverage is active again and help with reinstatement if it is not', 'Review the care plan after the transition']));
+      expect(tasks.map((t) => t.subject)).not.toContain('Contact the member after release from custody'); expect((await db.query<{ subject: string }>(`select t.subject from o_task t join o_transition_event e on t.source_key = 'custody:' || e.custody_stay_id || ':first' where e.id = $1`, [release.id])).map((t) => t.subject)).toEqual(['Contact the member after release from custody']);
+      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Check coverage is active again and help with reinstatement if it is not', 'Review the care plan after the transition']));
       const saved = await engine.getRecord(manager, 'transition_event', release.id, { system: true });
       expect(saved).toMatchObject({ ends_service: false, owner_user_id: manager.user.id });
       expect(String(saved.follow_up_due)).toBe(rules.addDays(daysAgo(1), 7));
