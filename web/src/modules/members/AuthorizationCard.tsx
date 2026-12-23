@@ -6,7 +6,8 @@ import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, MinusCircleO
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
 import { DatePicker } from '../../platform/pickers';
-import type { Dayjs } from 'dayjs';
+import { ProofFields, type ProofFile } from '../planforms/ProofFields';
+import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -23,13 +24,14 @@ interface Auth {
   info_replied_on: string | null; renewal_due: string | null; decision_late: boolean; info_late: boolean;
 }
 interface Panel {
-  episode: { id: string; number: string; stage: string } | null; payer: { id: string; name: string; portal: string | null } | null; required: boolean | null; kind?: 'initial' | 'reauthorization';
+  sent_form?: { id: string; number: string; title: string; via: string | null; on: string | null; reference: string | null } | null;
+  episode: { id: string; number: string; stage: string } | null; payer: { id: string; name: string; portal: string | null; route?: string | null } | null; required: boolean | null; kind?: 'initial' | 'reauthorization';
   streamlined?: { id: string; number: string; end_date: string | null } | null;
   current: Auth | null; history: Auth[]; checklist: { items: Item[]; ready: boolean } | null;
   presumptive: { engaged_on: string; ends_on: string; request_by: string; late: boolean; source: string } | null; rules?: { routine: string; urgent: string; renewal: string }; canEdit: boolean; today?: string; renewal?: Renewal | null;
 }
 type Dialog = null | 'send' | 'info' | 'reply' | 'decision';
-const ROUTES = [{ value: 'portal', label: 'Plan portal' }, { value: 'x12_278', label: 'Electronic (278)' }, { value: 'fax', label: 'Fax' }, { value: 'secure_email', label: 'Secure email' }, { value: 'phone', label: 'Phone' }];
+const ROUTES = [{ value: 'portal', label: 'Plan portal' }, { value: 'x12_278', label: 'Electronic (278)' }, { value: 'fax', label: 'Fax' }, { value: 'secure_email', label: 'Secure email' }, { value: 'phone', label: 'Phone' }, { value: 'mail', label: 'Mail' }, { value: 'in_person', label: 'In person' }];
 const iso = (d?: Dayjs | null) => (d ? d.format('YYYY-MM-DD') : null);
 /** Dates inside a sentence from the server, shown the way the rest of the screen shows dates. */
 const plainDates = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => formatDate(d));
@@ -136,14 +138,15 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       )}
 
       <Modal open={dialog === 'send'} title="Record submission" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void sendForm.validateFields().then((v: { route: string; requestedOn: Dayjs; expedited?: boolean; unitsRequested?: number; reference?: string; overrideReason?: string }) => run(() => api(`/api/members/${memberId}/authorization/request`, { json: { route: v.route, requestedOn: iso(v.requestedOn), expedited: v.expedited === true, unitsRequested: v.unitsRequested ?? null, reference: v.reference?.trim() || null, overrideReason: v.overrideReason?.trim() || null } }), 'Submission recorded.'))}>
+        onOk={() => void sendForm.validateFields().then((v: { route: string; requestedOn: Dayjs; expedited?: boolean; unitsRequested?: number; reference?: string; proof?: ProofFile; overrideReason?: string }) => run(() => api(`/api/members/${memberId}/authorization/request`, { json: { planFormId: d.sent_form?.id ?? null, route: v.route, requestedOn: iso(v.requestedOn), expedited: v.expedited === true, unitsRequested: v.unitsRequested ?? null, reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null, overrideReason: v.overrideReason?.trim() || null } }), 'Submission recorded.'))}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        <Form form={sendForm} layout="vertical" requiredMark={false} initialValues={{ route: 'portal', requestedOn: agencyDay(), expedited: false }}>
-          <Form.Item name="route" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES} /></Form.Item>
+        {d.sent_form && <Alert className="cs-auth-alert" type="info" showIcon title={<>From <Link to={`/plan-forms/${d.sent_form.id}`}>{d.sent_form.title} {d.sent_form.number}</Link></>} />}
+        <Form form={sendForm} layout="vertical" requiredMark={false} initialValues={{ route: d.sent_form?.via ?? d.payer?.route ?? 'portal', requestedOn: d.sent_form?.on ? dayjs(d.sent_form.on) : agencyDay(), reference: d.sent_form?.reference ?? undefined, expedited: false }}>
+          <Form.Item name="route" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES.filter((r) => r.value !== 'x12_278')} /></Form.Item>
           <Form.Item name="requestedOn" label="Date submitted" rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <Form.Item name="expedited" valuePropName="checked" extra="Expedited requests are decided in 72 hours; routine in up to 5 business days."><Checkbox>Expedited</Checkbox></Form.Item>
           <Form.Item name="unitsRequested" label="Units requested"><InputNumber min={0} max={100000} className="cs-wide" /></Form.Item>
-          <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item>
+          {d.sent_form ? <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item> : <ProofFields object="member" record={memberId} />}
           {notReady.length > 0 && <Form.Item name="overrideReason" label="Override reason" extra={`Missing: ${notReady.map((i) => i.label.toLowerCase()).join('; ')}`} rules={[{ required: true, whitespace: true, message: 'Override reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
         </Form>
       </Modal>
@@ -159,11 +162,11 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       </Modal>
 
       <Modal open={dialog === 'reply'} title="Record reply" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void replyForm.validateFields().then((v: { repliedOn: Dayjs; reference?: string }) => run(() => api(`/api/authorizations/${a!.id}/info-reply`, { json: { repliedOn: iso(v.repliedOn), reference: v.reference?.trim() || null } }), 'Reply recorded.'))}>
+        onOk={() => void replyForm.validateFields().then((v: { repliedOn: Dayjs; reference?: string; proof?: ProofFile }) => run(() => api(`/api/authorizations/${a!.id}/info-reply`, { json: { repliedOn: iso(v.repliedOn), reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null } }), 'Reply recorded.'))}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form form={replyForm} layout="vertical" requiredMark={false} initialValues={{ repliedOn: agencyDay() }}>
           <Form.Item name="repliedOn" label="Date replied" rules={[{ required: true, message: 'Date replied is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
-          <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item>
+          <ProofFields object="member" record={memberId} />
         </Form>
       </Modal>
 

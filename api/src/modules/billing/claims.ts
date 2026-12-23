@@ -4,6 +4,7 @@ import { beforeLeaving } from '../platform-console/outside.js';
 import { billedInPriorSystem } from '../migration/project.js';
 import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
+import { fieldError } from '../../platform/actions.js';
 import { count } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
@@ -682,11 +683,14 @@ export async function reportFailure(ctx: Ctx, batch: Row, why: string): Promise<
 /** What an invoice says of the member beside the claim: whether they have a home, and their record number. */
 export async function invoiceMember(ctx: Ctx, claim: Row): Promise<{ homelessIndicator: boolean; mrn: string | null }> { const m = await find(ctx, 'member', claim.member_id); return { homelessIndicator: ['unsheltered', 'shelter', 'vehicle'].includes(String(m?.housing_status ?? '')) || Boolean(m?.no_fixed_address), mrn: (m?.mrn as string) ?? null }; }
 
-export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
+export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null; proofDocumentId?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
   const [waiting] = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status = 'drafted' and exists (select 1 from o_billing_batch b where b.id = t.batch_record_id and b.deleted_at is null and b.status in ('prepared', 'failed'))`, [claimId], 'limit 1');
   if (waiting) throw conflict(`This claim is in batch ${String(waiting.batch_id ?? '')}, which is ready to send. Cancel the batch first, so that the claim does not go twice.`);
+  if (!input.payerClaimNumber && !input.confirmation?.trim() && !input.proofDocumentId) throw fieldError('confirmation', 'Proof is required: a number from the payer, or a file such as the mailing receipt.');
+  if (input.sentAt && new Date(input.sentAt).getTime() > now().getTime() + 600_000) throw fieldError('sentAt', 'The date submitted cannot be in the future.');
+  if (input.proofDocumentId) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, input.proofDocumentId, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'claim' and record_id = $2`, [input.proofDocumentId, claimId]); if (!linked) throw badRequest('Upload the file on this claim.'); }
   // Recording a submission needs the approved route for this way of sending (BILL-029).
   const register = await requireRoute(ctx, String(claim.payer_id), 'claims_out', [input.route]);
   await markRouteUsed(ctx, register.id);
@@ -697,7 +701,7 @@ export async function recordManualSubmission(ctx: Ctx, claimId: string, input: {
   const at = input.sentAt ? new Date(input.sentAt).toISOString() : now().toISOString();
   const submission = await create(ctx, 'claim_submission', {
     claim_id: claimId, payer_id: claim.payer_id, route: input.route, transport: 'manual', status: input.payerClaimNumber ? 'received' : 'transmitted', file_name: `${claim.number}-${input.route}.json`, file_content: text, file_sha256: sha256(text), idempotency_key: sha256(text),
-    sent_at: at, sent_by: ctx.user.id, portal_confirmation: input.confirmation ?? invoice?.number ?? null,
+    sent_at: at, sent_by: ctx.user.id, portal_confirmation: input.confirmation?.trim() || invoice?.number || null, proof_document_id: input.proofDocumentId ?? null,
   });
   const saved = await update(ctx, 'claim', claimId, { status: 'submitted', submitted_at: at, submitted_by: ctx.user.id, ...(input.payerClaimNumber ? { payer_claim_number: input.payerClaimNumber } : {}) });
   await noteCorrection(ctx, saved, 'sent');

@@ -2,6 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { fieldError } from '../../platform/actions.js';
 import { agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -38,7 +39,7 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
   const A = ctx.agency.id;
   const today = todayOf(ctx);
   const [referral] = episode.referral_id ? await query<{ origin: string | null }>(`select origin from o_referral where id = $1 and agency_id = $2`, [episode.referral_id, A]) : [];
-  const forms = await query<{ form_kind: string; status: string; form_id: string }>(`select form_kind, status, form_id from o_plan_form where agency_id = $1 and deleted_at is null and (episode_id = $2 or member_id = $3) and status not in ('cancelled', 'superseded')`, [A, episode.id, memberId]);
+  const forms = await query<{ form_kind: string; status: string; form_id: string }>(`select form_kind, status, form_id from o_plan_form where agency_id = $1 and deleted_at is null and (episode_id = $2 or member_id = $3) and status not in ('cancelled', 'superseded', 'rejected')`, [A, episode.id, memberId]);
   const [check] = await query<{ active: boolean | null; run_at: Date }>(`select active, run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and run_at is not null order by run_at desc limit 1`, [A, memberId]);
   const sentForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['sent', 'acknowledged'].includes(f.status));
   const finalForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['finalized', 'sent', 'acknowledged'].includes(f.status));
@@ -107,7 +108,9 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
     decision_late: String(a.status) === 'submitted' && Boolean(a.decision_due) && day(a.decision_due)! < today, info_late: String(a.status) === 'pended' && Boolean(a.info_due) && !a.info_replied_on && day(a.info_due)! < today,
   });
   return {
-    episode: { id: episode.id, number: episode.number, stage: episode.stage }, payer: payer ? { id: payer.id, name: payer.name, portal: payer.provider_portal_url ?? null } : null,
+    episode: { id: episode.id, number: episode.number, stage: episode.stage }, payer: payer ? { id: payer.id, name: payer.name, portal: payer.provider_portal_url ?? null, route: payer.auth_route ?? null } : null,
+    // The plan's form for this request was already sent by hand: its date, method and number are offered, so that nobody types them twice.
+    sent_form: payer && !(open && ['submitted', 'pended'].includes(String(open.status))) ? await (await import('../planforms/hand.js')).sentRequestForm(ctx.agency.id, String(episode.id)) : null,
     required: payer ? payer.requires_auth_ecm !== false : null, kind,
     streamlined: auths.filter((a) => String(a.type) === 'presumptive' && String(a.status) === 'approved').map((a) => ({ id: a.id, number: a.number, end_date: day(a.end_date) }))[0] ?? null,
     // A renewal that is still a draft does not hide the approved period it renews.
@@ -220,7 +223,11 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   return { ok: true };
 }
 
-export interface SubmitInput { route: string; requestedOn?: string | null; expedited?: boolean; unitsRequested?: number | null; startDate?: string | null; endDate?: string | null; reference?: string | null; overrideReason?: string | null }
+export interface SubmitInput { /** The plan's form, worked by hand, that carried this request. */ planFormId?: string | null; proofDocumentId?: string | null; route: string; requestedOn?: string | null; expedited?: boolean; unitsRequested?: number | null; startDate?: string | null; endDate?: string | null; reference?: string | null; overrideReason?: string | null }
+
+/** Staff send it themselves, so what was sent has proof: a number, who took the call, or a file. The plan's own form brings its proof with it. */
+export function requireProof(i: { planFormId?: string | null; reference?: string | null; proofDocumentId?: string | null }): void { if (!i.planFormId && !i.reference?.trim() && !i.proofDocumentId) throw fieldError('reference', 'Proof is required: a confirmation number, who took the call, or a file such as the fax report.'); }
+async function proofOf(ctx: Ctx, memberId: string, id: string): Promise<string> { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, id, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'member' and record_id = $2`, [id, memberId]); if (!linked) throw badRequest('Upload the file on this member.'); return id; }
 
 /** Records that the request went to the plan, and starts the plan's decision clock. */
 export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInput) {
@@ -245,14 +252,15 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   const calendar = await calendarFor(ctx.agency.id);
   const decisionDue = input.expedited ? addCalendarDays(requestedOn, 3) : addBusinessDays(requestedOn, 5, calendar);
   const values = {
-    status: 'submitted', requested_on: requestedOn, expedited: input.expedited === true, decision_due: decisionDue, submitted_via: input.route, request_reference: input.reference?.trim() || null,
+    status: 'submitted', requested_on: requestedOn, expedited: input.expedited === true, decision_due: decisionDue, submitted_via: input.route, request_reference: input.reference?.trim() || null, request_proof_id: input.proofDocumentId ? await proofOf(ctx, memberId, input.proofDocumentId) : null,
     units_requested: input.unitsRequested ?? null, ...(input.startDate ? { start_date: input.startDate } : {}), ...(input.endDate ? { end_date: input.endDate } : {}),
-    info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, decision_overdue_flagged_at: null,
+    info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, info_reply_proof_id: null, decision_overdue_flagged_at: null,
     ...(missing.length ? { notes: [String(draft?.notes ?? '').trim(), `Sent without: ${missing.map((i) => i.label.toLowerCase()).join('; ')}. Reason: ${input.overrideReason!.trim()} (${ctx.user.name}, ${today})`].filter(Boolean).join('\n') } : {}),
   };
   const saved = draft
     ? await updateRecord(ctx, 'authorization', String(draft.id), values, { system: true, reason: 'Authorization request sent to the plan' })
     : await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: kind, ...values }, { system: true });
+  if (input.planFormId) await (await import('../planforms/hand.js')).linkAuthorization(ctx, input.planFormId, String(saved.id), String(episode.id));
   const { closeTask } = await import('../clinical/common.js'); for (const a of auths) { await closeTask(ctx, `authorization:${String(a.id)}:renew`); await closeTask(ctx, `authorization:${String(a.id)}:request`); }
   return { authorizationId: saved.id, decisionDue };
 }
@@ -277,7 +285,7 @@ export async function recordInfoRequest(ctx: Ctx, authorizationId: string, input
 }
 
 /** The reply went to the plan: the decision clock starts again from that day. */
-export async function recordInfoReply(ctx: Ctx, authorizationId: string, input: { repliedOn?: string | null; reference?: string | null }) {
+export async function recordInfoReply(ctx: Ctx, authorizationId: string, input: { repliedOn?: string | null; reference?: string | null; proofDocumentId?: string | null }) {
   const a = await openRequest(ctx, authorizationId, ['pended']);
   const today = todayOf(ctx);
   const repliedOn = input.repliedOn ?? today;
@@ -285,7 +293,7 @@ export async function recordInfoReply(ctx: Ctx, authorizationId: string, input: 
   if (a.info_requested_on && repliedOn < day(a.info_requested_on)!) throw badRequest('The reply cannot be before the plan asked.');
   const calendar = await calendarFor(ctx.agency.id);
   const due = a.expedited === true ? addCalendarDays(repliedOn, 3) : addBusinessDays(repliedOn, 5, calendar);
-  await updateRecord(ctx, 'authorization', authorizationId, { status: 'submitted', info_replied_on: repliedOn, info_reply_reference: input.reference?.trim() || null, decision_due: due, decision_overdue_flagged_at: null }, { system: true, reason: 'Reply sent to the plan' });
+  await updateRecord(ctx, 'authorization', authorizationId, { status: 'submitted', info_replied_on: repliedOn, info_reply_reference: input.reference?.trim() || null, info_reply_proof_id: input.proofDocumentId ? await proofOf(ctx, String(a.member_id), input.proofDocumentId) : null, decision_due: due, decision_overdue_flagged_at: null }, { system: true, reason: 'Reply sent to the plan' });
   return { decisionDue: due };
 }
 

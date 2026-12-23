@@ -1139,8 +1139,9 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('Approve the claim');
     await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     // The register's approved route for this payer is electronic, so a portal submission is refused until the route is a portal one.
-    await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow(/does not cover this way of sending/);
+    await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal', confirmation: 'ZZTEST 1' })).rejects.toThrow(/does not cover this way of sending/);
     await useRoute(payer.id, 'portal');
+    await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('Proof is required');
     const recorded = await claims.recordManualSubmission(approver, claim.id, { route: 'portal', payerClaimNumber: '2026123400001234', confirmation: 'Portal receipt 77' });
     expect(recorded.claim).toMatchObject({ status: 'submitted', payer_claim_number: '2026123400001234' });
     expect(recorded.submission).toMatchObject({ route: 'portal', status: 'received', transport: 'manual' });
