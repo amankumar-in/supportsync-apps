@@ -11,7 +11,7 @@ export interface CatalogEntry { key: string; name: string; description: string; 
 export const MODULE_CATALOG: CatalogEntry[] = [
   { key: 'core', name: 'Members, referrals and care records', description: 'Member records, referrals, episodes, organizations, contacts, tasks, roles, the audit trail and setup.', neverGated: true, scope: 'tenant' },
   { key: 'safety', name: 'Safety and privacy protections', description: 'Safety hold, confidential address, sensitive-record separation, consent recording and revocation, records requests, incidents, grievances, corrective actions, compliance duties, legal holds, the disclosure log and the staff-assisted path for every member action.', neverGated: true, scope: 'tenant' },
-  { key: 'export', name: 'Full export of the agency’s own data', description: 'The agency can always take a copy of its records and documents. It holds conversations with members and partners. Not in it yet: staff chat, workflow runs, roles, settings and saved reports.', neverGated: true, scope: 'tenant' },
+  { key: 'export', name: 'Full export of the agency’s own data', description: 'The agency can always take a full copy: records, documents, conversations, workflows, reports, roles and settings.', neverGated: true, scope: 'tenant' },
   { key: 'language_es', name: 'Spanish for staff and members', description: 'Spanish fixed text for staff and members.', neverGated: true, scope: 'tenant' },
   { key: 'crm', name: 'Relationships and outreach (CRM)', description: 'Leads, opportunities, campaigns and lead forms.', scope: 'tenant' },
   { key: 'scheduling', name: 'Calendar and scheduling', description: 'Calendars, appointments, availability, booking pages and reminders.', scope: 'tenant' },

@@ -16,6 +16,7 @@ import { dropBuffer, keepBuffer, readBlob } from '../documents/storage.js';
 import { buildZip, uniqueNames } from '../documents/zip.js';
 import { collect, labeller, senderOf } from '../health-exchange/collect.js';
 import { resourcesOf, type Resource } from '../health-exchange/fhir.js';
+import { exportParts, plainSettings, SETTINGS_HEAD } from './setup-tables.js';
 import { exportMessages } from '../messaging/transfer.js';
 import { systemCtx } from '../workflow/store.js';
 
@@ -32,7 +33,7 @@ const SECRET = /(hash|secret|token)/; // Never leaves the server, even in a full
 export const csvCell = (v: unknown): string => { if (v === null || v === undefined) return ''; const raw = v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v); const s = /^[=+\-@\t\r]/.test(raw) && !/^[-+]?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (head: string[], rows: unknown[][]) => Buffer.from(`\uFEFF${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`, 'utf8');
 /** What the agency has here and this export does not hold. It stands in the file, so that nobody takes it for everything. */
-export const NOT_IN_EXPORT: Array<[string, string]> = [['Staff chat', 'Channels and direct messages between staff. Conversations with members and partners are included.'], ['Automatic reminders and notices', 'Texts and emails the product sent that belong to no conversation'], ['Workflow runs', 'Steps, decisions and history of each workflow. Tasks are included.'], ['Roles and permissions', 'Setup of the agency'], ['Settings, workflows and automation rules', 'Setup of the agency'], ['Saved reports, dashboards and schedules', 'Setup of the agency'], ['Staff passwords and sign-in codes', 'Never exported']];
+export const NOT_IN_EXPORT: Array<[string, string]> = [['Automatic reminders and notices', 'Texts and emails the product sent that belong to no conversation'], ['Conversations with the assistant', 'They belong to the person who had them'], ['Staff passwords, sign-in codes and connection secrets', 'Never exported'], ['Sign-in history', 'The audit log has every sign-in']];
 const audience = (row: ExportRow): ListOptions['filters'] => (row.group_id ? [{ field: 'member_group', op: 'in', value: [row.group_id] }] : []);
 
 type Step = (words: string) => Promise<void>;
@@ -53,7 +54,8 @@ async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportF
   const notes = await query<Record<string, unknown>>(`select a.id, a.object, a.record_id, a.type, a.subject, a.body, a.occurred_at, u.name from activity a left join "user" u on u.id = a.user_id where a.agency_id = $1 and a.deleted_at is null and ($2::uuid[] is null or (a.object = 'member' and a.record_id = any($2))) order by a.occurred_at`, [ctx.agency.id, row.group_id ? await memberIds(ctx, row) : null]);
   if (notes.length) { entries.push({ name: 'activity.csv', data: csv(['Entry ID', 'Record type', 'Record ID', 'Type', 'Subject', 'Text', 'Date', 'Staff'], notes.map((n) => [n.id, n.object, n.record_id, n.type, n.subject, n.body, n.occurred_at, n.name])) }); index.push(['activity.csv', 'Activity on records', notes.length]); total += notes.length; }
   const talk = await exportMessages(ctx.agency.id, row.group_id ? await memberIds(ctx, row) : null); for (const t of talk.tables) if (t.rows.length) { entries.push({ name: t.name, data: csv([...t.head], t.rows) }); index.push([t.name, t.title, t.rows.length]); total += t.rows.length; }
-  const left: string[][] = [...NOT_IN_EXPORT, ...(Object.keys(PARTS) as Part[]).filter((p) => !row.parts.includes(p)).map((p) => [PARTS[p], 'Not chosen for this export']), ...(row.group_id ? [['Members outside the chosen group', 'And records that belong to no member']] : [])]; entries.unshift({ name: 'not included.csv', data: csv(['Not included', 'About'], left) });
+  if (!row.group_id) { for (const t of await exportParts(ctx.agency.id)) { entries.push({ name: t.name, data: csv(t.head, t.rows) }); index.push([t.name, t.title, t.rows.length]); total += t.rows.length; } const set = Object.entries(plainSettings(ctx.agency.settings as Record<string, unknown>)); if (set.length) { entries.push({ name: 'settings.csv', data: csv([...SETTINGS_HEAD], set.map(([k, v]) => [k, JSON.stringify(v)])) }); index.push(['settings.csv', 'Settings of the agency', set.length]); total += set.length; } }
+  const left: string[][] = [...NOT_IN_EXPORT, ...(Object.keys(PARTS) as Part[]).filter((p) => !row.parts.includes(p)).map((p) => [PARTS[p], 'Not chosen for this export']), ...(row.group_id ? [['Members outside the chosen group', 'And records that belong to no member'], ['Roles, settings, workflows, reports and staff chat', 'They are in an export of the whole agency']] : [])]; entries.unshift({ name: 'not included.csv', data: csv(['Not included', 'About'], left) });
   entries.unshift({ name: 'index.csv', data: csv(['File', 'What it holds', 'Rows'], index) }); return keep(ctx, 'records.zip', 'Records', total, buildZip(entries, now()), 'application/zip');
 }
 const keep = async (ctx: Ctx, name: string, type: string, count: number, data: Buffer, mime: string): Promise<ExportFile> => ({ name, type, count, mime, ...(await keepBuffer(ctx.agency.id, data, mime)) });
@@ -67,7 +69,8 @@ async function documentZips(ctx: Ctx, row: ExportRow, step: Step): Promise<Expor
     if (i % 100 === 0) await step(`Documents, ${i} of ${docs.length}`); const safe = (v: string) => v.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 120);
     try { const data = await readBlob(ctx.agency.id, d.sha256); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `${d.member ? safe(d.member) : 'Agency'}/${safe(`${d.number} ${d.name}`)}`, data }); bytes += data.length; } catch (e) { missing.push([d.number, d.name, (e as Error).message]); }
   }
-  for (const f of (await exportMessages(ctx.agency.id, members)).files) try { const data = await f.read(); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `Messages/${f.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data }); bytes += data.length; } catch (e) { missing.push(['Message attachment', f.name, (e as Error).message]); }
+  const chat = members ? [] : await query<{ id: string; name: string; storage_key: string }>(`select id, name, storage_key from attachment where agency_id = $1 and object = 'chat_channel' and deleted_at is null and storage_key like 'messaging%'`, [ctx.agency.id]); const { readFile } = await import('node:fs/promises'); const { resolve } = await import('node:path'); const { env } = await import('../../env.js');
+  for (const f of [...(await exportMessages(ctx.agency.id, members)).files, ...chat.map((a) => ({ name: `${a.id} ${a.name}`, read: () => readFile(resolve(env.UPLOAD_DIR, a.storage_key)) }))]) try { const data = await f.read(); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `Messages/${f.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data }); bytes += data.length; } catch (e) { missing.push(['Message attachment', f.name, (e as Error).message]); }
   if (missing.length) batch.push({ name: 'files not included.csv', data: csv(['Document', 'Name', 'Why'], missing) }); await close(); return out;
 }
 

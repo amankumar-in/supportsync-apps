@@ -1,6 +1,7 @@
 // The proof that what left the old system arrived: counts by record type and by member, originals against their fingerprints,
 // money by payer, units already used, and samples looked at by people. Each report is a numbered snapshot nobody can change.
 // Precedents: Salesforce data load reconciliation; close checklists in FloQast; research PL-227, MIG-04, BL-094.
+import { PARTS_MORE, partKey } from '../export/setup-tables.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -30,7 +31,7 @@ export async function reconcile(p: Project, waveId: string | null = null): Promi
   const last = `(select distinct on (r.object, r.external_id) r.* from mig_result r join mig_run u on u.id = r.run_id where r.run_id = any($1::uuid[]) and r.external_id is not null order by r.object, r.external_id, u.number desc, (r.reason = 'duplicate_row'))`;
   const states = await query<{ object: string; state: ResultState; n: number }>(`select object, state, count(*)::int as n from ${last} x group by 1, 2`, [ids]); const source = new Map<string, Set<string>>(); const perMember = new Map<string, Map<string, number>>();
   for (const f of files) {
-    if (f.kind === 'table' && f.object === OWN_EXPORT) { const kind = ownKind(f.name, f.headers)!; if (kind === 'index') continue; const set = source.get(kind) ?? new Set<string>(); source.set(kind, set); for (const r of (await stagedTable(p.agency_id, f)).rows) if (r[0]) set.add(r[0].trim()); continue; }
+    if (f.kind === 'table' && f.object === OWN_EXPORT) { const kind = ownKind(f.name, f.headers)!; if (kind === 'index') continue; const set = source.get(kind) ?? new Set<string>(); source.set(kind, set); const part = PARTS_MORE.find((x) => kind === `part_${x.table}`); for (const r of (await stagedTable(p.agency_id, f)).rows) { const key = part ? partKey(part, f.headers, r) : r[0]?.trim(); if (key) set.add(key); } continue; }
     if (f.kind !== 'table') continue; const s = m?.content.sheets.find((x) => x.file_name === sheetKey(f)); if (!s?.special.external_id) continue; const t = await stagedTable(p.agency_id, f); const id = f.headers.indexOf(s.special.external_id); const mm = s.columns.find((c) => c.field === 'member_id'); const mi = mm ? f.headers.indexOf(mm.column) : -1; const set = source.get(s.object) ?? new Set<string>(); source.set(s.object, set);
     for (const r of t.rows) { const ext = (r[id] ?? '').trim(); if (!ext || set.has(ext)) continue; set.add(ext); if (PER_MEMBER.includes(s.object) && mi >= 0) { const k = (r[mi] ?? '').trim(); const c = perMember.get(k) ?? new Map<string, number>(); c.set(s.object, (c.get(s.object) ?? 0) + 1); perMember.set(k, c); } }
   }
