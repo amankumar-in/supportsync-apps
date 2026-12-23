@@ -47,6 +47,8 @@ export interface FieldDef {
   format?: 'ssn' | 'npi' | 'cin' | 'zip' | 'state' | 'icd10' | 'hcpcs' | 'mbi' | 'ein';
   /** Show this field only when another field has one of these values. */
   visibleWhen?: { field: string; in: unknown[] };
+  /** When the server refuses it empty: any one of these. `set`: the other field has a value. The form marks it as needed; the object's own rule still checks. */
+  requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>;
   /** Agency-added field (stored in the record's custom column). */
   custom?: boolean;
 }

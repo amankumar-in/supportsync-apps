@@ -162,7 +162,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   const helpers = member ? await query<Row>(
     `select c.*, (select coalesce(jsonb_agg(to_jsonb(g) order by g.created_at), '[]'::jsonb) from portal_grant g where g.agency_id = c.agency_id and g.contact_id = c.id and g.revoked_at is null) as grants
        from o_member_contact c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and (c.is_guardian = true or c.may_sign = true) order by (c.authority_verified_on is null), c.is_guardian desc nulls last, c.created_at`, [A, member.id]) : [];
-  const helperFix: Fix | undefined = member ? { label: 'Open family and helpers', path: `/o/member/${member.id}?tab=rel-member_contact-member_id` } : undefined;
+  const helperFix: Fix | undefined = member ? { label: 'Open family and helpers', path: `/o/member/${member.id}?tab=relationships` } : undefined;
   const whose = member ? { id: String(member.id), date_of_birth: day(member.date_of_birth), safety_hold: member.safety_hold === true, is_minor_consent: member.is_minor_consent === true } : null;
   const whyNot = (c: Row): string | null => {
     if (whose!.is_minor_consent) return 'The member agreed to this care alone, so no parent or guardian is named.';
