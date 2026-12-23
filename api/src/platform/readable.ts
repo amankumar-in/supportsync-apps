@@ -4,6 +4,7 @@ import { isUuid } from '../lib/context.js';
 import { count, phoneText, usDay } from '../lib/words.js';
 import { query } from '../db/client.js';
 import { agencyPicklists, objectsFor, visibleNames } from './engine.js';
+import { closedPrograms, RESTRICTED } from './program-name.js';
 import type { FieldDef } from './types.js';
 
 export type Changes = Record<string, { from: unknown; to: unknown }> | null;
@@ -68,10 +69,12 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   const rows = entries.map((e) => Object.entries(e.changes ?? {}).filter(([k]) => !KEPT_BY_SOFTWARE.has(k)).map(([key, c]) => { const f = fieldOf(e.object, key); const { from, to } = pair(c); const ref = refOf(f, key, to ?? from) ?? refOf(f, key, from); if (ref && !f?.ownScreen) { want(ref, from); want(ref, to); } return { key, f, from, to, ref }; }).sort((a, b) => place(e.object, a.key) - place(e.object, b.key)));
   const names = new Map<string, Map<string, string>>();
   await Promise.all([...wanted].map(async ([kind, ids]) => names.set(kind, kind === 'user' ? new Map((await query<{ id: string; name: string }>(`select u.id, u.name from "user" u where u.id = any($1::text[])`, [[...ids]])).map((u) => [u.id, u.name])) : types.has(kind) ? await visibleNames(ctx, kind, [...ids].filter(isUuid)) : new Map())));
+  // The history of an authorization or a charge names its program no more than the record itself does.
+  const kept = wanted.has('program') ? await closedPrograms(ctx.agency.id) : new Set<string>();
   const zone = ctx.agency.timezone;
-  const say = (f: FieldDef | undefined, ref: string | null, v: unknown): string | null => {
+  const say = (f: FieldDef | undefined, ref: string | null, v: unknown, aboutMember = false): string | null => {
     if (empty(v)) return null; if (v === '(hidden)') return 'Hidden'; const option = (x: unknown) => lists.get(f?.picklist ?? '')?.find((o) => o.value === x)?.label ?? code(String(x));
-    if (ref) { const list = [v].flat().map((x) => names.get(ref)?.get(String(x)) ?? null); const known = list.filter((x): x is string => Boolean(x)); const other = list.length - known.length; return [...known, ...(other ? [ref === 'user' ? count(other, 'former user') : list.length === 1 ? `${types.get(ref)?.label ?? 'Record'} you cannot open` : `${other} you cannot open`] : [])].join(', '); }
+    if (ref) { const list = [v].flat().map((x) => (ref === 'program' && aboutMember && kept.has(String(x)) ? RESTRICTED : names.get(ref)?.get(String(x)) ?? null)); const known = list.filter((x): x is string => Boolean(x)); const other = list.length - known.length; return [...known, ...(other ? [ref === 'user' ? count(other, 'former user') : list.length === 1 ? `${types.get(ref)?.label ?? 'Record'} you cannot open` : `${other} you cannot open`] : [])].join(', '); }
     if (f?.type === 'picklist') return option(v); if (f?.type === 'multipicklist') return [v].flat().map(option).join(', ');
     if (f?.type === 'boolean') return v ? 'Yes' : 'No'; if (f?.type === 'phone') return phoneText(String(v)); if (f?.type === 'currency') return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 }); if (f?.type === 'percent') return `${String(v)}%`;
     if (typeof v === 'object' && !(v instanceof Date)) return structureWords(v, zone);
@@ -81,11 +84,12 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
     if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text)) return 'Record';
     return text.length > 2000 ? short(text, 2000) : f && ['text', 'textarea', 'richtext', 'email', 'url'].includes(f.type) ? text : code(text);
   };
-  return rows.map((list) => list.map(({ key, f, from, to, ref }): ChangeLine => {
+  return rows.map((list, i) => list.map(({ key, f, from, to, ref }): ChangeLine => {
+    const aboutMember = types.get(entries[i]!.object ?? '')?.fieldMap.has('member_id') === true;
     const label = f?.label ?? wordsOf(key); if (f?.ownScreen) return { field: key, label, from: null, to: null, inside: ['Changed'] };
     const structured = !ref && [from, to].some((v) => isRow(v) || (Array.isArray(v) && v.some(isRow)));
     if (structured && !empty(from) && !empty(to)) return { field: key, label, from: null, to: null, inside: insideChanges(from, to, zone) };
-    return { field: key, label, from: say(f, ref, from), to: say(f, ref, to) };
+    return { field: key, label, from: say(f, ref, from, aboutMember), to: say(f, ref, to, aboutMember) };
   }));
 }
 /** The same in one cell of a file, with every value in full. */

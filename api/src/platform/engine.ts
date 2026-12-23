@@ -1,7 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
-import { mayNameProgram, programIdSql, RESTRICTED } from './program-name.js';
+import { keptProgram, mayNameProgram, programIdSql, RESTRICTED } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
@@ -1045,6 +1045,9 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       for (const field of object.fields) {
         if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? personId(ctx) : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
       }
+    }
+    if (existing?.program_id && next.program_id !== undefined && !options.system && def.fields.some((f) => f.key === 'member_id')) {
+      const said = await keptProgram(ctx.agency.id, existing, next.program_id); if (said === 'same') delete next.program_id; else if (said === 'refuse') throw fieldError('program_id', 'This record belongs to a restricted program. Only someone who opened the restricted records can change it.');
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);

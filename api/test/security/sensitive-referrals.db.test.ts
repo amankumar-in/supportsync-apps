@@ -149,6 +149,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('a referral to a sensitive progr
         const report = await ask('lead', 'POST', '/api/reports/run', { definition }); expect(report.status, report.text).toBe(200); expect(report.text).not.toContain('Zztestquietprogram'); expect(report.text).not.toContain(program); }
     }
   });
+  it('hands out no ID of the program either, and keeps it through a save by somebody who does not see it', async () => {
+    const [a] = await f.db.query<any>(`select id from o_authorization where agency_id = $1 and program_id = $2 limit 1`, [f.agencyId, program]); const [l] = await f.db.query<any>(`select id from o_service_line where agency_id = $1 and program_id = $2 limit 1`, [f.agencyId, program]);
+    await scope.openTags('billing', () => f.engine.updateRecord(f.officer, 'authorization', a.id, { program_id: plain }, { system: true, skipHooks: true } as never)); await scope.openTags('billing', () => f.engine.updateRecord(f.officer, 'authorization', a.id, { program_id: program }, { system: true, skipHooks: true } as never));
+    for (const [object, id] of [['authorization', a.id], ['service_line', l.id]] as const) {
+      const one = await ask('lead', 'GET', `/api/o/${object}/${id}`); expect(one.status, one.text).toBe(200); expect(one.text).not.toContain(program); expect(one.body).toMatchObject({ program_id: null, _labels: { program_id: 'Restricted' } }); expect(one.body._masked).toContain('program_id');
+      expect((await ask('lead', 'POST', `/api/o/${object}/query`, {})).text).not.toContain(program);
+      const past = await ask('lead', 'GET', `/api/o/${object}/${id}/history`); expect(past.status, past.text).toBe(200); expect(past.text).not.toContain(program); expect(past.text).not.toMatch(/Safe House|Zztestquietprogram/);
+    }
+    expect((await ask('lead', 'GET', `/api/o/authorization/${a.id}/history`)).text).toContain('Restricted');
+    const as = async (data: Record<string, unknown>) => ask('lead', 'PATCH', `/api/o/authorization/${a.id}`, data);
+    const kept = await as({ program_id: null, notes: 'Zztest a note' }); expect(kept.status, kept.text).toBe(200); expect(kept.text).not.toContain(program); expect((await f.db.query<any>(`select program_id from o_authorization where id = $1`, [a.id]))[0].program_id).toBe(program);
+    const other = await as({ program_id: plain }); expect(other.status).toBe(400); expect(other.text).toContain('restricted program'); expect((await f.db.query<any>(`select program_id from o_authorization where id = $1`, [a.id]))[0].program_id).toBe(program);
+    // Where a program stands for itself, people still choose it.
+    expect((await ask('lead', 'POST', '/api/o/program/query', {})).text).toContain(program);
+  });
   it('closes what was written before, when an ordinary referral is moved to the program', async () => {
     const r = await ask('intake', 'POST', '/api/o/referral', details({ program_id: plain, person_first_name: 'Zztestmoved', person_last_name: 'Zztestmovedlast', person_dob: '1972-02-03', person_cin: null })); await ask('intake', 'POST', `/api/intake/referrals/${r.body.id}/request-information`, { what: 'Zztestmovedwords' });
     const m = await ask('intake', 'PATCH', `/api/o/referral/${r.body.id}`, { program_id: program }); expect(m.status, m.text).toBe(200); expect((await ask('intake', 'GET', `/api/intake/referrals/${r.body.id}`)).status).toBe(404);
