@@ -9,12 +9,13 @@ import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
-import { Choose, searchBox } from '../../ui/Choose';
+import { Choose } from '../../ui/Choose';
 import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useBillingRefresh } from './data';
 import { count, FormDialog, LoadError, money, Money, NoAccess, paths, ReasonField, required } from './shared';
 import type { Charge, Claim } from './types';
+import { PayerFilter, usePayers } from './payerFilter';
 
 interface Move { id: string; kind: 'applied' | 'transferred' | 'refund'; amount: number; reason: string; status: 'done' | 'requested' | 'approved' | 'returned' | 'sent'; by: string; by_id: string; at: string; decided_by: string | null; decision_note: string | null; method: string | null; sent_on: string | null; proof: string | null; line_id: string | null; line: string | null; other: string | null }
 interface Credit { id: string; number: string; payer_id: string; payer: string; amount: number; left_amount: number; received_on: string; kind: string; reference: string | null; comment: string; created_by_name: string; remittance_id: string | null; remittance: string | null; moves: Move[] }
@@ -44,14 +45,14 @@ export function HoldMoney({ onClose, payerId, remittanceId, max: left, line }: {
 const useCredits = (input: { all: boolean; credit_id?: string }, on = true) => useQuery({ queryKey: ['billing', 'payer-credits', input], queryFn: () => act<Credits>('list_payer_credits', input), enabled: on });
 const openRefund = (c: Credit) => c.moves.filter((m) => m.kind === 'refund' && (m.status === 'requested' || m.status === 'approved')).at(-1);
 export function UnappliedPage() {
-  const { can } = useMeta(); const allowed = can('remittance.view'); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'all' ? 'all' : 'open'; const payer = params.get('payer'); const [adding, setAdding] = useState(false); const q = useCredits({ all: tab === 'all' }, allowed);
+  const { can } = useMeta(); const allowed = can('remittance.view'); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'all' ? 'all' : 'open'; const payer = params.get('payer'); const [adding, setAdding] = useState(false); const q = useCredits({ all: tab === 'all' }, allowed); const payers = usePayers();
   if (!allowed) return <Page><NoAccess what="see unapplied money" /></Page>;
-  const all = q.data?.credits ?? []; const payers = [...new Map(all.map((c) => [c.payer_id, c.payer])).entries()].map(([value, label]) => ({ value, label })); const rows = payer ? all.filter((c) => c.payer_id === payer) : all; const left = rows.reduce((s, c) => s + c.left_amount, 0);
+  const all = q.data?.credits ?? []; const held = [...new Set(all.map((c) => c.payer_id))]; const wanted = payers.ids(payer); const rows = wanted ? all.filter((c) => wanted.includes(c.payer_id)) : all; const left = rows.reduce((s, c) => s + c.left_amount, 0);
   return (
     <Page className="ss-list">
       <Head title="Unapplied money" about={left > 0.004 ? `${money(left)} is on no charge yet` : undefined} actions={q.data?.can_edit && <Button type="primary" onClick={() => setAdding(true)}>Hold money</Button>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[{ key: 'open', label: <>Open{tab === 'open' && all.length ? <Count n={all.length} /> : null}</> }, { key: 'all', label: 'All' }]} />
-      {(payers.length > 1 || payer) && <div className="ss-list-toolbar"><Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payer ?? undefined} options={payers} showSearch={searchBox(payers.length)} onChange={(v?: string) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} /></div>}
+      {(held.length > 1 || payer) && <div className="ss-list-toolbar"><PayerFilter value={payer} only={held} onChange={(v) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} /></div>}
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load unapplied money" /> : (
         <DataTable<Credit> opens={{ to: (c) => paths.unappliedItem(c.id) }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Payer', 'Not applied', 'Received', 'Refund']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'amount') }} locale={{ emptyText: <Nothing title={tab === 'open' ? 'All payer money is on a charge' : 'No unapplied money yet'} /> }} columns={[
           { title: 'Number', key: 'n', render: (_, c) => <b className="ss-keep">{c.number}</b> }, { title: 'Payer', key: 'p', render: (_, c) => <><span className="bl-payer">{c.payer}</span>{c.reference && <span className="bl-under">{c.reference}</span>}</> }, { title: 'Received', key: 'd', render: (_, c) => <span className="ss-keep">{formatDate(c.received_on)}</span> }, { title: 'Why', key: 'w', render: (_, c) => KIND[c.kind] ?? c.kind },

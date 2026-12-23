@@ -85,6 +85,17 @@ describe.skipIf(!url)('billing setup rules', () => {
     expect((await t.act(t.ctx, 'list_retro_charges', { change_id: change.id })).charges.find((x: any) => x.id === sent.line.id).decision).toBe('correct');
   });
 
+  it('filters lists and claim building by a category of payers', async () => {
+    await patch('payer', t.payer.id, { category: 'medi_cal_plans' }); const m = await t.member(); const { line } = await t.signedNote(m.member.id); const { buildClaims } = await import('../../src/modules/billing/claims.js');
+    expect((await buildClaims(t.ctx, { memberId: String(m.member.id), payerCategory: 'medicare' })).claims).toHaveLength(0); expect((await t.read('service_line', line!.id)).claim_id).toBeNull();
+    expect((await buildClaims(t.ctx, { memberId: String(m.member.id), payerCategory: 'medi_cal_plans' })).claims).toHaveLength(1);
+    for (const m of ['balances', 'rejection-work', 'batch-work', 'payment-batches', 'remittance-work']) await import(`../../src/modules/billing/${m}.ts`);
+    const count = async (name: string, input: Record<string, unknown>, key: string) => (await t.act(t.ctx, name, input))[key].length as number;
+    for (const [name, key] of [['list_open_balances', 'balances'], ['list_payer_files', 'files'], ['list_rejections', 'groups'], ['list_payment_batches', 'batches']] as const) {
+      expect(await count(name, { payer_category: 'medicare' }, key)).toBe(0); expect(await count(name, { payer_category: 'medi_cal_plans' }, key)).toBe(await count(name, { payer_id: t.payer.id }, key));
+    }
+  });
+
   it('shows no amount and no tax ID to people without the permission', async () => {
     const { hideRates, mayHoldRates } = await import('../../src/modules/billing/rates-hidden.js'); const m = await t.member(); const { line } = await t.signedNote(m.member.id);
     const can = (...no: string[]) => ({ ...t.ctx, can: (p: string) => !no.includes(p) }); const without = can('rate.view', 'phi.sensitive');
@@ -116,6 +127,14 @@ describe.skipIf(!url)('billing setup rules', () => {
     expect((await t.act(t.ctx, 'get_picklist', { key: 'write_off_reason' })).options.find((o: any) => o.label === 'ZZTEST County waiver')).toMatchObject({ counts_as: 'charity_or_hardship' });
   });
 
+  it('asks once, from August on, to prepare for the diagnosis codes of 1 October', async () => {
+    const { askForNewCodes } = await import('../../src/modules/billing/charge-work.js'); const clock = await import('../../src/lib/clock.js'); const before = clock.now().getTime() - Date.now();
+    const at = (day: string) => clock.setClockOffset(new Date(`${day}T18:00:00Z`).getTime() - Date.now());
+    try {
+      at('2027-07-31'); expect(await askForNewCodes(t.ctx)).toBe(false); at('2027-08-02'); expect(await askForNewCodes(t.ctx)).toBe(true); expect(await askForNewCodes(t.ctx)).toBe(false);
+      expect(await t.sql(`select subject, due_date::text from o_task where agency_id = $1 and source_key = 'icd10_release:2027'`, [t.ctx.agency.id])).toEqual([{ subject: 'Prepare for the new diagnosis codes on Oct 1, 2027', due_date: '2027-09-15' }]);
+    } finally { clock.setClockOffset(before); }
+  });
   it('carries an outside laboratory test on the claim and in the file', async () => {
     const { build837P, isLabCode } = await import('../../src/modules/billing/edi837.js'); expect([isLabCode('80305'), isLabCode('G9008')]).toEqual([true, false]);
     const m = await t.member(); const { line } = await t.signedNote(m.member.id); const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [String(line!.id)] })).claims[0]!;

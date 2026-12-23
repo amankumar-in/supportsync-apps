@@ -1,19 +1,21 @@
 // The route register: for each payer and kind of transaction, how it travels, who owns it and (for an electronic route) the onboarding proof. A real claim cannot
 // go out without an approved route. Above it stands what each payer and program still needs before billing. No password is asked for anywhere on these pages.
-import { App, Button, Checkbox, Form, Input, Select, Tabs } from 'antd';
+import { App, Button, Checkbox, Form, Input, Tabs } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
-import { Choose, searchBox } from '../../ui/Choose';
+import { Choose } from '../../ui/Choose';
 import { Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { RecordFiles } from '../documents/files/RecordFiles';
 import { billingPatch, billingPost, useBilling } from './data';
 import { InvoiceTemplateDialog, type InvoiceTemplate } from './InvoiceTemplate';
 import { useDone } from './memberShared';
 import { count, errorText, FormDialog, LoadError, paths, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 import { EditableFacts, None, PanelForm, SetupPage } from './setupShared';
+import { PayerFilter, usePayers } from './payerFilter';
 
 interface Step { key: string; label: string; help: string; required: boolean }
 interface Route {
@@ -30,7 +32,7 @@ const place = (where: string, contract: string) => (where === 'Routes' ? paths.s
 
 export function SetupRoutes() {
   const { personName } = useMeta(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const q = useRegister(); const ready = useBilling<Readiness>(['readiness'], '/readiness'); const d = q.data; const payer = params.get('payer'); const tab = params.get('show') === 'ready' ? 'ready' : 'routes';
-  const name = (id: string) => d?.payers.find((p) => p.id === id)?.name ?? ''; const rows = (d?.routes ?? []).filter((r) => !payer || r.payer_id === payer); const contracts = ready.data?.contracts ?? []; const open = contracts.filter((c) => !c.ready).length;
+  const name = (id: string) => d?.payers.find((p) => p.id === id)?.name ?? ''; const wanted = usePayers().ids(payer); const rows = (d?.routes ?? []).filter((r) => !wanted || wanted.includes(r.payer_id)); const contracts = ready.data?.contracts ?? []; const open = contracts.filter((c) => !c.ready).length;
   const put = (key: string, v: string | null) => setParams((now) => { const next = new URLSearchParams(now); if (v) next.set(key, v); else next.delete(key); return next; }, { replace: true });
   return (
     <SetupPage title="Routes">
@@ -42,7 +44,7 @@ export function SetupRoutes() {
             { title: 'Still missing', key: 'm', render: (_, c) => (c.ready ? <Status tone="good">Ready for a test claim</Status> : <ul className="bl-missing">{c.missing.map((m) => <li key={m.item}><Link to={place(m.where, c.contract_id)}>{m.item}</Link><span className="bl-under">{m.why}</span></li>)}</ul>) },
           ]} />
       )) : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load routes" /> : <>
-        <div className="ss-list-toolbar"><Select allowClear className="bl-filter-wide" placeholder="Payer" aria-label="Payer" value={payer ?? undefined} onChange={(v?: string) => put('payer', v ?? null)} showSearch={searchBox(d?.payers.length ?? 0)} options={(d?.payers ?? []).map((p) => ({ value: p.id, label: p.name }))} /></div>
+        <div className="ss-list-toolbar"><PayerFilter value={payer} className="bl-filter-wide" only={d?.payers.map((p) => p.id)} onChange={(v) => put('payer', v ?? null)} /></div>
         <DataTable<Route> opens={{ to: (r) => paths.setupAt('routes', r.id) }} rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'route') }} scroll={{ x: 'max-content' }} cards={['What', 'Goes by', 'Status', 'Owner']} locale={{ emptyText: <Nothing title="No routes" /> }}
           columns={[
             { title: 'Payer', key: 'p', render: (_, r) => <b>{name(r.payer_id)}</b> }, { title: 'What', key: 't', render: (_, r) => pick('route_transaction', r.transaction) }, { title: 'Goes by', key: 'w', render: (_, r) => pick('route_type', r.route_type) },
@@ -74,7 +76,7 @@ function RoutePanel({ route: r, allowed, onClose }: { route: Route; allowed: str
 }
 
 export function RoutePage({ id }: { id: string }) {
-  const { personName } = useMeta(); const { message } = App.useApp(); const pick = usePickLabel(); const done = useDone(); const q = useRegister(); const d = q.data; const r = d?.routes.find((x) => x.id === id); const back = { to: paths.setupAt('routes'), label: 'Routes' };
+  const { can, personName } = useMeta(); const { message } = App.useApp(); const pick = usePickLabel(); const done = useDone(); const q = useRegister(); const d = q.data; const r = d?.routes.find((x) => x.id === id); const back = { to: paths.setupAt('routes'), label: 'Routes' };
   const [editing, setEditing] = useState(false); const [layout, setLayout] = useState(false); const [step, setStep] = useState<Step | null>(null); const [ask, setAsk] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false);
   if (!r || !d) return <Page><Head title="Route" back={back} />{q.isLoading ? null : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this route" /> : <Nothing title="This route no longer exists" />}</Page>;
   const run = async (work: Promise<unknown>, said: string) => { setBusy(true); try { await done(work, said); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
@@ -93,6 +95,7 @@ export function RoutePage({ id }: { id: string }) {
         r.transaction === 'plan_forms' && t !== 'portal' && [t === 'fax' ? 'Fax number' : 'Address', set(r.destination)], r.transaction === 'plan_forms' && ['Confirmed by the plan', r.confirmation_reference ? `${r.confirmation_reference}${r.confirmed_on ? `, ${formatDate(r.confirmed_on)}` : ''}` : <None>Not recorded</None>], r.notes && ['Notes', r.notes],
       ]} />
       {r.electronic && <Section title="Onboarding with the payer"><Facts items={d.onboarding.map((s) => { const state = r.onboarding?.[s.key]; return [<Checkbox key={s.key} checked={Boolean(state?.done)} disabled={!edit || busy} onChange={(e) => mark(s, e.target.checked)}>{s.label}{s.required ? '' : ' (optional)'}</Checkbox>, state?.done ? [state.on ? formatDate(state.on) : '', state.reference].filter(Boolean).join(', ') || 'Done' : <None>Open</None>]; })} /></Section>}
+      {can('document.view') && <Section title="Documents"><RecordFiles object="billing_route" id={r.id} label={String(r.number ?? 'Route')} emptyText="No documents" /></Section>}
       {editing && <RoutePanel route={r} allowed={d.allowed[r.transaction] ?? []} onClose={() => setEditing(false)} />}
       {layout && <InvoiceTemplateDialog template={r.invoice_template} onClose={() => setLayout(false)} onSave={(x) => done(billingPatch(`/routes/${r.id}`, { invoice_template: x }), 'Invoice layout saved')} />}
       {step && <FormDialog<{ on?: string; reference: string }> title={step.label} ok="Mark as done" about={step.help} initial={{ on: agencyToday() }} onClose={() => setStep(null)} onSave={(v) => done(billingPost(`/routes/${r.id}/onboarding`, { key: step.key, done: true, on: v.on ?? null, reference: v.reference.trim() }), 'Step done')}><Form.Item name="on" label="Date" rules={[required('Date')]}><DateInput /></Form.Item><Form.Item name="reference" label="Proof" rules={[required('Proof')]}><Input maxLength={300} placeholder="Document or reference number" /></Form.Item></FormDialog>}

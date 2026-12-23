@@ -10,11 +10,12 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
+import { phoneText } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
 import { faxAdapter } from '../documents/fax.js';
 import { notSent, sendToPerson } from '../messaging/send.js';
 import { AGING_BUCKETS, memberAccount, memberAccounts, memberBillingSettings, type AgingBucket } from './member-billing.js';
-import { memberServiceNames } from './member-names.js';
+import { codeLibrary, codeRows, memberServiceNames } from './member-names.js';
 import { carcText } from './reference.js';
 import { create, find, get, isoDate, n, round2, rows, today, update, type Row } from './store.js';
 
@@ -60,11 +61,15 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   const called = await memberServiceNames(ctx, lineRows);
   const reasons = options.withReasons && owing.length ? await rows(ctx, 'billing_transaction', `t.service_line_id = any($2::uuid[]) and t.status = 'posted' and t.type in ('patient_responsibility', 'adjustment', 'other_adjustment', 'denial') and t.reason_code is not null`, [owing.map((l) => l.id)]) : [];
   // Money in from the member, one line per receipt or movement; credit moved between a charge and the account nets to nothing and is left out.
+  const refunds = new Set((entries.some((e) => e.reference) ? await rows(ctx, 'member_refund', 't.member_id = $2', [memberId]) : []).map((r) => String(r.number)));
   const byRef = new Map<string, { date: string; description: string; amount: number }>();
   for (const e of entries) {
     const key = String(e.reference ?? (e.type === 'refund' ? e.id : 'moved'));
-    const cur = byRef.get(key) ?? { date: String(isoDate(e.posted_on)), description: e.reference ? `Payment received, receipt ${e.reference}` : e.type === 'refund' ? 'Refund' : 'Credit moved', amount: 0 };
-    cur.amount = round2(cur.amount + n(e.amount)); byRef.set(key, cur);
+    const cur = byRef.get(key) ?? { date: String(isoDate(e.posted_on)), description: '', amount: 0 };
+    cur.amount = round2(cur.amount + n(e.amount));
+    // A refund is posted against the member's credit under the refund's number; a receipt that was voided after the last statement comes back as a minus.
+    cur.description = e.type === 'refund' || refunds.has(key) ? `Refund to you${e.reference ? `, ${e.reference}` : ''}` : !e.reference ? 'Credit moved' : cur.amount < 0 ? `Payment taken back, receipt ${e.reference}` : `Payment received, receipt ${e.reference}`;
+    byRef.set(key, cur);
   }
   // Where the envelope goes: the mailing address, else the home address unless it may not be used.
   const reach = memberReach(member, 'mail');
@@ -148,7 +153,7 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
   if (how === 'email') {
     if (member.no_email_statements) throw badRequest('This member is never emailed a statement. Print it or put it on the member website.');
     // The email says a statement is ready and nothing else: no amount, no service, no date of service.
-    const link = memberLink(ctx.agency, '/bills'); const phone = ctx.agency.phone ? String(ctx.agency.phone) : null;
+    const link = memberLink(ctx.agency, '/bills'); const phone = ctx.agency.phone ? phoneText(String(ctx.agency.phone)) : null;
     const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(member.id) }, channel: 'email', use: 'member_statement', about: { object: 'member_statement', id: String(statement.id) }, subject: { en: `A statement from ${ctx.agency.name}`, es: `Un estado de cuenta de ${ctx.agency.name}` },
       words: { en: `You have a new statement. Sign in to read it: ${link}\n\nOr call us${phone ? ` at ${phone}` : ''} and we will go through it with you.`, es: `Tiene un nuevo estado de cuenta. Inicie sesión para leerlo: ${link}\n\nO llámenos${phone ? ` al ${phone}` : ''} y lo revisaremos con usted.` } });
     if (!answer.sent) throw badRequest(`${notSent(answer)} Print it or put it on the member website.`);
@@ -243,7 +248,9 @@ export async function superbill(ctx: Ctx, memberId: string, input: { from: strin
   const usable = lines.filter((l) => l.self_pay && !blocked.has(l.id));
   const providers = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...new Set(usable.map((l) => String(l.rendering_user_id ?? '')).filter(Boolean))]]);
   const [bp] = await rows(ctx, 'billing_provider', 'true', [], 'order by t.is_default desc nulls last, t.created_at asc limit 1');
+  const library = await codeLibrary(ctx, usable.map((l) => l.service_code));
   const services = usable.map((l) => ({
+    description: String(codeRows(library, l).exact?.name ?? ''),
     number: String(l.number), service_date: String(isoDate(l.service_date)), code: String(l.service_code), modifiers: [l.modifier_1, l.modifier_2, l.modifier_3, l.modifier_4].filter(Boolean) as string[], units: n(l.units), place_of_service: (l.place_of_service as string) ?? null,
     diagnoses: [l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean) as string[], provider: providers.find((p) => p.id === l.rendering_user_id)?.name ?? null, provider_npi: (l.rendering_npi as string) ?? null,
     charge: n(l.charge), paid: round2(paid.find((p) => p.service_line_id === l.id)?.total ?? 0),

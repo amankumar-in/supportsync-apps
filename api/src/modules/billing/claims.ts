@@ -31,7 +31,7 @@ import { approvedRoute } from './route-register.js';
 import { cms1500, invoicePayload, portalWorksheet, type FormBox } from './forms.js';
 import { ub04 } from './ub04.js';
 import { checkTypedUnits, overrideCheck, recheckLine, recomputeAuthorization, repriceLine } from './lines.js';
-import { billingSettings, clockTime, create, find, get, isoDate, logBilling, modifiersOf, n, nextControl, round2, rows, sha256, staffFacts, today, update, type Row } from './store.js';
+import { billingSettings, clockTime, create, find, get, isoDate, logBilling, modifiersOf, n, nextControl, ofCategory, round2, rows, sha256, staffFacts, today, update, type Row } from './store.js';
 import { noteDiagnoses } from './note-codes.js';
 import { transportFor, transportStatus } from './transports.js';
 import { countAnswers, holdForSending, notWaiting, waitingIn } from './batch-work.js';
@@ -308,7 +308,7 @@ export async function recomputeClaim(ctx: Ctx, claimId: string): Promise<RecordR
 
 // ---------- Building ----------
 
-export interface BuildOptions { lineIds?: string[]; payerId?: string; programId?: string; memberId?: string; through?: string }
+export interface BuildOptions { lineIds?: string[]; payerId?: string; payerCategory?: string; programId?: string; memberId?: string; through?: string }
 
 /** Lines that say the same service of the same person on the same day. */
 const dayKey = (l: Row): string => [l.service_date, l.service_code ?? l.revenue_code, ...modifiersOf(l), l.rate_id ?? '', l.rendering_user_id ?? ''].join('|');
@@ -320,6 +320,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
   const p = (value: unknown) => { params.push(value); return `$${params.length + 1}`; };
   if (options.lineIds?.length) where.push(`t.id = any(${p(options.lineIds)}::uuid[])`);
   if (options.payerId) where.push(`t.payer_id = ${p(options.payerId)}`);
+  if (options.payerCategory) where.push(ofCategory('t.payer_id', p(options.payerCategory)));
   if (options.programId) where.push(`t.program_id = ${p(options.programId)}`);
   if (options.memberId) where.push(`t.member_id = ${p(options.memberId)}`);
   if (options.through) where.push(`t.service_date <= ${p(options.through)}`);

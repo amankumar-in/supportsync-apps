@@ -56,7 +56,7 @@ import { attachToBatch } from '../modules/billing/payment-batches.js';
 import { fieldError } from '../modules/billing/access.js';
 import { primaryRemittance } from '../modules/billing/remittance-work.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
-import { billingSettings, find, get, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
+import { billingSettings, find, get, ofCategory, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
 import { computeUnits, priceLine, unitRules } from '../modules/billing/units.js';
 
@@ -366,10 +366,11 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post('/api/billing/charges/recheck', async (request) => {
     const ctx = await member(request, 'service_line.edit');
-    const body = z.object({ memberId: id.optional(), payerId: id.optional(), status: z.enum(['held', 'ready', 'all']).default('held') }).parse(request.body ?? {});
+    const body = z.object({ memberId: id.optional(), payerId: id.optional(), payerCategory: z.string().max(60).optional(), status: z.enum(['held', 'ready', 'all']).default('held') }).parse(request.body ?? {});
     const where = ['true']; const values: unknown[] = [];
     if (body.memberId) { values.push(body.memberId); where.push(`t.member_id = $${values.length + 1}`); }
     if (body.payerId) { values.push(body.payerId); where.push(`t.payer_id = $${values.length + 1}`); }
+    if (body.payerCategory) { values.push(body.payerCategory); where.push(ofCategory('t.payer_id', `$${values.length + 1}`)); }
     if (body.status !== 'all') { values.push(body.status); where.push(`t.status = $${values.length + 1}`); }
     return lines.recheckWhere(ctx, where.join(' and '), values);
   });
@@ -436,7 +437,7 @@ export async function billingRoutes(app: FastifyInstance) {
   // ----- Claims -----
   app.post('/api/billing/claims/build', async (request, reply) => {
     const ctx = await member(request, 'claim.create');
-    const body = z.object({ lineIds: z.array(id).max(5000).optional(), payerId: id.optional(), programId: id.optional(), memberId: id.optional(), through: date.optional() }).parse(request.body ?? {});
+    const body = z.object({ lineIds: z.array(id).max(5000).optional(), payerId: id.optional(), payerCategory: z.string().max(60).optional(), programId: id.optional(), memberId: id.optional(), through: date.optional() }).parse(request.body ?? {});
     reply.code(201);
     return claims.buildClaims(ctx, body);
   });

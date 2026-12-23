@@ -37,7 +37,7 @@ export function codeRows(library: Row[], line: Row): { exact: Row | null; all: R
   const on = new Set([line.modifier_1, line.modifier_2, line.modifier_3, line.modifier_4].filter(Boolean)); const all = library.filter((r) => r.code === line.service_code); const mods = (r: Row) => [r.modifier_1, r.modifier_2].filter(Boolean);
   const fits = all.filter((r) => mods(r).every((m) => on.has(m))).sort((a, b) => mods(b).length - mods(a).length); return { exact: fits[0] ?? null, all };
 }
-export const codeLibrary = (ctx: Ctx, codes: unknown[]): Promise<Row[]> => query<Row>(`select id, code, modifier_1, modifier_2, program_type, member_name, member_name_es from o_service_code where agency_id = $1 and deleted_at is null and code = any($2::text[]) order by standard desc nulls last, created_at`, [ctx.agency.id, [...new Set(codes.filter(Boolean).map(String))]]);
+export const codeLibrary = (ctx: Ctx, codes: unknown[]): Promise<Row[]> => query<Row>(`select id, code, modifier_1, modifier_2, program_type, name, member_name, member_name_es from o_service_code where agency_id = $1 and deleted_at is null and code = any($2::text[]) order by standard desc nulls last, created_at`, [ctx.agency.id, [...new Set(codes.filter(Boolean).map(String))]]);
 
 /** The member's words for each charge, by charge ID. Without a name of its own a service is called "Service": a staff name or a code is never shown. */
 export async function memberServiceNames(ctx: Ctx, lines: Row[]): Promise<(id: unknown, lang?: Lang) => string> {

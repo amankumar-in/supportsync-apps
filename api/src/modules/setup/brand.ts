@@ -7,6 +7,7 @@ import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
+import { phoneText } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { Letterhead } from '../documents/letterhead.js';
 
@@ -57,7 +58,7 @@ export const uploaded = (url: string | null | undefined) => PATH.test(url ?? '')
 // ---------- Paper ----------
 type Named = Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 'settings'>;
 /** The line under the name: the agency's own words, or its address, phone and fax. */
-export const headLine = (a: Named): string => { const c = contactOf(a); const own = (a.branding as Branding).printHeader?.trim(); return own || [addressLine(c.mailing?.street ? c.mailing : a.address), a.phone && `Phone ${a.phone}`, c.fax && `Fax ${c.fax}`].filter(Boolean).join(' · '); };
+export const headLine = (a: Named): string => { const c = contactOf(a); const own = (a.branding as Branding).printHeader?.trim(); return own || [addressLine(c.mailing?.street ? c.mailing : a.address), a.phone && `Phone ${phoneText(a.phone)}`, c.fax && `Fax ${phoneText(c.fax)}`].filter(Boolean).join(' · '); };
 /** What stands at the head and the foot of every letter, statement and copy the agency makes. */
 export async function letterheadOf(a: Named): Promise<Letterhead> {
   const b = (a.branding ?? {}) as Branding; return { name: a.name, line: headLine(a), footer: b.printFooter?.trim() || null, color: b.primaryColor ?? null, logo: b.printLogo === false ? null : await logoOf(a.id, b.logoUrl), named: b.logoNamed === true, words: await agencyWords(a.id) };

@@ -92,7 +92,8 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
           ['Place of service', <PickTagText key="p" list="place_of_service" value={charge.place_of_service} />], ['Rendering provider', [label(charge, 'rendering_user_id', ''), pick('staff_classification', charge.staff_classification)].filter(Boolean).join(', ')],
           charge.supervising_user_id && ['Supervising provider', label(charge, 'supervising_user_id')], charge.referring_provider_id && ['Referring provider', label(charge, 'referring_provider_id')], charge.ndc && ['Drug', `${charge.ndc}, ${charge.ndc_quantity} ${pick('drug_unit', charge.ndc_unit)?.toLowerCase() ?? ''}`],
           [charge.note_id ? 'Note' : charge.outreach_attempt_id ? 'Outreach attempt' : 'Source', charge.note_id ? <Link key="n" to={`/notes/${charge.note_id}`}>{label(charge, 'note_id', 'Open')}</Link> : charge.outreach_attempt_id ? link('outreach_attempt', 'outreach_attempt_id') : 'Entered by hand'], charge.line_note && ['Line note', charge.line_note],
-          (charge.telehealth || charge.is_outreach || charge.encounter_only) && ['Kind', [charge.telehealth && 'Telehealth', charge.is_outreach && 'Outreach', charge.encounter_only && 'Reported only, paid by a monthly rate'].filter(Boolean).join(', ')],
+          (charge.telehealth || charge.is_outreach || charge.encounter_only) && ['Kind', [charge.telehealth && 'Telehealth', charge.is_outreach && 'Outreach', charge.case_rate_line_id ? 'Paid under case rate' : charge.encounter_only && 'Reported only'].filter(Boolean).join(', ')],
+          Boolean(charge.case_rate_line_id) && ['Month paid on', <Link key="m" to={`${paths.charges}?tab=all&charge=${String(charge.case_rate_line_id)}`}>{label(charge, 'case_rate_line_id', 'Open')}</Link>],
         ]} />
       </Section>
       <Section title="Payer">

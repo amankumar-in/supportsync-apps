@@ -7,6 +7,8 @@ import { AGING_BUCKETS } from './member-billing.js';
 import { get, isoDate, n, type Row } from './store.js';
 import type { StatementContent, superbill } from './statements.js';
 
+/** A tax ID as payers print it: 12-3456789. */
+const einText = (v: string) => { const d = v.replace(/\D/g, ''); return d.length === 9 ? `${d.slice(0, 2)}-${d.slice(2)}` : v; };
 export interface Paper { bytes: Buffer; name: string }
 type Lang = 'en' | 'es';
 const dollars = (v: number) => (v < 0 ? '-' : '') + '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -40,10 +42,10 @@ export async function statementPdf(ctx: Ctx, c: StatementContent, number: string
   blocks.push({ kind: 'table', head: AGING_BUCKETS.map((b) => c.aging_words[b]), share: AGING_BUCKETS.map(() => 1), rows: [AGING_BUCKETS.map((b) => dollars(c.aging[b]))] });
   const sums: string[][] = [];
   if (c.previous_balance !== null) sums.push(['Balance on your last statement', dollars(c.previous_balance)]);
-  sums.push(['You owe on these services', dollars(c.owes)]);
+  if (c.previous_balance !== null || c.credit > 0) sums.push(['You owe on these services', dollars(c.owes)]);
   if (c.credit > 0) sums.push(['Credit on your account', dollars(-c.credit)]);
   sums.push(['Amount due', due]);
-  blocks.push({ kind: 'heading', text: 'Amount due' }, { kind: 'table', head: ['', 'Amount'], share: [5, 1], rows: sums });
+  if (sums.length > 1) blocks.push({ kind: 'heading', text: 'Amount due' }, { kind: 'table', head: ['', 'Amount'], share: [5, 1], rows: sums });
   if (c.payment_options) blocks.push({ kind: 'heading', text: 'How to pay' }, { kind: 'words', blocks: plainBlocks(c.payment_options) });
   const to = (c.mail_to?.lines ?? [c.member.name]).filter(Boolean).join('\n');
   const bytes = await make(ctx, { title: 'Statement', about: number ?? 'Preview', footer: number ? `Statement ${number}` : 'Statement preview', blocks, facts: [['To', to], ['Statement date', onDay(c.statement_date)], ['Amount due', due], ['Account', c.member.number]] });
@@ -63,9 +65,9 @@ export async function websiteStatementPdf(ctx: Ctx, s: { number: unknown; date: 
 
 export async function superbillPdf(ctx: Ctx, b: Awaited<ReturnType<typeof superbill>>): Promise<Paper> {
   const blocks: Block[] = [{ kind: 'words', blocks: plainBlocks('This is an itemized record of services you paid for yourself. You can send it to your health plan to ask for repayment. The plan decides whether to repay you.') }];
-  if (b.services.length) blocks.push({ kind: 'table', head: ['Date', 'Code', 'Diagnosis', 'Place', 'Units', 'Provider', 'Charge', 'You paid'], share: [1.35, 1, 1.1, 0.7, 0.7, 2, 1, 1], rows: b.services.map((s) => [onDay(s.service_date), [s.code, ...s.modifiers].join(' '), s.diagnoses.join(', '), s.place_of_service ?? '', String(s.units), [s.provider, s.provider_npi ? `NPI ${s.provider_npi}` : null].filter(Boolean).join('\n'), dollars(s.charge), dollars(s.paid)]) });
+  if (b.services.length) blocks.push({ kind: 'table', head: ['Date', 'Service', 'Diagnosis', 'Place', 'Units', 'Provider', 'Charge', 'You paid'], share: [1.35, 2.3, 1.2, 0.75, 0.7, 1.5, 1, 1.05], rows: b.services.map((s) => [onDay(s.service_date), [[s.code, ...s.modifiers].join(' '), s.description].filter(Boolean).join('\n'), s.diagnoses.join(', '), s.place_of_service ?? '', String(s.units), [s.provider, s.provider_npi ? `NPI ${s.provider_npi}` : null].filter(Boolean).join('\n'), dollars(s.charge), dollars(s.paid)]) });
   else blocks.push({ kind: 'about', text: 'No self-pay services in these dates.' });
   const span = `${onDay(b.from)} to ${onDay(b.to)}`;
-  const bytes = await make(ctx, { title: 'Superbill', about: span, footer: `Superbill ${span}`, blocks, facts: [['Member', b.member.name], ['Date of birth', onDay(b.member.date_of_birth)], ['Made on', onDay(b.made_on)], ['Provider', b.agency.name], ['NPI', b.agency.npi ?? 'Not on file'], ['Tax ID', b.agency.tax_id ?? 'Not on file'], ['Total charges', dollars(b.total_charges)], ['Total you paid', dollars(b.total_paid)]] });
+  const bytes = await make(ctx, { title: 'Superbill', about: span, footer: `Superbill ${span}`, blocks, facts: [['Member', b.member.name], ['Date of birth', onDay(b.member.date_of_birth)], ['Made on', onDay(b.made_on)], ['Provider', b.agency.name], ['NPI', b.agency.npi ?? 'Not on file'], ['Tax ID', b.agency.tax_id ? einText(b.agency.tax_id) : 'Not on file'], ['Total charges', dollars(b.total_charges)], ['Total you paid', dollars(b.total_paid)]] });
   return { bytes, name: `Superbill ${span}.pdf` };
 }

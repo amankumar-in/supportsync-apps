@@ -10,6 +10,7 @@ import { useRecord, useRecords } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { RecordForm } from '../../platform/RecordForm';
 import { Head, Nothing, Page, Status } from '../../ui/Page';
+import { RecordFiles } from '../documents/files/RecordFiles';
 import { label, LoadError, paths, usePickLabel } from './shared';
 import { filingSentence, type Contract } from './setupData';
 import { SetupContractTerms } from './SetupContractTerms';
@@ -24,12 +25,12 @@ export function ContractPage({ id }: { id: string }) {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const query = useRecord('payer_contract', id); const back = { to: paths.setupAt('contracts'), label: 'Payer contracts' };
   if (query.isLoading) return <Page><Head title="Payer contract" back={back} /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (query.error || !query.data) return <Page><Head title="Payer contract" back={back} />{query.error instanceof ApiError && query.error.status === 404 ? <Nothing title="This contract no longer exists" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this contract" />}</Page>;
-  const c = query.data as Contract; const tabs = [...(can('rate.view') ? [{ key: 'rates', label: 'Rates' }] : []), { key: 'terms', label: 'Terms' }, ...(can('payer_coding_rule.view') ? [{ key: 'rules', label: 'Payer rules' }] : [])];
+  const c = query.data as Contract; const tabs = [...(can('rate.view') ? [{ key: 'rates', label: 'Rates' }] : []), { key: 'terms', label: 'Terms' }, ...(can('payer_coding_rule.view') ? [{ key: 'rules', label: 'Payer rules' }] : []), ...(can('document.view') ? [{ key: 'documents', label: 'Documents' }] : [])];
   const tab = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : tabs[0]!.key;
   return (
     <SetupPage title={c.name} tab="Payer contract" back={back} status={<><Confirmed c={c} /><Standing c={c} /></>} about={`${label(c, 'payer_id', 'No payer')}, ${label(c, 'program_id', 'all programs')}. ${datesOf(c)}.`}>
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} />
-      {tab === 'rates' ? <SetupRates contract={c} /> : tab === 'rules' ? <PayerRules payerId={c.payer_id} payerName={label(c, 'payer_id')} contractId={c.id} /> : <SetupContractTerms contract={c} canEdit={can('payer_contract.edit')} />}
+      {tab === 'rates' ? <SetupRates contract={c} /> : tab === 'rules' ? <PayerRules payerId={c.payer_id} payerName={label(c, 'payer_id')} contractId={c.id} /> : tab === 'documents' ? <RecordFiles object="payer_contract" id={c.id} label={c.name} emptyText="No documents" /> : <SetupContractTerms contract={c} canEdit={can('payer_contract.edit')} />}
     </SetupPage>
   );
 }
