@@ -335,6 +335,7 @@ export function ContactCheck({ onDone }: { onDone: () => void }) {
   return (
     <>
       <h1 className="pt-hello">{t.checkContact}</h1>
+      <p className="pt-quiet">{t.chooseSafe}</p>
       <Card><ContactSwitches p={p} save={save} />
         <div className="pt-actions"><Button type="primary" size="large" loading={busy} onClick={() => void go()}>{t.choicesRight}</Button></div></Card>
     </>
@@ -369,6 +370,7 @@ export function SettingsPage({ me }: { me: Me }) {
       </Card>
       {self && (prefs.isLoading ? <Loading /> : p && (
         <Card title={t.contactChoices}>
+          <p className="pt-quiet">{t.chooseSafe}</p>
           <ContactSwitches p={p} save={save} />
           <TextChoices prefs={p} save={save} />
           <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
