@@ -2,6 +2,7 @@
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
 import { fieldError } from '../platform/actions.js';
+import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -123,7 +124,7 @@ defineObject({
     bool('statement_hold', 'Statement hold', { }), text('statement_hold_reason', 'Statement hold reason', { maxLength: 300 }), bool('no_email_statements', 'No emailed statements'),
     ...address('mailing'), bool('confidential_address', 'Confidential address', { }),
     pick('housing_status', 'Housing status', 'housing_status'), num('household_size', 'Household size'),
-    multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), area('safety_notes', 'Safety notes', { sensitive: true }),
+    multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), text('safety_hold_reason', 'Reason for the hold change', { sensitive: true }), area('safety_notes', 'Safety notes', { sensitive: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
     ref('photo_id', 'Photo', 'document'), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
@@ -137,7 +138,7 @@ defineObject({
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
-    { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_notes', 'is_minor_consent'] },
+    { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_hold_reason', 'safety_notes', 'is_minor_consent'] },
     { key: 'team', label: 'Care team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'site_id', 'pcp_organization_id', 'pcp_name', 'portal_enabled', 'portal_invited_on'] },
     { key: 'work', label: 'Employment and school', columns: 3, collapsed: true, fields: ['employment_status', 'employer_name', 'occupation', 'school_name', 'school_grade'] },
     { key: 'about', label: 'About', columns: 1, fields: ['about', 'tags'] },
@@ -171,6 +172,8 @@ defineObject({
         if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('This workspace is for fictional members only. Start the first name with ZZTEST.');
       }
       // Lifting a safety hold opens the member's address and messages again: it takes its own permission.
+      // Placing or lifting a hold has a named user (the audit log) and a reason (MEMB-064).
+      if (!ctx.system && Boolean(existing?.safety_hold) !== Boolean(next.safety_hold) && (!String(next.safety_hold_reason ?? '').trim() || next.safety_hold_reason === existing?.safety_hold_reason)) throw fieldError('safety_hold_reason', `Say why the safety hold is ${next.safety_hold ? 'placed' : 'lifted'}.`);
       if (existing?.safety_hold === true && next.safety_hold === false && !(next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')]) { const [may] = await ctx.query<{ ok: boolean }>(`select 'safety.lift_hold' = any(r.permissions) as ok from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId]); if (!may?.ok) throw badRequest('Your role does not allow you to lift a safety hold. Ask a supervisor or the privacy officer.'); }
       // A confidential address or number says why, and keeps who marked it and when.
       const marks = (['confidential_address', 'confidential_phone'] as const).filter((k) => next[k] === true && existing?.[k] !== true);
@@ -420,6 +423,7 @@ defineObject({
     pick('service_key', 'Service', 'plan_service'), pick('cs_status', 'Community Supports status', 'cs_engagement', { readOnly: true }), area('qualification', 'Qualification evidence'),
     pick('prerelease_services', 'Received pre-release services', 'yes_no_unknown', { default: 'unknown' }), pick('sub_status', 'Sub-status', 'episode_sub_status'), text('sub_status_reason', 'Sub-status reason', { maxLength: 200 }), date('discontinuation_recommended_on', 'Discontinuation recommended on', { readOnly: true }), date('plan_notice_learned_on', 'Learned that the plan sent its notice'),
     area('summary', 'Summary'),
+    bool('sensitive', 'Sensitive episode', { help: 'A family member or helper sees it only when the member named it and signed a permission. Restricted notes and diagnoses make it sensitive by themselves.' }),
     // Intake screening and the AB 133 answers, recorded by the workflow's steps (or here).
     date('exclusion_screened_on', 'Exclusion screening date'), bool('duplicative_program', 'Duplicative care management'), text('duplicative_program_name', 'Duplicative program'),
     text('consent_status', 'ASCMI consent', { readOnly: true }), date('consent_recorded_on', 'ASCMI consent recorded on', { readOnly: true }),
@@ -432,7 +436,7 @@ defineObject({
     { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'qualification', 'prerelease_services', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
     { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'discontinuation_recommended_on', 'plan_notice_learned_on', 'not_enrolled_reason', 'closure_notes'] },
     { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
-    { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary'] },
+    { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary', 'sensitive'] },
   ],
   listColumns: ['number', 'member_id', 'program_id', 'stage', 'engagement_status', 'care_manager_id', 'enrolled_on', 'next_contact_due', 'assessment_due', 'care_plan_due'],
   related: [
@@ -453,7 +457,7 @@ defineObject({
         if (!(next.service_key ?? existing?.service_key) && list.length === 1) next.service_key = list[0]!.key;
         if (p?.type === 'cs') next.cs_status = ({ referral: 'pending', outreach: 'outreach', enrolled: 'delivering', closing: 'delivering', closed: 'discontinued' } as Record<string, string>)[String(next.stage ?? existing?.stage ?? 'referral')] ?? 'pending';
       }
-      if (next.service_key) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { planService } = await import('../modules/programs/services-list.js'); if (p && planService(next.service_key)?.program !== p.type) throw badRequest('This service belongs to another program.'); }
+      if (next.service_key) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { planService } = await import('../modules/programs/services-list.js'); if (!ctx.system && next.service_key !== existing?.service_key && String(next.service_key).startsWith('dv_')) throw badRequest('This service is recorded on the county referral only.'); if (p && planService(next.service_key)?.program !== p.type) throw badRequest('This service belongs to another program.'); }
       // Workforce: a person whose essential credential has expired under a blocking rule, or who has not finished a
       // training the agency made a condition of member work, is not given a case. A person assigns; an import does not ask.
       if (!ctx.system && next.care_manager_id && next.care_manager_id !== existing?.care_manager_id) {
@@ -510,12 +514,22 @@ defineObject({
     pick('place_of_service', 'Place of service', 'place_of_service'), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
     text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments'), date('next_attempt_on', 'Next attempt'),
     ref('corrects_id', 'Corrects', 'outreach_attempt'), text('source', 'Source', { readOnly: true }), text('message_id', 'Message', { readOnly: true }),
+    area('consent_exception', 'Why it was made without consent'),
   ],
-  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'comment', 'corrects_id'] }],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'comment', 'corrects_id'] }],
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
-    beforeSave: (ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // Every door keeps the same rule about a way the member has not agreed to; the system's own logs have passed the sending rules (MEMB-187).
+      if (!existing && next.method !== 'mass') {
+        const [m] = await ctx.query<Record<string, unknown>>('select ok_text, unsafe_to_text, ok_email, ok_voicemail, phone, phone_alt, phone_no_calls, phone_alt_no_calls from o_member where id = $1 and agency_id = $2', [next.member_id, ctx.agencyId]);
+        const gap = m ? consentGap(m, next.method, next.outcome) : null;
+        const why = String(next.consent_exception ?? '').trim();
+        if (gap && !why && !ctx.system) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
+        if (!gap) next.consent_exception = null;
+        else if (why && !gap.counts) { next.billable = false; next.not_billable_reason = NO_CONSENT; }
+      }
       // Meeting in person can be at the office, a home, a shelter or the street: a person says where, because the charge needs the place and it is never guessed.
       if (!existing && !ctx.system && next.method === 'in_person' && !next.place_of_service) throw badRequest('Choose the place where you met the member. The charge for an in-person contact needs it.');
       if (!existing && next.outcome === 'declined' && !String(next.comment ?? '').trim()) throw badRequest('Write the reason the member gave for declining, in the comments.');

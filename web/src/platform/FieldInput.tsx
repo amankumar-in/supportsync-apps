@@ -172,6 +172,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, ...pro
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
     case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    // A stored number (+18055550100) reads as people write it.
     case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder={field.placeholder ?? 'https://'} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:

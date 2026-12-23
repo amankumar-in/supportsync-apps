@@ -42,3 +42,22 @@ export function memberReach(member: Fields, use: ContactUse): MemberReach {
 }
 
 export const addressLines = (a: PostalAddress): string[] => [[a.street, a.unit].filter(Boolean).join(' '), [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean);
+
+/** Kept on an outreach attempt that was made a way the member had not agreed to: it happened, so it is on record, but it is no outreach attempt. */
+export const NO_CONSENT = 'no_contact_consent';
+
+/**
+ * What the member's answers rule out about a contact someone made. Such a contact is recorded only with the reason it took place.
+ * counts: whether it still counts as an outreach attempt (a call that was allowed, where only the message left was not).
+ */
+export function consentGap(member: Fields, method: unknown, outcome: unknown): { why: string; counts: boolean } | null {
+  // “Unsafe to text” is one mark on the member. Sending asks the same one (messaging/rules.ts).
+  if (method === 'text' && member.unsafe_to_text === true) return { why: 'The member is marked “Unsafe to text”.', counts: false };
+  if (method === 'text' && member.ok_text !== true) return { why: 'The member has not agreed to texting.', counts: false };
+  if (method === 'email' && member.ok_email !== true) return { why: 'The member has not agreed to email.', counts: false };
+  if (method !== 'phone') return null;
+  const numbers = [[member.phone, member.phone_no_calls], [member.phone_alt, member.phone_alt_no_calls]].filter(([n]) => text(n));
+  if (numbers.length && numbers.every(([, no]) => no === true)) return { why: 'The member’s phone numbers are marked do not call.', counts: false };
+  if (outcome === 'left_message' && member.ok_voicemail !== true) return { why: 'The member has not agreed to voicemail.', counts: true };
+  return null;
+}

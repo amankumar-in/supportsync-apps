@@ -11,5 +11,8 @@ registerDdl(`create table if not exists record_copy (
 export const COPY_PERMISSION: Record<string, string> = { care_plan: 'care_plan.view', note: 'note.view', form_response: 'form_response.view', referral_out: 'referral_out.view', case_closing: 'episode.view', required_report: 'reports.view' };
 /** SQL that hides a copy from people who may not open its record. `p` binds a value. */
 export const copyClause = (ctx: Pick<Ctx, 'can'>, alias: string, p: (v: unknown) => string): string | null => {
-  const closed = Object.entries(COPY_PERMISSION).filter(([, k]) => !ctx.can(k)).map(([o]) => o); return closed.length ? `not exists (select 1 from record_copy rc where rc.document_id = ${alias}.id and rc.object = any(${p(closed)}::text[]))` : null;
+  const closed = Object.entries(COPY_PERMISSION).filter(([, k]) => !ctx.can(k)).map(([o]) => o); const parts = closed.length ? [`not exists (select 1 from record_copy rc where rc.document_id = ${alias}.id and rc.object = any(${p(closed)}::text[]))`] : [];
+  // The county's letter names the domestic violence group: only people who may see the group open it.
+  if (!ctx.can('dv.roster')) parts.push(`not exists (select 1 from o_county_authorization dv where dv.document_id = ${alias}.id and dv.agency_id = ${alias}.agency_id and dv.service in ('dv_survivor', 'dv_accountability'))`);
+  return parts.length ? `(${parts.join(' and ')})` : null;
 };
