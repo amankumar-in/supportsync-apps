@@ -76,4 +76,17 @@ describe.skipIf(!url)('conversations and who may open them', () => {
       expect(sent.reasons.join(' ')).toContain('Sensitive messages never go to a helper');
     }
   });
+
+  it('carries none of a tagged conversation\u2019s words into a task', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const scope = await import('../../src/db/scope.js'); const admin = await ctxOf('agency_admin');
+    const memberId = (await svc.threadFor(admin, threadId)).member_id!;
+    const thread = await svc.createThread(admin, { memberId, subject: 'ZZTEST private words' });
+    const note = await svc.sendMessage(admin, thread.id, { channel: 'note', body: 'ZZTEST hidden detail' });
+    const task = await scope.inAgency(agencyId, () => scope.openTags('charge' as never, async () => {
+      await db.query(`update o_conversation set sensitive_tags = array['sensitive_service'] where id = $1`, [thread.id]);
+      return svc.convertToTask(admin, thread.id, { messageId: note.message!.id, subject: 'Follow up: ZZTEST private words' });
+    }));
+    expect(String(task.subject)).toBe('Follow up on a restricted conversation');
+    expect(String(task.description)).not.toContain('hidden detail');
+  });
 });

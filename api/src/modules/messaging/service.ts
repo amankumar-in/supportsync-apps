@@ -1020,10 +1020,13 @@ export async function convertToTask(ctx: Ctx, threadId: string, input: { message
   const message = input.messageId ? (await query<MessageRow>(`select * from msg_message where id = $1 and thread_id = $2`, [input.messageId, threadId]))[0] : null;
   const links = await query<{ object: string; record_id: string }>(`select object, record_id from msg_thread_link where thread_id = $1`, [threadId]);
   const linkOf = (object: string) => links.find((l) => l.object === object)?.record_id ?? (thread.linked_object === object ? thread.linked_id : null);
+  // A task is read more widely than a tagged conversation, so none of its words go with it.
+  const tagged = Boolean((thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length);
+  const named = input.subject?.trim();
   const task = await createRecord(ctx, 'task', {
-    subject: (input.subject?.trim() || `Follow up: ${thread.subject}`).slice(0, 200), type: input.type ?? 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
+    subject: (tagged && (!named || named.includes(thread.subject)) ? 'Follow up on a restricted conversation' : named || `Follow up: ${thread.subject}`).slice(0, 200), type: input.type ?? 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
     assignee_id: input.assigneeId ?? ctx.user.id, member_id: thread.member_id, lead_id: linkOf('lead'), organization_id: linkOf('organization'), contact_id: linkOf('contact'), referral_id: linkOf('referral'),
-    description: `${message ? `From a message${message.author_name ? ` by ${message.author_name}` : ''}:\n${plainMentions(message.body).slice(0, 2000)}\n\n` : ''}Conversation: /inbox?c=${threadId}`,
+    description: `${message && !tagged ? `From a message${message.author_name ? ` by ${message.author_name}` : ''}:\n${plainMentions(message.body).slice(0, 2000)}\n\n` : ''}Conversation: /inbox?c=${threadId}`,
   });
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, threadId, task.id, String(task.subject), ctx.user.id, now()]);
   await addEvent(ctx.agency.id, threadId, `${ctx.user.name} created a task: ${String(task.subject)}.`, { id: ctx.user.id, name: ctx.user.name });
