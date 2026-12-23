@@ -64,8 +64,8 @@ defineAction({
 });
 
 defineAction({
-  name: 'record_chart_print', title: 'Record a chart print', effect: 'change', permission: ['member.view'], description: 'Keeps in the audit log that a face sheet or an activity list was printed, with the reason the page was opened.',
-  input: z.object({ object: z.string().regex(/^[a-z_]+$/).max(60).describe('Record type, for example member.'), record_id: z.uuid().describe('The record.'), what: z.enum(['face_sheet', 'activity']).describe('What was printed.') }),
+  name: 'record_chart_print', title: 'Record a chart print', effect: 'change', permission: ['member.view'], description: 'Keeps in the audit log that a face sheet, an activity list or a notes report was printed or exported, with the reason the page was opened.',
+  input: z.object({ object: z.string().regex(/^[a-z_]+$/).max(60).describe('Record type, for example member.'), record_id: z.uuid().describe('The record.'), what: z.enum(['face_sheet', 'activity', 'notes']).describe('What was printed.') }),
   run: async (ctx, i) => {
     const record = await getRecord(ctx, i.object, i.record_id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: i.object, recordId: i.record_id, recordLabel: String(record._name ?? ''), summary: i.what === 'face_sheet' ? 'Printed the face sheet' : 'Printed the activity', ip: ctx.ip, userAgent: ctx.userAgent });
