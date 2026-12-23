@@ -5,7 +5,7 @@ import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
@@ -70,6 +70,10 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       else void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.');
     } finally { setBusy(false); }
   };
+  const inOutreach = async () => {
+    try { await api(`/api/o/episode/${ep.id}`, { method: 'PATCH', json: { engagement_status: 'outreach_initiated', engagement_status_date: agencyToday() } }); await client.invalidateQueries(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'The status could not be saved.'); }
+  };
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
   // A fact stands once: the task that leads the page is not listed again.
   const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}`);
@@ -89,7 +93,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       <Stages label="Case stage" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label }))} />
       <Facts items={[
         ['Case', <Link key="ep" to={`/o/episode/${ep.id}`}>{ep.number}</Link>],
-        ep.engagement_status && ['Engagement', label('engagement_status', ep.engagement_status)],
+        (ep.engagement_status || ep.outreach_attempts > 0) && ['Engagement', <span key="eng">{label('engagement_status', ep.engagement_status || 'pending')}{ep.stage === 'outreach' && ep.outreach_attempts > 0 && (!ep.engagement_status || ep.engagement_status === 'pending') && can('episode.edit') && <Button type="link" size="small" onClick={() => void inOutreach()}>Set to Currently in outreach</Button>}</span>],
         ep.stage === 'outreach' && ['Outreach attempts', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}`],
         Boolean(ep.enrolled_on) && ['enrolled', 'closing', 'closed'].includes(ep.stage) && ['Enrolled', formatDate(ep.enrolled_on)],
         ['Last contact', ep.last_contact_on ? formatDate(ep.last_contact_on) : 'None'],

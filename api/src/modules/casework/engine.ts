@@ -251,7 +251,7 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   if (attempt.corrects_id) { const wrong = await getRecord(ctx, 'outreach_attempt', String(attempt.corrects_id), SYS); if (agencyDay(ctx, wrong.attempted_at) === day(episode.last_contact_on)) patch.last_contact_on = await (await import('./next-step.js')).lastContact(ctx, { ...episode, last_contact_on: null }); }
   // A mass mailing, or a contact without consent, does not begin the outreach.
   if (made.n && String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
-  if (made.n && awaitingOutreach(episode)) patch.engagement_status = 'outreach_initiated';
+  // “Currently in outreach” is only suggested on the case; a person confirms it (MEMB-202).
   if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
   // The member said no before enrollment: the case goes to closing with the reason they gave.

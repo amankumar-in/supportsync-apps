@@ -109,6 +109,8 @@ export interface ContactInput {
   consentException?: string | null;
   /** When the member was reached before enrollment: did they agree to take part? */
   agreed?: 'yes' | 'not_yet' | null;
+  /** Who agreed (MEMB-204), a value of “participation_basis”. An adult agrees for themselves unless said otherwise. */
+  consentBasis?: string | null;
   /** For a decline: who decided, and whether they want to hear about other programs. */
   declinedBy?: 'member' | 'representative' | null;
   declinedContactId?: string | null;
@@ -132,6 +134,12 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
   // The program's spacing between attempts gives the next date when the person names none (MEMB-193).
   const cadence = episode ? await outreachRule(query, ctx.agency.id, episode, agencyToday(ctx)) : null;
+  const born = String(member.date_of_birth ?? '').slice(0, 10); const today = agencyToday(ctx);
+  const adult = born ? born <= `${Number(today.slice(0, 4)) - 18}${today.slice(4)}` : null;
+  const basis = input.agreed === 'yes' ? input.consentBasis ?? (adult === false ? null : 'adult_self') : null;
+  if (input.agreed === 'yes' && !basis) throw fieldError('consent_basis', 'This member is under 18. Say who agreed.');
+  if (adult === false && basis === 'adult_self') throw fieldError('consent_basis', 'This member is under 18. Choose the law that lets them consent, or who consents for them.');
+  if (adult === true && basis === 'minor_self') throw fieldError('consent_basis', 'This member is 18 or older.');
   const attempt = await createRecord(ctx, 'outreach_attempt', {
     member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome: input.outcome,
     duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? (cadence?.spacing ? addDays(dayIn(ctx.agency.timezone, at), cadence.spacing) : null),
@@ -149,7 +157,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   const next: Array<{ label: string; path: string }> = [];
   // The member's answer is recorded with the contact that got it: the case shows Accepted from that day, in the member's words through the comment.
   if (reached && episode && ['referral', 'outreach'].includes(stage) && input.agreed === 'yes' && !hasAgreed(episode)) {
-    await updateRecord(ctx, 'episode', String(episode.id), { engagement_status: 'accepted', engagement_status_date: dayIn(ctx.agency.timezone, at) }, { system: true, reason: 'The member agreed to take part (recorded with the contact)' });
+    await updateRecord(ctx, 'episode', String(episode.id), { engagement_status: 'accepted', engagement_status_date: dayIn(ctx.agency.timezone, at), consent_basis: basis }, { system: true, reason: 'The member agreed to take part (recorded with the contact)' });
     next.push({ label: 'Record the consent', path: `/o/member/${memberId}?group=documents&tab=chart-consents` });
   } else if (reached && episode && ['referral', 'outreach'].includes(stage) && !hasAgreed(episode)) next.push({ label: 'Record whether the member agreed', path: `/o/member/${memberId}?contact=1` });
   if (reached && episode && stage === 'enrolled') next.push({ label: 'Write the note for this contact', path: `/notes/new?member=${memberId}&episode=${String(episode.id)}` });
