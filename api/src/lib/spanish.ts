@@ -68,6 +68,7 @@ const ES: Record<string, string> = {
   'This request does not use a one-time code.': 'Esta solicitud no usa un código.',
   'A code was just sent. Wait a minute before asking for another.': 'Acabamos de enviar un código. Espere un minuto antes de pedir otro.',
   'We may not send you a code. Call the person who sent you this link.': 'No podemos enviarle un código. Llame a la persona que le envió este enlace.',
+  'This cannot be opened here. Please call the agency that sent it.': 'Esto no se puede abrir aquí. Llame a la agencia que se lo envió.',
   'You asked for paper, so this cannot be signed on a screen. We will give you a paper copy to sign.': 'Usted pidió papel, así que esto no se puede firmar en pantalla. Le daremos una copia en papel para firmar.',
   'You only receive a copy of this document.': 'Usted solo recibe una copia de este documento.',
   'Choose what your signature means: author, reviewer or approver.': 'Elija qué significa su firma: autor, revisor o aprobador.',

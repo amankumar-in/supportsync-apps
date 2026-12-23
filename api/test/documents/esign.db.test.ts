@@ -263,6 +263,72 @@ describe.skipIf(!url)('signature requests', () => {
     });
   });
 
+  describe('a link already out stops at once (PORT-115)', () => {
+    /** A helper and the member on one request, both with their links open. */
+    const both = async (contact: Record<string, unknown> = {}) => {
+      const m = await person({ ok_email: true });
+      const helper = await helperOf(m, { email: 'kin@example.test', authority_basis: 'conservator', ...contact });
+      const r = await draft(m, [signerOf(m), helper as any]); await esign.sendRequest(ana, r.id, { quiet: true });
+      await db.query(`update o_signature_request set order_mode = 'parallel' where id = $1`, [r.id]);
+      const theirs = await open(r.id, helper.name); const own = await open(r.id, `${m.first_name} ${m.last_name}`);
+      const [kin] = await db.query<any>(`select id from sig_signer where request_id = $1 and name = $2`, [r.id, helper.name]);
+      return { m, r, helper, theirs, own, kin };
+    };
+    const doors = async (token: string) => {
+      const after = await import('../../src/modules/documents/sign-after.js');
+      return [() => esign.publicSample(token, ''), () => esign.publicSendCode(token, ''), () => esign.publicIdentity(token, { code: '000000' }, ''), () => esign.publicConsent(token, true, '', 'test'), () => esign.publicExplain(token, 'Yes', ''), () => esign.publicDocument(token, '', 'test'),
+        () => esign.publicSign(token, { method: 'tap', values: {} } as any, '', 'test'), () => esign.publicAsk(token, 'paper', 'en', ''), () => esign.publicDecline(token, 'ZZTEST', ''), () => esign.publicSignedCopy(token, ''),
+        () => after.publicAttach(token, { key: 'a', name: 'a.pdf', data: 'JVBERi0=' }, ''), () => after.publicPassOn(token, { name: 'ZZTEST X', email: 'x@example.test' }, ''), () => after.publicQuestion(token, 'ZZTEST?', '')];
+    };
+    const stops = async (made: Awaited<ReturnType<typeof both>>, why: RegExp) => {
+      const state = await esign.publicState(made.theirs);
+      expect(state).toMatchObject({ step: 'problem', problem: 'call' }); expect(JSON.stringify(state)).not.toMatch(why); expect(state).not.toHaveProperty('title'); expect(state).not.toHaveProperty('fields');
+      for (const door of await doors(made.theirs)) {
+        const refused = await door().then(() => 'opened', (e: Error) => e.message);
+        expect(refused).toMatch(/cannot be opened here/); expect(refused).not.toMatch(why);
+      }
+      expect(await esign.publicState(made.own)).not.toMatchObject({ step: 'problem' });
+      const detail = await esign.requestDetail(ana, made.r.id);
+      expect(detail.stopped).toEqual([{ signer_id: made.kin.id, why: expect.stringMatching(why) }]);
+      await expect(esign.startInPerson(ana, made.r.id, made.kin.id)).rejects.toThrow(why);
+      await expect(esign.recordVerbal(ana, made.r.id, made.kin.id, { witness: 'ZZTEST Wit', script_read: true })).rejects.toThrow(why);
+      await expect(esign.staffExplained(ana, made.r.id, made.kin.id, 'ZZTEST')).rejects.toThrow(why);
+    };
+    const opens = async (made: Awaited<ReturnType<typeof both>>) => expect(await esign.publicState(made.theirs)).not.toMatchObject({ step: 'problem' });
+
+    it('when a safety hold is set, including an in-person session already open', async () => {
+      const made = await both(); await opens(made);
+      await db.query(`update o_member set safety_hold = true where id = $1`, [made.m.id]);
+      await stops(made, /safety hold/);
+    });
+    it('when the helper’s authority ends, is revoked, or signing is taken away', async () => {
+      for (const [set, why] of [[`valid_until = '2020-01-01'`, /authority/], [`revoked_on = '2020-01-01'`, /authority/], [`may_sign = false`, /allowed to sign/], [`authority_verified_on = null`, /not been checked/], [`deleted_at = now()`, /no longer on/]] as const) {
+        const made = await both(); await opens(made);
+        await db.query(`update o_member_contact set ${set} where id = $1`, [made.helper.contact_id]);
+        await stops(made, why);
+      }
+    });
+    it('when their access on the member website ends', async () => {
+      const made = await both();
+      await db.query(`insert into portal_grant (agency_id, member_id, contact_id, scopes, basis, starts_on, expires_on, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,'{todos}','conservator_or_court','2026-01-01',null,'zz','ZZTEST',now(),now())`, [agencyId, made.m.id, made.helper.contact_id]);
+      await opens(made);
+      await db.query(`update portal_grant set revoked_at = now() + interval '1 second' where contact_id = $1`, [made.helper.contact_id]);
+      await stops(made, /access/);
+    });
+  });
+
+  describe('a link that can no longer be used', () => {
+    it('says whether the request was canceled, declined or has expired', async () => {
+      const tpl = (await template()).id as string;
+      const sent = async (name: string) => { const r = await esign.createRequest(ana, { templateId: tpl, signers: [outsider(name) as any] }); await esign.sendRequest(ana, r.id); return { id: r.id, token: await open(r.id, name) }; };
+      const canceled = await sent('Cal'); await esign.voidRequest(ana, canceled.id, 'ZZTEST wrong document');
+      expect(await esign.publicState(canceled.token)).toMatchObject({ step: 'problem', problem: 'voided' });
+      const late = await sent('Lou'); await db.query(`update o_signature_request set expires_at = now() - interval '1 minute' where id = $1`, [late.id]); await esign.signatureSweep();
+      expect(await esign.publicState(late.token)).toMatchObject({ step: 'problem', problem: 'expired' });
+      await expect(esign.publicDecline(late.token, 'ZZTEST', '127.0.0.1')).rejects.toThrow(/expired/);
+    });
+  });
+
   describe('one office, many signers', () => {
     it('lets ten people sign at once from one address, and still limits a single link', async () => {
       const app = await (await import('../../src/app.js')).buildApp();

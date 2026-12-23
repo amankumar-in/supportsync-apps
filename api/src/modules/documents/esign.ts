@@ -22,6 +22,7 @@ import { checkField, fillFields, type FieldProps, type FieldType } from './sign-
 import { findText, joinPdfs, onlyPages, ownBoxes, pagesSeen, type Part } from './sign-pages.js';
 import { authorityFor, helperProblem, type Authority } from './who-signs.js';
 import { releaseProblem, signableProblem } from './signable.js';
+import { stoppedWhy } from './stopped.js';
 import { seal, SEAL_LABEL, sealOn } from './sealer.js';
 import './sign-tables.js';
 import { fieldError } from '../../platform/actions.js';
@@ -460,6 +461,8 @@ export async function requestDetail(ctx: Ctx, id: string) {
     document: document ? { id: document.id, name: document.name, sha256: document.sha256, pages } : null,
     signers: signers.map((s) => publicSigner(s, active)),
     fields,
+    // Who can no longer open their link, and why: the signer's own page never says.
+    stopped: ['draft', 'voided', 'declined', 'expired'].includes(request.status) ? [] : (await Promise.all(signers.map(async (s) => { const why = await stoppedWhy(ctx.agency, request, s); return why ? { signer_id: s.id, why } : null; }))).filter(Boolean),
     paper_only: (await Promise.all(signers.map(async (s) => (s.status !== 'signed' && await paperOnly(ctx.agency, s) ? s.id : null)))).filter(Boolean),
     events: events.map((e) => ({ at: e.at, kind: e.kind, label: eventLabel(e.kind), who: e.signerId ? names.get(e.signerId) ?? 'A signer' : String(e.body.by_name ?? 'SupportSync'), hash: e.hash, detail: eventDetail(e) })),
     settings: documentSettings(ctx.agency),
@@ -492,6 +495,8 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
     await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
     return { signer_id: signer.id, url: null, delivered: false, refused: PAPER_ONLY };
   }
+  const stopped = await stoppedWhy(ctx.agency, request, signer);
+  if (stopped) return { signer_id: signer.id, url: null, delivered: false, refused: stopped };
   // Someone who signs in person is handed the device; nothing is sent to them.
   if (signer.role === 'in_person') {
     await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
@@ -608,7 +613,8 @@ async function staffSigner(ctx: Ctx, id: string, signerId: string, allowed: Requ
 /** Hands the device to a signer who is in the room. The signer still makes every mark themselves. */
 export async function startInPerson(ctx: Ctx, id: string, signerId: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
-  const { signer } = await staffSigner(ctx, id, signerId);
+  const { request, signer } = await staffSigner(ctx, id, signerId);
+  { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
   if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
   if (await paperOnly(ctx.agency, signer)) throw paperError();
   const token = await issueToken(signer, new Date(now().getTime() + 30 * 60_000), ctx.user.id);
@@ -634,7 +640,8 @@ export async function myLink(ctx: Ctx, id: string) {
 export async function staffExplained(ctx: Ctx, id: string, signerId: string, note: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   if (!note.trim()) throw badRequest('Say how you explained the document.');
-  const { signer } = await staffSigner(ctx, id, signerId);
+  const { request, signer } = await staffSigner(ctx, id, signerId);
+  { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
   if (!signer.staff_explain_needed) throw badRequest(`${signer.name} does not need a staff explanation.`);
   await query(`update sig_signer set staff_explain_needed = false, check_tries = 0, staff_explained_by = $2, staff_explained_note = $3 where id = $1`, [signerId, ctx.user.id, note.trim()]);
   await closeTask(ctx, `sign_explain:${id}:${signerId}`);
@@ -648,6 +655,7 @@ export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const settings = documentSettings(ctx.agency);
   const { request, signer } = await staffSigner(ctx, id, signerId);
+  { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
   if (!settings.verbal_consent_allowed) throw badRequest('Recording verbal consent is switched off for your agency.');
   if (!request.verbal_allowed) throw badRequest('This document does not allow verbal consent. Use a signature or sign on paper.');
   if (signer.kind === 'staff') throw badRequest('Staff sign for themselves.');
@@ -697,7 +705,6 @@ export async function voidRequest(ctx: Ctx, id: string, reason: string) {
   const request = await getRequest(ctx, id);
   if (['completed', 'voided'].includes(request.status)) throw badRequest(request.status === 'completed' ? 'A completed request cannot be voided. The signed copy stays on file.' : 'This request was already voided.');
   await updateRecord(ctx, 'signature_request', id, internal({ status: 'voided', voided_at: now().toISOString(), void_reason: reason.trim() }), { system: true });
-  await query(`update sig_signer set token_hash = null where request_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
   await query(`update o_document set signature_status = null where id = $1 and agency_id = $2 and signature_status in ('out', 'draft')`, [request.document_id, ctx.agency.id]);
   await record(ctx.agency.id, id, null, 'voided', { by: ctx.user.id, by_name: ctx.user.name, reason: reason.trim() });
 }
@@ -751,10 +758,11 @@ export async function verifyRequest(ctx: Ctx, id: string) {
 // ---------- The signer's side (reached by a private link; no account) ----------
 
 export class SigningProblem extends HttpError {
-  constructor(public readonly problem: TokenProblem | 'not_found' | 'paper', message: string) { super(problem === 'not_found' ? 404 : 409, `signing_${problem}`, message); }
+  constructor(public readonly problem: TokenProblem | 'not_found' | 'paper' | 'call', message: string) { super(problem === 'not_found' ? 404 : 409, `signing_${problem}`, message); }
 }
 
-const PROBLEM_TEXT: Record<TokenProblem | 'not_found' | 'paper', string> = {
+const PROBLEM_TEXT: Record<TokenProblem | 'not_found' | 'paper' | 'call', string> = {
+  call: 'This cannot be opened here. Please call the agency that sent it.',
   paper: 'You asked for paper, so this cannot be signed on a screen. We will give you a paper copy to sign.',
   not_found: 'This link is not valid. Check that you opened the whole link, or ask the person who sent it for a new one.',
   expired: 'This link has expired. Ask the person who sent it for a new one.',
@@ -765,7 +773,7 @@ const PROBLEM_TEXT: Record<TokenProblem | 'not_found' | 'paper', string> = {
   locked: 'Too many wrong answers. For your safety this link is locked. Ask the person who sent it for a new one.',
 };
 
-interface Session { request: RequestRow; signer: SignerRow; signers: SignerRow[]; agency: AgencyRow; problem: TokenProblem | 'paper' | null }
+interface Session { request: RequestRow; signer: SignerRow; signers: SignerRow[]; agency: AgencyRow; problem: TokenProblem | 'paper' | 'call' | null }
 
 async function session(token: string): Promise<Session> {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
@@ -777,7 +785,8 @@ async function session(token: string): Promise<Session> {
   const signers = await loadSigners(signer.agency_id, request.id);
   const copy = signer.role === 'copy' && request.status === 'completed';
   const paper = signer.status !== 'signed' && await paperOnly(agency, signer);
-  const problem = paper ? 'paper' as const : copy ? (signer.token_expires_at && now().getTime() >= new Date(signer.token_expires_at).getTime() ? 'expired' as const : null) : tokenProblem({
+  // The one gate every public signing call passes: a hold, or an authority or access that ended after sending, stops the link.
+  const problem = await stoppedWhy(agency, request, signer) ? 'call' as const : paper ? 'paper' as const : copy ? (signer.token_expires_at && now().getTime() >= new Date(signer.token_expires_at).getTime() ? 'expired' as const : null) : tokenProblem({
     now: now(), tokenExpiresAt: signer.token_expires_at, requestExpiresAt: request.expires_at ? new Date(request.expires_at) : null, requestStatus: request.status, signerStatus: signer.status,
     isActive: activeSigners(turns(signers), request.order_mode).includes(signer.id), identityAttempts: signer.identity_attempts, maxAttempts: MAX_IDENTITY_ATTEMPTS,
   });
@@ -1112,6 +1121,7 @@ export interface PaperInput { scan_id: string; signed_on: string; ticked?: strin
 export async function recordPaper(ctx: Ctx, id: string, signerId: string, input: PaperInput) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const { request, signer } = await staffSigner(ctx, id, signerId);
+  { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
   if (input.signed_on > todayIn(ctx.agency.timezone)) throw fieldError('signed_on', 'Date signed cannot be in the future.');
   const scan = await getDocument(ctx, input.scan_id);
   if (request.member_id && scan.member_id !== request.member_id) throw fieldError('scan_id', 'This scan belongs to another member.');
@@ -1132,7 +1142,7 @@ export async function recordPaper(ctx: Ctx, id: string, signerId: string, input:
 export async function publicDecline(token: string, reason: string, ip: string) {
   const { signer, request, agency } = await ready(token);
   if (!reason.trim()) throw badRequest('Tell us why you do not want to sign. It helps us fix what is wrong.');
-  await query(`update sig_signer set status = 'declined', decline_reason = $2, ip = $3, token_hash = null where id = $1`, [signer.id, reason.trim().slice(0, 1000), ip]);
+  await query(`update sig_signer set status = 'declined', decline_reason = $2, ip = $3 where id = $1`, [signer.id, reason.trim().slice(0, 1000), ip]);
   await record(agency.id, request.id, signer.id, 'declined', { reason: reason.trim().slice(0, 1000), ip });
   const system = await systemCtx(agency.id, request.created_by);
   await updateRecord(system, 'signature_request', request.id, internal({ status: 'declined' }), { system: true });
@@ -1196,7 +1206,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     if (f.type === 'signature') {
       const verbal = signer.method === 'verbal';
       if (signer.method === 'paper') return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: 'Signed on paper', image: null, caption: `${signer.name} signed on paper on ${signer.verbal?.signed_on}. Scan ${signer.verbal?.scan_number}, recorded by ${signer.verbal?.by_name}` };
-      return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: verbal ? `Verbal consent, recorded by ${signer.verbal?.by_name ?? 'staff'}` : signer.signature_text ?? 'signed', image: verbal ? null : signer.signature_image,
+      return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: verbal ? `Verbal consent, recorded by ${signer.verbal?.by_name ?? 'staff'}` : signer.signature_text ?? (signer.method?.endsWith('tap') ? `${signer.language === 'es' ? 'Aceptado por' : 'Agreed by'} ${signer.name}` : 'signed'), image: verbal ? null : signer.signature_image,
         caption: verbal ? `Not a signature. ${signer.name} agreed by voice on ${when}. Witness: ${signer.verbal?.witness ?? ''}` : `Signed electronically by ${signer.name} on ${when}${signer.meaning ? ` as ${signer.meaning}` : ''}` };
     }
     return { type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: f.value };
@@ -1260,7 +1270,7 @@ export async function signatureSweep(): Promise<{ expired: number; reminded: num
   const overdue = await query<{ id: string; agency_id: string; document_id: string; owner_id: string | null }>(`select id, agency_id, document_id, owner_id from o_signature_request where deleted_at is null and status in ('sent','viewed','partly_signed') and expires_at is not null and expires_at <= $1`, [at]);
   for (const row of overdue) {
     await query(`update o_signature_request set status = 'expired', updated_at = $2 where id = $1`, [row.id, at]);
-    await query(`update sig_signer set token_hash = null where request_id = $1`, [row.id]);
+    // The links are kept, so that a signer who opens one is told it has expired (and not that it never worked). Nothing can be done with it.
     await query(`update o_document set signature_status = null where id = $1 and signature_status = 'out'`, [row.document_id]);
     await record(row.agency_id, row.id, null, 'expired', { by_name: 'SupportSync' });
     await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: 'Nobody finished signing in time. Send a new request if it is still needed.', link: `/documents/signing/${row.id}` });
