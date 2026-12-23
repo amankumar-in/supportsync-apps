@@ -79,8 +79,14 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     await expect(closing.saveReasons(admin, row.id, { dhcsReason: '99' })).rejects.toThrow(/state’s discontinuation reasons/);
     await expect(closing.saveReasons(admin, row.id, { dhcsReason: '1', loopReason: '7' })).rejects.toThrow(/Authorization Denied/);
     await expect(closing.saveReasons(admin, row.id, { dhcsReason: '15' })).rejects.toThrow(/needs a few words/);
-    await closing.saveReasons(admin, row.id, { dhcsReason: '1' });
-    view = await closing.closingView(admin, episodeId);
+    // "All goals met" while a goal is open: the record contradicts the reason, so it needs a written explanation.
+    const plan = await engine.createRecord(admin, 'care_plan', { member_id: memberId, episode_id: episodeId }, { system: true, skipHooks: true }); await db.query(`update o_care_plan set status = 'active' where id = $1`, [plan.id]);
+    const goal = await engine.createRecord(admin, 'care_plan_goal', { care_plan_id: plan.id, member_id: memberId, goal: 'ZZTEST find a home', domain: 'housing', status: 'not_started' }, { system: true, skipHooks: true });
+    await closing.saveReasons(admin, row.id, { dhcsReason: '1' }); view = await closing.closingView(admin, episodeId);
+    expect(view.contradictions).toEqual(['1 goal of 1 is not marked met.']); expect(view.gaps.forApproval.join(' ')).toMatch(/explain the reason under Details/);
+    await closing.saveReasons(admin, row.id, { dhcsReason: '1', detail: 'ZZTEST: the home was found last week; the goal is updated at the next visit.' }); expect((await closing.closingView(admin, episodeId)).gaps.forApproval.join(' ')).not.toMatch(/explain the reason/);
+    await db.query(`update o_care_plan_goal set status = 'met' where id = $1`, [goal.id]); await closing.saveReasons(admin, row.id, { dhcsReason: '1' });
+    view = await closing.closingView(admin, episodeId); expect(view.contradictions).toEqual([]);
     expect(view.reasons.suggestedLoop).toBe('1');
     expect(view.gaps.forApproval).toEqual(expect.arrayContaining(['choose the closed-loop referral reason', 'record the discussion with the member, or why there was none', 'enter the date services are to end', 'give 1 open task an outcome']));
     await expect(closing.requestApproval(admin, row.id, supervisor.user.id)).rejects.toThrow(/Not ready for approval/);
@@ -127,7 +133,7 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     await closing.saveHandoff(admin, row.id, { endDate: '2027-03-04' });
     const view = await closing.closingView(admin, episodeId);
     expect(view.notice).toMatchObject({ send_by: '2027-02-22', lead: 3, short: true, state: 'late' });
-    expect(view.outreach).toMatchObject({ attempts: 0 });
+    expect(view.outreach).toMatchObject({ attempts: 0 }); expect(view.contradictions).toContain('0 unsuccessful attempts on file.');
     expect(view.closing).toMatchObject({ started_from: 'Unable to reach was approved', discussed: false });
     await expect(closing.cancel(admin, row.id, 'oops')).rejects.toThrow(/why the closing stops/);
     expect(await closing.cancel(admin, row.id, 'ZZTEST: the member called back and wants to continue.')).toMatchObject({ status: 'cancelled' });

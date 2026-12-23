@@ -62,6 +62,11 @@ describe('PHQ-9', () => {
     expect(r.scores.total!.missing).toEqual(['q9']);
     expect(r.errors[0]!.field).toBe('q9');
   });
+  it('gives no score when nothing was answered, and no range that an open question could change', () => {
+    expect(evaluateForm(phq9, {}).scores.total).toMatchObject({ value: null, band: null });
+    expect(evaluateForm(phq9, fill(q(1, 8), 0)).scores.total).toMatchObject({ value: 0, band: 'Minimal depression' });
+    expect(evaluateForm(phq9, fill(q(1, 4), 0)).scores.total).toMatchObject({ value: 0, band: null });
+  });
   it('rejects an answer that is not one of the choices', () => {
     expect(evaluateForm(phq9, { ...fill(q(1, 9), 0), q1: 7 }).errors.some((e) => e.field === 'q1')).toBe(true);
   });

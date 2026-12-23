@@ -92,14 +92,25 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
     page.drawText(line, { x: MARGIN + indent, y, size: fontSize, font, color: rgb(0.1, 0.1, 0.12) });
     y -= fontSize * 0.42;
   };
-  const write = (text: string) => { for (const raw of safe(text).replace(/\r\n?/g, '\n').split('\n')) {
-    const line = raw.trimEnd();
+  /** Room a heading or a question needs with what follows it, down to the first line of its text, so that neither stands alone at the foot of a page. */
+  const together = (lines: string[], from: number): number => {
+    let need = 0;
+    for (const l of lines.slice(from)) {
+      const t = l.trim(); if (!t) { need += size * 0.7; continue; } if (/^-{3,}$/.test(t)) return need;
+      const head = t.startsWith('# ') ? size + 6 : t.startsWith('## ') ? size + 2 : /^\*\*.+\*\*$/.test(t) ? size : 0;
+      if (!head) return need + size * 1.42; need += wrap(t.replace(/^#+ |\*\*/g, ''), bold, head, width).length * head * 1.42 + 10;
+    }
+    return need;
+  };
+  const write = (text: string) => { const lines = safe(text).replace(/\r\n?/g, '\n').split('\n'); let after = ''; for (const [i, raw] of lines.entries()) {
+    const line = raw.trimEnd(); const before = after; after = /^(#|\*\*)/.test(line) ? 'head' : line.trim() ? 'text' : '';
+    if (/^(#{1,2} |\*\*.+\*\*$)/.test(line.trim())) { const need = together(lines, i); if (y - need < MARGIN + 18 && need < LETTER[1] / 2) newPage(); }
     if (/^-{3,}$/.test(line.trim())) { newPage(); continue; }
     if (!line.trim()) { y -= size * 0.7; continue; }
     if (line.startsWith('## ')) { y -= 4; for (const l of wrap(line.slice(3), bold, size + 2, width)) draw(l, bold, size + 2); continue; }
     if (line.startsWith('# ')) { y -= 6; for (const l of wrap(line.slice(2), bold, size + 6, width)) draw(l, bold, size + 6); y -= 4; continue; }
     const strong = /^\*\*(.+)\*\*$/.exec(line.trim());
-    if (strong) { for (const l of wrap(strong[1]!, bold, size, width)) draw(l, bold, size); continue; }
+    if (strong) { if (before === 'text') y -= size * 0.45; for (const l of wrap(strong[1]!, bold, size, width)) draw(l, bold, size); continue; }
     if (/^[-•] /.test(line.trim())) {
       wrap(line.trim().slice(2), regular, size, width - 16).forEach((l, i) => { if (i === 0) { if (y - size < MARGIN + 18) newPage(); page.drawText('•', { x: MARGIN + 4, y: y - size, size, font: regular }); } draw(l, regular, size, 16); });
       continue;

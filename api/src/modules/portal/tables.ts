@@ -35,11 +35,12 @@ registerDdl(
   `alter table portal_todo add column if not exists overdue_task_id uuid`,
   `alter table portal_todo add column if not exists spanish jsonb`,
   `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,
-  // The secure conversation between a member (or one helper) and the care team. thread is 'member' or 'helper:<account id>'.
+  // Messages from before the Inbox and the member app had one store. Each one is moved to a conversation at start-up (messaging/member-app.ts); nothing writes here now.
   `create table if not exists portal_message (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
      thread text not null default 'member', direction text not null, author_account_id uuid, author_user_id text, author_name text not null,
      author_role text, body text not null, read_at timestamptz, created_at timestamptz not null)`,
+  `alter table portal_message add column if not exists moved_to uuid`,
   `create index if not exists portal_message_thread_idx on portal_message (agency_id, member_id, thread, created_at)`,
   // Choices that have no home on the member record (discreet notifications, safe number, per-event notices).
   `create table if not exists portal_prefs (

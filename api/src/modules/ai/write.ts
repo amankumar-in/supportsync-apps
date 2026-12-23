@@ -6,13 +6,13 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord } from '../../platform/engine.js';
+import { ownWords } from './own-words.js';
 import { aiSettings } from './settings.js';
 import { generate, readerOf, type Material } from './generate.js';
 
 type Row = Record<string, any>;
 export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter';
-/** A field for the member's own words is never written by software. */
-export const ownWords = (field: string, label: string): boolean => /member_(words|response)|own_words|quote|signature|attest/i.test(field) || /own words|member.{0,3}s words|in the member|quote|member response|signature/i.test(label);
+export { ownWords };
 
 export async function memberFor(ctx: Ctx, id: unknown): Promise<{ member: Row | null; pronouns: boolean }> { if (!id) return { member: null, pronouns: true }; const m = await getRecord(ctx, 'member', String(id)); return { member: { first_name: m.preferred_name || m.first_name, last_name: m.last_name, pronouns: m.pronouns ?? null, language: (m._labels as Row)?.language ?? m.language ?? null }, pronouns: Boolean(m.pronouns) }; }
 /** Signed notes of a member, newest first, as far as this person may read them. */
@@ -45,7 +45,9 @@ async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string 
     return { m: { pronouns, data: { member: { first_name: member?.first_name, pronouns: member?.pronouns }, referral: i.around, words_of_the_staff_member: i.words, care_plan: goals, signed_notes: notes.map(({ id: _i, ...n }) => n) } }, ask: 'Write the reason for this referral, two to four sentences for the organization that receives it. Share only what they need to give this service: the need and what was tried. Leave out diagnoses, medicines, substance use, mental health, immigration and family details unless the staff member’s words name them.' };
   }
   if (i.place === 'message') {
-need('conversation.edit'); const { member, pronouns } = await memberFor(ctx, i.member_id); const thread = i.record_id ? await (await import('../messaging/service.js')).threadFor(ctx, i.record_id, 'edit') : null; if (thread?.sensitive) throw forbidden('Restricted conversations are never sent to the AI.');
+    need('conversation.edit'); const thread = i.record_id ? await (await import('../messaging/service.js')).threadFor(ctx, i.record_id, 'edit') : null; if (thread?.sensitive) throw forbidden('Restricted conversations are never sent to the AI.');
+    // The conversation says who it is about; a member named beside it must be the same one.
+    if (thread && i.member_id && thread.member_id !== i.member_id) throw badRequest('This conversation is about another member.'); const { member, pronouns } = await memberFor(ctx, thread ? thread.member_id : i.member_id);
     const last = i.record_id ? await query(`select direction, channel, body, created_at from msg_message where agency_id = $1 and thread_id = $2 and direction in ('in', 'out') order by created_at desc limit 8`, [ctx.agency.id, i.record_id]) : []; if (!i.words && !last.length) throw fieldError('words', 'Write or say a few words first.');
     return { m: { pronouns, data: { member, agency: ctx.agency.name, staff_first_name: ctx.user.name.split(' ')[0], conversation_oldest_first: last.reverse(), words_of_the_staff_member: i.words } }, ask: 'Write a short message to the member in plain language, at most five short sentences, warm and direct, in the language of the staff member’s words, or else of the member’s last message. No health details beyond what the member wrote. Promise nothing that the words do not say. When the answer needs a fact that is not here, leave a gap in square brackets for the staff member.' };
   }

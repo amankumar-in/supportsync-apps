@@ -1,8 +1,8 @@
 // Shapes and small helpers shared by the communication screens.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import dayjs from 'dayjs';
 import { api } from '../../lib/api';
 import type { Person } from '../../lib/types';
+import { zoned } from '../../lib/format';
 
 export type Channel = 'secure' | 'sms' | 'email' | 'note';
 export type Purpose = 'operational' | 'action_prompt' | 'secure_prompt' | 'sensitive';
@@ -20,7 +20,7 @@ export interface Attachment { id: string; name: string; mime?: string; size?: nu
 export interface Message {
   id: string; thread_id: string; direction: 'in' | 'out' | 'internal'; channel: Channel | 'event'; author_kind: string; author_user_id: string | null; author_name: string | null; recipient_participant_id: string | null;
   to_address: string | null; from_address: string | null; subject: string | null; body: string; outside_body: string | null; status: string; purpose: Purpose | null; urgent_reason: string | null; reasons: string[];
-  attachments: Attachment[]; mentions: string[]; meta: Record<string, unknown>; scheduled_at: string | null; sent_at: string | null; delivered_at: string | null; created_at: string;
+  attachments: Attachment[]; mentions: string[]; meta: Record<string, unknown>; scheduled_at: string | null; sent_at: string | null; delivered_at: string | null; read_at: string | null; created_at: string;
 }
 export interface Participant { id: string; kind: string; user_id: string | null; ref_object: string | null; ref_id: string | null; name: string; phone: string | null; email: string | null; is_primary: boolean; follower: boolean; last_read_at: string | null }
 export interface ChannelOption { channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: string | null; simulated: boolean }
@@ -43,7 +43,7 @@ export interface Bootstrap {
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
 export interface SendResult {
   outcome: 'sent' | 'queued' | 'held' | 'blocked' | 'preview'; message: Message | null; reasons: string[]; checks: Check[]; outside: { subject: string | null; body: string } | null; sendAt: string | null; simulated: boolean;
-  missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null;
+  missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null; noNotice?: string[];
 }
 
 export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting on member', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions' };
@@ -77,13 +77,13 @@ export const errorText = (e: unknown, fallback = 'Something went wrong. Please t
 /** "3:42 PM" today, "Tue" this week, "Dec 3" this year, else the full date. */
 export function shortWhen(value: string | null | undefined): string {
   if (!value) return '';
-  const d = dayjs(value); const today = dayjs();
+  const d = zoned(value); const today = zoned();
   if (d.isSame(today, 'day')) return d.format('h:mm A');
   if (today.diff(d, 'day') < 6) return d.format('ddd');
   return d.isSame(today, 'year') ? d.format('MMM D') : d.format('MMM D, YYYY');
 }
-export const fullWhen = (value: string | null | undefined) => (value ? dayjs(value).format('ddd, MMM D, YYYY h:mm A') : '');
-export const dayLabel = (value: string) => { const d = dayjs(value); const t = dayjs(); return d.isSame(t, 'day') ? 'Today' : d.isSame(t.subtract(1, 'day'), 'day') ? 'Yesterday' : d.format(d.isSame(t, 'year') ? 'dddd, MMMM D' : 'MMMM D, YYYY'); };
+export const fullWhen = (value: string | null | undefined) => (value ? zoned(value).format('ddd, MMM D, YYYY h:mm A') : '');
+export const dayLabel = (value: string) => { const d = zoned(value); const t = zoned(); return d.isSame(t, 'day') ? 'Today' : d.isSame(t.subtract(1, 'day'), 'day') ? 'Yesterday' : d.format(d.isSame(t, 'year') ? 'dddd, MMMM D' : 'MMMM D, YYYY'); };
 
 export function slaText(sla: Thread['sla']): { text: string; color: string } | null {
   const left = sla.minutesLeft ?? 0;

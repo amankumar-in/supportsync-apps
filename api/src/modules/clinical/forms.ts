@@ -14,10 +14,13 @@ import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, missingTranslations, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang,
 } from './forms-eval.js';
+import { ownWords } from '../ai/own-words.js';
+import { refuseSummaries } from '../assistant/quotes.js';
+import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
 import { noteTemplates, standardAssessments } from './standard-forms.js';
 import { assertMaySee, closeReview, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
-import { addDays, addMonths, hashOf, type Amendment } from './rules.js';
+import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments];
 
@@ -285,15 +288,18 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
   const current = (response.answers ?? {}) as Answers;
   const next = keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers);
+  if (assistantScope()) await refuseSummaries(ctx.agency.id, response.member_id, allFields(def).filter((f) => ownWords(f.key, tr(f.label, 'en')) && JSON.stringify(next[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => ({ label: tr(f.label, 'en'), text: next[f.key] })));
   const history = ((response.history ?? []) as Snapshot[]).slice(-49);
   const last = history.at(-1);
   const minutes = settingsOf(ctx).draftVersionMinutes;
   if (JSON.stringify(current) !== JSON.stringify(next) && Object.keys(current).length && (!last || now().getTime() - Date.parse(last.at) >= minutes * 60_000)) {
     history.push({ at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current });
   }
-  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history }), { system: true, version: options.version });
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next) }), { system: true, version: options.version });
   return presentResponse(ctx, saved, def, evaluateResponse(ctx, def, next, facts, response.language));
 }
+/** A form that asks for the day of the assessment was given on that day, not on the day it was typed or signed. */
+const givenOn = (ctx: Ctx, def: FormDefinition, answers: Answers): { administered_on?: string } => { const f = allFields(def).find((x) => x.key === 'assessment_date' && x.type === 'date'); const d = f ? toDay(answers[f.key]) : null; return d && d <= todayOf(ctx) ? { administered_on: d } : {}; };
 /** People who cannot see sensitive answers send back masked text; their copy must not overwrite the real answers. */
 function keepHidden(ctx: Ctx, def: FormDefinition, current: Answers, next: Answers): Answers {
   if (ctx.can('phi.sensitive')) return next;
@@ -372,7 +378,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers) 
   const verified = response.fill_source !== 'member';
   const writeback = await applyWriteback(ctx, response, def, evaluation, verified);
   const settings = settingsOf(ctx);
-  const next_due = response.category === 'assessment' && settings.reassessmentMonths && !response.next_due ? addMonths(todayOf(ctx), settings.reassessmentMonths) : undefined;
+  const next_due = response.category === 'assessment' && settings.reassessmentMonths && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), settings.reassessmentMonths) : undefined;
   const saved = await sysUpdate(ctx, 'form_response', id, {
     ...resultFields(def, evaluation), status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
     writeback, ...(next_due ? { next_due } : {}),

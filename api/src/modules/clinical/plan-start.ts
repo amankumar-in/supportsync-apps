@@ -14,7 +14,7 @@ import { systemCtx } from '../workflow/store.js';
 import { createCarePlan, getCarePlan } from './careplans.js';
 import { sysCreate, sysUpdate, todayOf } from './common.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
-import { addDays, carePlanDomains, toDay } from './rules.js';
+import { addDays, carePlanDomains, planArea, toDay } from './rules.js';
 
 type Row = Record<string, any>;
 const areaName = new Map<string, string>(carePlanDomains.map(([k, l]) => [k, l])); const WHO = ['member', 'staff', 'family', 'outside_provider'] as const;
@@ -31,7 +31,7 @@ export interface Proposed extends PlanGoal { key: string; sources: Source[]; /**
 export interface Proposal { from: 'assessment' | 'template' | 'ai'; made_from: string; goals: Proposed[]; no_need: Array<{ domain: string; label: string; source: string }>; ask: Array<{ domain: string; label: string }> }
 
 const fromLibrary = (g: LibraryGoal | Row): PlanGoal => ({ title: g.title, text: String(g.text), domain: String(g.domain ?? 'other'), problem: g.problem ?? null, measurable: g.measurable ?? null, target_days: g.target_days ?? null, objectives: ((g.objectives ?? []) as Row[]).filter((o) => o?.text).map((o) => ({ text: String(o.text), days: o.days ?? null })), interventions: ((g.interventions ?? []) as Row[]).filter((a) => a?.description).map((a) => ({ description: String(a.description), responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), core_services: g.core_services ?? [] });
-const uncovered = (p: Pick<Proposal, 'goals' | 'no_need'>) => { const have = new Set([...p.goals.map((g) => g.domain), ...p.no_need.map((n) => n.domain)]); return carePlanDomains.filter(([d]) => !have.has(d)).map(([domain, label]) => ({ domain, label })); };
+const uncovered = (p: Pick<Proposal, 'goals' | 'no_need'>) => { const have = new Set([...p.goals.map((g) => planArea(g.domain)), ...p.no_need.map((n) => n.domain)]); return carePlanDomains.filter(([d]) => !have.has(d)).map(([domain, label]) => ({ domain, label })); };
 
 // ---------- From the signed assessment ----------
 
@@ -88,7 +88,9 @@ async function fromNotes(ctx: Ctx, episode: Row, assessment: Assessed | null): P
     ...(assessment && reader.can('form_response.view') ? [{ kind: 'assessment' as const, label: assessment.label, path: assessment.path, text: assessment.text }] : []),
   ].filter((s) => s.text.trim()).map((s, i) => ({ ...s, key: `R${i + 1}` }));
   if (!sources.length) throw badRequest('There are no signed notes, transcripts or assessment to read yet. Start from a template instead.');
-  const domains = ((await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'care_domain')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  const domains = ((await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'care_domain')?.options ?? [])
+    // The same areas as from the assessment: the state's nine and the ones the library has goals for, without a second name for one of them.
+    .filter((o) => o.active !== false && (areaName.has(o.value) || Object.values(AREAS).some((x) => x.domain === o.value))).map((o) => ({ value: o.value, label: o.label }));
   const data = { member, what_was_written: sources.map((s) => ({ source: s.key, from: s.label, text: s.text })), allowed_domains: domains };
   const r = await generate(reader, {
     kind: 'draft_new_plan', material: { data, pronouns }, schema: Found,
@@ -96,7 +98,9 @@ async function fromNotes(ctx: Ctx, episode: Row, assessment: Assessed | null): P
     form: '{"goals": [{"title": "two to six words", "text": "the goal", "domain": "one of allowed_domains value", "problem": "the need in one sentence", "measurable": "how it is measured", "objectives": ["a small step"], "actions": [{"what": "the action", "who": "staff | member | family | outside_provider"}], "sources": [{"source": "R1", "quote": "words copied exactly, at most 25 words"}]}]}',
     check: (v) => v.goals.flatMap((g, i) => { const at = `Goal ${i + 1}`; const out: string[] = []; if (!domains.some((d) => d.value === g.domain)) out.push(`${at}: use one of the allowed domains.`); for (const s of g.sources) { const found = sources.find((x) => x.key === s.source); if (!found) out.push(`${at}: there is no source ${s.source}.`); else if (!flat(found.text).includes(flat(s.quote).replace(/[.…]+$/, ''))) out.push(`${at}: the quote is not in ${s.source}. Copy the words exactly.`); } if (/^(i|my)\b/i.test(g.text)) out.push(`${at}: do not write in the first person.`); const bad = newNumbers(JSON.stringify([g.title, g.text, g.problem, g.measurable, g.objectives, g.actions]), data); if (bad.length) out.push(`${at}: these numbers are not in the data: ${bad.join(', ')}.`); return out; }),
   });
-  return { no_need: [], made_from: [notes.length ? count(notes.length, 'signed note') : '', talks.length ? count(talks.length, 'transcript') : '', assessment ? 'the signed assessment' : ''].filter(Boolean).join(', '), goals: r.goals.map((g, i) => ({ key: `n${i + 1}`, title: g.title, text: g.text, domain: g.domain, problem: g.problem, measurable: g.measurable, target_days: null, objectives: g.objectives.map((t) => ({ text: t, days: null })), interventions: g.actions.map((a) => ({ description: a.what, responsible_type: a.who, frequency: null })), core_services: [], sources: g.sources.map((s) => { const x = sources.find((y) => y.key === s.source)!; return { kind: x.kind, label: x.label, quote: s.quote.trim(), path: x.path }; }) })) };
+  // An area the assessment found no need in is answered, however the draft was started.
+  const have = new Set(r.goals.map((g) => planArea(g.domain))); const none = assessment ? goalsFromAssessment(assessment.answers, assessment).no_need.filter((n) => !have.has(n.domain)) : [];
+  return { no_need: none, made_from: [notes.length ? count(notes.length, 'signed note') : '', talks.length ? count(talks.length, 'transcript') : '', assessment ? 'the signed assessment' : ''].filter(Boolean).join(', '), goals: r.goals.map((g, i) => ({ key: `n${i + 1}`, title: g.title, text: g.text, domain: g.domain, problem: g.problem, measurable: g.measurable, target_days: null, objectives: g.objectives.map((t) => ({ text: t, days: null })), interventions: g.actions.map((a) => ({ description: a.what, responsible_type: a.who, frequency: null })), core_services: [], sources: g.sources.map((s) => { const x = sources.find((y) => y.key === s.source)!; return { kind: x.kind, label: x.label, quote: s.quote.trim(), path: x.path }; }) })) };
 }
 /** Assessment answers that only people with access to sensitive information read. They never go to the AI. */
 const SENSITIVE = /suicide|substance|overdose|feels_safe|abuse|safety|weapons|legal/i;
@@ -115,7 +119,8 @@ defineAction({
 });
 
 async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanGoal[], manager: string | null): Promise<void> {
-  const today = todayOf(ctx); const [{ n }] = (await query<{ n: number }>(`select coalesce(max(position), 0)::int as n from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])) as [{ n: number }]; const due = (d?: number | null) => (d ? addDays(today, d) : null);
+  // Days until a target count from the day the plan starts.
+  const [{ start }] = (await query<{ start: string | null }>(`select start_date::text as start from o_care_plan where id = $1`, [planId])) as [{ start: string | null }]; const today = start ?? todayOf(ctx); const [{ n }] = (await query<{ n: number }>(`select coalesce(max(position), 0)::int as n from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])) as [{ n: number }]; const due = (d?: number | null) => (d ? addDays(today, d) : null);
   for (const [i, g] of goals.entries()) {
     const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, position: n + i + 1 });
     for (const [k, a] of g.interventions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: planId, goal_id: goal.id, member_id: memberId, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, responsible_user_id: a.responsible_type === 'staff' ? manager : null, position: k + 1 });

@@ -3,6 +3,7 @@
 // whether the number or address opted out.
 import { query } from '../../db/client.js';
 import { normalizePhone } from '../../platform/engine.js';
+import { readsMessages } from '../portal/reads-messages.js';
 import type { MergeData, RecipientKind, SendInput } from './rules.js';
 
 export type PersonObject = 'member' | 'member_contact' | 'contact' | 'lead';
@@ -24,14 +25,14 @@ const clock = (value: unknown) => (value ? String(value).slice(0, 5) : null);
 export async function loadPerson(agencyId: string, object: string, id: string): Promise<Person | null> {
   if (object === 'member') {
     const [m] = await query<Record<string, unknown>>(
-      `select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, portal_enabled, care_manager_id, custom->>'time_zone' as time_zone
+      `select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, care_manager_id, custom->>'time_zone' as time_zone
          from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!m) return null;
     const name = `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim();
     return {
       object: 'member', id, kind: 'member', name, firstName: String(m.first_name ?? ''), lastName: String(m.last_name ?? ''), preferredName: (m.preferred_name as string | null) ?? null,
       phone: (m.phone as string | null) ?? null, email: (m.email as string | null) ?? null, language: (m.written_language as string | null) ?? null, okText: m.ok_text === true, okEmail: m.ok_email === true,
-      quietStart: clock(m.quiet_start), quietEnd: clock(m.quiet_end), timeZone: (m.time_zone as string | null) ?? null, appAccess: m.portal_enabled === true,
+      quietStart: clock(m.quiet_start), quietEnd: clock(m.quiet_end), timeZone: (m.time_zone as string | null) ?? null, appAccess: await readsMessages(agencyId, { object: 'member', id }),
       memberId: id, memberName: name, safetyHold: m.safety_hold === true, careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
     };
   }
@@ -45,7 +46,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
     return {
       object: 'member_contact', id, kind: 'helper', name: `${h.first_name ?? ''} ${h.last_name ?? ''}`.trim(), firstName: String(h.first_name ?? ''), lastName: String(h.last_name ?? ''), preferredName: null,
       phone: (h.phone as string | null) ?? null, email: (h.email as string | null) ?? null, language: (h.language as string | null) ?? null, okText: allowed, okEmail: allowed,
-      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: (h.member_id as string | null) ?? null, memberName: h.member_id ? `${h.m_first ?? ''} ${h.m_last ?? ''}`.trim() : null,
+      quietStart: null, quietEnd: null, timeZone: null, appAccess: await readsMessages(agencyId, { object: 'member_contact', id }), memberId: (h.member_id as string | null) ?? null, memberName: h.member_id ? `${h.m_first ?? ''} ${h.m_last ?? ''}`.trim() : null,
       safetyHold: h.safety_hold === true, careManagerId: (h.care_manager_id as string | null) ?? null,
       helper: { mayReceiveMessages: allowed, validFrom: day(h.valid_from), validUntil: day(h.valid_until), revokedOn: day(h.revoked_on) },
     };

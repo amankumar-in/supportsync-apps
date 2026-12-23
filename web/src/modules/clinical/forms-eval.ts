@@ -101,6 +101,8 @@ export interface ScoreDef {
   countValues?: unknown[];
   max?: number;
   bands?: ScoreBand[];
+  /** The tool's own rule says that an unanswered or refused question scores 0 (DHCS 8765). Without it, open questions leave the range open. */
+  openIsZero?: boolean;
 }
 
 export interface TaskTemplate {
@@ -543,6 +545,8 @@ function computeScore(def: ScoreDef, fields: Map<string, FormField>, scope: Scop
   let answered = 0;
   let value: number | null = null;
   let max: number | null = def.max ?? null;
+  /** What the questions still open could add. */
+  let open = 0;
   if (def.method === 'formula') {
     value = def.formula ? toNum(run(parseCached(def.formula), scope)) : null;
   } else {
@@ -556,24 +560,27 @@ function computeScore(def: ScoreDef, fields: Map<string, FormField>, scope: Scop
       possible += hi * weight;
       const raw = visible[field.key] === false ? undefined : lookupValue(path, scope);
       if (def.method === 'count') {
-        if (isEmpty(raw)) { missing.push(path); continue; }
+        if (isEmpty(raw)) { missing.push(path); if (visible[field.key] !== false) open += weight; continue; }
         answered++;
         const wanted = (def.countValues ?? ['yes']).map(comparable);
         if (wanted.includes(comparable(raw))) total += weight;
         continue;
       }
       let points = itemPoints(field, raw);
-      if (points === null) { missing.push(path); continue; }
+      if (points === null) { missing.push(path); if (visible[field.key] !== false) open += (hi - lo) * weight; continue; }
       answered++;
       if (def.reverse?.includes(path)) points = hi + lo - points;
       total += points * weight;
     }
     if (def.method === 'count') possible = (def.items ?? []).reduce((s, p) => s + (def.weights?.[p] ?? 1), 0);
-    value = def.method === 'mean' ? (answered ? Math.round((total / answered) * 100) / 100 : null) : total;
+    value = def.method === 'mean' ? (answered ? Math.round((total / answered) * 100) / 100 : null) : answered || def.openIsZero ? total : null; // nobody answered: there is no score, not a score of 0
     if (max === null && def.method !== 'mean') max = possible;
   }
   const withValue: Scope = { ...scope, scores: { ...scope.scores, [def.key]: { key: def.key, label: '', value, max, band: null, severity: null, color: null, guidance: null, result: null, missing, answered } } };
-  const band = value === null ? undefined : (def.bands ?? []).find((b) => value! >= b.min && value! <= b.max && testCondition(b.when, withValue));
+  const bandAt = (v: number) => (def.bands ?? []).find((b) => v >= b.min && v <= b.max && testCondition(b.when, withValue));
+  const reached = value === null ? undefined : bandAt(value);
+  // With questions still open, a range is named only when their answers could not change it: "None" from half a form would be false.
+  const band = reached && open > 0 && !def.openIsZero && def.method !== 'mean' && bandAt(value! + open) !== reached ? undefined : reached;
   return {
     key: def.key, label: tr(def.label, lang), value, max,
     band: band ? tr(band.label, lang) : null, severity: band?.severity ?? null, color: band?.color ?? null,

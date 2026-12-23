@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../lib/api';
 import '../styles/mywork.css';
+import { zoned } from '../lib/format';
 
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
@@ -108,11 +109,11 @@ export function MyWork() {
 
       <div className="mw-week" aria-label="This week">
         {days.map((d) => {
-          const list = w.week.filter((e) => dayjs(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'));
+          const list = w.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'));
           return (
             <Link key={d.toString()} to={`/calendar?date=${d.format('YYYY-MM-DD')}`} className={`mw-day${d.format('YYYY-MM-DD') === today ? ' is-today' : ''}`}>
               <span className="mw-day-name">{d.format('ddd D')}</span>
-              {list.slice(0, 3).map((e) => <span key={String(e.id)} className="mw-appt">{dayjs(String(e.start_at)).format('h:mm')} {privacy ? '' : name(e, false)?.split(',')[0] ?? String(e.title ?? '')}</span>)}
+              {list.slice(0, 3).map((e) => <span key={String(e.id)} className="mw-appt">{zoned(String(e.start_at)).format('h:mm')} {privacy ? '' : name(e, false)?.split(',')[0] ?? String(e.title ?? '')}</span>)}
               {list.length > 3 && <span className="mw-more">+{list.length - 3} more</span>}
               {list.length === 0 && <span className="mw-none">No visits</span>}
             </Link>

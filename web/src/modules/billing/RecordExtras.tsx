@@ -5,7 +5,7 @@ import { CheckCircleFilled, DollarOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { formatDate } from '../../lib/format';
+import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -328,7 +328,7 @@ export function PayerContractsTab({ payer }: { payer: RecordRow }) {
   const contracts = useRecords('payer_contract', { filters: [{ field: 'payer_id', op: 'eq', value: payer.id }], sort: [{ field: 'effective_from', dir: 'desc' }], pageSize: 50 }, seeContracts);
   const ids = (contracts.data?.records ?? []).map((c) => c.id);
   const rates = useAll('rate', { filters: [{ field: 'contract_id', op: 'in', value: ids }], sort: [{ field: 'service_code', dir: 'asc' }] }, seeRates && ids.length > 0);
-  const day = new Date().toLocaleDateString('en-CA');
+  const day = agencyToday();
 
   if (!seeContracts) return <NoRole what="payer contracts" />;
   if (contracts.isLoading) return <Skeleton active paragraph={{ rows: 5 }} />;

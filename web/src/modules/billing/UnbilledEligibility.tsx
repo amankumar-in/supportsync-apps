@@ -9,6 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { billingPost, saveSettings, useAll, useBillingRefresh, useSettings } from './data';
 import { count, errorText } from './shared';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import { zoned } from '../../lib/format';
 
 export function UnbilledEligibilityButton() {
   const { can } = useMeta();
@@ -68,7 +69,7 @@ function UnbilledEligibilityModal({ open, onClose }: { open: boolean; onClose: (
               <span>Run for all members with unbilled charges</span>
               <Select value={schedule} onChange={(v) => void setSchedule(v)} aria-label="Schedule" options={[{ value: 'off', label: 'Manual only' }, { value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }]} />
             </Space>
-            {settings.data?.settings.unbilledEligibilityLastRun && <Typography.Text type="secondary">Last run {dayjs(settings.data.settings.unbilledEligibilityLastRun).format('MMM D, YYYY h:mm A')}</Typography.Text>}
+            {settings.data?.settings.unbilledEligibilityLastRun && <Typography.Text type="secondary">Last run {zoned(settings.data.settings.unbilledEligibilityLastRun).format('MMM D, YYYY h:mm A')}</Typography.Text>}
           </>
         )}
       </div>

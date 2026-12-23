@@ -12,7 +12,7 @@ import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { Link } from 'react-router';
 import { api, download } from '../../lib/api';
-import { formatDate, fromNow, agencyToday, agencyDay } from '../../lib/format';
+import { formatDate, fromNow, agencyToday, agencyDay, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
@@ -321,7 +321,7 @@ export function DashboardView({ dashboard, embedded, onChanged, extraActions }: 
         <DashboardFilterBar value={filters} onChange={setFilters} />
         <span className="ss-toolbar-spacer" />
         <Space wrap className="ss-dash-actions">
-          <Tooltip title={`As of ${dayjs(refreshed).format('h:mm A')}${refreshSeconds ? ` · Refreshes every ${Math.round(refreshSeconds / 60)} min` : ''}`}>
+          <Tooltip title={`As of ${zoned(refreshed).format('h:mm A')}${refreshSeconds ? ` · Refreshes every ${Math.round(refreshSeconds / 60)} min` : ''}`}>
             <Button icon={<ReloadOutlined />} onClick={refresh} aria-label="Refresh">{screens.lg ? `Updated ${fromNow(refreshed)}` : null}</Button>
           </Tooltip>
           {!editing && <Tooltip title={full ? 'Exit full screen' : 'Full screen'}><Button icon={full ? <FullscreenExitOutlined /> : <FullscreenOutlined />} onClick={toggleFull} aria-label={full ? 'Exit full screen' : 'Full screen'} /></Tooltip>}

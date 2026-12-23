@@ -77,6 +77,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
     if (at === 0) {
       if (!draft.member_id) out.push('Member is required.');
       if (!draft.service) out.push('Service is required.');
+      if (!draft.reason.trim()) out.push('Reason for referral is required.');
     }
     if (at === 1 && !draft.organization_id && !draft.organization_name.trim()) out.push('Organization is required.');
     if (at === 2) {
@@ -137,7 +138,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 <Form.Item label="Priority" htmlFor="clc-ref-priority"><PicklistInput id="clc-ref-priority" picklist="priority" value={draft.priority} onChange={(v) => set({ priority: (v as string) ?? 'normal' })} /></Form.Item>
               </div>
               <Form.Item label="Service details" htmlFor="clc-ref-detail"><Input id="clc-ref-detail" maxLength={250} value={draft.service_detail} onChange={(e) => set({ service_detail: e.target.value })} /></Form.Item>
-              <WriteWithAi place="referral" memberId={draft.member_id} field="reason" name="Reason for referral" value={draft.reason} onChange={(v) => set({ reason: v })} canStartEmpty={Boolean(draft.service)} label={<label htmlFor="clc-ref-reason">Reason for referral</label>} className="ss-gap-bottom" around={() => ({ Service: label('referral_out_service', draft.service), 'Service details': draft.service_detail })}><Input.TextArea id="clc-ref-reason" rows={3} maxLength={4000} value={draft.reason} onChange={(e) => set({ reason: e.target.value })} /></WriteWithAi>
+              <WriteWithAi place="referral" memberId={draft.member_id} field="reason" name="Reason for referral" value={draft.reason} onChange={(v) => set({ reason: v })} canStartEmpty={Boolean(draft.service)} label={<label htmlFor="clc-ref-reason" className="ant-form-item-required">Reason for referral</label>} className="ss-gap-bottom" around={() => ({ Service: label('referral_out_service', draft.service), 'Service details': draft.service_detail })}><Input.TextArea id="clc-ref-reason" rows={3} maxLength={4000} value={draft.reason} onChange={(e) => set({ reason: e.target.value })} /></WriteWithAi>
             </>
           )}
           {step === 1 && (

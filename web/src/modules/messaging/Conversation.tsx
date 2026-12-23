@@ -4,18 +4,17 @@ import {
   ArrowLeftOutlined, CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import { Alert, App, Avatar, Button, Dropdown, Empty, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
-import dayjs from 'dayjs';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatPhone, initials } from '../../lib/format';
+import { formatPhone, initials, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
 import { Attachments, BodyText, channelIcon, SlaTag } from './Bits';
 import { Composer, type ComposerHandle } from './Composer';
 import { DetailsDrawer } from './Details';
 import { LinkDialog, MergeDialog, SnoozeDialog, TaskDialog } from './Dialogs';
-import { type Bootstrap, CHANNEL_LABELS, dayLabel, errorText, fullWhen, type Message, MESSAGE_STATUS, type Participant, STATUS_LABELS, type ThreadDetail, useRefreshMessaging, useThread } from './data';
+import { type Bootstrap, CHANNEL_LABELS, dayLabel, errorText, fullWhen, type Message, MESSAGE_STATUS, STATUS_LABELS, type ThreadDetail, useRefreshMessaging, useThread } from './data';
 
 export interface ConversationHandle { reply: () => void; note: () => void; assign: () => void; close: () => void; snooze: () => void; unread: () => void }
 
@@ -42,13 +41,12 @@ function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: Thr
   );
 }
 
-function MessageItem({ m, mine, participants, onAction, canEdit }: { m: Message; mine: boolean; participants: Participant[]; onAction: (action: 'task' | 'cancel' | 'retry', m: Message) => void; canEdit: boolean }) {
-  if (m.channel === 'event') return <li className="msg-event"><span>{m.body}</span> <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{dayjs(m.created_at).format('h:mm A')}</time></li>;
+function MessageItem({ m, mine, onAction, canEdit }: { m: Message; mine: boolean; onAction: (action: 'task' | 'cancel' | 'retry', m: Message) => void; canEdit: boolean }) {
+  if (m.channel === 'event') return <li className="msg-event"><span>{m.body}</span> <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time></li>;
   const status = MESSAGE_STATUS[m.status];
   const outsideChannel = m.channel === 'sms' || m.channel === 'email';
   const shown = m.direction === 'out' && outsideChannel ? m.outside_body ?? m.body : m.body;
-  const recipient = participants.find((p) => p.id === m.recipient_participant_id);
-  const read = m.direction === 'out' && m.channel === 'secure' && recipient?.last_read_at && new Date(recipient.last_read_at) >= new Date(m.created_at) ? recipient.last_read_at : null;
+  const read = m.direction === 'out' && m.channel === 'secure' ? m.read_at : null;
   const simulated = m.meta?.simulated === true;
   const kind = m.channel === 'note' ? 'note' : m.direction === 'in' ? 'in' : 'out';
   return (
@@ -58,7 +56,7 @@ function MessageItem({ m, mine, participants, onAction, canEdit }: { m: Message;
         <div className="msg-meta">
           <span className="msg-author">{kind === 'note' ? `Note by ${m.author_name ?? 'staff'}` : mine ? 'You' : m.author_name ?? 'Unknown'}</span>
           <span className="msg-meta-channel">{channelIcon(m.channel)} {CHANNEL_LABELS[m.channel]}{m.direction === 'out' && m.to_address ? ` to ${m.channel === 'sms' ? formatPhone(m.to_address) : m.to_address}` : ''}</span>
-          <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{dayjs(m.created_at).format('h:mm A')}</time>
+          <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time>
         </div>
         <div className="msg-bubble">
           {m.subject && m.channel === 'email' ? <div className="msg-bubble-subject">{m.subject}</div> : null}
@@ -67,12 +65,12 @@ function MessageItem({ m, mine, participants, onAction, canEdit }: { m: Message;
         </div>
         {m.direction === 'out' && outsideChannel && m.outside_body && m.body && m.outside_body !== m.body && !m.outside_body.includes(m.body) ? <div className="msg-inner-note">Written by staff (not sent): “{m.body}”</div> : null}
         <div className="msg-foot">
-          {m.direction === 'out' && status && m.channel !== 'note' ? <Tag color={status.color} variant="filled">{status.label}{m.status === 'scheduled' && m.scheduled_at ? ` until ${dayjs(m.scheduled_at).format('ddd h:mm A')}` : ''}</Tag> : null}
+          {m.direction === 'out' && status && m.channel !== 'note' ? <Tag color={status.color} variant="filled">{status.label}{m.status === 'scheduled' && m.scheduled_at ? ` until ${zoned(m.scheduled_at).format('ddd h:mm A')}` : ''}</Tag> : null}
           {simulated ? <Tooltip title="Not connected. Nothing was sent."><Tag color="warning" variant="filled">Simulated</Tag></Tooltip> : null}
           {m.urgent_reason ? <Tooltip title={`Reason: ${m.urgent_reason}`}><Tag color="orange" variant="filled">Urgent, sent in quiet hours</Tag></Tooltip> : null}
           {m.meta?.shared_phone === true ? <Tooltip title="This number is also on other records"><Tag variant="filled">Shared phone</Tag></Tooltip> : null}
           {m.meta?.keyword === 'confirm' ? <Tag color="green" variant="filled">Replied 1 (confirm)</Tag> : m.meta?.keyword === 'change' ? <Tag color="gold" variant="filled">Replied 2 (change)</Tag> : null}
-          {read ? <span className="msg-read"><CheckOutlined /> Read {dayjs(read).format('MMM D, h:mm A')}</span> : null}
+          {read ? <span className="msg-read"><CheckOutlined /> Read {zoned(read).format('MMM D, h:mm A')}</span> : null}
           {canEdit && m.status === 'scheduled' ? <Button size="small" type="link" onClick={() => onAction('cancel', m)}>Cancel send</Button> : null}
           {canEdit && m.status === 'failed' ? <Button size="small" type="link" icon={<ReloadOutlined />} onClick={() => onAction('retry', m)}>Retry</Button> : null}
           {canEdit && m.channel !== 'note' && m.direction === 'in' ? <Button size="small" type="link" className="msg-hover-action" onClick={() => onAction('task', m)}>Create task</Button> : null}
@@ -134,7 +132,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const grouped = useMemo(() => {
     const days: Array<{ day: string; items: Message[] }> = [];
     for (const m of detail?.messages ?? []) {
-      const day = dayjs(m.created_at).format('YYYY-MM-DD');
+      const day = zoned(m.created_at).format('YYYY-MM-DD');
       if (days[days.length - 1]?.day !== day) days.push({ day, items: [] });
       days[days.length - 1]!.items.push(m);
     }
@@ -189,7 +187,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
             <Tag color={t.status === 'open' ? 'blue' : t.status === 'pending' ? 'gold' : 'default'} variant="filled">{STATUS_LABELS[t.status]}</Tag>
             {t.priority === 'urgent' || t.priority === 'high' ? <Tag color={t.priority === 'urgent' ? 'red' : 'orange'} variant="filled">{t.priority === 'urgent' ? 'Urgent' : 'High'}</Tag> : null}
             {t.sensitive ? <Tag color="red" variant="filled">Sensitive</Tag> : null}
-            {t.snoozed && t.snoozed_until ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed until {dayjs(t.snoozed_until).format('ddd h:mm A')}</Tag> : null}
+            {t.snoozed && t.snoozed_until ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed until {zoned(t.snoozed_until).format('ddd h:mm A')}</Tag> : null}
             <SlaTag sla={t.sla} />
             {(t.tags ?? []).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
           </div>
@@ -213,7 +211,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
           <ol className="msg-list">
             {grouped.map((g) => (
               <li key={g.day} className="msg-day"><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div>
-                <ol className="msg-list">{g.items.map((m) => <MessageItem key={m.id} m={m} mine={m.author_user_id === meta.user.id} participants={detail.participants} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} />)}</ol>
+                <ol className="msg-list">{g.items.map((m) => <MessageItem key={m.id} m={m} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} />)}</ol>
               </li>
             ))}
           </ol>
