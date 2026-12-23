@@ -860,7 +860,8 @@ describe.skipIf(!url)('member app journey', () => {
       expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again_strong');
       // Sending records out asks too; reading what was asked for does not.
       expect((await call('POST', '/api/portal/health/codes', member, { shared_with: 'ZZTEST Clinic' })).json().code).toBe('prove_again');
-      expect((await call('POST', '/api/portal/releases', member, {})).json().code).not.toBe(undefined);
+      const release = { recipient: 'ZZTEST Clinic', contact: 'fax (805) 555-0142', what: 'My care plan', purpose: 'My new doctor', categories: ['general_medical'], until_on: '2030-01-01' };
+      expect((await call('POST', '/api/portal/releases', member, release)).json().code).toBe('prove_again');
       expect((await call('GET', '/api/portal/releases', member)).statusCode).toBe(200);
       // Refusing an app is never asked for; allowing it is.
       const connect = async (allow: boolean) => (await call('POST', '/api/connect/00000000-0000-4000-8000-000000000000/member', member, { allow, resources: [] })).json().code;

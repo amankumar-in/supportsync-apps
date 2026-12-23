@@ -30,7 +30,7 @@ function PageCanvas({ pdf, page, scale, label }: { pdf: PDFDocumentProxy; page: 
   return <canvas ref={ref} className="ss-pdf-canvas" role="img" aria-label={label} />;
 }
 
-export function PdfPages({ data, overlay, onLoaded, className, zoom = 1, pageLabel }: {
+export function PdfPages({ data, overlay, onLoaded, className, zoom = 1, pageLabel, problemText }: {
   data: ArrayBuffer | null;
   /** SVG content for a page, in that page's own points. */
   overlay?: (page: PageInfo) => ReactNode;
@@ -38,6 +38,8 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom = 1, pageLab
   className?: string;
   zoom?: number;
   pageLabel?: (page: number, of: number) => string;
+  /** The sentence when the file cannot be drawn, for a screen in another language. */
+  problemText?: string;
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pages, setPages] = useState<PageInfo[]>([]);
@@ -67,14 +69,14 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom = 1, pageLab
     return () => { cancelled = true; void task.destroy(); };
   }, [data]);
 
-  if (problem) return <Alert type="warning" showIcon title={problem} />;
+  if (problem) return <Alert type="warning" showIcon title={problemText ?? problem} />;
   if (!pdf) return <div className="ss-center-block"><Spin /></div>;
   const scale = Math.min(3, Math.max(1, window.devicePixelRatio || 1) * 1.5);
   return (
     <div className={`ss-pdf-pages ss-pdf-zoom-${Math.round(zoom * 100)} ${className ?? ''}`}>
       {pages.map((page) => (
         <div key={page.number} className="ss-pdf-page" data-page={page.number}>
-          <PageCanvas pdf={pdf} page={page} scale={scale} label={`Page ${page.number} of ${pages.length}`} />
+          <PageCanvas pdf={pdf} page={page} scale={scale} label={pageLabel ? pageLabel(page.number, pages.length) : `Page ${page.number} of ${pages.length}`} />
           {overlay && <svg className="ss-pdf-overlay" viewBox={`0 0 ${page.width} ${page.height}`} preserveAspectRatio="none">{overlay(page)}</svg>}
           <span className="ss-pdf-page-number">{pageLabel ? pageLabel(page.number, pages.length) : `Page ${page.number} of ${pages.length}`}</span>
         </div>

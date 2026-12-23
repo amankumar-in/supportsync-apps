@@ -1,5 +1,6 @@
 // One thing a member sent, seen whole before staff accept it: what they reported beside what is verified, the photo or file
 // itself, and the way to send it back. Precedent: opening a result in the MyChart In Basket before acting on it.
+import { PdfFile } from '../pdf';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Descriptions, Input, Modal, Typography } from 'antd';
 import { useState } from 'react';
@@ -43,7 +44,7 @@ export function ReviewDialog({ item, onClose, onDone }: { item: ReviewItem | nul
         ? item.fields?.map((f) => <Descriptions key={f.label} column={1} size="small" bordered className="ss-gap-bottom" title={f.label} items={[{ key: 'now', label: 'On the record now', children: f.now ?? 'Not recorded' }, { key: 'sent', label: 'Member sent', children: f.sent ?? 'Removed' }]} />)
         : <Descriptions column={1} size="small" bordered className="ss-gap-bottom" items={[{ key: 'sent', label: 'Member reported', children: item.reported ?? todoAnswer(item) }, ...(item.on_file ? [{ key: 'now', label: 'Verified on file', children: item.on_file }] : [])]} />}
       {file && src && (file.mime?.startsWith('image/') ? <a href={src} target="_blank" rel="noreferrer"><img className="ps-review-file" src={src} alt={file.name} /></a>
-        : file.mime === 'application/pdf' ? <iframe className="ps-review-pdf" src={src} title={file.name} />
+        : file.mime === 'application/pdf' ? <div className="ps-review-pdf"><PdfFile url={src} /></div>
           : <a href={src} target="_blank" rel="noreferrer">Open {file.name}</a>)}
       {reason !== null && <><label className="ps-block" htmlFor="ps-review-reason">{details ? 'Why it is declined. The member sees this.' : 'What the member should do. They see this.'}</label><Input.TextArea id="ps-review-reason" autoFocus rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></>}
     </Modal>
