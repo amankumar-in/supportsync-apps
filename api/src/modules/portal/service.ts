@@ -77,6 +77,8 @@ export interface PortalSettings {
   welcome_text?: string; welcome_text_es?: string;
   refill_to?: string | null;
   review_skip?: string[];
+  second_step?: boolean;
+  remember_days?: number;
   /** Per to-do template: days until due when staff give no date, and the staff roles that may use it (none chosen: all). */
   todo_rules?: Record<string, { due_days?: number | null; roles?: string[] }>;
   /** Parts not shown to the members of a program, and the agency's own name for a part. */

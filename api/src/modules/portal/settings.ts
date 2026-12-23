@@ -33,6 +33,8 @@ defineAction({
     todo_rules: z.record(z.string().max(80), z.object({ due_days: z.number().int().min(1).max(365).nullable().optional(), roles: z.array(z.string().max(80)).max(40).optional() })).default({}).describe('For each to-do template: days until due, and the roles that may send it.'),
     hidden_by_program: z.record(z.string().max(60), z.array(z.enum(OPTIONAL_PARTS))).default({}).describe('Parts not shown to the members of a program.'),
     labels: z.partialRecord(z.enum(OPTIONAL_PARTS), z.object({ en: z.string().trim().max(30).optional(), es: z.string().trim().max(30).optional() })).default({}).describe('The agency’s own name for a part, in English and Spanish.'),
+    second_step: z.boolean().default(false).describe('Members who sign in with a password also enter a code sent by text.'),
+    remember_days: z.number().int().min(0).max(90).default(0).describe('Days a device is remembered after the code. 0 asks every time.'),
     review_skip: z.array(z.enum(['preferred_name', 'pronouns', 'home_address', 'mailing_address'])).default(['preferred_name', 'pronouns']).describe('Details a member changes that go straight onto their record. The rest wait until staff verify them.'),
     refill_to: z.string().max(100).nullable().optional().describe('The staff member who gets refill requests. Without one, the member’s care manager does.'),
     show_conditions: z.boolean().default(true).describe('Members can read their list of active conditions on the member website.'),

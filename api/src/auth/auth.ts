@@ -42,7 +42,7 @@ export const auth = betterAuth({
     enabled: true,
     window: 60,
     max: 100,
-    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 }, '/passkey/verify-authentication': { window: 60, max: 10 }, '/two-factor/verify-totp': { window: 300, max: 10 }, '/two-factor/verify-backup-code': { window: 300, max: 10 } },
+    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 }, '/passkey/verify-authentication': { window: 60, max: 10 }, '/two-factor/send-otp': { window: 3600, max: 6 }, '/two-factor/verify-otp': { window: 300, max: 10 }, '/two-factor/verify-totp': { window: 300, max: 10 }, '/two-factor/verify-backup-code': { window: 300, max: 10 } },
   },
   session: {
     // Health records: every session also ends 12 hours after sign-in and after 30 minutes without the
@@ -52,7 +52,9 @@ export const auth = betterAuth({
     updateAge: 60 * 5,
   },
   // Two-step verification: an authenticator app (TOTP) with one-time backup codes. Agencies can require it (Admin › Security).
-  plugins: [twoFactor({ issuer: 'SupportSync', skipVerificationOnEnable: false }), passkeyPlugin()],
+  plugins: [twoFactor({ issuer: 'SupportSync', skipVerificationOnEnable: false,
+    // Members and helpers only, where their agency asks for it (modules/portal/second-step.ts).
+    otpOptions: { period: 10, storeOTP: 'hashed', sendOTP: async ({ user, otp }) => { await (await import('../modules/portal/second-step.js')).sendSecondStepCode(user.id, otp); } } }), passkeyPlugin()],
   // Every sign-in attempt, success or failure, goes to the agency's sign-in history (Admin › Security).
   hooks: {
     // Repeated failures lock a sign-in, and a new password meets the agency's rules (auth/passwords.ts).
@@ -61,7 +63,20 @@ export const auth = betterAuth({
       await passkeyBefore(ctx);
       if (ctx.path === '/sign-in/email' && typeof body.email === 'string') {
         const until = await lockedUntil(body.email.trim());
-        if (!until) return;
+        if (!until) {
+          // Whether a member's password takes the second step is decided here, just before Better Auth reads the flag.
+          const found = await ctx.context.internalAdapter.findUserByEmail(body.email.trim().toLowerCase(), { includeAccounts: true });
+          const password = found?.accounts.find((a) => a.providerId === 'credential');
+          if (!found || !password) return;
+          const step = await import('../modules/portal/second-step.js'); const recovery = await import('../modules/portal/recovery.js');
+          if (!(await recovery.needsProof(found.user.id))) return;
+          const kept = await ctx.getSignedCookie(step.REMEMBER_COOKIE, ctx.context.secret);
+          const { take, days } = await step.takesSecondStep(found.user.id, { value: kept || null, changedAt: password.updatedAt ? new Date(password.updatedAt) : null });
+          if (Boolean((found.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled) !== take) await ctx.context.internalAdapter.updateUser(found.user.id, { twoFactorEnabled: take });
+          // How long a device may be remembered, for the code page. It says nothing about the person.
+          if (take) ctx.setCookie('ss_remember_days', String(days), { path: '/', maxAge: 600, sameSite: 'lax' });
+          return;
+        }
         await recordSignIn({ email: body.email, userId: null, ...visitor(ctx.request), outcome: 'locked', method: 'password' }).catch(() => undefined);
         throw new APIError('FORBIDDEN', { code: 'LOCKED_OUT', message: lockMessage(until) });
       }
@@ -94,7 +109,11 @@ export const auth = betterAuth({
         if (proof && !(ctx.context.returned instanceof Error)) { recoveries.delete(token!); await (await import('../modules/portal/recovery.js')).recovered(proof.userId, proof).catch((error: unknown) => console.error('A recovery could not be recorded', error)); }
         return;
       }
-      if (!['/sign-in/email', '/two-factor/verify-totp', '/two-factor/verify-backup-code'].includes(ctx.path)) return;
+      if (ctx.path === '/two-factor/verify-otp' && ctx.headers?.get('x-remember-device') === '1' && ctx.context.newSession) {
+        const step = await import('../modules/portal/second-step.js'); const userId = ctx.context.newSession.user.id; const { days } = await step.secondStepRules(userId);
+        if (days > 0) await ctx.setSignedCookie(step.REMEMBER_COOKIE, step.rememberValue(userId, days), ctx.context.secret, { path: '/', maxAge: days * 86_400, httpOnly: true, sameSite: 'lax', secure: env.BETTER_AUTH_URL.startsWith('https:') });
+      }
+      if (!['/sign-in/email', '/two-factor/verify-totp', '/two-factor/verify-backup-code', '/two-factor/verify-otp'].includes(ctx.path)) return;
       const returned = ctx.context.returned as unknown;
       const failed = returned instanceof Error || (returned && typeof returned === 'object' && 'status' in returned && typeof (returned as { status: unknown }).status === 'number' && Number((returned as { status: number }).status) >= 400);
       const body = (ctx.body ?? {}) as { email?: string };
@@ -102,7 +121,7 @@ export const auth = betterAuth({
       const secondStep = !failed && returned && typeof returned === 'object' && 'twoFactorRedirect' in (returned as object);
       await recordSignIn({
         email: body.email ?? session?.user.email ?? null, userId: session?.user.id ?? null, ...visitor(ctx.request),
-        outcome: failed ? 'failed' : secondStep ? 'second_step' : 'success', method: ctx.path === '/sign-in/email' ? 'password' : ctx.path.endsWith('backup-code') ? 'backup_code' : 'authenticator',
+        outcome: failed ? 'failed' : secondStep ? 'second_step' : 'success', method: ctx.path === '/sign-in/email' ? 'password' : ctx.path.endsWith('backup-code') ? 'backup_code' : ctx.path.endsWith('otp') ? 'text_code' : 'authenticator',
       }).catch(() => undefined);
     }),
   },

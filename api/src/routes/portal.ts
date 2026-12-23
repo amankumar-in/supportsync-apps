@@ -55,7 +55,7 @@ const note = z.object({ note: z.string().max(1000).nullable().optional() });
 async function home(view: portal.View) {
   const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
   const [todos, toSign, forms, appointments, unread, fresh, balance] = await Promise.all([
-    quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
+    quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [], reading: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
     quiet(() => wired.listToSign(view), [] as Awaited<ReturnType<typeof wired.listToSign>>),
     quiet(() => wired.listForms(view), [] as Awaited<ReturnType<typeof wired.listForms>>),
     quiet(() => wired.listAppointments(view), { available: false, upcoming: [], past: [] } as Awaited<ReturnType<typeof wired.listAppointments>>),

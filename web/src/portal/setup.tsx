@@ -137,9 +137,23 @@ export function SignInPage() {
   const navigate = useNavigate(); const [asked] = useSearchParams(); const next = asked.get('next') ?? ''; const idled = asked.get('reason') === 'session_idle'; const after = next.startsWith('/my/') ? next : '/my';
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Set when the password was right and a code is on its way: the days this device may be remembered, 0 for never.
+  const [coding, setCoding] = useState<number | null>(null);
+  const [remember, setRemember] = useState(false); const [sentAgain, setSentAgain] = useState(false);
+  const enter = async (values: { code: string }) => {
+    setBusy(true); setProblem(null);
+    try { await papi('/api/auth/two-factor/verify-otp', { json: { code: values.code.replace(/\D/g, '') }, headers: remember ? { 'x-remember-device': '1' } : undefined }); navigate(after); }
+    catch (e) { setProblem((e as PortalError).status === 0 ? t.offline : t.codeWrong); }
+    finally { setBusy(false); }
+  };
+  const again = () => void papi('/api/auth/two-factor/send-otp', { json: {} }).then(() => { setSentAgain(true); setProblem(null); }).catch((e: unknown) => setProblem(say(e, t)));
   const submit = async (values: { email: string; password: string }) => {
     setBusy(true); setProblem(null);
-    try { await papi('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password, rememberMe: false } }); navigate(after); }
+    try {
+      const answer = await papi<{ twoFactorRedirect?: boolean }>('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password, rememberMe: false } });
+      if (answer?.twoFactorRedirect) { await papi('/api/auth/two-factor/send-otp', { json: {} }); setCoding(Number(/(?:^|; )ss_remember_days=(\d+)/.exec(document.cookie)?.[1] ?? 0)); return; }
+      navigate(after);
+    }
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : t.wrongSignIn); }
     finally { setBusy(false); }
   };
@@ -152,6 +166,21 @@ export function SignInPage() {
     } catch (e) { if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') setProblem((e as PortalError).status === 0 ? t.offline : t.passkeyNotWorking); }
     finally { setBusy(false); }
   };
+  if (coding !== null) return (
+    <Frame title={t.codeTitle}>
+      <Typography.Paragraph>{t.codeTexted}</Typography.Paragraph>
+      {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
+      {sentAgain && <Alert className="pt-alert" type="success" showIcon title={t.codeSent} />}
+      <Form layout="vertical" requiredMark={false} onFinish={(v: { code: string }) => void enter(v)}>
+        <Form.Item name="code" label={t.recoveryCode} rules={[{ required: true, message: t.recoveryCode }]}><Input size="large" inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>
+        {coding > 0 && <Checkbox checked={remember} onChange={(x) => setRemember(x.target.checked)}>{t.rememberDevice(coding)}</Checkbox>}
+        <Button type="primary" htmlType="submit" size="large" block loading={busy} className="pt-gate-alt">{t.signIn}</Button>
+      </Form>
+      <Button size="large" block className="pt-gate-alt" onClick={again}>{t.textMeCode}</Button>
+      <Button size="large" block className="pt-gate-alt" loading={busy} onClick={() => void withPasskey()}>{t.usePasskeyInstead}</Button>
+      <Link to="/my/cant-sign-in" className="pt-link pt-gate-alt">{t.cantSignIn}</Link>
+    </Frame>
+  );
   return (
     <Frame title={t.signIn}>
       {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={t.signedOutIdle} />}

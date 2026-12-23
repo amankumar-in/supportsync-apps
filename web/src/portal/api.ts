@@ -31,12 +31,12 @@ async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
   return (strong || body?.code === 'prove_again') && await prover(strong) ? send() : response;
 }
 
-export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<T> {
+export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string> } = {}): Promise<T> {
   let response: Response;
   try {
     response = await sendingAgain(() => fetch(`${API_URL}${path}`, {
       credentials: 'include', method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
-      headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing() },
+      headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing(), ...init.headers },
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
