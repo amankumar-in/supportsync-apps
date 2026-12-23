@@ -19,6 +19,8 @@ export interface PlatformInfo {
   goAhead: { reference: string; by: string; at: string } | null;
   /** Payer record to health plan of the registry, or "other" for a payer outside it that may be sent to. Not in here: no sending. */
   payerPlans: Record<string, string>;
+  /** What counts as an active member. The owner decides; until then nothing is counted. */
+  activeMember: 'open_case' | 'service' | 'enrolled_last_day' | null;
   graceDays: number | null; flags: Record<string, boolean>; planningFacts: Record<string, unknown>;
   compliance: Record<string, { on: boolean; question?: string; answer?: unknown; by?: string; at?: string; note?: string }>;
 }
@@ -30,7 +32,7 @@ export function platformInfo(agency: AgencyLike): PlatformInfo {
   return {
     // An agency created before the console existed is treated as a demo: it holds fictional records only.
     kind: raw.kind ?? 'demo', baaReference: raw.baaReference ?? null, baaRecordedBy: raw.baaRecordedBy ?? null, baaRecordedAt: raw.baaRecordedAt ?? null,
-    orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null, company: raw.company === true, goAhead: raw.goAhead ?? null, payerPlans: raw.payerPlans ?? {}, graceDays: raw.graceDays ?? null,
+    orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null, company: raw.company === true, goAhead: raw.goAhead ?? null, payerPlans: raw.payerPlans ?? {}, graceDays: raw.graceDays ?? null, activeMember: raw.activeMember ?? null,
     flags: raw.flags ?? {}, planningFacts: raw.planningFacts ?? {}, compliance: raw.compliance ?? {},
   };
 }

@@ -9,6 +9,7 @@ import { query } from '../db/client.js';
 import { assistantScope, CLOSED_TO_ASSISTANT } from '../modules/assistant/scope.js';
 import { heldPermissions, moduleOfRoute, noteDenied, routeRefusal, type Why } from '../modules/platform-console/holdings.js';
 import { assertNotOff, switchedOff } from '../modules/platform-console/switches.js';
+import { SEAT_OUT } from '../modules/platform-console/usage.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
@@ -58,7 +59,7 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
 
   const rows = await query<Record<string, unknown>>(
     `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences,
-            r.key as r_key, r.name as r_name, r.record_access, r.permissions, row_to_json(a) as agency
+            r.key as r_key, r.name as r_name, r.record_access, r.permissions, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
        from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : ''}
       order by m.created_at asc limit 1`,
@@ -69,6 +70,7 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
     throw agencyId ? forbidden('You are not a member of this agency.') : new HttpError(403, 'no_agency', 'Your account is not linked to an agency yet.');
   }
   const agency = row.agency as AgencyRow;
+  if (row.seat_out) throw new HttpError(403, 'no_seat', 'You have no seat in this agency. Your agency administrator can assign one.');
   if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
   const { permissions, withheld } = heldPermissions(agency, (row.permissions as string[]).filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
