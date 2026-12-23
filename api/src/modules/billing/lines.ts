@@ -2,6 +2,7 @@
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
 import { codeProblem } from '../clinical/icd10.js';
+import { dropFlag, flagOutside, openFlagFor } from '../casework/auth-use.js';
 import { answerCovers } from '../eligibility/order.js';
 import { doubtOn } from '../eligibility/reviews.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -259,6 +260,7 @@ export async function codeOptions(ctx: Ctx, input: { programId?: string | null; 
 
 const sameModifiers = (a: string[], b: string[]) => a.length === b.length && a.every((m) => b.includes(m));
 
+const AUTH_HOLDS: Record<string, 'none' | 'dates' | 'units' | 'pending'> = { no_authorization: 'none', outside_authorization_dates: 'dates', authorization_units_used_up: 'units', pending_authorization: 'pending' };
 export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
   let line = await get(ctx, 'service_line', lineId);
   if (!OPEN.includes(String(line.status)) || line.claim_id) return line;
@@ -329,7 +331,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   // Authorization: the approved one that covers the date (and the code, when the authorization names one).
   // An outreach authorization (CenCal's "A" numbers) covers outreach lines only; a services authorization ("W") covers services.
   const auths = payer ? await rows(ctx, 'authorization', `t.member_id = $2 and t.payer_id = $3 and t.status in ('approved', 'partial') and (t.service_code is null or t.service_code = $4) and ($5::boolean or coalesce(t.type, '') <> 'outreach')`, [line.member_id, payer.id, line.service_code ?? null, Boolean(line.is_outreach)], `order by (coalesce(t.type, '') = 'outreach') ${line.is_outreach ? 'desc' : 'asc'}, t.start_date desc nulls last`) : [];
-  const covering = auths.filter((a) => (!a.start_date || a.start_date <= date) && (!a.end_date || a.end_date >= date));
+  // Inside a streamlined period the service is covered by the plan's coming decision: the charge waits for the plan's own number.
+  const [streamlined] = payer ? await rows(ctx, 'authorization', `t.member_id = $2 and t.payer_id = $3 and t.status = 'approved' and t.type = 'presumptive' and t.plan_reference is null and t.start_date <= $4 and t.end_date >= $4`, [line.member_id, payer.id, date], 'limit 1') : [];
+  const covering = auths.filter((a) => !(a.type === 'presumptive' && !a.plan_reference)).filter((a) => (!a.start_date || a.start_date <= date) && (!a.end_date || a.end_date >= date));
   let chosen: Row | null = null; let usedByOthers = 0;
   for (const a of covering) {
     const used = await query<{ used: number }>(`select coalesce(sum(units), 0)::float as used from o_service_line where agency_id = $1 and deleted_at is null and authorization_id = $2 and coalesce(auth_counted, false) and status <> 'non_billable' and id <> $3`, [ctx.agency.id, a.id, line.id]);
@@ -338,6 +342,10 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     if (room) break;
   }
   const anyAuth = chosen ?? auths[0] ?? null;
+  // A service flagged as outside any authorization stays held until a person links it, even when a later approval covers its date.
+  // A supervisor or billing recorded the plan's rule or answer that this service needs no authorization.
+  const noAuthNeeded = (await query(`select 1 from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null and state = 'cleared' and basis is not null limit 1`, [ctx.agency.id, line.id])).length > 0;
+  const waitingFlag = chosen && String(line.authorization_id ?? '') !== String(chosen.id) ? await openFlagFor(ctx, line.id) : null;
 
   const sameDay = await rows(ctx, 'service_line', `t.member_id = $2 and t.service_date = $3 and t.id <> $4 and t.status <> 'non_billable'`, [line.member_id, date, line.id]);
   const sameCode = (o: Row) => lineCode(o) === keyCode && modifiersOf(o).sort().join(',') === [...modifiers].sort().join(',');
@@ -412,12 +420,13 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : facilityCode ? 'known' : 'unknown_code',
     noteStatus: note ? String(note.status) : null, evidenceMissing: await evidenceMissing(ctx.agency, line.note_id as string | null),
     payerFound: Boolean(payer),
-    contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required), auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
+    contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required) && !noAuthNeeded, auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && rate.amount !== null && rate.amount > 0), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
     units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, ruleKnown: Boolean(rule) || overrides.includes('manual_units') },
     coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail, doubt: coverageDoubt },
     authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null,
-      pending: chosen ? false : (await query(`select 1 from o_authorization where agency_id = $1 and deleted_at is null and member_id = $2 and status in ('submitted', 'pended') and coalesce(type, 'initial') <> 'outreach' and ($3::uuid is null or payer_id = $3) limit 1`, [ctx.agency.id, line.member_id, line.payer_id ?? null])).length > 0 },
+      toLink: Boolean(waitingFlag),
+      pending: chosen ? false : Boolean(streamlined) || (await query(`select 1 from o_authorization where agency_id = $1 and deleted_at is null and member_id = $2 and status in ('submitted', 'pended') and coalesce(type, 'initial') <> 'outreach' and ($3::uuid is null or payer_id = $3) limit 1`, [ctx.agency.id, line.member_id, line.payer_id ?? null])).length > 0 },
     duplicates, overlaps, otherUnitsSameDay, otherUnitsSameMonth: monthRows[0]!.used, filing, shareOfCost,
     chargeSource: (patch.charge_source as string | undefined) ?? (line.charge_source as string | undefined) ?? null,
     staff: staffOnDate ? { source: staffOnDate.source, problem: staffOnDate.problem, classification: staffOnDate.classification, trainee: Boolean(staffOnDate.trainee) } : null,
@@ -427,12 +436,15 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   Object.assign(patch, {
     status, hold_reason: await safeHoldReason(ctx, result.status === 'held' ? result.holdReason : null), hold_detail: result.holdDetail ? result.holdDetail.slice(0, 250) : null, hold_reasons: result.holdReasons,
     check_status: result.verdict, check_results: { verdict: result.verdict, findings: result.findings, checked_at: now().toISOString(), filing: { deadline: filing.deadline, final_deadline: filing.finalDeadline, reduce_percent: filing.reducePercent, state: filing.state } },
-    contract_id: contract?.id ?? null, rate_id: rate?.id ?? null, coverage_id: coverage?.id ?? null, authorization_id: chosen?.id ?? null, auth_counted: result.authCounted && Boolean(chosen),
+    contract_id: contract?.id ?? null, rate_id: rate?.id ?? null, coverage_id: coverage?.id ?? null, authorization_id: waitingFlag ? null : chosen?.id ?? null, auth_counted: result.authCounted && Boolean(chosen) && !waitingFlag,
     filing_deadline: filing.deadline, encounter_only: encounterOnly,
   });
   if (result.status === 'non_billable') patch.non_billable_reason = result.holdDetail;
   const previousAuth = line.authorization_id as string | null;
   const saved = await update(ctx, 'service_line', lineId, patch);
+  const outside = result.findings.find((x) => AUTH_HOLDS[x.code] && x.level === 'hold');
+  if (outside && (line.note_id || line.outreach_attempt_id)) await flagOutside(ctx, saved, AUTH_HOLDS[outside.code]!);
+  else if (!waitingFlag && !outside) await dropFlag(ctx, line.id, 'An authorization is no longer missing');
   await recomputeAuthorization(ctx, chosen?.id);
   if (previousAuth && previousAuth !== chosen?.id) await recomputeAuthorization(ctx, previousAuth);
   await syncHoldTasks(ctx, saved, result.findings.filter((f) => f.level === 'hold' || f.level === 'refuse')).catch((error) => console.error('Billing: could not update hold tasks', error));

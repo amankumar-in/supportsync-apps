@@ -10,10 +10,11 @@ import { complete, processor, ProviderError, type ChatMessage, type ToolCall } f
 import { citationProblems, fallback, readsIn } from '../guidance/citations.js';
 import { addMessage, conversationOf, history, type Shown, type Step } from './store.js';
 import { assertAssistant } from './settings.js';
+import { cardWords } from './cards.js';
 import { call, cardDetails, doables, forModel, guideFor, runTool, safePath, TOOLS, wrap, type Caller } from './tools.js';
 
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
-export const CONFIG_VERSION = '2026-12-23.6';
+export const CONFIG_VERSION = '2026-12-23.7';
 const MAX_CALLS = 40; const MAX_SEARCHES = 8; const CONFIRM_MINUTES = 30; const HISTORY_CHARS = 1_200_000;
 
 const INSTRUCTIONS = `You are the assistant inside SupportSync, a health record and billing system for California community care agencies. You work for one signed-in staff member and do in the app what they could do by clicking, with their permissions. You are a colleague who does the work, not a guide who explains it.
@@ -35,6 +36,7 @@ Facts
 - Silence is not a “no”. Never record no, none, normal, denied or “no need identified” because nothing is written about it. Only a record or the person can say no. Leave it open and ask.
 - A field for the member’s own words takes a quote that the record or the person gives as the member’s words. Never put a summary there; leave it empty and ask.
 - When you write a note, plan or form from records, use only those records. In your answer say which records each main point came from, with its date. Suggest, do not diagnose.
+- Filling a form, a note or a plan only reads other records. Do not run a check, contact anyone or change another record for it; what is missing or out of date you say or ask.
 - For a long form: fill every field the record supports, leave the rest empty, then ask for the missing ones with ask_user, a few at a time.
 - Asked about one member, speak of that member only. Never bring in another member’s name or details, except to tell two records of the same name apart.
 - Restricted records (for example substance use treatment and minor consent services) are never shown to you. If something may be missing for that reason, say that you cannot see restricted records. Do not guess what they hold.
@@ -55,8 +57,8 @@ How to write
 - Say member, never patient or client.`;
 
 export type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Shown; step?: PublicStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'done'; status: string };
-export interface PublicStep { id: string; title: string; details: Array<{ label: string; value: string }>; status: string; result: string | null; expires_at: string | null }
-export const publicStep = (s: Step): PublicStep => ({ id: s.id, title: s.title, details: s.details ?? [], status: s.status === 'waiting' && s.expires_at && new Date(s.expires_at) < now() ? 'expired' : s.status, result: s.result, expires_at: s.expires_at ? new Date(s.expires_at).toISOString() : null });
+export interface PublicStep { id: string; title: string; button: string; details: Array<{ label: string; value: string; path?: string }>; status: string; result: string | null; expires_at: string | null }
+export const publicStep = (s: Step): PublicStep => ({ id: s.id, title: s.title, button: s.button ?? s.title, details: s.details ?? [], status: s.status === 'waiting' && s.expires_at && new Date(s.expires_at) < now() ? 'expired' : s.status, result: s.result, expires_at: s.expires_at ? new Date(s.expires_at).toISOString() : null });
 
 const running = new Map<string, AbortController>();
 export const stopRun = (conversationId: string): boolean => { const a = running.get(conversationId); a?.abort(); return Boolean(a); };
@@ -132,8 +134,8 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         const enough = callName(t) === 'search_guidance' && ++searches > MAX_SEARCHES;
         const o = enough ? { model: JSON.stringify({ note: 'You have searched enough. Answer now with what you found, and say what the library does not hold.' }), ok: true, title: 'Search rules and guidance' } as Awaited<ReturnType<typeof runTool>> : await runTool(c, t.function.name, t.function.arguments, all); const effect = t.function.name === 'run_action' ? all.get(callName(t))?.effect ?? 'read' : o.changed ? 'change' : 'read';
         if (o.confirm) {
-          const details = await cardDetails(ctx, o.confirm.doable, o.confirm.input); const expires = new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
-          const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at) values ($1, $2, $3, $4, $5, $6, $7, 'final', $8, $9, 'waiting', $10, $11) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, o.title, JSON.stringify(o.confirm.input), JSON.stringify(details), now(), expires]);
+          const own = await cardWords(ctx, o.confirm.doable.name, o.confirm.input); const details = own?.details ?? await cardDetails(ctx, o.confirm.doable, o.confirm.input); const expires = new Date(now().getTime() + CONFIRM_MINUTES * 60_000);
+          const [s] = await query<Step>(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, details, status, created_at, expires_at, button) values ($1, $2, $3, $4, $5, $6, $7, 'final', $8, $9, 'waiting', $10, $11, $12) returning *`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, o.confirm.doable.name, own?.title ?? o.title, JSON.stringify(o.confirm.input), JSON.stringify(details), now(), expires, own?.button ?? null]);
           const item: Shown = { kind: 'confirm', step_id: s!.id }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item, step: publicStep(s!) }); pause = 'waiting'; continue;
         }
         if (o.ask) { const item: Shown = { kind: 'ask', questions: o.ask }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item }); pause ??= 'asked'; continue; }

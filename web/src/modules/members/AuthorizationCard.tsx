@@ -23,6 +23,7 @@ interface Auth {
 }
 interface Panel {
   episode: { id: string; number: string; stage: string } | null; payer: { id: string; name: string; portal: string | null } | null; required: boolean | null; kind?: 'initial' | 'reauthorization';
+  streamlined?: { id: string; number: string; end_date: string | null } | null;
   current: Auth | null; history: Auth[]; checklist: { items: Item[]; ready: boolean } | null;
   presumptive: { engaged_on: string; ends_on: string; request_by: string; late: boolean; source: string } | null; rules?: { routine: string; urgent: string; renewal: string }; canEdit: boolean; today?: string; renewal?: Renewal | null;
 }
@@ -34,7 +35,7 @@ const plainDates = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) 
 
 export function AuthorizationCard({ memberId, onChanged }: { memberId: string; onChanged?: () => void }) {
   const { message } = App.useApp();
-  const { option } = useMeta();
+  const { option, picklist } = useMeta();
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['member-authorization', memberId], queryFn: () => api<Panel>(`/api/members/${memberId}/authorization`) });
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -75,7 +76,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       {problem && !dialog && <Alert type="error" showIcon closable onClose={() => setProblem(null)} title={problem} />}
 
       {d.presumptive && (
-        <p className={d.presumptive.late ? 'cs-auth-clock is-late' : 'cs-auth-clock'}><ClockCircleOutlined /> Member agreed {formatDate(d.presumptive.engaged_on)}. Services may run without authorization until {formatDate(d.presumptive.ends_on)}. Request {d.presumptive.late ? 'was' : 'is'} due <strong>{formatDate(d.presumptive.request_by)}</strong>. <Typography.Text type="secondary">{d.presumptive.source}</Typography.Text></p>
+        <p className={d.presumptive.late ? 'cs-auth-clock is-late' : 'cs-auth-clock'}><ClockCircleOutlined /> Member agreed {formatDate(d.presumptive.engaged_on)}. {d.streamlined ? <>The streamlined period <Link to={`/o/authorization/${d.streamlined.id}`}>{d.streamlined.number}</Link> runs until {formatDate(d.streamlined.end_date)}.</> : <>The plan’s guide lets services run until {formatDate(d.presumptive.ends_on)} without an authorization, for providers with an arrangement.</>} Request {d.presumptive.late ? 'was' : 'is'} due <strong>{formatDate(d.presumptive.request_by)}</strong>. <Typography.Text type="secondary">{d.presumptive.source}</Typography.Text>{d.canEdit && !d.streamlined && <> <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/members/${memberId}/authorization/streamlined`, { json: {} }), 'Streamlined period started')}>Start streamlined period</Button></>}</p>
       )}
 
       {approved && (
@@ -166,7 +167,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       </Modal>
 
       <Modal open={dialog === 'decision'} title="Record decision" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void decisionForm.validateFields().then((v: { decision: 'approved' | 'partial' | 'denied'; decisionOn: Dayjs; planReference?: string; period?: [Dayjs, Dayjs]; unitsAuthorized?: number; reason?: string }) => run(() => api(`/api/authorizations/${a!.id}/decision`, { json: { decision: v.decision, decisionOn: iso(v.decisionOn), planReference: v.planReference?.trim() || null, startDate: iso(v.period?.[0]), endDate: iso(v.period?.[1]), unitsAuthorized: v.unitsAuthorized ?? null, reason: v.reason?.trim() || null } }), v.decision === 'denied' ? 'Denial recorded. A follow-up task was created.' : 'Approval recorded. Assessment and care plan due dates run from the decision date.'))}>
+        onOk={() => void decisionForm.validateFields().then((v: { decision: 'approved' | 'partial' | 'denied'; decisionOn: Dayjs; planReference?: string; period?: [Dayjs, Dayjs]; unitsAuthorized?: number; reason?: string; evidenceSource?: string }) => run(() => api(`/api/authorizations/${a!.id}/decision`, { json: { decision: v.decision, decisionOn: iso(v.decisionOn), planReference: v.planReference?.trim() || null, startDate: iso(v.period?.[0]), endDate: iso(v.period?.[1]), unitsAuthorized: v.unitsAuthorized ?? null, evidenceSource: v.evidenceSource ?? null, reason: v.reason?.trim() || null } }), v.decision === 'denied' ? 'Denial recorded. A follow-up task was created.' : 'Approval recorded. Assessment and care plan due dates run from the decision date.'))}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form form={decisionForm} layout="vertical" requiredMark={false} initialValues={{ decision: 'approved', decisionOn: agencyDay() }}>
           <Form.Item name="decision" label="Decision"><Radio.Group options={[{ value: 'approved', label: 'Approved' }, { value: 'partial', label: 'Partially approved' }, { value: 'denied', label: 'Denied' }]} /></Form.Item>
@@ -175,7 +176,8 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
             <>
               <Form.Item name="planReference" label="Plan reference" rules={[{ required: true, whitespace: true, message: 'Plan reference is required.' }]}><Input maxLength={60} /></Form.Item>
               <Form.Item name="period" label="Approved period" rules={[{ required: true, message: 'Approved period is required.' }]}><DatePicker.RangePicker format={dateFormats('MMM D, YYYY')} className="cs-wide" /></Form.Item>
-              <Form.Item name="unitsAuthorized" label="Units approved"><InputNumber min={0} max={100000} className="cs-wide" /></Form.Item>
+              <Form.Item name="unitsAuthorized" label="Units approved" extra="Leave empty when the plan states none."><InputNumber min={0} max={100000} className="cs-wide" /></Form.Item>
+              <Form.Item name="evidenceSource" label="Evidence source" rules={[{ required: true, message: 'Evidence source is required.' }]}><Select options={(picklist('auth_evidence')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             </>
           )}
           {decisionKind !== 'approved' && <Form.Item name="reason" label={decisionKind === 'denied' ? 'Denial reason' : 'Not approved'} rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>}

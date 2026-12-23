@@ -85,7 +85,8 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
   if (!ctx.can('authorization.view')) throw forbidden('Your role cannot see authorizations.');
   const { episode, payer, auths } = await caseOf(ctx, memberId);
   if (!episode) return { episode: null, payer: null, required: null, current: null, history: [], checklist: null, presumptive: null, canEdit: false };
-  const service = auths.filter((a) => String(a.type ?? 'initial') !== 'outreach');
+  // A streamlined period is not the plan's decision: it is shown on its own.
+  const service = auths.filter((a) => !['outreach', 'presumptive'].includes(String(a.type ?? 'initial')));
   const today = todayOf(ctx);
   // The approved period shown is the one that covers today; when none does, the one that ends last. Whether a renewal is
   // due is judged from the period that ends last, so a renewal already approved is not asked for again.
@@ -108,6 +109,7 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
   return {
     episode: { id: episode.id, number: episode.number, stage: episode.stage }, payer: payer ? { id: payer.id, name: payer.name, portal: payer.provider_portal_url ?? null } : null,
     required: payer ? payer.requires_auth_ecm !== false : null, kind,
+    streamlined: auths.filter((a) => String(a.type) === 'presumptive' && String(a.status) === 'approved').map((a) => ({ id: a.id, number: a.number, end_date: day(a.end_date) }))[0] ?? null,
     // A renewal that is still a draft does not hide the approved period it renews.
     current: open && (String(open.status) !== 'draft' || !approved) ? present(open) : approved ? present(approved) : null, history: service.map(present),
     // A renewal's checklist shows once the approved period is within 60 days of ending, not a year ahead.
@@ -134,7 +136,7 @@ async function renewalState(ctx: Ctx, memberId: string, episode: RecordRow, serv
     `select (select count(*)::int from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date > $3::date and coalesce(status, 'draft') <> 'draft') as notes,
             (select count(*)::int from o_service_line where agency_id = $1 and deleted_at is null and member_id = $2 and service_date > $3::date and status = 'held') as held`, [ctx.agency.id, memberId, latestEnd]) : [];
   return {
-    due, ends_on: latestEnd, alert_days: settings.days, draft_id: draft?.id ?? null,
+    due, ends_on: latestEnd, alert_days: settings.days, unit_percent: Number(((ctx.agency.settings as { casework?: { authorizationUnitPercent?: unknown } } | null)?.casework?.authorizationUnitPercent) ?? 80), draft_id: draft?.id ?? null,
     continue: draft?.continue_decision ? { decision: draft.continue_decision, on: day(draft.continue_decided_on), note: draft.continue_note ?? null } : null,
     review: draft ? { status: draft.packet_review_status ?? null, comment: draft.packet_review_comment ?? null, reviewed_at: draft.packet_reviewed_at ?? null, yours: draft.packet_review_requested_by === ctx.user.id } : null,
     canReview: ctx.can('notes.cosign'),
@@ -154,7 +156,7 @@ async function renewalDraft(ctx: Ctx, memberId: string): Promise<{ draft: Record
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
   const { episode, payer, auths } = await caseOf(ctx, memberId);
   if (!episode || !payer) throw badRequest('The member has no open ECM case with a payer.');
-  const service = auths.filter((a) => String(a.type ?? 'initial') !== 'outreach');
+  const service = auths.filter((a) => !['outreach', 'presumptive'].includes(String(a.type ?? 'initial')));
   const existing = service.find((a) => String(a.type) === 'reauthorization' && String(a.status) === 'draft');
   if (existing) return { draft: existing, episode };
   if (service.some((a) => ['submitted', 'pended'].includes(String(a.status)))) throw conflict('A request is already with the plan. Record the plan’s answer to it first.');
@@ -225,7 +227,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
   const { episode, payer, auths } = await caseOf(ctx, memberId);
   if (!episode || !payer) throw badRequest('The member has no open ECM case with a payer.');
-  const service = auths.filter((a) => String(a.type ?? 'initial') !== 'outreach');
+  const service = auths.filter((a) => !['outreach', 'presumptive'].includes(String(a.type ?? 'initial')));
   const waiting = service.find((a) => ['submitted', 'pended'].includes(String(a.status)));
   if (waiting) throw conflict(`A request is already with the plan (${String(waiting.number)}). Record the plan’s answer to it first.`);
   const draft = service.find((a) => String(a.status) === 'draft');
@@ -251,6 +253,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   const saved = draft
     ? await updateRecord(ctx, 'authorization', String(draft.id), values, { system: true, reason: 'Authorization request sent to the plan' })
     : await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: kind, ...values }, { system: true });
+  const { closeTask } = await import('../clinical/common.js'); for (const a of auths) { await closeTask(ctx, `authorization:${String(a.id)}:renew`); await closeTask(ctx, `authorization:${String(a.id)}:request`); }
   return { authorizationId: saved.id, decisionDue };
 }
 
@@ -286,7 +289,40 @@ export async function recordInfoReply(ctx: Ctx, authorizationId: string, input: 
   return { decisionDue: due };
 }
 
-export interface DecisionInput { decision: 'approved' | 'partial' | 'denied'; decisionOn?: string | null; planReference?: string | null; startDate?: string | null; endDate?: string | null; unitsAuthorized?: number | null; reason?: string | null }
+/** Days before the end by which this payer wants a renewal. */
+const leadDays = async (ctx: Ctx, payerId: string): Promise<number> => (await query<{ n: number | null }>(`select renewal_lead_days::int as n from o_payer where id = $1 and agency_id = $2`, [payerId, ctx.agency.id]))[0]?.n ?? 10;
+
+/**
+ * Starts the short period in which a qualifying provider may serve before the plan decides (ELIG-237 to 239). Refused without an
+ * arrangement the plan confirmed. It makes one task: send the request before the period runs out.
+ */
+export async function startStreamlined(ctx: Ctx, memberId: string, startedOn?: string | null) {
+  if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
+  const { episode, payer, auths } = await caseOf(ctx, memberId); if (!episode || !payer) throw badRequest('The member has no open ECM case with a payer.');
+  if (episode.engagement_status !== 'accepted') throw badRequest('Record that the member agreed to take part first.');
+  if (auths.some((a) => String(a.type) === 'presumptive' && String(a.status) === 'approved')) throw conflict('A streamlined period is already recorded for this case.');
+  const start = startedOn ?? day(episode.engagement_status_date) ?? todayOf(ctx); if (start > todayOf(ctx)) throw badRequest('Start date cannot be in the future.');
+  const { arrangementFor } = await import('./auth-use.js'); const populations = (episode.populations_confirmed as string[] | null) ?? []; const arrangement = await arrangementFor(ctx, String(payer.id), populations, start);
+  if (!arrangement) throw badRequest(`No confirmed streamlined arrangement is on file for ${String(payer.name)}${populations.length ? ' and this population of focus' : '. Confirm the member’s population of focus first'}. An administrator adds it under Streamlined arrangements, with the plan’s confirmation.`);
+  const end = addCalendarDays(start, Number(arrangement.days ?? PRESUMPTIVE_DAYS) - 1); const requestBy = subtractBusinessDays(end, REQUEST_LEAD_WORKDAYS, await calendarFor(ctx.agency.id));
+  const made = await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: 'presumptive', status: 'approved', start_date: start, end_date: end, notes: `Under the arrangement for ${String(arrangement.provider_type)}, confirmed ${day(arrangement.confirmed_on)}.` }, { system: true });
+  const { createTask } = await import('../clinical/common.js');
+  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: requestBy < todayOf(ctx) ? todayOf(ctx) : requestBy, priority: 'high', source: 'Authorization', source_key: `authorization:${made.id}:request`, description: `The streamlined period ends on ${end.slice(5, 7)}/${end.slice(8, 10)}/${end.slice(0, 4)}. Without the plan’s decision by then, later services are outside an authorization.` });
+  return { authorizationId: made.id, ends_on: end, request_by: requestBy };
+}
+/** Streamlined periods that ended with no decision: the care manager and the supervisor are told once (ELIG-243). */
+export async function flagStreamlinedEnds(): Promise<number> {
+  const rows = await query<{ id: string; agency_id: string; number: string; member_id: string; owner: string | null; supervisor: string | null }>(`select a.id, a.agency_id, a.number, a.member_id, e.care_manager_id as owner, e.supervisor_id as supervisor from o_authorization a join o_episode e on e.id = a.episode_id where a.deleted_at is null and a.type = 'presumptive' and a.status = 'approved' and a.plan_reference is null and a.expiry_alert_days is null and a.end_date < agency_day(a.agency_id, $1::timestamptz)
+    and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.payer_id = a.payer_id and n.deleted_at is null and n.type <> 'presumptive' and coalesce(n.type, '') <> 'outreach' and n.status in ('approved', 'partial', 'denied'))`, [now()]);
+  for (const a of rows) {
+    const supervisors = a.supervisor ? [a.supervisor] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [a.agency_id])).map((r) => r.user_id);
+    for (const id of new Set([a.owner, ...supervisors].filter(Boolean) as string[])) await notify(a.agency_id, id, { event: 'authorization.expiring', kind: 'warning', title: `The streamlined period ${a.number} ended with no decision from the plan`, body: 'Later services are outside an authorization. Ask the plan for its decision.', link: `/o/member/${a.member_id}?tab=case` });
+    await query(`update o_authorization set expiry_alert_days = 0 where id = $1`, [a.id]);
+  }
+  return rows.length;
+}
+
+export interface DecisionInput { decision: 'approved' | 'partial' | 'denied'; decisionOn?: string | null; planReference?: string | null; startDate?: string | null; endDate?: string | null; unitsAuthorized?: number | null; reason?: string | null; evidenceSource?: string | null; evidenceDocumentId?: string | null }
 
 /** Records the plan's decision from the plan's own notice. An approval needs the plan's number and the period. */
 export async function recordDecision(ctx: Ctx, authorizationId: string, input: DecisionInput) {
@@ -306,10 +342,13 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
   if (!input.planReference?.trim()) throw badRequest('Enter the plan’s authorization number from its notice.');
   if (!input.startDate || !input.endDate) throw badRequest('Enter the period the plan approved.');
   if (input.endDate < input.startDate) throw badRequest('The approved period cannot end before it starts.');
+  if (!input.evidenceSource) throw badRequest('Evidence source is required: say where the plan’s approval came from.');
+  if (input.evidenceDocumentId) await getRecord(ctx, 'document', input.evidenceDocumentId);
   if (input.decision === 'partial' && !input.reason?.trim()) throw badRequest('Say what the plan did not approve.');
   await updateRecord(ctx, 'authorization', authorizationId, {
     status: input.decision, decision_on: decisionOn, plan_reference: input.planReference.trim().toUpperCase(), start_date: input.startDate, end_date: input.endDate, units_authorized: input.unitsAuthorized ?? null, decision_due: null,
-    denial_reason: input.decision === 'partial' ? input.reason!.trim() : null, renewal_due: addCalendarDays(input.endDate, -10),
+    denial_reason: input.decision === 'partial' ? input.reason!.trim() : null, renewal_due: addCalendarDays(input.endDate, -(await leadDays(ctx, String(a.payer_id)))),
+    evidence_source: input.evidenceSource, evidence_document_id: input.evidenceDocumentId ?? null,
   }, { system: true, reason: 'Approval recorded from the plan’s notice' });
   return { ok: true };
 }
@@ -340,7 +379,7 @@ export async function flagExpiring(): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; today: string; number: string; member_id: string; end_date: string; sent: number | null; owner: string | null; settings: { casework?: { authorizationAlertDays?: unknown } } | null }>(
     `select a.id, a.agency_id, to_char(agency_day(a.agency_id, $1::timestamptz), 'YYYY-MM-DD') as today, a.number, a.member_id, to_char(a.end_date, 'YYYY-MM-DD') as end_date, a.expiry_alert_days as sent, coalesce(e.care_manager_id, a.owner_id) as owner, g.settings
        from o_authorization a join agency g on g.id = a.agency_id left join o_episode e on e.id = a.episode_id
-      where a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') <> 'outreach' and a.end_date is not null and a.end_date <= (agency_day(a.agency_id, $1::timestamptz) + 180) and a.end_date >= (agency_day(a.agency_id, $1::timestamptz) - 30)
+      where a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') not in ('outreach', 'presumptive') and a.end_date is not null and a.end_date <= (agency_day(a.agency_id, $1::timestamptz) + 180) and a.end_date >= (agency_day(a.agency_id, $1::timestamptz) - 30)
         and (e.id is null or coalesce(e.stage, '') <> 'closed')
         and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.deleted_at is null and n.status in ('approved', 'partial') and coalesce(n.type, 'initial') <> 'outreach' and n.end_date > a.end_date)`, [now()]);
   let told = 0;
@@ -356,6 +395,7 @@ export async function flagExpiring(): Promise<number> {
     const title = left < 0 ? `Authorization ${a.number} has ended with no renewal approved` : `Authorization ${a.number} ends in ${left} ${left === 1 ? 'day' : 'days'}`;
     const body = left < 0 ? 'Care continues. Services after the end date are recorded and their charges wait until the plan approves a new period.' : `It ends on ${a.end_date}. Start or finish the renewal on the member’s case. This reminder follows your agency’s own setting (${stages.join(', ')} days).`;
     for (const userId of new Set([a.owner, ...people.map((p) => p.user_id)].filter(Boolean) as string[])) await notify(a.agency_id, userId, { event: 'authorization.expiring', kind: left < 0 || left <= 7 ? 'warning' : 'info', title, body, link: `/o/member/${a.member_id}?tab=case` });
+    if (a.sent === null && left >= 0) await (await import('./auth-use.js')).renewalTask(a.agency_id, a);
     await query(`update o_authorization set expiry_alert_days = $2 where id = $1`, [a.id, stage]);
     told += 1;
   }
@@ -363,11 +403,12 @@ export async function flagExpiring(): Promise<number> {
 }
 
 /** The agency's own lead times for the reminders before an authorization ends. Not a plan or state deadline. */
-export async function saveAlertDays(ctx: Ctx, days: number[]): Promise<{ days: number[] }> {
+export async function saveAlertDays(ctx: Ctx, days: number[], unitPercent?: number): Promise<{ days: number[] }> {
   if (!ctx.can('setup.agency')) throw forbidden('Only an agency administrator can change these reminders.');
   const clean = [...new Set(days.filter((n) => Number.isInteger(n) && n > 0 && n <= 180))].sort((a, b) => b - a).slice(0, 6);
   if (!clean.length) throw badRequest('Enter at least one number of days between 1 and 180.');
   await query(`update agency set settings = jsonb_set(jsonb_set(coalesce(settings, '{}'::jsonb), '{casework}', coalesce(settings->'casework', '{}'::jsonb)), '{casework,authorizationAlertDays}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(clean)]);
+  if (unitPercent !== undefined) await query(`update agency set settings = jsonb_set(settings, '{casework,authorizationUnitPercent}', to_jsonb($2::int)) where id = $1`, [ctx.agency.id, unitPercent]);
   const { audit } = await import('../../platform/audit.js');
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, recordLabel: 'Authorization reminders', summary: `Reminders before an authorization ends set to ${clean.join(', ')} days`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { days: clean };

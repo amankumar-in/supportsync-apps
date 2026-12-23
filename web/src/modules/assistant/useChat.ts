@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router';
 import { api, ApiError, apiStream } from '../../lib/api';
 import { announceChanged } from '../../lib/refresh';
 
-export interface CardStep { id: string; title: string; details: Array<{ label: string; value: string }>; status: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled' | 'expired'; result: string | null; expires_at: string | null }
+export interface CardStep { id: string; title: string; button: string; details: Array<{ label: string; value: string; path?: string }>; status: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled' | 'expired'; result: string | null; expires_at: string | null }
 export interface Question { question: string; options: string[] }
 export type Item =
   | { kind: 'user'; text: string; files?: string[] } | { kind: 'text'; text: string } | { kind: 'step'; title: string; ok: boolean } | { kind: 'confirm'; step_id: string }

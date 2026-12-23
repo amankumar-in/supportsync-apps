@@ -1,7 +1,7 @@
 // What a renewal adds to the authorization card (flow phase 12): whether the period has lapsed, the question "does the
 // member still need the service?" answered by a person beside the goals, and the supervisor's approval of the packet
 // before anything goes to the plan. Nothing here contacts the plan.
-import { Alert, App, Button, Form, Input, Modal, Progress, Select, Tag, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Progress, Select, Tag, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -11,7 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { UserInput } from '../../platform/FieldInput';
 
 export interface Renewal {
-  due: boolean; ends_on: string | null; alert_days: number[]; draft_id: string | null;
+  due: boolean; ends_on: string | null; alert_days: number[]; unit_percent?: number; draft_id: string | null;
   continue: { decision: string; on: string | null; note: string | null } | null;
   review: { status: string | null; comment: string | null; reviewed_at: string | null; yours: boolean } | null;
   canReview: boolean;
@@ -30,6 +30,7 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
   const [note, setNote] = useState('');
   const [reviewer, setReviewer] = useState<string | null>(null);
   const [days, setDays] = useState<string[]>(renewal.alert_days.map(String));
+  const [percent, setPercent] = useState(renewal.unit_percent ?? 80);
   const open = (next: Dialog) => { setProblem(null); setNote(''); setDialog(next); };
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setProblem(null);
@@ -129,9 +130,9 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
       </Modal>
 
       <Modal open={dialog === 'days'} title="Expiration reminders" okText="Save" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run(() => api('/api/casework/authorization-alert-days', { method: 'PUT', json: { days: days.map(Number).filter((n) => Number.isInteger(n) && n > 0) } }), 'Saved')}>
+        onOk={() => void run(() => api('/api/casework/authorization-alert-days', { method: 'PUT', json: { days: days.map(Number).filter((n) => Number.isInteger(n) && n > 0), unitPercent: percent } }), 'Saved')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        <Form layout="vertical"><Form.Item label="Days before end date"><Select mode="tags" value={days} onChange={(v) => setDays(v.filter((x) => /^\d{1,3}$/.test(x)))} tokenSeparators={[',', ' ']} options={['60', '45', '30', '14', '10', '7', '3'].map((d) => ({ value: d, label: d }))} /></Form.Item></Form>
+        <Form layout="vertical"><Form.Item label="Days before end date"><Select mode="tags" value={days} onChange={(v) => setDays(v.filter((x) => /^\d{1,3}$/.test(x)))} tokenSeparators={[',', ' ']} options={['60', '45', '30', '14', '10', '7', '3'].map((d) => ({ value: d, label: d }))} /></Form.Item><Form.Item label="Warn when units used reach"><InputNumber min={50} max={100} precision={0} suffix="%" value={percent} onChange={(v) => setPercent(v ?? 80)} /></Form.Item></Form>
       </Modal>
     </div>
   );

@@ -134,7 +134,7 @@ export interface LineFacts {
   /** Why a diagnosis code on the charge cannot be billed for its date. */
   badDiagnoses?: string[];
   coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
-  authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean };
+  authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean ; /** Approved later than the flag on this service: a person links it. */ toLink?: boolean };
   duplicates: string[];
   overlaps: string[];
   otherUnitsSameDay: number;
@@ -278,7 +278,8 @@ export function checkLine(f: LineFacts): LineCheckResult {
       else if (f.authorization.authorized !== null && f.authorization.usedByOthers + L.units > f.authorization.authorized) {
         const left = Math.max(0, f.authorization.authorized - f.authorization.usedByOthers);
         add('authorization_units_used_up', 'hold', 'authorization_units_used_up', `Authorization ${f.authorization.number ?? ''} has ${left} of ${count(f.authorization.authorized, 'unit')} left and this charge needs ${L.units}.`.replace('  ', ' '), 'Lead care manager');
-      } else authCounted = true;
+      } else if (f.authorization.toLink) add('authorization_to_link', 'hold', 'authorization_to_link', `Authorization ${f.authorization.number ?? ''} was approved after this service was flagged and may cover it. Link the service to it under Authorizations.`, 'Lead care manager');
+      else authCounted = true;
     } else if (f.authorization.found && f.authorization.inDates && (f.authorization.authorized === null || f.authorization.usedByOthers + L.units <= f.authorization.authorized)) authCounted = true;
   }
 

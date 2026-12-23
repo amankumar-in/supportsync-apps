@@ -38,9 +38,9 @@ function Card({ step, busy, onDecide }: { step: CardStep; busy: boolean; onDecid
   return (
     <section className="as-card" aria-label={step.title}>
       <h4>{step.title}{waiting ? '?' : ''} {ENDED[step.status]}</h4>
-      {step.details.length > 0 && <dl>{step.details.map((d, i) => <div key={i}><dt>{d.label}</dt><dd>{d.value}</dd></div>)}</dl>}
+      {step.details.length > 0 && <dl>{step.details.map((d, i) => <div key={i}><dt>{d.label}</dt><dd>{d.path ? <Link to={d.path}>{d.value}</Link> : d.value}</dd></div>)}</dl>}
       {step.status === 'failed' && step.result && <p className="as-why">{step.result}</p>}
-      {waiting && <footer><Button onClick={() => onDecide(false)} disabled={busy}>Cancel</Button><Button type="primary" onClick={() => onDecide(true)} disabled={busy}>{step.title}</Button></footer>}
+      {waiting && <footer><Button onClick={() => onDecide(false)} disabled={busy}>Cancel</Button><Button type="primary" onClick={() => onDecide(true)} disabled={busy}>{step.button}</Button></footer>}
     </section>
   );
 }

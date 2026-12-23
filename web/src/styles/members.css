@@ -124,3 +124,10 @@
 @media (max-width: 767px) { .fs-facts { grid-template-columns: 1fr; } .fs-facts > div { grid-template-columns: 1fr; gap: 0; } .fs-top { flex-direction: column; } .fs-table { font-size: 12px; } }
 
 .mb-back { display: inline-block; font-size: 13px; margin-bottom: 2px; }
+
+.cs-standing { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 8px; }
+.cs-standing dt { font-size: 12px; color: var(--ant-color-text-tertiary); }
+.cs-standing dd { margin: 2px 0 0; }
+.cs-link-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.cs-link-head .ant-typography { margin: 0; }
+.cs-scroll { overflow-x: auto; }

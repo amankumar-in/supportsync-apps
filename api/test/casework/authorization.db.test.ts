@@ -102,8 +102,8 @@ describe.skipIf(!url)('authorization for ECM services', () => {
 
     // The approval is recorded from the plan's notice, with its number and period.
     await expect(auth.recordDecision(admin, id, { decision: 'approved' })).rejects.toThrow(/plan’s authorization number/);
-    await expect(auth.recordDecision(admin, id, { decision: 'approved', planReference: 'w1234567', startDate: '2027-03-12', endDate: '2027-03-01' })).rejects.toThrow(/cannot end before it starts/);
-    await auth.recordDecision(admin, id, { decision: 'approved', planReference: 'w1234567', startDate: '2027-03-12', endDate: '2028-03-11', unitsAuthorized: 40 });
+    await expect(auth.recordDecision(admin, id, { decision: 'approved', evidenceSource: 'portal', planReference: 'w1234567', startDate: '2027-03-12', endDate: '2027-03-01' })).rejects.toThrow(/cannot end before it starts/);
+    await auth.recordDecision(admin, id, { decision: 'approved', evidenceSource: 'portal', planReference: 'w1234567', startDate: '2027-03-12', endDate: '2028-03-11', unitsAuthorized: 40 });
     const approved = await engine.getRecord(admin, 'authorization', id, { system: true });
     expect(approved).toMatchObject({ status: 'approved', plan_reference: 'W1234567', decision_on: '2027-03-12', renewal_due: '2028-03-01' });
     await expect(auth.recordDecision(admin, id, { decision: 'denied', reason: 'x' })).rejects.toThrow(/already decided/);
@@ -184,7 +184,7 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     const sent = await auth.submitRequest(admin, memberId, { route: 'portal', startDate: '2027-03-21', endDate: '2027-09-20' });
     expect(sent.authorizationId).toBe(authorizationId);
     // The plan's approval is its own record with its own dates; the earlier one is unchanged.
-    await auth.recordDecision(admin, String(authorizationId), { decision: 'approved', planReference: 'w7000002', startDate: '2027-03-21', endDate: '2027-09-20' });
+    await auth.recordDecision(admin, String(authorizationId), { decision: 'approved', evidenceSource: 'portal', planReference: 'w7000002', startDate: '2027-03-21', endDate: '2027-09-20' });
     expect(await engine.getRecord(admin, 'authorization', String(authorizationId), { system: true })).toMatchObject({ status: 'approved', type: 'reauthorization', plan_reference: 'W7000002', start_date: '2027-03-21', end_date: '2027-09-20' });
     expect(await engine.getRecord(admin, 'authorization', String(first.id), { system: true })).toMatchObject({ status: 'approved', plan_reference: 'W7000001', end_date: '2027-03-20' });
     expect((await auth.authorizationPanel(admin, memberId)).renewal).toMatchObject({ due: false, ends_on: '2027-09-20', lapse: null });
