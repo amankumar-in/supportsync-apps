@@ -90,3 +90,16 @@
 .rs-comments { margin-top: var(--ss-32); }
 .rs-comments .ant-card { border: 0; background: none; }
 .rs-comments .ant-card-head, .rs-comments .ant-card-body { padding-inline: 0; }
+
+/* Setup: one column of settings, and the rows of a risk formula. */
+.rs-setup { max-width: 48rem; }
+.rs-setup.is-wide { max-width: 80rem; }
+.rs-setup h2 { margin: var(--ss-32) 0 var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.rs-row { display: grid; gap: 0 var(--ss-12); align-items: start; grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 1fr) minmax(0, 2fr) 6rem auto; }
+.rs-row.is-level { grid-template-columns: minmax(0, 16rem) 8rem auto; }
+.rs-row > .ant-btn { margin-top: calc(var(--ss-24) + var(--ss-4)); }
+.rs-row .ant-input-number { width: 100%; }
+.rs-match { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ss-8); }
+.rs-match .ant-select { min-width: 0; }
+@media (max-width: 1220px) { .rs-row.is-input { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .rs-row.is-input > .rs-counts { grid-column: 1 / -1; } .rs-row.is-input > .ant-btn { margin-top: 0; justify-self: end; align-self: center; } }
+@media (max-width: 600px) { .rs-row.is-input, .rs-match { grid-template-columns: minmax(0, 1fr); } .rs-row > span.rs-counts { display: none; } }
