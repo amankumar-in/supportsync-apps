@@ -11,7 +11,7 @@ import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { dayIn } from './service.js';
@@ -180,7 +180,9 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
       const [q] = await query<{ member_ids: unknown }>(`select member_ids from o_task_queue where id = $1 and agency_id = $2`, [task.queue_id, ctx.agency.id]);
       if (!memberOf(q?.member_ids, ctx.user.id) && !supervises(ctx)) { skipped.push({ id, reason: 'You are not a member of this queue.' }); continue; }
     } else if (!supervises(ctx)) { skipped.push({ id, reason: 'Only a supervisor can take unrouted tasks.' }); continue; }
-    await updateRecord(ctx, 'task', id, { assignee_id: ctx.user.id }, { reason: 'Taken from the queue' });
+    // Two people who take it at the same moment: the second is told, instead of taking it away from the first.
+    try { await updateRecord(ctx, 'task', id, { assignee_id: ctx.user.id }, { reason: 'Taken from the queue', version: new Date(task.updated_at).toISOString() }); }
+    catch (error) { if (!(error instanceof HttpError) || error.statusCode !== 409) throw error; skipped.push({ id, reason: 'Someone else changed it just now.' }); continue; }
     taken += 1;
   }
   return { taken, skipped };

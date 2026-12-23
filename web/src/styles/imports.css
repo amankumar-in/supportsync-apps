@@ -14,6 +14,7 @@
 .im-word { display: grid; grid-template-columns: minmax(120px, 240px) auto 240px auto; justify-content: start; align-items: center; gap: var(--ant-margin-sm); padding: var(--ant-margin-xxs) 0; }
 .im-word > .ss-icon { color: var(--ant-color-text-quaternary); }
 .im-word-from { overflow: hidden; text-overflow: ellipsis; }
+.im-same { display: flex; flex-wrap: wrap; gap: var(--ant-margin-xs) var(--ant-margin-lg); margin-top: var(--ant-margin); }
 .im-options { display: flex; flex-wrap: wrap; gap: var(--ant-margin-xs) var(--ant-margin-lg); margin-top: var(--ant-margin); }
 .im-actions { position: sticky; bottom: var(--ss-bottom); z-index: 10; display: flex; align-items: center; justify-content: flex-end; gap: var(--ant-margin-sm); margin-top: var(--ant-margin); padding: var(--ant-margin-sm) 0; border-top: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-layout); }
 .im-missing { flex: 1; color: var(--ant-color-text-secondary); text-align: right; }

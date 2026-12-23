@@ -181,5 +181,24 @@ export async function fetchReceivedFile(emailId: string, fileId: string, fetchIm
   } catch { return null; }
 }
 
+const MAX_MAIL_FILES = 25; const MAX_MAIL_FILE = 25 * 1024 * 1024;
+/** The files of a received email. Pictures inside a signature are left out. A file that can't be fetched is named, never left out silently. */
+export async function fetchReceivedFiles(emailId: string, fetchImpl: typeof fetch = fetch): Promise<{ files: Array<{ filename: string; content: Buffer }>; lost: string[] }> {
+  const files: Array<{ filename: string; content: Buffer }> = []; const lost: string[] = []; if (!env.RESEND_API_KEY) return { files, lost };
+  try {
+    const list = await fetchImpl(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}/attachments?limit=100`, { headers: { authorization: `Bearer ${env.RESEND_API_KEY}` }, signal: AbortSignal.timeout(20_000) });
+    if (!list.ok) return { files, lost: ['the attachments'] };
+    const { data = [] } = (await list.json()) as { data?: Array<{ filename?: string | null; size?: number; content_disposition?: string | null; content_id?: string | null; download_url: string }> };
+    for (const [i, a] of data.entries()) {
+      if (/^inline/i.test(a.content_disposition ?? '') && a.content_id) continue; const filename = a.filename?.trim() || `Attachment ${i + 1}`;
+      try {
+        if (files.length >= MAX_MAIL_FILES || (a.size ?? 0) > MAX_MAIL_FILE) throw new Error('too large'); const got = await fetchImpl(a.download_url, { signal: AbortSignal.timeout(30_000) }); if (!got.ok) throw new Error(String(got.status));
+        files.push({ filename, content: Buffer.from(await got.arrayBuffer()) });
+      } catch { lost.push(filename); }
+    }
+  } catch { lost.push('the attachments'); }
+  return { files, lost };
+}
+
 /** Removes the quoted earlier messages from an email reply so the thread shows only what is new. */
 export const stripQuotedReply = (text: string): string => splitQuoted(text).text;

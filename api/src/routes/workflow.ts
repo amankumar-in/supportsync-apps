@@ -243,10 +243,11 @@ export async function workflowRoutes(app: FastifyInstance) {
   app.get('/api/workflow/builder/options', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const [objects, picklists, people, teams, roles, messageTemplates] = await Promise.all([
+    const [objects, picklists, people, teams, roles, messageTemplates, queues] = await Promise.all([
       agencyObjects(ctx.agency.id), agencyPicklists(ctx.agency.id), agencyPeople(ctx.agency.id),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]), query(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
       query(`select id, name, channel, subject, body, approved from o_message_template where agency_id = $1 and deleted_at is null and variant_of_id is null and channel in ('email', 'sms', 'any') and active is not false and coalesce(scope, 'team') = 'team' order by name`, [ctx.agency.id]),
+      query(`select id, name from o_task_queue where agency_id = $1 and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id]),
     ]);
     return {
       stepKinds, stepStatuses, sourceLabels: sourceLabels.map((key) => ({ key, description: labelDefinitions[key] })), clockUnits, conditionOps,
@@ -260,7 +261,7 @@ export async function workflowRoutes(app: FastifyInstance) {
         { type: 'step_available', label: 'This step becomes ready' }, { type: 'workflow_started', label: 'The workflow starts' }, { type: 'date_field', label: 'A date on the record' }, { type: 'clock', label: 'Another deadline' },
       ],
       actionTypes: [
-        { key: 'create_task', label: 'Create a task' }, { key: 'update_fields', label: 'Set fields' }, { key: 'change_stage', label: 'Change the stage' }, { key: 'assign_owner', label: 'Assign an owner' },
+        { key: 'create_task', label: 'Create a task' }, { key: 'update_fields', label: 'Set fields' }, { key: 'change_stage', label: 'Change the stage' }, { key: 'assign_owner', label: 'Assign an owner' }, { key: 'assign_queue', label: 'Put in a queue' },
         { key: 'notify', label: 'Send a notification in the app' }, { key: 'queue_message', label: 'Send an email or text' }, { key: 'create_record', label: 'Create a record' }, { key: 'start_workflow', label: 'Start a workflow' },
         { key: 'generate_document', label: 'Ask for a document' }, { key: 'webhook', label: 'Call a web address (signed)' }, { key: 'wait', label: 'Wait, then continue (automation rules only)' },
       ],
@@ -275,7 +276,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       ],
       objects: objects.map((o) => ({ key: o.key, label: o.label, plural: o.plural, stageField: o.stageField ?? null, fields: [...o.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, picklist: f.picklist ?? null, ref: f.ref ?? null })), { key: 'owner_id', label: 'Owner', type: 'user', picklist: null, ref: null }, { key: 'created_at', label: 'Created', type: 'datetime', picklist: null, ref: null }, { key: 'updated_at', label: 'Last changed', type: 'datetime', picklist: null, ref: null }] })),
       picklists: picklists.map((p) => ({ key: p.key, label: p.label, options: p.options.map((o) => ({ value: o.value, label: o.label })) })),
-      people: people.map((p) => ({ id: p.user_id, name: p.name, roleKey: p.role_key, teamId: p.team_id, languages: p.languages })), teams, roles, messageTemplates,
+      people: people.map((p) => ({ id: p.user_id, name: p.name, roleKey: p.role_key, teamId: p.team_id, languages: p.languages })), teams, roles, messageTemplates, queues,
       mergeFields: ['{{field}}', '{{member.first_name}}', '{{owner.name}}', '{{today}}', '{{vars.clock.<clock key>}}', '{{vars.approver_name}}'],
     };
   });

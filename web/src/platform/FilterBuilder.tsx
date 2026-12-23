@@ -16,7 +16,7 @@ export const RELATIVE_DATES = [
   ['today', 'Today'], ['yesterday', 'Yesterday'], ['tomorrow', 'Tomorrow'], ['this_week', 'This week'], ['last_week', 'Last week'], ['next_week', 'Next week'],
   ['this_month', 'This month'], ['last_month', 'Last month'], ['next_month', 'Next month'], ['this_quarter', 'This quarter'], ['this_year', 'This year'], ['last_year', 'Last year'],
   ['last_7_days', 'Last 7 days'], ['last_30_days', 'Last 30 days'], ['last_90_days', 'Last 90 days'], ['next_7_days', 'Next 7 days'], ['next_30_days', 'Next 30 days'], ['next_90_days', 'Next 90 days'],
-  ['past', 'Past'], ['future', 'Future'],
+  ['past', 'Past'], ['before_now', 'Before now'], ['future', 'Future'],
 ] as const;
 
 export function opKind(field: FieldDef): keyof typeof OPS {
