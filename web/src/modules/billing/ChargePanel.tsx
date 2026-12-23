@@ -11,6 +11,7 @@ import { DataTable } from '../../platform/DataTable';
 import { useRecord } from '../../lib/records';
 import { Choose } from '../../ui/Choose';
 import { Facts, Fold, Folds, MoreActions, Notice, Section } from '../../ui/Page';
+import { useFundingFlag } from '../workforce/funding/flagNotice';
 import { act } from '../cards/data';
 import { Service } from './Service';
 import { ChargeFunding } from './ChargeFunding';
@@ -42,7 +43,7 @@ function Correcting({ charge, field, onBack }: { charge: Charge; field: string |
 }
 
 function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClose: () => void; onBuild?: (ids: string[]) => void; onCorrect: (field: string | null) => void }) {
-  const { can, meta } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings();
+  const { can, meta } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings(); const twice = useFundingFlag({ service: charge.id });
   const [ask, setAsk] = useState<Ask | null>(null); const [finding, setFinding] = useState<Finding | null>(null); const [busy, setBusy] = useState(false);
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const open = isOpen(charge); const canEdit = can('service_line.edit'); const canCorrect = canEdit && (open || (charge.status === 'on_claim' && Boolean(charge.claim_id))); const mayDecide = can('billing.submit'); const toApprove = open && charge.status !== 'held' && Boolean(settings.data?.settings.chargeApproval) && !charge.approved_at;
@@ -83,7 +84,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
           <p><Link to={paths.record('member', charge.member_id)}>{label(charge, 'member_id', 'Member')}</Link>, {formatDate(charge.service_date)}{charge.service_to && charge.service_to.slice(0, 10) !== charge.service_date.slice(0, 10) ? ` to ${formatDate(charge.service_to)}` : ''}{charge.start_time ? `, ${formatTime(charge.start_time)}${charge.end_time ? ` to ${formatTime(charge.end_time)}` : ''}` : ''}</p></div>
         <Money value={charge.charge} strong />
       </div>
-      <Notice of={[...(charge.status === 'member_bill' || (charge.self_pay && charge.status === 'paid') ? [] : situations),
+      <Notice of={[...(charge.status === 'member_bill' || (charge.self_pay && charge.status === 'paid') ? [] : situations), twice,
         charge.status === 'non_billable' && { tone: 'info' as const, title: charge.non_billable_reason ?? charge.void_reason ?? 'No reason recorded', why: [label(charge, 'non_billable_by', ''), charge.non_billable_at ? formatDateTime(charge.non_billable_at) : ''].filter(Boolean).join(', ') || undefined },
         charge.self_pay && { tone: 'info' as const, title: 'The member is billed for this charge', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/billing/member-accounts/${charge.member_id}`}>Member account</Link> }]} />
       <Section title="Service">

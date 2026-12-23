@@ -1,75 +1,33 @@
-// Measures tab. Follows the outcomes and indicators of Blackbaud Grantmaking and Fluxx: each measure the funder requires,
-// its target and current value, typed by a person or read from a saved report.
-import { App, Button, Progress, Space, Typography } from 'antd';
+// The measures a funder asks for: target and current value, typed by a person or read from a saved report.
+import { App, Button, Form, Select } from 'antd';
 import { useMemo, useState } from 'react';
 import { formatDate, formatNumber } from '../../../lib/format';
-import { useDeleteRecord, useRecords } from '../../../lib/records';
+import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
-import { fundingPost, useFunding, useFundingRefresh } from './data';
-import { ActionModal, errorText, Loaded, NothingHere, PickTag, RecordModal, type ActionRequest } from './shared';
 import { DataTable } from '../../../platform/DataTable';
-import { Icon } from '../../../ui/Icon';
+import { searchBox } from '../../../ui/Choose';
+import { Nothing, Section } from '../../../ui/Page';
+import { fundingPost, useFunding, useFundingRefresh } from './data';
+import { FormDialog, LoadError, pct, RecordDialog, RowMenu, useDelete } from './shared';
 
-const FIELDS = ['name', 'definition', 'source_clause', 'unit', 'target_value', 'current_value', 'value_as_of', 'notes'];
+const FIELDS = ['name', 'unit', 'target_value', 'current_value', 'value_as_of', 'source_clause', 'definition', 'notes'];
 
-export function MeasuresTab({ grantId, closed, canManage }: { grantId: string; closed: boolean; canManage: boolean }) {
-  const { message, modal } = App.useApp();
-  const refresh = useFundingRefresh();
-  const remove = useDeleteRecord('grant_measure');
-  const [editing, setEditing] = useState<RecordRow | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [action, setAction] = useState<ActionRequest | null>(null);
-  const filters = useMemo(() => [{ field: 'grant_id', op: 'eq' as const, value: grantId }], [grantId]);
-  const records = useRecords('grant_measure', { filters, sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 });
-  const reports = useFunding<{ available: boolean; reports: Array<{ id: string; name: string }> }>(['reports'], '/reports', canManage);
-  const canEdit = canManage && !closed;
-  const linkReport = (r: RecordRow) => setAction({
-    title: `Link report to “${String(r.name)}”`, okText: 'Save', reasonLabel: '',
-    fields: [{ name: 'report_id', label: 'Saved report', kind: 'select', options: (reports.data?.reports ?? []).map((x) => ({ value: x.id, label: x.name })) }],
-    onSubmit: async (v) => { await fundingPost(`/measures/${r.id}/report`, { report_id: v.report_id || null }); message.success(v.report_id ? 'Report linked' : 'Report unlinked'); refresh(); },
-  });
-  const askDelete = (r: RecordRow) => modal.confirm({
-    title: `Delete measure “${String(r.name)}”?`, okText: 'Delete', okButtonProps: { danger: true },
-    onOk: async () => { try { await remove.mutateAsync(r.id); message.success('Measure deleted'); refresh(); } catch (e) { message.error(errorText(e)); } },
-  });
+export function MeasuresTab({ grantId, canEdit }: { grantId: string; canEdit: boolean }) {
+  const { message } = App.useApp(); const refresh = useFundingRefresh(); const [open, setOpen] = useState<RecordRow | 'new' | null>(null); const [linking, setLinking] = useState<RecordRow | null>(null); const remove = useDelete('grant_measure', 'measure');
+  const filters = useMemo(() => [{ field: 'grant_id', op: 'eq' as const, value: grantId }], [grantId]); const list = useRecords('grant_measure', { filters, sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }); const reports = useFunding<{ available: boolean; reports: Array<{ id: string; name: string }> }>(['reports'], '/reports', canEdit); const choices = reports.data?.reports ?? [];
+  const add = canEdit && <Button onClick={() => setOpen('new')}>Add measure</Button>; if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the measures" />; const rows = list.data?.records ?? [];
   return (
-    <div className="wf-fund-tab">
-      <div className="wf-fund-tab-head">
-        <Typography.Title level={5}>Required measures</Typography.Title>
-        {canEdit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add measure</Button>}
-      </div>
-      <Loaded query={records} rows={3}>
-        {(data) => (
-          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
-            size="small" rowKey="id" dataSource={data.records} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
-            locale={{ emptyText: <NothingHere text="No measures">{canEdit && <Button type="primary" onClick={() => setAdding(true)}>Add measure</Button>}</NothingHere> }}
-            columns={[
-              { title: 'Measure', key: 'name', sorter: (a, b) => String(a.name).localeCompare(String(b.name)), render: (_, r) => <div><strong>{String(r.name)}</strong>{r.definition ? <div><Typography.Text type="secondary">{String(r.definition)}</Typography.Text></div> : null}</div> },
-              { title: 'Unit', dataIndex: 'unit', render: (v: string | null) => v ?? '—' },
-              { title: 'Target', dataIndex: 'target_value', align: 'right', sorter: (a, b) => Number(a.target_value ?? 0) - Number(b.target_value ?? 0), render: (v: number | null) => formatNumber(v) || '—' },
-              { title: 'Current', dataIndex: 'current_value', align: 'right', render: (v: number | null) => formatNumber(v) || '—' },
-              {
-                title: 'Progress', key: 'progress', width: 160, sorter: (a, b) => Number(a.current_value ?? 0) / (Number(a.target_value) || 1) - Number(b.current_value ?? 0) / (Number(b.target_value) || 1),
-                render: (_, r) => (Number(r.target_value) > 0 ? <Progress size="small" percent={Math.min(100, Math.round((Number(r.current_value ?? 0) / Number(r.target_value)) * 100))} aria-label={`${String(r.name)} progress`} /> : <span className="ss-empty">—</span>),
-              },
-              { title: 'Value date', dataIndex: 'value_as_of', render: (v: string | null) => formatDate(v) || '—' },
-              { title: 'Value source', key: 'source', render: (_, r) => (r.value_source === 'report' ? <span>{String(r.report_name ?? 'Saved report')}</span> : <PickTag list="grant_measure_source" value={r.value_source} />) },
-              ...(canEdit ? [{
-                title: 'Actions', key: 'actions', align: 'right' as const,
-                render: (_: unknown, r: RecordRow) => (
-                  <Space size={0}>
-                    {reports.data?.available && <Button type="text" size="small" icon={<Icon name="link" />} aria-label={`Link report to ${String(r.name)}`} onClick={() => linkReport(r)} />}
-                    <Button type="text" size="small" icon={<Icon name="edit" />} aria-label={`Edit ${String(r.name)}`} onClick={() => setEditing(r)} />
-                    <Button type="text" size="small" danger icon={<Icon name="trash" />} aria-label={`Delete ${String(r.name)}`} onClick={() => askDelete(r)} />
-                  </Space>
-                ),
-              }] : []),
-            ]}
-          />
-        )}
-      </Loaded>
-      <RecordModal object="grant_measure" fields={FIELDS} open={adding || Boolean(editing)} record={editing} parent={{ field: 'grant_id', id: grantId }} title={editing ? 'Edit measure' : 'Add measure'} onClose={() => { setAdding(false); setEditing(null); }} onSaved={refresh} />
-      <ActionModal request={action} onClose={() => setAction(null)} />
-    </div>
+    <Section title="Required measures" extra={rows.length > 0 && add}>
+      <DataTable<RecordRow> opens={{ run: setOpen, when: () => canEdit }} rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} cards={['Now', 'Target', 'Reached']} scroll={{ x: 'max-content' }} locale={{ emptyText: <Nothing title="No measures" action={add} /> }} columns={[
+        { title: 'Measure', key: 'n', render: (_, r) => <><b>{String(r.name)}</b>{r.definition ? <span className="bl-under bl-wrap">{String(r.definition)}</span> : null}</> },
+        { title: 'Value from', key: 's', render: (_, r) => <>{r.value_source === 'report' ? String(r.report_name ?? 'Saved report') : 'Entered by hand'}{r.value_as_of ? <span className="bl-under">{formatDate(r.value_as_of)}</span> : null}</> },
+        { title: 'Reached', key: 'p', align: 'right', render: (_, r) => (Number(r.target_value) > 0 ? pct((Number(r.current_value ?? 0) / Number(r.target_value)) * 100) : 'No target') },
+        { title: 'Now', key: 'c', align: 'right', render: (_, r) => (r.current_value === null || r.current_value === undefined ? 'Not entered' : `${formatNumber(r.current_value)} ${String(r.unit ?? '')}`.trim()) }, { title: 'Target', key: 't', align: 'right', render: (_, r) => formatNumber(r.target_value) || 'None' },
+        ...(canEdit ? [{ title: '', key: 'x', align: 'right' as const, render: (_: unknown, r: RecordRow) => <RowMenu of={String(r.name)} items={[...(reports.data?.available ? [{ key: 'l', label: 'Take value from a report', onClick: () => setLinking(r) }] : []), { key: 'd', label: 'Delete', danger: true, onClick: () => remove(r.id, String(r.name)) }]} /> }] : []),
+      ]} />
+      {open && <RecordDialog object="grant_measure" fields={FIELDS} grantId={grantId} record={open === 'new' ? null : open} title={open === 'new' ? 'Add measure' : 'Edit measure'} ok={open === 'new' ? 'Add measure' : 'Save'} done={open === 'new' ? 'Measure added' : 'Measure saved'} onClose={() => setOpen(null)} />}
+      {linking && <FormDialog<{ report_id?: string }> title="Take value from a report" ok="Save" about={String(linking.name)} initial={{ report_id: (linking.report_id as string | null) ?? undefined }} onClose={() => setLinking(null)} onSave={async (v) => { await fundingPost(`/measures/${linking.id}/report`, { report_id: v.report_id || null }); message.success(v.report_id ? 'Report linked' : 'Report taken off'); refresh(); }}>
+        <Form.Item name="report_id" label="Saved report" extra="Leave it empty to enter the value by hand."><Select allowClear showSearch={searchBox(choices.length)} placeholder="Choose" options={choices.map((x) => ({ value: x.id, label: x.name }))} /></Form.Item></FormDialog>}
+    </Section>
   );
 }

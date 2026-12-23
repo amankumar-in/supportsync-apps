@@ -12,6 +12,7 @@ import { useRecord, useRecords } from '../../lib/records';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DataTable } from '../../platform/DataTable';
 import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, type Situation } from '../../ui/Page';
+import { useFundingFlag } from '../workforce/funding/flagNotice';
 import { act } from '../cards/data';
 import { ProofLink } from '../planforms/ProofFields';
 import { Service } from './Service';
@@ -59,7 +60,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const [ask, setAsk] = useState<Ask>(null); const [reason, setReason] = useState<ReasonRequest | null>(null); const [correcting, setCorrecting] = useState<{ charge: Charge; field: string | null } | null>(null); const [writeOff, setWriteOff] = useState<WriteOffTarget | null>(null); const [busy, setBusy] = useState<string | null>(null); const [sending, setSending] = useState<string | null>(null);
   const draft = claim.status === 'draft'; const approved = claim.status === 'approved'; const rejected = claim.status === 'rejected'; const sent = SENT.includes(claim.status); const isVoid = claim.frequency === '8'; const isFix = claim.frequency === '7';
   const settings = useSettings(); const ownWork = draft && Boolean(settings.data?.settings.separationOfDuty) && claim.prepared_by === meta.user.id;
-  const filing = useClaimFiling(draft || approved || rejected ? claim.id : null); const latest = submissions[0] ?? null;
+  const twice = useFundingFlag({ claim: claim.id }); const filing = useClaimFiling(draft || approved || rejected ? claim.id : null); const latest = submissions[0] ?? null;
   const canSubmit = can('billing.submit'); const canPost = can('billing.post'); const canEdit = draft && can('claim.edit'); const canCorrect = draft && can('service_line.edit') && !claim.primary_claim_id;
   const byHand = latest?.transport === 'manual' && latest.status !== 'withdrawn'; const waiting = ['submitted', 'accepted'].includes(claim.status); const noAnswer = claim.status === 'submitted' && byHand && !latest.answered_on;
   const run = async (key: string, work: () => Promise<string | void>) => { setBusy(key); try { const done = await work(); if (done) message.success(done); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
@@ -146,7 +147,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       <Head tab="Claim" back={belongsTo(claim, can) ?? { to: paths.claims, label: 'Claims' }} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
         about={<span><Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link>, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
-      <Notice of={situations} />
+      <Notice of={[...situations, twice]} />
       <ClaimStages claim={claim} submission={latest} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[{ key: 'claim', label: 'Claim' }, { key: 'forms', label: 'Forms' }, { key: 'sending', label: tabLabel('Sending', submissions.length + attachments.length) }, { key: 'payments', label: tabLabel('Payments', remittanceLines.length) }, { key: 'history', label: 'History' }]} />
       {tab === 'claim' && (
