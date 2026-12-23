@@ -202,4 +202,4 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-notices th:not(:first-child), .pt-notices td { width: 72px; text-align: center; }
 /* A link that is the way forward, or a crisis number, is as easy to touch as a button. */
 .pt-gate-alt a { display: inline-block; padding-block: var(--ss-12); }
-.pt-emergency a { display: inline-block; min-width: var(--ss-48); padding-block: var(--ss-12); text-align: center; font-weight: 600; }
+.pt-emergency a { display: inline-block; padding: var(--ss-12) var(--ss-4); margin-block: calc(var(--ss-12) * -1); font-weight: 700; }
