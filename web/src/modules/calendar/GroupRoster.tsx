@@ -54,7 +54,7 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
       <Typography.Paragraph type="secondary">{whenText(event, tz, format)}{isRepeating(event) ? ' · Roll call applies to this session only' : ''}</Typography.Paragraph>
       {event.can_edit && (
         <Space.Compact className="ss-full ss-gap-bottom">
-          <RecordSelect canAdd object="member" value={adding} onChange={(v: never) => setAdding(v)} placeholder="Add member" />
+          <RecordSelect canAdd purpose="booking" object="member" value={adding} onChange={(v: never) => setAdding(v)} placeholder="Add member" />
           <Button type="primary" icon={<UserAddOutlined />} disabled={!adding} onClick={() => { if (adding) { void send({ add: [adding] }, 'Added to the group'); setAdding(null); } }}>Add</Button>
         </Space.Compact>
       )}

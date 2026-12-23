@@ -5,7 +5,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import { addBusinessDays, addCalendarDays } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { closeTask, createTask, settingsOf, sysUpdate, todayOf } from './common.js';
@@ -123,11 +123,12 @@ export async function referralWorklist(ctx: Ctx, options: { mine?: boolean; memb
   const params: unknown[] = [ctx.agency.id];
   const mine = options.mine ? `and (r.follow_up_owner_id = $${params.push(ctx.user.id)} or r.sent_by = $${params.length})` : '';
   const member = options.memberId ? `and r.member_id = $${params.push(options.memberId)}` : '';
+  const open = `(r.follow_up_owner_id = $${params.push(ctx.user.id)} or ${openSql(ctx, 'referral_out', 'r.id', (v) => `$${params.push(v)}`)})`;
   const rows = await query<Row>(
     `select r.id, r.number, r.service, r.service_detail, r.organization_name, r.sent_on, r.loop_status, r.last_status_on, r.plan_tracked, r.authorization_decision_on, r.follow_up_date, r.follow_up_owner_id, u.name as follow_up_owner_name,
             r.follow_up_count, r.priority, r.member_id, m.first_name, m.last_name, r.episode_id
        from o_referral_out r join o_member m on m.id = r.member_id left join "user" u on u.id = r.follow_up_owner_id
-      where r.agency_id = $1 and r.deleted_at is null and r.loop_status <> 'loop_closed' and r.outcome is null ${mine} ${member}
+      where r.agency_id = $1 and r.deleted_at is null and r.loop_status <> 'loop_closed' and r.outcome is null ${mine} ${member} and ${open}
       order by r.follow_up_date asc nulls last, r.sent_on asc limit 1000`, params);
   const referrals = rows.map((r): Row & { aging: ReturnType<typeof referralAging>; follow_up_overdue: boolean; waiting_for_plan_decision: boolean } => {
     const aging = referralAging(String(toDay(r.sent_on) ?? today), toDay(r.last_status_on), today, settings.referralStaleDays);

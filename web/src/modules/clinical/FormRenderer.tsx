@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Page';
-import { api } from '../../lib/api';
+import { findRecords } from '../../lib/lookup';
 import { formatDate, formatTime } from '../../lib/format';
 import { uploadFile } from '../documents/api';
 import { DateInput, TimeInput } from '../../platform/FieldInput';
@@ -90,7 +90,7 @@ const SignLater = ({ field, lang, record }: { field: FormField; lang: Lang; /** 
 function FormLookup({ object, value, onChange, id, lang }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang }) {
   const [search, setSearch] = useState('');
   const picked = typeof value === 'object' && value !== null ? (value as { id: string; name?: string }) : typeof value === 'string' && value ? { id: value, name: undefined } : null;
-  const query = useQuery({ queryKey: ['lookup', object, search, undefined], queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/o/${object}/lookup?q=${encodeURIComponent(search)}`), staleTime: 10_000, retry: false });
+  const query = useQuery({ queryKey: ['lookup', object, search, undefined], queryFn: () => findRecords(object, { q: search }), staleTime: 10_000, retry: false });
   const options = [...(query.data?.options ?? [])];
   if (picked && !options.some((o) => o.id === picked.id)) options.unshift({ id: picked.id, name: picked.name ?? 'Selected record' });
   return (

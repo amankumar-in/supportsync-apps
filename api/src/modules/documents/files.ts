@@ -11,6 +11,7 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, getRecord, nameExpr, refuseHeld, resolveObject, updateRecord } from '../../platform/engine.js';
+import { maySaveBeyond } from '../../platform/lookup-purposes.js';
 import { getObject } from '../../platform/registry.js';
 import { internal } from './internal.js';
 import { blobPath, cleanName, extensionOf, keepBuffer, sha256Of, type Received } from './storage.js';
@@ -421,7 +422,8 @@ export async function documentLinks(ctx: Ctx, id: string) {
 export async function linkDocument(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
   if (!ctx.can('document.edit')) throw forbidden();
   const doc = await getDocument(ctx, id);
-  await assertRecordAccess(ctx, object, recordId);
+  // A letter can belong to a member outside the filer's caseload (platform/lookup-purposes.ts).
+  if (object !== 'member' || !maySaveBeyond(ctx, 'document')) await assertRecordAccess(ctx, object, recordId); else await getRecord(ctx, 'member', recordId, { system: true });
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
   const memberId = await memberOf(ctx, object, recordId);
   if (memberId && !doc.member_id) await query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]);

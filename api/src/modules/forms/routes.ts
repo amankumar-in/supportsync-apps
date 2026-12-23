@@ -117,7 +117,7 @@ export async function formsRoutes(app: FastifyInstance) {
   app.get('/api/forms/settings', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return settingsNow(ctx.agency.id); });
   app.get('/api/forms/packets', async (r) => {
     const ctx = await requireMember(r); assertCan(ctx, 'form_packet.view');
-    const rows = await query<Record<string, unknown> & { items: PacketItem[] }>(`select id, name, description, status, items, program_id, appointment_type_id, triggers, due_days, reminder_days, schedule from o_form_packet where agency_id = $1 and deleted_at is null order by status, name`, [ctx.agency.id]);
+    const rows = await query<Record<string, unknown> & { items: PacketItem[] }>(`select id, name, description, status, items, program_id, triggers, due_days, reminder_days, schedule from o_form_packet where agency_id = $1 and deleted_at is null order by status, name`, [ctx.agency.id]);
     return { packets: await Promise.all(rows.map(async (p) => ({ ...p, names: (await namedItems(ctx, p.items ?? []).catch((e) => { if (e instanceof HttpError) return []; throw e; })).map((i) => i.name) }))) };
   });
   app.get('/api/forms/assignments', async (r) => {

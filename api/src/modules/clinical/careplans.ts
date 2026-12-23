@@ -9,7 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeReview, closeTask, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
 import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, sameGoal, saysNoNeed, shortGoal, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
@@ -366,18 +366,20 @@ export async function reviewsDue(ctx: Ctx, options: { withinDays?: number; mine?
   const today = todayOf(ctx);
   const params: unknown[] = [ctx.agency.id, addDays(today, options.withinDays ?? 30)];
   const mine = options.mine ? `and (p.author_id = $${params.push(ctx.user.id)} or e.care_manager_id = $${params.length})` : '';
+  const openPlans = openSql(ctx, 'care_plan', 'p.id', (v) => `$${params.push(v)}`);
   const rows = await query<Row>(
     `select p.id, p.number, p.version, p.review_due, p.last_reviewed_on, p.member_id, m.first_name, m.last_name, p.episode_id, e.number as episode_number, e.care_manager_id, u.name as care_manager_name
        from o_care_plan p join o_member m on m.id = p.member_id join o_episode e on e.id = p.episode_id left join "user" u on u.id = e.care_manager_id
-      where p.agency_id = $1 and p.deleted_at is null and p.status = 'active' and p.review_due is not null and p.review_due <= $2::date and e.stage <> 'closed' ${mine}
+      where p.agency_id = $1 and p.deleted_at is null and p.status = 'active' and p.review_due is not null and p.review_due <= $2::date and e.stage <> 'closed' ${mine} and ${openPlans}
       order by p.review_due asc limit 500`, params);
   // Episodes that are enrolled with no approved plan and a plan due date.
+  const forCases: unknown[] = params.slice(0, 2); const mineCases = options.mine ? `and e.care_manager_id = $${forCases.push(ctx.user.id)}` : ''; const openCases = openSql(ctx, 'episode', 'e.id', (v) => `$${forCases.push(v)}`);
   const missing = await query<Row>(
     `select e.id as episode_id, e.number as episode_number, e.member_id, m.first_name, m.last_name, e.care_plan_due, e.care_manager_id
        from o_episode e join o_member m on m.id = e.member_id
       where e.agency_id = $1 and e.deleted_at is null and e.stage = 'enrolled' and e.care_plan_done is null and e.care_plan_due is not null and e.care_plan_due <= $2::date
-        and not exists (select 1 from o_care_plan p where p.episode_id = e.id and p.deleted_at is null and p.status = 'active') ${options.mine ? `and e.care_manager_id = $3` : ''}
-      order by e.care_plan_due asc limit 500`, params);
+        and not exists (select 1 from o_care_plan p where p.episode_id = e.id and p.deleted_at is null and p.status = 'active') ${mineCases} and ${openCases}
+      order by e.care_plan_due asc limit 500`, forCases);
   const undated = await (await import('../casework/due-dates.js')).undatedCases(ctx, 'care_plan_due', Boolean(options.mine));
   return { today, undated, reviews: rows.map((r): Row & { overdue: boolean } => ({ ...r, overdue: String(r.review_due) < today })), plansDue: missing.map((r): Row & { overdue: boolean } => ({ ...r, overdue: String(r.care_plan_due) < today })) };
 }

@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { beyondHint, findBeyond, PURPOSE_KEYS } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
 import { holding } from '../modules/platform-console/holdings.js';
@@ -12,7 +13,7 @@ import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import {
-  aggregate, agencyObjects, agencyPicklists, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
+  aggregate, agencyObjects, agencyPicklists, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, type ListOptions,
 } from './engine.js';
 import { permissionCatalog } from './permissions.js';
@@ -94,11 +95,19 @@ export async function platformRoutes(app: FastifyInstance) {
     const found = await listRecords(ctx, request.params.object, body as ListOptions); return { ...found, records: withoutOwnScreen(ctx, request.params.object, found.records) };
   });
 
-  app.get<{ Params: { object: string }; Querystring: { q?: string; limit?: string; filters?: string } }>('/api/o/:object/lookup', async (request) => {
-    const ctx = await requireMember(request);
-    const filters = request.query.filters ? z.array(filterSchema).parse(JSON.parse(request.query.filters)) : [];
-    return { options: await lookupSearch(ctx, request.params.object, request.query.q ?? '', Number(request.query.limit ?? 20), filters as ListOptions['filters']) };
+  // Pickers. The words can be a member's name, so the web app sends them in the body, never in the address (which servers log).
+  const lookupSchema = z.object({ q: z.string().max(200).default(''), limit: z.coerce.number().int().min(1).max(50).default(20), filters: z.array(filterSchema).default([]), ids: z.array(z.string()).max(100).optional(), purpose: z.enum(PURPOSE_KEYS).optional() });
+  const lookup = async (ctx: Ctx, object: string, i: z.infer<typeof lookupSchema>) => {
+    if (i.ids) return { options: await lookupNamed(ctx, object, i.ids) };
+    const options = await lookupSearch(ctx, object, i.q, i.limit, i.filters as ListOptions['filters']);
+    const more = object === 'member' && i.purpose && options.length < i.limit ? await findBeyond(ctx, i.purpose, i.q, new Set(options.map((o) => o.id))) : [];
+    return { options: [...options, ...more], ...(object === 'member' && i.purpose ? { hint: beyondHint(ctx, i.purpose) } : {}) };
+  };
+  app.get<{ Params: { object: string }; Querystring: { q?: string; limit?: string; filters?: string; ids?: string; purpose?: string } }>('/api/o/:object/lookup', async (request) => {
+    const { filters, ids, ...rest } = request.query;
+    return lookup(await requireMember(request), request.params.object, lookupSchema.parse({ ...rest, ...(filters ? { filters: JSON.parse(filters) } : {}), ...(ids ? { ids: ids.split(',') } : {}) }));
   });
+  app.post<{ Params: { object: string } }>('/api/o/:object/lookup', async (request) => lookup(await requireMember(request), request.params.object, lookupSchema.parse(request.body ?? {})));
 
   app.post<{ Params: { object: string } }>('/api/o/:object/aggregate', async (request) => {
     const ctx = await requireMember(request);

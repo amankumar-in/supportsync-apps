@@ -252,7 +252,7 @@ function PersonalLink({ page, onClose }: { page: PageRow; onClose: () => void })
     <Modal open title="Personal link" onCancel={onClose} footer={<Button onClick={onClose}>Done</Button>} destroyOnHidden>
       <Space orientation="vertical" className="ss-full">
         <Radio.Group value={kind} onChange={(e) => { setKind(e.target.value as 'member' | 'lead'); setPersonId(null); }} options={[{ value: 'member', label: 'Member' }, { value: 'lead', label: 'Lead' }]} />
-        <RecordSelect key={kind} object={kind} value={personId} onChange={(v: never) => setPersonId(v)} placeholder={kind === 'member' ? 'Member' : 'Lead'} />
+        <RecordSelect key={kind} purpose="booking" object={kind} value={personId} onChange={(v: never) => setPersonId(v)} placeholder={kind === 'member' ? 'Member' : 'Lead'} />
         <Space><span>Expires after</span><InputNumber min={1} max={90} value={days} onChange={(n) => setDays(Number(n ?? 14))} /><span>days</span></Space>
         <Button type="primary" onClick={() => void make()}>Create link</Button>
         {link && <Input.Search readOnly value={link.url} enterButton={<CopyOutlined />} onSearch={() => { void navigator.clipboard.writeText(link.url); void message.success('Link copied'); }} aria-label="Personal link" />}

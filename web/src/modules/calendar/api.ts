@@ -4,6 +4,7 @@ import { useCallback, useMemo } from 'react';
 import { API_URL } from '../../config';
 import { activeAgency, ApiError } from '../../lib/api';
 import { activityHeader, signInUrl } from '../../lib/activity';
+import { findRecords, type LookupFilter, type LookupPurpose } from '../../lib/lookup';
 import type { ActionResult, Bootstrap, CalEvent, CalSettings, EventsResult, SavedFilters, SeriesInfo, Warning } from './types';
 
 /** A save the server held back because of scheduling warnings (409 schedule_conflict). */
@@ -130,8 +131,7 @@ export function useRefreshCalendar() {
 }
 
 /** Record lookups (members, programs and so on) for pickers. */
-export const lookup = (object: string, q: string, filters?: Array<{ field: string; op: string; value?: unknown }>) =>
-  cal<{ options: Array<{ id: string; name: string; subtitle?: string | null }> }>(`/api/o/${object}/lookup${qs({ q, limit: 20, filters: filters?.length ? JSON.stringify(filters) : undefined })}`);
+export const lookup = (object: string, q: string, filters?: LookupFilter[], purpose?: LookupPurpose) => findRecords(object, { q, filters, purpose });
 
 /** Handy read of the start-up data with sensible fallbacks while it loads. */
 export function useCalContext() {
