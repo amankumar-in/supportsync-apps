@@ -12,16 +12,15 @@ import { MergeEditor } from '../documents/merge/MergeEditor';
 
 interface Values {
   name: string; consent_type: string; valid_months: number | null; body: string; summary?: string; what_it_means?: string; questions: Array<{ key?: string; text: string; answers: string[]; yes: number; consent_type?: string | null }>;
-  check_question?: string; check_options?: string[]; check_answer?: string; verbal_allowed: boolean; verbal_script?: string; in_use: boolean;
+  verbal_allowed: boolean; verbal_script?: string; in_use: boolean;
 }
 
 function startValues(view: FormView | null): Partial<Values> {
   if (!view) return { questions: [], verbal_allowed: false, in_use: true };
   const { form } = view; const t = form.wording.english.texts;
-  const options = Object.keys(t).filter((k) => k.startsWith('check_option_')).map((k) => t[k]!);
   return {
     name: t.title, consent_type: form.consent_type, valid_months: form.valid_months, body: t.body, summary: t.summary, what_it_means: t.what_it_means, questions: form.questions.map((q) => ({ ...q })),
-    check_question: t.check_question, check_options: options, check_answer: form.check_answer === null ? undefined : options[form.check_answer], verbal_allowed: form.verbal_allowed, verbal_script: t.verbal_script, in_use: form.active,
+    verbal_allowed: form.verbal_allowed, verbal_script: t.verbal_script, in_use: form.active,
   };
 }
 
@@ -40,7 +39,6 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const start = useMemo(() => startValues(view), [view]);
-  const checkOptions = Form.useWatch('check_options', form) ?? [];
   // Needed before the wording can be approved, except for the agreement to electronic records, which nobody signs.
   const needsExplaining = Form.useWatch('consent_type', form) !== 'electronic_records';
   const verbal = Form.useWatch('verbal_allowed', form);
@@ -95,11 +93,6 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
         <Typography.Title level={5}>Explanation before the form</Typography.Title>
         <Form.Item name="summary" required={needsExplaining} label="Summary"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
         <Form.Item name="what_it_means" required={needsExplaining} label="What signing means"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
-        <Form.Item name="check_question" required={needsExplaining} label="Comprehension question"><Input maxLength={300} /></Form.Item>
-        <div className="cn-two">
-          <Form.Item name="check_options" required label="Answer options"><Select mode="tags" open={false} suffixIcon={null} placeholder="Type an option and press Enter" /></Form.Item>
-          <Form.Item name="check_answer" required label="Correct answer"><Select allowClear options={checkOptions.map((o) => ({ value: o, label: o }))} /></Form.Item>
-        </div>
 
         <Form.Item name="verbal_allowed" label="Allow verbal consent" valuePropName="checked"><Switch /></Form.Item>
         {verbal && <Form.Item name="verbal_script" label="Verbal consent script" rules={[{ required: true, whitespace: true, message: 'Verbal consent script is required.' }]}><Input.TextArea autoSize={{ minRows: 4, maxRows: 12 }} maxLength={8000} /></Form.Item>}

@@ -9,11 +9,12 @@ import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
+import { Service } from './Service';
 import { billingPost, useBillingRefresh, useClaim, useReference } from './data';
 import { ACTIONS, isOpen, logAction, parseLog, parseReasonCodes, patchItem, type CodeRef, type LetterKind } from './followUpData';
 import { LetterModal } from './FollowUpLetter';
 import { AckModal, AmendmentModal, CloseModal, DecisionModal, StepModal, StepsSent, useFollowUpWork, WaysForward, type Step } from './FollowUpWork';
-import { AdjustmentLine, AgeTag, codeText, DeadlineTag, errorText, label, LoadError, Money, money, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
+import { AdjustmentLine, AgeTag, DeadlineTag, errorText, label, LoadError, Money, money, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
 import type { Claim, ClaimDetail, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 
@@ -132,7 +133,7 @@ function Detail({ item }: { item: WorkItem }) {
     ...(claim?.payer_claim_number ? [['Payer claim number', <span key="p" className="bl-mono">{claim.payer_claim_number}</span>] as [string, ReactNode]] : []),
     ['Member', item.member_id ? <Link to={paths.record('member', item.member_id)}>{label(item, 'member_id')}</Link> : '—'],
     ['Payer', item.payer_id ? <Link to={paths.record('payer', item.payer_id)}>{label(item, 'payer_id')}</Link> : '—'],
-    ...(item.service_line_id ? [['Charge', <Link key="c" to={`${paths.charges}?charge=${item.service_line_id}`}>{label(item, 'service_line_id', 'Open charge')}{charge ? ` · ${formatDate(charge.service_date)} · ${codeText(charge)}` : ''}</Link>] as [string, ReactNode]] : []),
+    ...(item.service_line_id ? [['Charge', <><Link key="c" to={`${paths.charges}?charge=${item.service_line_id}`}>{label(item, 'service_line_id', 'Open charge')}{charge ? ` · ${formatDate(charge.service_date)}` : ''}</Link>{charge && <>, <Service row={charge} short inline /></>}</>] as [string, ReactNode]] : []),
     ...(remitLine ? [['Remittance', <Link key="r" to={paths.remittance(remitLine.remittance_id)}>Open remittance</Link>] as [string, ReactNode]] : []),
     ['Received', item.received_on ? <span className="bl-row">{formatDate(item.received_on)} <AgeTag since={item.received_on} /></span> : '—'],
   ];

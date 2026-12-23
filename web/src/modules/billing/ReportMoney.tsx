@@ -7,6 +7,7 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { AggregateResult } from '../../lib/records';
 import type { Filter } from '../../lib/types';
+import { Service } from './Service';
 import { useReport } from './data';
 import { ColumnChart, csvName, Legend, monthLabel, ReportCard, StackBar, Stats, useReportParams } from './reportShared';
 import { count, DeadlineTag, Loaded, LoadError, Money, NothingHere, paths, PickTag, saveCsv, usePickLabel } from './shared';
@@ -79,7 +80,7 @@ export function UnbilledReportTab() {
                     { title: 'Date of service', render: (_, row) => formatDate(row.service_date), sorter: (a, b) => a.service_date.localeCompare(b.service_date) },
                     { title: 'Member', render: (_, row) => <Link to={paths.record('member', row.member_id)}>{row.member}</Link> },
                     { title: 'Payer', dataIndex: 'payer' },
-                    { title: 'Code', render: (_, row) => <span className="bl-code">{row.service_code}</span> },
+                    { title: 'Code', render: (_, row) => <Service row={row} short /> },
                     { title: 'Stage', render: (_, row) => <>{stageLabel(row.stage)}{row.hold_reason && <div className="bl-hint">{pick('hold_reason', row.hold_reason)}</div>}</> },
                     { title: 'Charge', align: 'right', render: (_, row) => (row.charge === null ? <Tag variant="filled">No rate</Tag> : <Money value={row.charge} />) },
                     { title: 'Filing deadline', render: (_, row) => <DeadlineTag date={row.filing_deadline} />, sorter: (a, b) => (a.daysToDeadline ?? 99999) - (b.daysToDeadline ?? 99999) },
@@ -197,7 +198,7 @@ export function AuthorizationsReportTab() {
                 { title: 'Authorization', render: (_, row) => <><Link to={paths.record('authorization', row.id)} className="ss-row-link">{row.number}</Link>{row.plan_reference && <div className="bl-hint">Plan reference {row.plan_reference}</div>}</> },
                 { title: 'Member', render: (_, row) => <Link to={paths.record('member', row.member_id)}>{row.member}</Link> },
                 { title: 'Payer', dataIndex: 'payer' },
-                { title: 'Code', render: (_, row) => <span className="bl-code">{row.service_code ?? 'Any'}</span> },
+                { title: 'Code', render: (_, row) => <Service row={row} short none="Any" /> },
                 { title: 'Units', width: 240, render: (_, row) => <UnitsBar row={row} />, sorter: (a, b) => (a.percent_used ?? 0) - (b.percent_used ?? 0) },
                 { title: 'End date', render: (_, row) => <DeadlineTag date={row.end_date} warnDays={data.warnDays} />, sorter: (a, b) => (a.days_left ?? 99999) - (b.days_left ?? 99999) },
                 { title: 'Alerts', render: (_, row) => <AuthFlags flags={row.flags} /> },

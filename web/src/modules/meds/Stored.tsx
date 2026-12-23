@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { RecordBack } from '../../platform/RecordBack';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -16,7 +17,6 @@ import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { Ask } from '../compliance/types';
 import { StatusTag } from '../foster/CaseFrame';
 import { amountOf, type Person } from './types';
-import { Back } from '../../ui/Page';
 
 interface Row { id: string; number: string; name: string; strength: string | null; unit: string; member: string | null; program: string | null; controlled: string | null; storage: string | null; on_hand: number; days_left: number | null; expires_on: string | null; expired: boolean; order_open: boolean | null; last_counted_on: string | null; waiting: boolean }
 const need = (label: string) => [{ required: true, message: `${label} is required.` }]; const text = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not save. Please try again.');
@@ -71,7 +71,7 @@ export function StoredPage() {
   const moves = d.can.give ? MOVES.filter((m) => (!m.manage || d.can.manage) && (r.status === 'stored' || (m.type === 'brought_back' && r.status === 'released')) && !(m.type === 'count' && controlled)) : [];
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Back to="/medications?tab=stored" label="Stored medications" /><Typography.Title level={3} className="ss-page-title">{[r.name, r.strength].filter(Boolean).join(' ')} <StatusTag list="med_supply_status" value={r.status} /></Typography.Title></div>
+      <header className="ss-page-head"><div><RecordBack object="med_supply" record={r} to="/medications?tab=stored" label="Stored medications" /><Typography.Title level={3} className="ss-page-title">{[r.name, r.strength].filter(Boolean).join(' ')} <StatusTag list="med_supply_status" value={r.status} /></Typography.Title></div>
         {moves.length > 0 && <Dropdown trigger={['click']} menu={{ items: moves.map((m) => ({ key: m.type, label: m.label, danger: m.danger, onClick: () => start(m) })) }}><Button type="primary">Record entry <DownOutlined /></Button></Dropdown>}</header>
       <p className="rx-balance"><strong>{Number(r.on_hand)}</strong> {amountOf(r.on_hand, unit).replace(/^\S+\s*/, '')} on hand</p>
       <dl className="cp-side rx-facts">{facts.filter(([, v]) => v).map(([label, v]) => <div key={label}><dt>{label}</dt><dd>{v}</dd></div>)}</dl>

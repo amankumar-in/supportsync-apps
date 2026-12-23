@@ -9,12 +9,12 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
-  type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered,
-} from './forms-eval.js';
+  type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered, dayWords } from './forms-eval.js';
+import { checkEmbedded } from '../forms/embedded.js';
 import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
 import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
@@ -151,13 +151,21 @@ export async function createForm(ctx: Ctx, input: { key: string; name: string; c
     who_may_fill: def.settings?.whoMayFill ?? ['staff'], note_types: input.note_types ?? [], program_id: input.program_id ?? null, license_status: def.license?.status ?? 'agency_owned',
     license_note: licenseText(def) || null,
   });
+  // Only the system writes this one: the record holds it, whatever a person sends.
+  if (needsLicense(def)) await sysUpdate(ctx, 'form_definition', record.id, { license_confirm_needed: true });
   return getForm(ctx, record.id);
 }
+
+/** Asked for by the form itself, or because its owner gives permission for each use. */
+const needsLicense = (def: FormDefinition) => Boolean(def.license?.confirmBeforeUse) || def.license?.status === 'permission_needed';
 
 export async function saveFormDraft(ctx: Ctx, id: string, definition: FormDefinition, version?: string) {
   assertCan(ctx, 'forms.build');
   const form = await getRecord(ctx, 'form_definition', id);
-  await updateRecord(ctx, 'form_definition', id, { draft: { ...definition, key: form.key }, name: tr(definition.title) || form.name }, { version });
+  // What the builder's Source and license part says is what the record enforces.
+  const license = definition.license && !form.locked_content ? { license_status: definition.license.status, license_note: licenseText(definition) || null } : {};
+  await updateRecord(ctx, 'form_definition', id, { draft: { ...definition, key: form.key }, name: tr(definition.title) || form.name, ...license }, { version });
+  if (definition.license && !form.locked_content && Boolean(form.license_confirm_needed) !== needsLicense(definition)) await sysUpdate(ctx, 'form_definition', id, { license_confirm_needed: needsLicense(definition) });
   return getForm(ctx, id);
 }
 
@@ -180,6 +188,7 @@ export async function publishForm(ctx: Ctx, id: string, changeNote?: string | nu
     if (reviews.es?.hash !== translationHash(def, 'es')) throw badRequest(reviews.es ? 'The Spanish wording changed after its review. Record a new translator review.' : 'Record who reviewed the Spanish translation before publishing it.');
   }
   const latest = await query<{ checksum: string }>(`select checksum from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null order by version desc limit 1`, [ctx.agency.id, id]);
+  await checkEmbedded(ctx, def);
   if (latest[0]?.checksum === hashOf(def) && form.status === 'published') throw conflict('Nothing has changed since the last published version.');
   if (formSettings(ctx.agency.settings).requireApproval) {
     const asked = form.publish_request as { by: string; checksum: string; changeNote: string | null; effectiveOn: string | null } | null;
@@ -637,19 +646,20 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
   const horizon = addDays(today, options.withinDays ?? 30);
   const params: unknown[] = [ctx.agency.id, horizon];
   const mine = options.mine ? `and e.care_manager_id = $${params.push(ctx.user.id)}` : '';
+  const openCases = openSql(ctx, 'episode', 'e.id', (v) => `$${params.push(v)}`); const openAnswers = openSql(ctx, 'form_response', 'r.id', (v) => `$${params.push(v)}`);
   const episodes = await query<Record<string, unknown>>(
     `select e.id as episode_id, e.number as episode_number, e.member_id, m.first_name, m.last_name, e.care_manager_id, e.assessment_due as due_date, 'initial' as kind, null::uuid as response_id
        from o_episode e join o_member m on m.id = e.member_id
-      where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date ${mine}
+      where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date ${mine} and ${openCases}
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.next_due, 'reassessment', r.id
        from o_form_response r join o_member m on m.id = r.member_id join o_episode e on e.id = r.episode_id
-      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status <> 'draft' and r.next_due <= $2::date and e.stage not in ('closed') ${mine}
+      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status <> 'draft' and r.next_due <= $2::date and e.stage not in ('closed') ${mine} and ${openAnswers}
         and not exists (select 1 from o_form_response x where x.agency_id = r.agency_id and x.member_id = r.member_id and x.form_id = r.form_id and x.deleted_at is null and x.created_at > r.created_at)
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.due_date, 'in_progress', r.id
        from o_form_response r join o_member m on m.id = r.member_id left join o_episode e on e.id = r.episode_id
-      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status = 'draft' and r.due_date is not null and r.due_date <= $2::date ${mine}
+      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status = 'draft' and r.due_date is not null and r.due_date <= $2::date ${mine} and ${openAnswers}
      order by due_date asc limit 500`,
     params,
   );
@@ -705,7 +715,7 @@ export async function overrideScreening(ctx: Ctx, id: string, input: { reason: '
   await openReview(ctx, { type: 'screening_override', object: 'form_response', record_id: id, summary: `Score override on ${response.form_name} ${response.number}`, member_id: String(response.member_id), episode_id: response.episode_id as string | null }).catch(ifMissing(null));
   const attached = await query<{ id: string }>(`select id from o_referral_out where agency_id = $1 and screening_response_id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (attached.length) for (const r of attached) await sysUpdate(ctx, 'referral_out', r.id, { screening_summary: screeningSummary(saved) }, 'Screening score override');
-  else await createTask(ctx, { subject: 'Attach the screening override to the referral', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
+  else if (response.practice_mode !== true) await createTask(ctx, { subject: 'Attach the screening override to the referral', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
   return { response: saved, effectiveOutcome: reason.result };
 }
 
@@ -722,6 +732,7 @@ export async function attachToReferral(ctx: Ctx, id: string, referralId: string)
   assertCan(ctx, 'referral_out.edit');
   const { response } = await loadResponse(ctx, id);
   if (!String(response.form_key).startsWith('dhcs_8765_') || response.status === 'draft') throw badRequest('Choose a completed screening.');
+  if (response.practice_mode === true) throw conflict('This screening was done in practice mode. It is not for referral.');
   const referral = await getRecord(ctx, 'referral_out', referralId);
   if (referral.member_id !== response.member_id) throw badRequest('That referral is for another member.');
   const saved = await sysUpdate(ctx, 'referral_out', referralId, { screening_response_id: id, screening_summary: screeningSummary(response) }, 'Screening attached');
@@ -748,8 +759,8 @@ export async function printResponse(ctx: Ctx, id: string) {
   return buildPrintPayload(def, evaluation, {
     lang, version: Number(response.version), watermark: response.practice_mode ? 'NOT FOR REFERRAL' : response.status === 'draft' ? 'DRAFT' : null, hideSensitive: !ctx.can('phi.sensitive'),
     header: [
-      { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: String(member.date_of_birth ?? '') }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
-      { label: 'Date given', value: String(response.administered_on ?? '') }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
+      { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: dayWords(member.date_of_birth, lang) }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
+      { label: 'Date given', value: dayWords(response.administered_on, lang) }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
     ],
     signatures: response.signed_at ? [{ role: 'Signed by', name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
     amendments: ((response.amendments ?? []) as Amendment[]).map((a) => ({ at: a.at, by: a.by_name, reason: a.reason, text: a.text })),

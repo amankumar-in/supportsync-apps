@@ -63,6 +63,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   chosen, and that day's times in joined strips under Morning, Afternoon and Evening. Give it `load(from, to)`, `picked`, `onPick` and the
   buttons that use the time (`action`). It fits the width it is given. Write a chosen time with `slotWords` (`platform/slot-words.ts`)
   and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
+- `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
+  clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.
@@ -96,6 +98,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A record about one member links only to that member's records: the engine checks it on every save (`sameMember`). Code that takes a member and another record as separate inputs checks that they belong together.
   `test/assistant/one-member.db.test.ts` sends two full records past every AI place and form; a new place that reads a member's record is added there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
+- A picker shows what the person may open, and nothing else: `RecordSelect` or `LookupInput` in the web app (`web/src/lib/lookup.ts`), `POST /api/o/:object/lookup` on the server. A chosen record they may not see reads "Restricted".
+  Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member; every other save refuses.
+  A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as four limited people, with a record of every type and status (`one-of-each.ts`, from the registry). A new list asked with POST is added to `ASKED` there. A masked field answers no filter, sort or total.
+- A file about a member opens with another record only when the person may open the member or the record is part of that member's chart. A task, a lead or an organization the file hangs on is not enough (`memberFileSql` in `documents/files.ts`); code that opens a file through a record passes `via`.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
 - A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
   special permission may change sets `writePermission`, and one all staff may read sets `everyoneViews`. Reports obey the same rules.
@@ -150,7 +156,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   nobody; a new one is a line in `METERS` and in `count`. Amounts are only what an Operator entered from the signed order (`billing-records.ts`).
 - The menu asks for the module of an area too (`areaOf` in `web/src/modules/registry`). A duty that must stay reachable has its own key in `/api/meta` (`duty.required_reports`).
 - Setup travels between agencies only as a pack (`packs/`): compared first, installed, and taken back item by item. What every agency gets from SupportSync is named by the section's `standard` and not carried.
-  A test copy (`tenants/copies.ts`) is a practice agency with that setup. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
+  Test copies of an agency and the quote document are not offered. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
 - System health (`health.ts`) keeps address patterns, counts, codes and times: never an address, a message or a name. A new background queue is a line in `QUEUES`, a new outside connection a line in `LINKS`; a rule in
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an
@@ -178,6 +184,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Attendance in a group**: who was not there is `ABSENT` in `scheduling/visit-rules.ts` (absent, no-show, excused). Dates of a repeating class that nobody marked are not stored on their own: expand them.
 - **Appointment to charge**: self-pay, copay and the referring provider are set on the appointment and reach the charge through
   `modules/billing/visit-link.ts`. What an appointment needs and what a missed one leads to is in `scheduling/visit-rules.ts`.
+- **Picklists**: a value has optional start and end dates. `picklistOptions` and `agencyPicklists` already read a value outside its dates as inactive (`dated`), and the engine checks the day of the record. Why a list is locked and where a list stands outside record fields is in `setup/picklist-facts.ts`.
 - **A field that keeps a list of people or records** is `json(key, label, { listOf: 'user' | '<record type>' })`; forms and pages then show a picker and names.
 - **Named action from a screen**: `act(name, input)`; when it can answer 409 `schedule_conflict`, call it with
   `cal('/api/actions/<name>')` inside `useCalActions().run`, which asks for the override reason and sends it again.
@@ -218,6 +225,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
 - **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`. A number that differs by health plan is a line in
   `programs/rule-catalog.ts`, read with `ruleFor` and set on the program's Rules tab; whether the agency gives a service is `serviceOfCase`; places left are `capacityWarnings` (`programs/capacity.ts`), which warn and never stop.
+- **The program's part of a case** (transfer, custody, papers, deliveries, remediation, amendments) is the case's Program tab, read with one action (`show_case_program`, `programs/case-work.ts`). A short question there is `modules/programs/Ask.tsx`.
+  The closing page (`modules/programs/closing`) gets what is missing, and the section where it is recorded, from `gaps().todo` (`casework/closing.ts`). Two services that may cover the same work get one task for a person (`programs/overlap.ts`), never a denial.
 - **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
@@ -227,6 +236,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signed statements**: a reason that the record contradicts (all goals met while one is open) needs a written explanation (`contradictions` in `casework/closing.ts`). A contact that took place has its time (`signingProblems`).
   A score with nothing answered is no score, and a range is named only when open questions cannot change it; `openIsZero` is for a tool whose own rule counts them as 0.
 - **Secure messages** have one store, the Inbox (`o_conversation`, `msg_message` with channel `secure`). The member app reads and writes them through `messaging/member-app.ts`; a helper has their own. Whether a person can open one is `portal/reads-messages.ts`.
+- **Compliance letters** (`modules/compliance/letters.ts`): a step that must tell a person in writing asks for its letter with `letterAsks` and sends it with `sendLetter`, which checks safe contact and the
+  mailing address, files the PDF, shares it on the member website when chosen and keeps the line on the item. The text comes from the server by the answer given (`Ask.drafts`), with its legal source beside it; text in square brackets stops the step.
+  A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
@@ -304,6 +316,8 @@ longer than its English one: look at each member screen in Spanish at 390 pixels
 
 ## Agencies shape it
 Labels, fields, drop-down values, layouts, stages, workflows, forms, message templates and roles are configuration.
+A change of setup is written with `recordSetupChange` (`platform/setup-history.ts`: item, before, after; secrets are left out by itself), and `registerSetupItem` lets it be put back. A place that uses a record
+field by its key (a rule, a report, a template) names itself with `registerFieldUses` (`modules/setup/field-uses.ts`), so that a field in use is not deleted.
 Code depends on a value only when its list is marked `locked`. After writing setup directly, call `invalidateAgencySetup`.
 
 A whole area that only some agencies use (foster care) is a switch the agency turns on, with what the law needs before it can.

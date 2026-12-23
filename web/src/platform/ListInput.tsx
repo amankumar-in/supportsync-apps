@@ -1,18 +1,16 @@
 // Chooses several people or records for a field that keeps a list of them (`listOf`), and shows such a list by name.
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Select } from 'antd';
 import { useState } from 'react';
-import { api } from '../lib/api';
+import { findRecords, useChosen, type LookupOption } from '../lib/lookup';
 import { useMeta } from '../lib/meta';
 
-type Option = { id: string; name: string };
-const nameOf = (object: string, id: string) => ({ queryKey: ['lookup', object, 'name', id], queryFn: async (): Promise<Option> => { const r = await api<{ id: string; _name?: string; name?: string }>(`/api/o/${object}/${id}`); return { id, name: r._name ?? r.name ?? 'Record' }; }, staleTime: 60_000, retry: false });
 
 function useNames(listOf: string, ids: string[]): Map<string, string> {
   const { meta } = useMeta();
-  const found = useQueries({ queries: listOf === 'user' ? [] : ids.map((id) => nameOf(listOf, id)) });
+  const found = useChosen(listOf, listOf === 'user' ? [] : ids);
   const people = meta.people;
-  return new Map(ids.map((id, i) => [id, listOf === 'user' ? people.find((u) => u.id === id)?.name ?? 'Former staff' : found[i]?.data?.name ?? (found[i]?.isError ? 'Name not shown to your role' : '…')]));
+  return new Map(ids.map((id) => [id, listOf === 'user' ? people.find((u) => u.id === id)?.name ?? 'Former staff' : found.get(id) ?? '…']));
 }
 
 export function ListInput({ listOf, value, onChange, id, disabled, placeholder = 'Any' }: { placeholder?: string; listOf: string; value?: string[] | null; onChange?: (value: string[] | null) => void; id?: string; disabled?: boolean }) {
@@ -20,8 +18,8 @@ export function ListInput({ listOf, value, onChange, id, disabled, placeholder =
   const [search, setSearch] = useState('');
   const ids = Array.isArray(value) ? value : [];
   const names = useNames(listOf, ids);
-  const query = useQuery({ queryKey: ['lookup', listOf, search, undefined], enabled: listOf !== 'user', queryFn: () => api<{ options: Option[] }>(`/api/o/${listOf}/lookup?q=${encodeURIComponent(search)}`), staleTime: 10_000 });
-  const listed: Option[] = listOf === 'user' ? meta.people.filter((u) => u.status === 'active').map((u) => ({ id: u.id, name: u.name })) : query.data?.options ?? [];
+  const query = useQuery({ queryKey: ['lookup', listOf, search, undefined], enabled: listOf !== 'user', queryFn: () => findRecords(listOf, { q: search }), staleTime: 10_000 });
+  const listed: LookupOption[] = listOf === 'user' ? meta.people.filter((u) => u.status === 'active').map((u) => ({ id: u.id, name: u.name })) : query.data?.options ?? [];
   const options = [...ids.filter((x) => !listed.some((o) => o.id === x)).map((x) => ({ value: x, label: names.get(x) })), ...listed.map((o) => ({ value: o.id, label: o.name }))];
   return (
     <Select mode="multiple" id={id} disabled={disabled} allowClear className="ss-full" placeholder={placeholder} notFoundContent={query.isFetching ? 'Searching…' : 'No matches'} value={ids} options={options} loading={query.isFetching} maxTagCount="responsive"

@@ -428,7 +428,7 @@ function AgencyRules() {
         <Row label="Email subject" stack htmlFor="tpl-subj"><SaveOnBlurInput id="tpl-subj" value={tpl.email_subject} maxLength={160} onSave={(email_subject) => setTpl({ email_subject })} /></Row>
         <Row label="Email" stack htmlFor="tpl-body"><SaveOnBlurInput id="tpl-body" area rows={5} value={tpl.email_body} maxLength={4000} onSave={(email_body) => setTpl({ email_body })} /></Row>
       </Section>
-      {d.lists.length > 0 && <Section title="Lists used by scheduling" description={<span>{d.lists.map((key, i) => <span key={key}>{i ? ', ' : ''}<Link to={`/setup/lists?list=${key}`}>{picklist(key)?.label ?? key}</Link></span>)}</span>} />}
+      {d.lists.length > 0 && <Section title="Lists used by scheduling" description={<span>{d.lists.map((key, i) => <span key={key}>{i ? ', ' : ''}<Link to={`/setup/lists/${key}`}>{picklist(key)?.label ?? key}</Link></span>)}</span>} />}
     </>
   );
 }

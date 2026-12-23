@@ -44,6 +44,15 @@ defineAction({
   run: async (ctx, i) => { edit(ctx); let confirmed = 0; for (const x of new Set(i.authorization_ids)) { const a = await getRecord(ctx, 'authorization', x); if (!a.imported_unverified) continue; if (!a.plan_reference) throw badRequest(`${String(a.number)} has no plan number. Enter it first.`); await updateRecord(ctx, 'authorization', x, { imported_unverified: false, evidence_source: i.source, evidence_reference: i.reference ?? null }, { system: true, reason: 'Compared with the plan’s record' }); confirmed += 1; } return { confirmed }; },
 });
 
+/** How long a member has to appeal, from what the agency set up for the plan. There is no such period for a reconsideration by the agency: that day is read from the notice. */
+defineAction({
+  name: 'get_authorization_appeal_period', title: 'Get the appeal period of an authorization', effect: 'read', permission: ['authorization.view'], description: 'The days a member has to appeal a decision of this plan, counted from the date of its notice, with the source and whether the agency confirmed it in its contract. Empty when nothing is set up for the plan.', input: z.object({ authorization_id: id }),
+  run: async (ctx, i) => {
+    const a = await getRecord(ctx, 'authorization', i.authorization_id, { audit: false }); const { planRequirements } = await import('../compliance/plans.js'); const [r] = a.payer_id ? await planRequirements(ctx, [String(a.payer_id)]) : [];
+    return { notice_on: a.decision_on ? String(a.decision_on).slice(0, 10) : null, days: r?.appeal_days == null ? null : Number(r.appeal_days), source: [r?.grievance_source ?? r?.source, r?.source_edition].filter(Boolean).join(', ') || null, confirmed: r?.confirmed ?? false };
+  },
+});
+
 /** The appeal is the member's right, and a reconsideration is the agency's. Either is one follow-up item tied to the denial (ELIG-193). */
 defineAction({
   name: 'record_authorization_appeal', title: 'Record an appeal of a denied authorization', effect: 'change', permission: ['authorization.edit'], description: 'Opens one follow-up task for a reconsideration or an appeal of a denial, with its due date. The plan, not the agency, sends the member the notice with appeal rights.',

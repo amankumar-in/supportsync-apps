@@ -10,7 +10,7 @@ import { listRecords } from '../../../lib/records';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
-import { cPost, errorText, useClinicalSettings, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
+import { cPost, errorText, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
 import { Facts, usePickLabel } from '../shared';
 import { AB133_QUESTIONS, isAscmiType, loadAscmiForm, PERMISSION_LABEL, type AscmiForm, type ConsentPanel } from './data';
 
@@ -35,7 +35,6 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
   const label = usePickLabel();
   const today = useToday();
   const refresh = useRefreshClinical();
-  const settings = useClinicalSettings();
   const episodes = useMemberEpisodes(panel.member.id);
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Draft>(() => blank(today, presetType));
@@ -84,7 +83,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
   const ascmi = draft.kind === 'ascmi';
   const release = draft.type === 'release_of_information';
   const otherTypes = (picklist('consent_type')?.options ?? []).filter((o) => !isAscmiType(o.value) && o.active !== false);
-  const verbalAllowed = Boolean(settings.data?.settings.verbalConsentAccepted) && !(ascmi && draft.choices.SUD_PART2 === 'Yes');
+  const verbalAllowed = Boolean(panel.verbal?.ok) && !(ascmi && draft.choices.SUD_PART2 === 'Yes');
   const episodeId = draft.episode_id ?? (episodes.data?.[0]?.id as string | undefined) ?? null;
 
   const check = (at: number): string[] => {
@@ -307,7 +306,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                   <Form.Item label="Signer determined by" required={ascmi} htmlFor="clc-determined-by"><UserInput id="clc-determined-by" value={draft.determined_by ?? undefined} onChange={(v) => set({ determined_by: v as string | null })} /></Form.Item>
                   <Form.Item label="Date signed" required htmlFor="clc-signed-on"><DateInput id="clc-signed-on" value={draft.signed_on ?? undefined} onChange={(v) => set({ signed_on: v })} /></Form.Item>
                 </div>
-                <Form.Item label="Signature method" required extra={!verbalAllowed ? (ascmi && draft.choices.SUD_PART2 === 'Yes' ? '42 CFR Part 2 consent must be written.' : 'Verbal consent is not enabled for this agency.') : undefined}>
+                <Form.Item label="Signature method" required extra={!verbalAllowed ? (ascmi && draft.choices.SUD_PART2 === 'Yes' ? '42 CFR Part 2 consent must be written.' : panel.verbal?.why ?? undefined) : undefined}>
                   <Radio.Group aria-label="Signature method" className="clc-answer-group" value={draft.method} onChange={(e) => set({ method: e.target.value })} options={(picklist('consent_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label, disabled: o.value === 'verbal' && !verbalAllowed }))} />
                 </Form.Item>
                 {draft.method === 'electronic' && (

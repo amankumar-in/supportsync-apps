@@ -404,7 +404,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   const broadcastSchema = z.object({
     name: z.string().max(120).optional(), audience: z.enum(['member', 'contact', 'lead']), channel: z.enum(['sms', 'email']), templateId: uuid,
     filters: z.array(z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() })).max(30).optional(), match: z.enum(['and', 'or']).optional(), q: z.string().max(200).optional(),
-    throttlePerMinute: z.number().int().min(1).max(600).optional(), scheduledAt: z.string().nullable().optional(),
+    throttlePerMinute: z.number().int().min(1).max(600).optional(), scheduledAt: z.string().nullable().optional(), campaignId: uuid.nullable().optional(),
   });
   app.post('/api/messaging/broadcasts/preview', async (request) => {
     const ctx = await requireMember(request);
@@ -427,7 +427,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'broadcast.view');
     const { status } = z.object({ status: z.string().optional() }).parse(request.query);
-    const [broadcast] = await query(`select b.*, t.name as template_name from o_broadcast b left join o_message_template t on t.id = b.template_id where b.id = $1 and b.agency_id = $2 and b.deleted_at is null`, [request.params.id, ctx.agency.id]);
+    const [broadcast] = await query(`select b.*, t.name as template_name, c.name as campaign_name from o_broadcast b left join o_message_template t on t.id = b.template_id left join o_campaign c on c.id = b.campaign_id and c.deleted_at is null where b.id = $1 and b.agency_id = $2 and b.deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!broadcast) throw notFound('Broadcast');
     const recipients = await query(`select id, person_object, person_id, name, address, language, status, reasons, body, send_at, sent_at from msg_broadcast_recipient where broadcast_id = $1 ${status ? 'and status = $2' : ''} order by name nulls last limit 1000`, status ? [request.params.id, status] : [request.params.id]);
     const reasons = await query(`select r as reason, count(*)::int as count from msg_broadcast_recipient, jsonb_array_elements_text(reasons) r where broadcast_id = $1 and status in ('skipped','failed') group by 1 order by 2 desc`, [request.params.id]);

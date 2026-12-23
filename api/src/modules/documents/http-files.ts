@@ -10,7 +10,7 @@ import { now } from '../../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, deleteRecord, RESTRICTED, updateRecord } from '../../platform/engine.js';
 import { DEFAULT_SETTINGS, documentSettings } from './esign.js';
 import { faxAdapter } from './fax.js';
 import {
@@ -352,13 +352,12 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({
-      verbal_consent_allowed: z.boolean().optional(), verbal_consent_reference: z.string().max(300).optional(), signing_expiry_days: z.number().int().min(1).max(365).optional(), reminder_days: z.number().int().min(0).max(30).optional(),
+      signing_expiry_days: z.number().int().min(1).max(365).optional(), reminder_days: z.number().int().min(0).max(30).optional(),
       expiry_notice_days: z.array(z.number().int().min(1).max(365)).max(5).optional(), storage_limit_gb: z.number().min(0).max(100000).optional(),
     }).parse(request.body);
     const current = documentSettings(ctx.agency);
     const next = { ...DEFAULT_SETTINGS, ...current, ...body };
     // Verbal consent stays off until someone records where the plans' acceptance of it is written down.
-    if (next.verbal_consent_allowed && !next.verbal_consent_reference.trim()) throw badRequest('Before switching on verbal consent, record where it is confirmed in writing that your plans accept it (for example the email or letter and its date).');
     await query(`update agency set settings = jsonb_set(settings, '{documents}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed document settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
     return next;
@@ -374,11 +373,14 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const list = await listDocuments(ctx, { q: body.q, page: body.page, pageSize: body.pageSize, trash: body.deleted, memberId: eq('member_id'), category: eq('category'), kind: eq('kind'), folderId: eq('folder_id'), inFolder: Boolean(eq('folder_id')) });
     return { records: list.documents.map((d) => ({ ...d, _name: d.name, _labels: {} })), total: list.total, page: list.page, pageSize: list.pageSize };
   });
-  app.get<{ Querystring: { q?: string; limit?: string } }>('/api/o/document/lookup', async (request) => {
-    const ctx = await requireMember(request);
-    const list = await listDocuments(ctx, { q: request.query.q, pageSize: Math.min(Number(request.query.limit ?? 20) || 20, 50), sort: 'name', dir: 'asc' });
+  const lookupDocuments = async (ctx: Ctx, i: { q?: string; limit?: number; ids?: string[]; filters?: Array<{ field: string; op: string; value?: unknown }> }) => {
+    if (i.ids) { const named: Array<{ id: string; name: string }> = []; for (const id of i.ids) { const d = await getDocument(ctx, id, { deleted: true }).catch(ifMissing(null)); named.push({ id, name: d?.name ?? RESTRICTED }); } return { options: named }; }
+    const member = i.filters?.find((f) => f.field === 'member_id' && f.op === 'eq')?.value;
+    const list = await listDocuments(ctx, { q: i.q, pageSize: i.limit ?? 20, sort: 'name', dir: 'asc', memberId: typeof member === 'string' ? member : undefined });
     return { options: list.documents.map((d) => ({ id: d.id, name: d.name })) };
-  });
+  };
+  app.get<{ Querystring: { q?: string; limit?: string } }>('/api/o/document/lookup', async (request) => lookupDocuments(await requireMember(request), { q: request.query.q, limit: Math.min(Number(request.query.limit ?? 20) || 20, 50) }));
+  app.post('/api/o/document/lookup', async (request) => lookupDocuments(await requireMember(request), z.object({ q: z.string().max(200).optional(), limit: z.number().int().min(1).max(50).optional(), ids: z.array(z.uuid()).max(100).optional(), filters: z.array(z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() })).optional() }).parse(request.body ?? {})));
   // Saved list views for documents. Declared here because "/api/o/document/:id" below would otherwise read "views" as a record.
   app.get('/api/o/document/views', async (request) => {
     const ctx = await requireMember(request);

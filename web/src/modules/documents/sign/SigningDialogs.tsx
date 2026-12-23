@@ -20,7 +20,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const { data, error, refetch } = useQuery({ queryKey: ['signing-settings'], queryFn: () => api<SigningSettings>('/api/esign/settings') });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const verbal = Form.useWatch('verbal_consent_allowed', form);
   const save = async () => {
     setBusy(true); setProblem(null);
     try { await api('/api/esign/settings', { method: 'PUT', json: await form.validateFields() }); await client.invalidateQueries({ queryKey: ['signing-settings'] }); message.success('Settings saved'); onClose(); }
@@ -38,8 +37,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             {days('Days before the first reminder', 'first_reminder_days', 0, 60)}
             {days('Days between reminders', 'reminder_days', 0, 30)}
           </div>
-          <Form.Item name="verbal_consent_allowed" valuePropName="checked"><Checkbox>Allow verbal consent</Checkbox></Form.Item>
-          <Form.Item label="Plan’s written acceptance" name="verbal_consent_reference" rules={verbal ? [{ required: true, whitespace: true, message: 'Plan’s written acceptance is required.' }] : []} extra="The email or letter, with its date."><Input maxLength={300} /></Form.Item>
           <Form.Item name="require_meaning" valuePropName="checked"><Checkbox>Staff state the meaning of their signature</Checkbox></Form.Item>
           <Form.Item label="Lawyer approval of the electronic records notice" name="disclosure_approval" extra={data.disclosure_approval ? undefined : 'Until this is filled in, the shipped wording is a template for your lawyer.'}><Input maxLength={300} placeholder="Name and date" /></Form.Item>
         </Form>
@@ -88,7 +85,7 @@ export function SendManyDrawer({ templateId, onClose }: { templateId?: string; o
         <Form layout="vertical">
           <Notice of={[problem && { tone: 'bad', title: problem }]} />
           <Form.Item label="Template" required {...(tried && !template ? { validateStatus: 'error' as const, help: 'Template is required.' } : {})}><Select showSearch={searchBox(signable.length)} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template" notFoundContent="No templates" options={signable.map((t) => ({ value: t.id, label: String(t.name) }))} /></Form.Item>
-          <Form.Item label="Member group" {...(tried && !count && !group ? { validateStatus: 'error' as const, help: 'Choose a group, members, or other people.' } : {})}><LookupInput object="member_group" value={group ?? undefined} onChange={setGroup} /></Form.Item>
+          <Form.Item label="Member group" {...(tried && !count && !group ? { validateStatus: 'error' as const, help: 'Choose a group, members, or other people.' } : {})}><LookupInput object="member_group" filters={[{ field: 'of_object', op: 'in', value: ['member'] }]} value={group ?? undefined} onChange={setGroup} /></Form.Item>
           <Form.Item label="Members">
             <LookupInput key={members.length} object="member" placeholder="Add a member" onPick={(name) => { picked.current = name ?? ''; }} onChange={(id) => { const name = picked.current; if (id) setMembers((m) => (m.some((x) => x.id === id) ? m : [...m, { id, name }])); }} />
             {members.length > 0 && <ul className="sg-results">{members.map((m) => <li key={m.id}><span>{m.name || 'Member'}</span><Button size="small" type="text" onClick={() => setMembers((all) => all.filter((x) => x.id !== m.id))}>Remove</Button></li>)}</ul>}

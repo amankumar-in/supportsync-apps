@@ -77,3 +77,13 @@ export function priceLine(input: { rate: number | null | undefined; chargeRate?:
 }
 
 export { round2 };
+
+/** Units a person typed on a charge. Units the product set itself (a month's recorded time, lines combined on a claim) are not a change by hand. */
+export const typedUnits = (line: Record<string, unknown>): boolean => !line.monthly_key
+  && (Array.isArray(line.overrides) ? line.overrides as Array<{ code?: string; reason?: string }> : []).some((o) => o?.code === 'manual_units' && !String(o.reason ?? '').startsWith('Combined with'));
+/** What to say when typed units differ from what the contract's rule gives, or cannot be compared with it. Null when they agree. */
+export function unitsDiffer(rule: UnitRule, minutes: number | null, units: number, days = 1): string | null {
+  const one = computeUnits(rule, minutes); const given = rule === 'per_day' && days > 1 ? { ...one, units: days, explanation: `One unit per day, ${count(days, 'day')}.` } : one;
+  if (given.needsMinutes) return `The units were typed by hand, and the charge has no minutes to check them with the contract’s rule.`;
+  return given.units === units ? null : `The units were changed by hand to ${units}. The contract’s rule gives ${given.units}${minutes !== null && ruleNeedsMinutes(rule) ? ` for ${count(minutes, 'minute')}` : ''}.`;
+}

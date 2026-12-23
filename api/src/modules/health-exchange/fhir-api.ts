@@ -17,6 +17,7 @@ import { grantsForAccount, loadMember, type AccountRow } from '../portal/service
 import { ctxForUser } from '../reports/store.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { keepRefusal, part2Statement } from '../compliance/disclosures.js';
+import { correctionsFor } from './corrections.js';
 import { collect, labeller, personOf, SEND_KINDS, senderOf } from './collect.js';
 import { bundleOf, KINDS_OF, organizationOut, patientOut, provenanceOf, resourcesOf, type OutOptions, type Resource } from './fhir.js';
 import type { Kind, Summary } from './model.js';
@@ -30,7 +31,7 @@ const none = (type: string) => new FhirError(404, 'not-found', `${type} not foun
 const refused = (text = 'This access does not cover that information.') => new FhirError(403, 'forbidden', text);
 
 /** Everything one call needs: whose eyes it reads with, and the one member it is limited to, if any. */
-export interface Caller { agency: AgencyRow; token: TokenRow; app: AppRow; ctx: Ctx; base: string; onlyMember: string | null; hideSensitive: boolean; forMember: boolean; /** Set while a partner reads substance use treatment records: goes along with the answer. */ notice?: string }
+export interface Caller { agency: AgencyRow; token: TokenRow; app: AppRow; ctx: Ctx; base: string; onlyMember: string | null; hideSensitive: boolean; forMember: boolean; /** Set while a partner reads substance use treatment records: goes along with the answer. */ notice?: string; /** Corrections of the records a partner reads. */ corrections?: string }
 
 export async function callerOf(agency: AgencyRow, base: string, found: { token: TokenRow; app: AppRow }): Promise<Caller> {
   const { token, app } = found; const system = systemCtxFor(agency); const ended = () => new FhirError(401, 'login', 'This connection has ended. Sign in again.');
@@ -44,7 +45,7 @@ export async function callerOf(agency: AgencyRow, base: string, found: { token: 
   return { agency, token, app, ctx: { ...system, user: { ...system.user, name: app.name } }, base, onlyMember: token.member_id, hideSensitive: !own, forMember: true };
 }
 
-async function optionsFor(c: Caller, memberId: string): Promise<OutOptions> { return { base: c.base, memberId, sender: senderOf(c.ctx), labels: await labeller(c.agency.id), at: now(), notice: c.notice }; }
+async function optionsFor(c: Caller, memberId: string): Promise<OutOptions> { return { base: c.base, memberId, sender: senderOf(c.ctx), labels: await labeller(c.agency.id), at: now(), notice: c.notice, corrections: c.corrections }; }
 
 /** The member's summary as this caller may have it. */
 async function summaryFor(c: Caller, memberId: string, kinds: Kind[]): Promise<Summary> {
@@ -68,7 +69,8 @@ async function withConsent(c: Caller, memberId: string, s: Summary): Promise<Sum
     await logDisclosure(c.ctx, { memberId, recipientName: org.name, recipientOrganizationId: c.app.organization_id, outOfState, purpose: c.app.purpose!, categories, description: `Read by connected system ${c.app.name}`, route: 'health_information_exchange', part2Notice: Boolean(notice), place: `Connected system ${c.app.name}` });
     await audit({ agencyId: c.agency.id, userId: null, userName: c.app.name, action: 'disclose', object: 'connected_app', recordId: c.app.id, recordLabel: c.app.name, summary: readLine(memberId, today, categories) });
   }
-  return { ...s, entries: kept, notice };
+  c.corrections = await correctionsFor(c.ctx, memberId, kept);
+  return { ...s, entries: kept, notice, corrections: c.corrections };
 }
 const readLine = (memberId: string, day: string, categories: string[]) => `Record ${memberId} read on ${day}: ${categories.join(', ')}`;
 

@@ -63,6 +63,8 @@ export interface Summary {
   warnings: string[];
   /** The notice that must go with these records (42 CFR 2.32), with the scope of the consent. */
   notice?: string;
+  /** Corrections of these records, and what the member wrote when one was denied, which go along with them (45 CFR 164.526(c) and (d)(5)). */
+  corrections?: string;
 }
 
 // ----- Small shared readers -----

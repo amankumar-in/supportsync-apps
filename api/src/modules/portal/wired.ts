@@ -2,6 +2,7 @@
 // (documents), forms and the care plan (clinical). Each part is shown only when the agency has that module, and
 // every read and action passes the member app's own visibility check first. If a module's tables are not there,
 // the part is reported as not available and the app hides it.
+import type { Ctx } from '../../lib/context.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { isDvService } from '../programs/services-list.js';
 import { query } from '../../db/client.js';
@@ -17,6 +18,8 @@ import { startVisitConsent, visitConsentForm, type VisitConsent } from '../conse
 import { publicAppointmentAction } from '../scheduling/booking.js';
 import { expandRows, instanceId, loadEventRow, loadRows, parseInstanceId, type EventRow } from '../scheduling/events.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
+import { systemCtxFor } from '../workflow/store.js';
+import { teamRole } from './team.js';
 import { allowed, assertAllowed, episodeItem, episodeRules, displayName, followUp, logEvent, NEUTRAL, portalCtx, type View } from './service.js';
 
 const neutral = () => new HttpError(403, 'nothing_to_show', NEUTRAL);
@@ -41,7 +44,7 @@ async function staffNames(agencyId: string, ids: Array<string | null | undefined
 export interface PortalAppointment {
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
   how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** An earlier time: not asked for, asked for, or not possible for this one. */ earlier: 'can' | 'waiting' | null; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
-  can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean;
+  can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean; /** The agency asks the member to get ready for this visit. */ prepare: boolean;
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
 
@@ -59,11 +62,14 @@ export async function listAppointments(view: View): Promise<{ available: boolean
       && (view.self || !isDvService(r.group_service)));
     const { instances } = await expandRows(view.agency.id, rows, from, to, view.agency.timezone, { perSeriesLimit: 60 });
     const staff = await staffNames(view.agency.id, instances.map((i) => i.row.staff_id));
+    const roleOf = await teamRole(view);
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
     const types = typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
     const again = await (await import('./self-booking.js')).againFor(view);
-    const typeName = new Map(types.map((t) => [t.id, t.name])); const joinMinutes = (await import('../visits/settings.js')).visitSettings(view.agency).joinButtonMinutes;
+    const prepareFrom = view.settings.prepare_days ?? 0;
+    const typeName = new Map(types.map((t) => [t.id, t.name]));
     const waiting = await (await import('./waitlist.js')).waitingTypes(view);
+    const joinMinutes = (await import('../visits/settings.js')).visitSettings(view.agency).joinButtonMinutes;
     const rules = await episodeRules(view);
     const all = instances
       .filter((i) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(i.row.status) && rules.see('appointments', i.row.episode_id))
@@ -75,7 +81,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
         const video = row.location_type === 'video' || row.location_type === 'telehealth';
         return {
           id: instanceId(i), start: i.start.toISOString(), end: i.end.toISOString(), time_zone: row.time_zone || view.agency.timezone,
-          with_name: person?.first ?? null, with_role: person?.title ?? null,
+          with_name: person?.first ?? null, with_role: roleOf(row.staff_id),
           // The kind of visit is shown to the member only. A helper sees "Appointment".
           kind_name: view.self && row.appointment_type_id && !isDvService(row.group_service) ? typeName.get(row.appointment_type_id) ?? null : null,
           how: row.location_type, where: isDvService(row.group_service) ? null : (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
@@ -85,9 +91,11 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
           earlier: !past && oneOff && row.appointment_type_id ? (waiting.has(row.appointment_type_id) ? 'waiting' : 'can') : null,
           again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - joinMinutes * 60_000,
-          can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
+          prepare: !past && prepareFrom > 0 && i.start.getTime() - at.getTime() <= prepareFrom * 86_400_000, can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
+    // Soonest first; past visits are read newest first below.
+    all.sort((a, b) => a.start.localeCompare(b.start));
     const needed = new Map<VisitConsent, boolean>();
     for (const a of all) {
       const type = a.past ? null : consentFor(a.how);
@@ -134,11 +142,9 @@ export async function arriveAtAppointment(view: View, id: string) {
   const { row } = await appointmentFor(view, id);
   if (['checked_in', 'in_session'].includes(row.status)) return { ok: true, message: 'We know you are here.' };
   if (!arrivalOpen(row, row.start_at, row.end_at, now())) throw conflict('You can tell us you are here from one hour before an in-person visit. Please tell the front desk.');
-  const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
-  await updateRecord(ctx, 'calendar_event', row.id, { status: 'checked_in', checked_in_at: now().toISOString() }, { system: true, reason: view.self ? 'The member said “I’m here” in the member website' : 'A helper said the member is here, in the member website' });
-  // No health detail in the notification: only that someone has arrived.
-  const { notify } = await import('../messaging/notify.js');
-  for (const userId of [...new Set([row.staff_id, row.organizer_id].filter((x): x is string => Boolean(x)))]) await notify(view.agency.id, userId, { kind: 'calendar', title: 'A member has arrived for an appointment', body: 'Open your calendar to see who.', link: '/calendar/day', urgent: true }).catch(() => undefined);
+  // The same step the front desk and the check-in tablet take, so there is one state and staff are told the same way.
+  const { changeStatus } = await import('../scheduling/actions.js');
+  await changeStatus({ ...systemCtxFor(view.agency), ip: view.ip } as Ctx, row.id, 'check_in', { note: view.self ? 'The member said “I’m here” in the member website' : 'A helper said the member is here, in the member website' });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_arrived', detail: { event: row.id } });
   return { ok: true, message: 'Thank you. We know you are here.' };
 }
@@ -201,11 +207,11 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
 
 // ---------- Documents to sign (documents module) ----------
 
-interface SignerLine { id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
+interface SignerLine { wants_paper_at: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
 
 async function signerLines(view: View): Promise<SignerLine[]> {
   const rows = await query<SignerLine>(
-    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, r.episode_id, r.title, r.order_mode, r.expires_at
+    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, r.episode_id, r.title, r.order_mode, r.expires_at
        from sig_signer s join o_signature_request r on r.id = s.request_id
       where s.agency_id = $1 and r.agency_id = $1 and r.deleted_at is null and r.status in ('sent','viewed','partly_signed') and r.member_id = $2 order by r.sent_at desc nulls last, s.position`, [view.agency.id, view.member.id]);
   const rules = await episodeRules(view);
@@ -225,7 +231,7 @@ async function signerLines(view: View): Promise<SignerLine[]> {
 
 export async function listToSign(view: View) {
   if (!has(view, 'documents') || !allowed(view, { scope: 'todos' }).allow) return [];
-  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: l.staff_explain_needed })));
+  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: false, paper: Boolean(l.wants_paper_at) })));
 }
 
 /** Opens one request the member just started, such as taking a consent back. */
@@ -258,7 +264,7 @@ export async function openToSign(view: View, signerId: string) {
   // A consent or release signed here needs the member's password again for this document (FORM-202).
   if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release')`, [line.id, view.agency.id, view.account.user_id]);
   const { token, hash } = newToken();
-  await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
+  await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_opened', detail: { request: line.request_id, signer: line.id } });
   return { path: `/my/sign/${token}` };
 }
@@ -394,17 +400,33 @@ export async function carePlan(view: View) {
     if (!plan || !(await episodeRules(view)).see('care_plan', plan.episode_id)) return { available: true, shared: false };
     const goals = await query<{ id: string; goal: string; member_words: string | null; status: string | null; target_date: string | null; progress_pct: number | null }>(
       `select id, goal, member_words, status, target_date::text as target_date, progress_pct::int as progress_pct from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null and coalesce(withheld, false) = false order by position nulls last, created_at`, [view.agency.id, plan.id]);
-    const actions = await query<{ goal_id: string; description: string; responsible_type: string | null; responsible_name: string | null; responsible_user_id: string | null; frequency: string | null; due_date: string | null; status: string | null }>(
-      `select goal_id, description, responsible_type, responsible_name, responsible_user_id, frequency, due_date::text as due_date, status from o_care_plan_intervention where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [view.agency.id, plan.id]);
+    const actions = await query<{ id: string; goal_id: string; description: string; responsible_type: string | null; responsible_name: string | null; responsible_user_id: string | null; frequency: string | null; due_date: string | null; status: string | null }>(
+      `select id, goal_id, description, responsible_type, responsible_name, responsible_user_id, frequency, due_date::text as due_date, status from o_care_plan_intervention where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [view.agency.id, plan.id]);
     const staff = await staffNames(view.agency.id, actions.map((a) => a.responsible_user_id));
+    const told = new Set((await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and member_id = $2 and source_key like 'plan_step:%' and deleted_at is null and status not in ('done','cancelled')`, [view.agency.id, view.member.id])).map((r) => r.source_key));
     return {
       available: true, shared: true, shared_on: plan.summary_shared_at, summary: plan.summary, in_your_words: plan.member_words, strengths: plan.strengths, started_on: plan.start_date, review_due: plan.review_due,
       goals: goals.map((g) => ({
         id: g.id, goal: g.goal, in_your_words: g.member_words, status: words(g.status), target_date: g.target_date, progress: g.progress_pct,
-        actions: actions.filter((a) => a.goal_id === g.id).map((a) => ({ what: a.description, who: a.responsible_type === 'member' ? 'you' : (a.responsible_user_id ? staff.get(a.responsible_user_id)?.first : null) ?? a.responsible_name ?? words(a.responsible_type), how_often: a.frequency, due: a.due_date, status: words(a.status) })),
+        actions: actions.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, told: told.has(stepKey(a.id)), what: a.description, who: a.responsible_type === 'member' ? 'you' : (a.responsible_user_id ? staff.get(a.responsible_user_id)?.first : null) ?? a.responsible_name ?? words(a.responsible_type), how_often: a.frequency, due: a.due_date, status: words(a.status) })),
       })),
     };
   });
+}
+
+const stepKey = (id: string) => `plan_step:${id}:done`;
+
+/** The member says a step of theirs is done. The care plan is not changed: staff confirm it first (PORT-169). */
+export async function reportStepDone(view: View, id: string) {
+  noPreview(view);
+  const plan = await carePlan(view) as { goals?: Array<{ actions: Array<{ id: string; who: string | null; what: string; told: boolean }> }> };
+  const step = plan.goals?.flatMap((g) => g.actions).find((a) => a.id === id && a.who === 'you');
+  if (!step) throw neutral();
+  if (step.told) return { ok: true };
+  const task = await followUp(view, 'Confirm a care plan step the member reports as done', `Step: ${step.what}`, 'follow_up', stepKey(id));
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'plan_step_reported', detail: { step: id } });
+  return { ok: true };
 }
 
 export async function careTeam(view: View) {
@@ -414,9 +436,9 @@ export async function careTeam(view: View) {
   const people: Array<{ name: string; role: string | null; phone: string | null; lead: boolean }> = [];
   const staff = await staffNames(view.agency.id, [view.member.care_manager_id, view.member.backup_care_manager_id]);
   const lead = view.member.care_manager_id ? staff.get(view.member.care_manager_id) : undefined;
-  if (lead) people.push({ name: lead.name, role: lead.title ?? 'Lead care manager', phone: view.agency.phone, lead: true });
+  if (lead) people.push({ name: lead.name, role: view.lang === 'es' ? 'Coordinador de cuidado' : 'Care manager', phone: view.agency.phone, lead: true });
   const backup = view.member.backup_care_manager_id ? staff.get(view.member.backup_care_manager_id) : undefined;
-  if (backup && backup.name !== lead?.name) people.push({ name: backup.name, role: backup.title ?? 'Backup care manager', phone: view.agency.phone, lead: false });
+  if (backup && backup.name !== lead?.name) people.push({ name: backup.name, role: view.lang === 'es' ? 'Coordinador suplente' : 'Backup care manager', phone: view.agency.phone, lead: false });
   if (has(view, 'clinical')) {
     const extra = await safely('care team', [], () => query<{ name: string; role: string | null; phone: string | null; user_id: string | null; episode_id: string | null }>(
       `select name, role, phone, user_id, episode_id from o_care_team_member where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(active, true) and (end_date is null or end_date >= $3::date) order by is_primary desc nulls last, name limit 30`, [view.agency.id, view.member.id, view.today]));

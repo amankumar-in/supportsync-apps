@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { HttpError } from '../../lib/errors.js';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { visibleIds } from '../../platform/engine.js';
 import { decideWriteOff, requestWriteOff } from './posting.js';
 import { WITH_MEMBER, WITH_PAYER } from './open-balance.js';
@@ -42,7 +42,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'decide_write_offs', title: 'Decide write-off requests', effect: 'final', permission: ['billing.write_off'], description: 'Approves or rejects several write-off or refund requests at once. A person never decides a request of their own.',
+  names: { ids: 'billing_transaction' }, name: 'decide_write_offs', title: 'Decide write-off requests', effect: 'final', permission: ['billing.write_off'], description: 'Approves or rejects several write-off or refund requests at once. A person never decides a request of their own.',
   input: z.object({ ids: z.array(z.uuid()).min(1, 'Choose at least one request.').max(500).describe('The requests.'), approve: z.boolean().describe('True approves, false rejects.'), note: z.string().trim().max(500).optional().describe('Required to reject.') }),
   run: async (ctx, i) => {
     if (!i.approve && !i.note) throw fieldError('note', 'Reason is required.');

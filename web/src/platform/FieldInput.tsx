@@ -1,15 +1,16 @@
 import { cinNote } from '../lib/cin';
-import { formatPhone } from '../lib/format';
-import { Button, Input, InputNumber, Radio, Select, Switch } from 'antd';
+import { agencyToday, formatPhone } from '../lib/format';
+import { Button, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
+import { Stars } from './Stars';
 import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
 import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
-import { api } from '../lib/api';
+import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
 import { useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
-import type { FieldDef, Filter } from '../lib/types';
+import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
 import { ListInput } from './ListInput';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
@@ -43,18 +44,20 @@ export function TimeInput({ value, onChange, id, disabled }: InputProps<string>)
   return <TimePicker id={id} disabled={disabled} className="ss-full" use12Hours format="h:mm A" minuteStep={5} needConfirm={false} value={value ? dayjs(value, 'HH:mm') : null} onChange={(time) => onChange?.(time ? time.format('HH:mm') : null)} />;
 }
 
-export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick }: InputProps<string> & { object: string; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
+export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick, purpose }: InputProps<string> & { object: string; purpose?: LookupPurpose; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
   const { object: getObject } = useMeta();
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(value && initialLabel ? { id: value, name: initialLabel } : null);
   const query = useQuery({
-    queryKey: ['lookup', object, search, filters],
-    queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/o/${object}/lookup?q=${encodeURIComponent(search)}${filters?.length ? `&filters=${encodeURIComponent(JSON.stringify(filters))}` : ''}`),
+    queryKey: ['lookup', object, search, filters, purpose],
+    queryFn: () => findRecords(object, { q: search, filters, purpose }),
     staleTime: 10_000,
   });
+  const unnamed = query.data && value && !initialLabel && picked?.id !== value && !query.data.options.some((o) => o.id === value) ? [value] : [];
+  const chosen = useChosen(object, unnamed);
   const options = [...(query.data?.options ?? [])];
   if (value && picked?.id === value && !options.some((o) => o.id === value)) options.unshift(picked);
-  if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? 'Record' });
+  if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? chosen.get(value) ?? '…' });
   return (
     <Select
       id={id}
@@ -66,8 +69,9 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
       loading={query.isFetching}
       value={value ?? undefined}
       onChange={(next) => { const hit = options.find((o) => o.id === next) ?? null; setPicked(hit); onPick?.(hit?.name ?? null); onChange?.(next ?? null); }}
-      options={options.map((o) => ({ value: o.id, label: o.name }))}
-      notFoundContent={query.isFetching ? 'Searching…' : 'No matches'}
+      options={options.map((o) => ({ value: o.id, label: o.name, subtitle: o.subtitle ?? null }))}
+      optionRender={(o) => <span className="cal-option"><span>{o.label}</span>{(o.data as { subtitle?: string | null }).subtitle && <Typography.Text type="secondary">{(o.data as { subtitle?: string | null }).subtitle}</Typography.Text>}</span>}
+      notFoundContent={nothingFound(query.data, query.isFetching)}
     />
   );
 }
@@ -93,10 +97,11 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
   );
 }
 
-export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline }: InputProps<string | string[]> & { picklist: string; multiple?: boolean; pipeline?: string | null }) {
+const inDates = (o: PicklistOption, day: string) => (!o.start_date || day >= o.start_date) && (!o.end_date || day <= o.end_date);
+export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select' }: InputProps<string | string[]> & { /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
   const { picklist: getPicklist } = useMeta();
   const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
-  const options = (getPicklist(picklist)?.options ?? []).filter((o) => (o.active !== false && inProcess(o, pipeline)) || current.has(o.value));
+  const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
   return (
     <Select
       id={id}
@@ -105,7 +110,7 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
       showSearch={searchBox(options.length)}
       allowClear
       className="ss-full"
-      placeholder="Select"
+      placeholder={placeholder}
       value={value ?? undefined}
       onChange={(next) => onChange?.(next ?? null)}
       options={options.map((o) => ({ value: o.value, label: o.label }))}
@@ -128,38 +133,54 @@ function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
   return <Switch id={id} disabled={disabled} checked={Boolean(value)} onChange={(checked) => onChange?.(checked)} checkedChildren="Yes" unCheckedChildren="No" />;
 }
 
+/** Minutes, typed as hours and minutes. */
+function DurationInput({ value, onChange, id, disabled }: InputProps<number>) {
+  const hours = value === null || value === undefined ? null : Math.floor(value / 60); const minutes = value === null || value === undefined ? null : value % 60;
+  const put = (h: number | null, m: number | null) => onChange?.(h === null && m === null ? null : (h ?? 0) * 60 + (m ?? 0));
+  return (
+    <span className="ss-duration">
+      <InputNumber id={id} disabled={disabled} min={0} precision={0} suffix="h" aria-label="Hours" value={hours} onChange={(h) => put(h, minutes)} />
+      <InputNumber disabled={disabled} min={0} max={59} precision={0} suffix="min" aria-label="Minutes" value={minutes} onChange={(m) => put(hours, m)} />
+    </span>
+  );
+}
+
 /** The right input for a field. Works as the child of an Ant Design Form.Item. */
-export function FieldInput({ field, initialLabel, pipeline, ...props }: InputProps & { field: FieldDef; initialLabel?: string; pipeline?: string | null }) {
+/** `among` limits a list to the choices that go with another answer. `first` names the field to answer before this one. */
+export function FieldInput({ field, initialLabel, pipeline, among, first, day, ...props }: InputProps & { day?: string | null; field: FieldDef; initialLabel?: string; pipeline?: string | null; among?: string[] | null; first?: string }) {
   const p = props as InputProps<never>;
-  if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
+  const ends = field.dates && ((day: Dayjs) => { const key = day.format('YYYY-MM-DD'); return field.dates === 'not_future' ? key > agencyToday() : key < agencyToday(); });
+  if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} {...(field.placeholder ? { placeholder: field.placeholder } : {})} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
   if (field.format === 'cin') return <><Input {...(p as object)} maxLength={20} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{cinNote(props.value) ? <div className="ss-field-note" role="status">{cinNote(props.value)}</div> : null}</>;
   switch (field.type) {
     case 'textarea':
     case 'richtext':
       return <Input.TextArea {...(p as object)} autoSize={{ minRows: 3, maxRows: 14 }} maxLength={field.maxLength ?? 100000} placeholder={field.placeholder} onChange={(e) => props.onChange?.(e.target.value)} value={props.value as string} />;
     case 'number':
-      return <InputNumber {...(p as object)} className="ss-full" min={field.min} max={field.max} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
+      if (field.display === 'rating') return <Stars {...(p as object)} count={field.max ?? 5} value={Number(props.value ?? 0)} onChange={(v) => props.onChange?.(v || null)} />;
+      if (field.display === 'duration') return <DurationInput {...(props as InputProps<number>)} />;
+      return <InputNumber {...(p as object)} className="ss-full" min={field.min} max={field.max} placeholder={field.placeholder} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
     case 'currency':
-      return <InputNumber {...(p as object)} className="ss-full" prefix="$" min={field.min} max={field.max} precision={2} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
+      return <InputNumber {...(p as object)} className="ss-full" prefix="$" min={field.min} max={field.max} placeholder={field.placeholder} precision={2} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
     case 'percent':
       return <InputNumber {...(p as object)} className="ss-full" suffix="%" min={field.min ?? 0} max={field.max} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
-    case 'date': return <DateInput {...(props as InputProps<string>)} />;
-    case 'datetime': return <DateInput {...(props as InputProps<string>)} showTime />;
+    case 'date': return <DateInput {...(props as InputProps<string>)} disabledDate={ends} />;
+    case 'datetime': return <DateInput {...(props as InputProps<string>)} showTime disabledDate={ends} />;
     case 'time': return <TimeInput {...(props as InputProps<string>)} />;
     // A yes/no question with no default is unanswered until someone answers it: nothing is pre-selected (research p4
     // d_explain). Toggles with a default stay switches.
     case 'boolean': return field.default === undefined ? <AnswerInput {...(props as InputProps<boolean>)} /> : <BooleanInput {...(props as InputProps<boolean>)} />;
-    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} pipeline={pipeline} />;
-    case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} multiple />;
+    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
+    case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
-    case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
+    case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
-    case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     // A stored number (+18055550100) reads as people write it.
-    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : (props.value as string)} onChange={(e) => props.onChange?.(e.target.value)} />;
-    case 'url': return <Input {...(p as object)} inputMode="url" placeholder="https://" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    case 'url': return <Input {...(p as object)} inputMode="url" placeholder={field.placeholder ?? 'https://'} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:
-      return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format)} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+      return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format) ?? field.pattern?.replace(/9/g, '0')} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
   }
 }
 

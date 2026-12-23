@@ -1,6 +1,8 @@
 // What the server knows about a member's case, read once for the head, the Case tab and its parts.
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
+import { useMemberHistory } from '../eligibility/data';
+import { coverageIsCurrent } from '../eligibility/shared';
 
 export interface Overview {
   member: { id: string; name: string; status: string; care_manager_id: string | null };
@@ -18,6 +20,13 @@ export interface Overview {
   team: Array<{ id: string; name: string | null; user_id: string | null; role: string | null; organization: string | null; phone: string | null }>;
   holds: Array<{ kind: string; reason: string; link: string | null }>;
   today: string;
+}
+
+/** The holds of a member as the screen shows them: the head counts what the Case tab lists. A coverage that the notice over the page already reports is not repeated. */
+export function useHolds(member: { id: string; status?: unknown }): Overview['holds'] {
+  const d = useCase(member.id).data; const history = useMemberHistory(member.id).data;
+  const banner = (history?.coverage ?? []).some((c) => coverageIsCurrent(c, d?.today ?? '')) || (history !== undefined && member.status === 'active');
+  return (d?.holds ?? []).filter((h) => !(banner && !d?.coverage && h.kind === 'Coverage'));
 }
 
 export const useCase = (memberId: string) => useQuery({ queryKey: ['case', memberId], queryFn: () => api<Overview>(`/api/members/${memberId}/case`) });

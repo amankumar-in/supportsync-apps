@@ -7,16 +7,18 @@ import { Button } from 'antd';
 import type { ReactNode } from 'react';
 import { Icon } from '../../ui/Icon';
 
-export interface SortRow { key: string; name: string; title?: ReactNode; facts: ReactNode[]; onOpen: () => void; onRemove?: () => void }
+export interface SortRow { key: string; name: string; title?: ReactNode; facts: ReactNode[]; onOpen?: () => void; onRemove?: () => void; /** What else can be done with the row. */ menu?: ReactNode }
 
 function Row({ row, editable }: { row: SortRow; editable: boolean }) {
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: row.key, disabled: !editable });
+  const words = <><b>{row.title ?? row.name}</b><span>{row.facts.filter(Boolean).map((f, i) => <span key={i}>{i > 0 && ' · '}{f}</span>)}</span></>;
   return (
     // The position while it is dragged is worked out by the drag library, so it can only stand here.
     <li ref={(node) => { setNodeRef(node); if (node) { node.style.transform = CSS.Translate.toString(transform) ?? ''; node.style.transition = transition ?? ''; } }} className={isDragging ? 'is-dragging' : undefined}>
       {editable && <button type="button" ref={setActivatorNodeRef} className="crm-q-move" aria-label={`Move ${row.name}`} {...attributes} {...listeners}><HolderOutlined /></button>}
-      <button type="button" className="crm-q-open" disabled={!editable} onClick={row.onOpen}><b>{row.title ?? row.name}</b><span>{row.facts.filter(Boolean).map((f, i) => <span key={i}>{i > 0 && ' · '}{f}</span>)}</span></button>
+      {row.onOpen ? <button type="button" className="crm-q-open" disabled={!editable} onClick={row.onOpen}>{words}</button> : <div className="crm-q-open">{words}</div>}
       {editable && row.onRemove && <Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${row.name}`} onClick={row.onRemove} />}
+      {editable && row.menu}
     </li>
   );
 }

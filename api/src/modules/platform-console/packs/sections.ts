@@ -9,6 +9,7 @@ import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
 import { badRequest } from '../../../lib/errors.js';
 import { createRecord, deleteRecord, updateRecord } from '../../../platform/engine.js';
+import { FIELD_SETTINGS } from '../../../platform/fields.js';
 import { allPermissionKeys } from '../../../platform/permissions.js';
 import { getObject, getPicklist, slug } from '../../../platform/registry.js';
 import { createForm, saveFormDraft } from '../../clinical/forms.js';
@@ -22,6 +23,7 @@ import type { Operator } from '../access.js';
 import type { AgencyRecord } from '../tenant-info.js';
 import type { ItemCheck } from './diff.js';
 import { pick, scanValue, SECTION_KEYS, type LeftOut, type PackContent, type PackItem, type PackRef, type SectionKey } from './safety.js';
+import { SOURCES } from '../../reports/sources.js';
 
 type Row = Record<string, unknown>;
 
@@ -79,7 +81,7 @@ export interface Handler {
 const ok = (): ItemCheck => ({ problems: [], warnings: [], mapping: [] });
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const norm = (v: unknown) => text(v).trim().toLowerCase();
-const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags'];
+const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
 
 /** Keeps the items that are safe to carry and lists the rest with the reason. */
 function sift(section: SectionKey, items: PackItem[], extra: LeftOut[] = []): { items: PackItem[]; leftOut: LeftOut[] } {
@@ -148,10 +150,10 @@ const picklists: Handler = {
 const customFields: Handler = {
   key: 'custom_fields', about: 'Fields the agency added to record types. Only the field definitions travel, never the values saved in them.',
   async read(env) {
-    const rows = await query<Row>(`select object, key, label, type, config, section, position, active from custom_field where agency_id = $1 order by object, key`, [env.agencyId]);
+    const rows = await query<Row>(`select object, key, label, type, config, section, position, active from custom_field where agency_id = $1 and deleted_at is null order by object, key`, [env.agencyId]);
     return sift('custom_fields', rows.map((r) => ({
       key: `${r.object}.${r.key}`, label: `${getObject(String(r.object))?.label ?? r.object}: ${r.label}`,
-      data: { ...pick(r, ['object', 'key', 'label', 'type', 'section', 'position', 'active']), config: pick((r.config ?? {}) as Row, ['required', 'help', 'sensitive', 'picklist', 'ref']) },
+      data: { ...pick(r, ['object', 'key', 'label', 'type', 'section', 'position', 'active']), config: pick((r.config ?? {}) as Row, FIELD_SETTINGS) },
     })));
   },
   check(item, existing, env, pack) {
@@ -188,7 +190,7 @@ const customFields: Handler = {
 
 // ---------- Record type names and page layouts ----------
 
-const OVERRIDE_KEYS = ['label', 'plural', 'fieldLabels', 'fieldHelp', 'hiddenFields', 'requiredFields', 'sections', 'listColumns'] as const;
+const OVERRIDE_KEYS = ['label', 'plural', 'fieldLabels', 'fieldHelp', 'hiddenFields', 'requiredFields', 'sections', 'listColumns', 'fieldSettings'] as const;
 const SYSTEM_FIELDS = ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'];
 
 const recordTypes: Handler = {
@@ -444,7 +446,7 @@ const reports: Handler = {
     const out = ok(); const d = item.data;
     if (!['report', 'pack'].includes(text(d.kind))) out.problems.push('It is neither a report nor a report pack.');
     const object = text((d.definition as Row | undefined)?.object);
-    if (object && !getObject(object)) out.problems.push(`It reports on a record type that does not exist here (${object}).`);
+    if (object && !getObject(object) && !SOURCES.has(object)) out.problems.push(`It reports on a record type that does not exist here (${object}).`);
     const packRoles = new Set((pack.sections.roles ?? []).map((r) => r.key));
     const missing = (Array.isArray(d.sharedRoles) ? d.sharedRoles.map(String) : []).filter((k) => !env.roleKeys.has(k) && !packRoles.has(k));
     if (missing.length) out.warnings.push(`It is shared with ${missing.length === 1 ? 'a role' : 'roles'} this agency does not have (${missing.join(', ')}).`);

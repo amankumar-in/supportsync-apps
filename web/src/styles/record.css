@@ -1,0 +1,27 @@
+/* The record page: a value that is changed where it stands, the way back from a deletion, a record on paper. */
+.rd-value { display: flex; align-items: flex-start; gap: var(--ss-4); width: 100%; min-width: 0; }
+.ss-details .ant-descriptions-item-content { width: 100%; }
+.rd-value > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.rd-pencil { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-block: -1px; padding: 0; border: 0; border-radius: var(--ant-border-radius-sm); background: none; color: var(--ant-color-text-tertiary); cursor: pointer; opacity: 0; }
+.rd-value:hover .rd-pencil, .rd-pencil:focus-visible { opacity: 1; }
+.rd-pencil:hover { color: var(--ant-color-primary); background: var(--ant-color-fill-tertiary); }
+.rd-edit { display: grid; gap: var(--ss-8); width: 100%; max-width: 40em; font-weight: 400; }
+.rd-edit > div:last-child { display: flex; gap: var(--ss-8); }
+.rd-error { margin: 0; color: var(--ant-color-error); }
+.rd-work { display: grid; gap: var(--ss-8); }
+.rd-sub { margin-bottom: var(--ss-16); }
+.ss-details td.ant-descriptions-item { padding-bottom: var(--ss-16) !important; }
+.ss-details th.ant-descriptions-item { padding-bottom: 0 !important; }
+.ss-details .ant-collapse-body { padding-top: var(--ss-4); }
+.ss-page .rd-empty { padding-inline: 0; }
+.rd-empty.ant-btn:hover { background: none; color: var(--ant-color-primary); }
+@media (max-width: 600px) { .rd-pencil { opacity: 1; width: 44px; height: 44px; margin-block: -12px; } .rd-value { justify-content: space-between; } .rd-edit .ant-btn { min-height: 44px; } .rd-work .ant-checkbox-wrapper { min-height: 44px; align-items: center; } }
+/* Every section of a second row of tabs is in sight. */
+.ss-subtabs > .ant-tabs-nav .ant-tabs-nav-list { flex-wrap: wrap; row-gap: var(--ss-4); transform: none !important; }
+.ss-subtabs > .ant-tabs-nav .ant-tabs-nav-operations { display: none; }
+.dr-period { display: inline-flex; align-items: center; gap: var(--ss-8); }
+.rp-section { margin-bottom: var(--ss-16); break-inside: avoid; }
+.rp-section h4 { margin: 0 0 var(--ss-4); }
+.fr-recent { display: flex; justify-content: space-between; gap: var(--ss-12); }
+.fr-recent > span { overflow: hidden; text-overflow: ellipsis; }
+.fr-recent small { color: var(--ant-color-text-secondary); }

@@ -1,7 +1,7 @@
 // What stands behind a claim: which record each value came from and its version at approval, where a finding of the checks is fixed,
 // and one history of the claim from the signed service to the last posting. Reading only: nothing here changes a claim.
 import { z } from 'zod';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction } from './access.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { picklistOptions } from '../../platform/engine.js';
 import { query } from '../../db/client.js';

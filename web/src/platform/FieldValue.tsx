@@ -1,10 +1,12 @@
 import { cinNote } from '../lib/cin';
 import { phoneNotes } from '../lib/phone-note';
+import { Stars } from './Stars';
 import { ListNames } from './ListInput';
+import { Structure } from './Structure';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
-import { formatDate, formatDateTime, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
+import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import type { FieldDef, RecordRow } from '../lib/types';
 
@@ -44,8 +46,11 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'datetime': return <span className="ss-keep">{formatDateTime(value)}</span>;
     case 'time': return <>{formatTime(value)}</>;
     case 'currency': return <span className="ss-num">{formatMoney(value)}</span>;
-    case 'number': return <span className="ss-num">{formatNumber(value)}</span>;
-    case 'percent': return <span className="ss-num">{formatNumber(value)}%</span>;
+    case 'number':
+      if (field.display === 'rating') return <Stars disabled count={field.max ?? 5} value={Number(value)} className="ss-rating" />;
+      if (field.display === 'duration') return <span className="ss-num">{formatMinutes(value)}</span>;
+      return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}</span>;
+    case 'percent': return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}%</span>;
     case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
     case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
     case 'phone': {
@@ -61,11 +66,11 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       if (field.listOf) return <ListNames listOf={field.listOf} value={value} />;
       // Files or items kept with a name are read as names.
       if (Array.isArray(value) && value.length > 0 && value.every((x) => typeof (x as { name?: unknown } | null)?.name === 'string')) return <>{(value as Array<{ name: string }>).map((x) => x.name).join(', ')}</>;
-      return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
+      return <Structure value={value} compact={compact} />;
     default:
       // A value the software set from a code (for example the author's role) is shown as words.
       if (field.format === 'cin' && cinNote(value)) return <span>{String(value)} <span className="ss-field-note">{cinNote(value)}</span></span>;
-      if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)+$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
+      if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)*$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
   }
 }

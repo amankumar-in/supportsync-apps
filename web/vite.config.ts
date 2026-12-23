@@ -23,8 +23,20 @@ const oneIconFamily = (): Plugin => ({
   },
 });
 
+/** One form for the whole app: screens that import from 'antd' get src/ui/antd.tsx, which names every form and clears a server's message when its field changes. */
+// With forward slashes, as Vite writes every path. With Windows' own the file imported itself, and each page stayed blank.
+const library = fileURLToPath(new URL('./src/ui/antd.tsx', import.meta.url)).replaceAll('\\', '/');
+export const oneForm = (): Plugin => ({
+  name: 'one-form',
+  enforce: 'pre',
+  resolveId(id, importer) {
+    const from = importer?.split('?')[0]?.replace(/\\/g, '/');
+    return id === 'antd' && from && from !== library && !from.includes('/node_modules/') ? library : null;
+  },
+});
+
 export default defineConfig({
-  plugins: [oneIconFamily(), react()],
+  plugins: [oneIconFamily(), oneForm(), react()],
   optimizeDeps: { rolldownOptions: { plugins: [oneIconFamily()] } },
   define: { __RELEASE__: JSON.stringify(release) },
   // Each checkout keeps its own pre-bundled dependencies. Worktrees share node_modules through a link, and a shared

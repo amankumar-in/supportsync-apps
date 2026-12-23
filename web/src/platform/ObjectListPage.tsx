@@ -5,9 +5,10 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { listActionFor, listColumnFor, listFootFor, listViewsFor } from '../modules/registry';
+import { listActionFor, listColumnFor, listFootFor, bulkActionFor, listViewsFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
+import { useRecent } from '../lib/recent';
 import { listRecords, useInvalidateRecords, useRecords } from '../lib/records';
 import type { FieldDef, Filter, ObjectDef, RecordRow, SavedView, Sort, ViewConfig } from '../lib/types';
 import { BoardView } from './BoardView';
@@ -24,7 +25,11 @@ const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.field
 /** The fields that make a person's name, last name first. */
 const NAMES: Array<[string, string]> = [['last_name', 'first_name'], ['person_last_name', 'person_first_name']];
 const noValues = () => null;
+/** No record has this id: a list of chosen records that is still loading is empty, never everything. */
+const NONE = '00000000-0000-4000-8000-000000000000';
 
+/** What a group can be of (modules/members/GroupsPage, loaded only when used). */
+const GROUPED = ['member', 'contact', 'lead', 'organization'];
 const AddToGroup = lazy(() => import('../modules/members/GroupsPage').then((m) => ({ default: m.AddToGroup })));
 
 /** Built-in views every list has, before any saved ones. */
@@ -122,7 +127,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   const viewsQuery = useQuery({ queryKey: ['views', object], queryFn: () => api<{ views: SavedView[] }>(`/api/o/${object}/views`), enabled: urlState });
   const location = useLocation(); const [linked] = useState(() => (embedded ? null : (location.state as { list?: { name: string; ids: string[] } } | null)?.list ?? null));
-  const allViews = useMemo(() => [...(linked ? [{ id: 'linked', name: linked.name, config: {} as ViewConfig, shared: true, position: 0, standard: true }] : []), ...standardViews(def).map((v) => ({ ...v, shared: true, position: 0, standard: true })), ...(viewsQuery.data?.views ?? []).map((v) => ({ ...v, standard: false }))], [def, viewsQuery.data, linked]);
+  // The records of this kind that the person opened last, in that order.
+  const seen = useRecent(object, urlState, 50).data; const [seenIds, setSeenIds] = useState<string[]>([]); useEffect(() => { if (seen) setSeenIds(seen.map((r) => r.id)); }, [seen]);
+  const allViews = useMemo(() => [...(linked ? [{ id: 'linked', name: linked.name, config: {} as ViewConfig, shared: true, position: 0, standard: true }] : []), ...standardViews(def).map((v) => ({ ...v, shared: true, position: 0, standard: true })), ...(viewsQuery.data?.views ?? []).map((v) => ({ ...v, standard: false })), ...(seenIds.length ? [{ id: 'viewed', name: 'Recently viewed', config: { pageSize: 50 } as ViewConfig, shared: true, position: 0, standard: true }] : [])], [def, viewsQuery.data, linked, seenIds.length]);
   const [viewId, setViewId] = useState<string>((linked ? 'linked' : urlState && urlParams.get('view')) || 'all');
   const activeView = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
 
@@ -183,12 +190,12 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   const completeFilters = filters.filter(filterIsComplete);
   // The page's own list starts with the records in use; a list inside a record shows all that belong to it.
-  const current = !fixedFilters?.length && viewId !== 'linked';
-  const params = { q: q || undefined, filters: [...(fixedFilters ?? []), ...(viewId === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : []), ...completeFilters], match, sort, page, pageSize, current };
+  const current = !fixedFilters?.length && viewId !== 'linked' && viewId !== 'viewed';
+  const params = { q: q || undefined, filters: [...(fixedFilters ?? []), ...(viewId === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : []), ...(viewId === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds.length ? seenIds : [NONE] }] : []), ...completeFilters], match, sort, page, pageSize, current };
   const { data, isFetching, isLoading, error, refetch } = useRecords(object, params, layout === 'table');
 
   // How many each view holds, beside its name.
-  const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.config.filters ?? [], v.config.match ?? 'and'], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.config.filters ?? [], match: v.config.match ?? 'and', pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
+  const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.id === 'viewed' ? seenIds.length : 0, v.config.filters ?? [], v.config.match ?? 'and'], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.id === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds }] : v.config.filters ?? [], match: v.config.match ?? 'and', pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' && v.id !== 'viewed' }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
 
   const dirty = JSON.stringify({ f: completeFilters, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
   const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, sort, columns, layout, pageSize, ...(layout === 'board' ? { boardField } : {}) });
@@ -228,7 +235,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       width: index === 0 && wide ? 220 : undefined,
       fixed: index === 0 && wide ? 'left' : undefined,
       // The column name rides on each cell so phones can show every row as a labelled card.
-      onCell: (record: RecordRow) => ({ 'data-label': field.label, className: index === 0 ? (cardTitled && cardTitle(record) ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : cardTitled && key === 'member_id' && cardTitle(record) === record._labels?.member_id ? 'ss-card-repeat' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
+      onCell: (record: RecordRow) => ({ 'data-label': field.label, className: index === 0 ? (cardTitled && cardTitle(record) ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : cardTitled && key === 'member_id' && cardTitle(record) === record._labels?.member_id ? 'ss-keep ss-card-repeat' : key === 'member_id' ? 'ss-keep' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
       render: (_: unknown, record: RecordRow) =>
         index === 0 && field.type !== 'lookup'
           ? <>
@@ -368,7 +375,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const bulkBar = selected.length > 0 && (
     <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
       <b>{selected.length} selected</b>
-      {object === 'member' && <Button size="small" icon={<Icon name="members" />} onClick={() => setGrouping(true)}>Add to group</Button>}
+      {GROUPED.includes(object) && <Button size="small" icon={<Icon name="members" />} onClick={() => setGrouping(true)}>Add to group</Button>}
+      {bulkActionFor(object)?.({ ids: selected, done: () => setSelected([]) })}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="swap" />} onClick={() => setOwnerOpen(true)}>Change owner</Button>}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="edit" />} onClick={() => setBulkOpen(true)}>Edit field</Button>}
       {can('data.bulk_edit') && canDelete && <Button size="small" danger icon={<Icon name="trash" />} onClick={() => confirmDelete(selected)}>Delete</Button>}
@@ -401,12 +409,12 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           rowKey="id"
           size={embedded ? 'small' : 'middle'}
           loading={isLoading || (isFetching && !data)}
-          dataSource={data?.records ?? []}
+          dataSource={viewId === 'viewed' && !sort.length ? [...(data?.records ?? [])].sort((a, b) => seenIds.indexOf(a.id) - seenIds.indexOf(b.id)) : data?.records ?? []}
           columns={tableColumns}
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}
-          rowSelection={embedded || (!can('data.bulk_edit') && object !== 'member') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
+          rowSelection={embedded || (!can('data.bulk_edit') && !GROUPED.includes(object)) ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
           pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
           opens={{ to: (record) => recordPath(object, record.id) }}
           locale={{
@@ -422,7 +430,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!embedded && listFootFor(object)}
 
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
-      {grouping && <Suspense fallback={null}><AddToGroup ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}
+      {grouping && <Suspense fallback={null}><AddToGroup of={object} ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}
       <BulkEdit def={def} open={bulkOpen} ids={selected} onClose={(changed) => { setBulkOpen(false); if (changed) { setSelected([]); invalidate(object); } }} />
       {importOpen && <StartImport object={object} types={[{ key: object, plural: def.plural }]} onClose={() => setImportOpen(false)} />}
       <Modal title={`Change owner of ${selected.length} ${selected.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()}`} open={ownerOpen} onCancel={() => setOwnerOpen(false)} okText="Change owner" okButtonProps={{ disabled: !newOwner }} onOk={async () => { await runBulk('update', { owner_id: newOwner }); setOwnerOpen(false); setNewOwner(null); }} destroyOnHidden>

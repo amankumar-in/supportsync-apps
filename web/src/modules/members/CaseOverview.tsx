@@ -16,11 +16,10 @@ import { act } from '../cards/data';
 import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { AssignDialog, ChangeRequestDialog } from './AssignDialog';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
-import { useMemberHistory } from '../eligibility/data';
-import { coverageIsCurrent } from '../eligibility/shared';
+import { CaseWork } from '../programs/case/CaseWork';
 import { CareGaps } from '../quality/CareGaps';
 import { AuthorizationCard } from './AuthorizationCard';
-import { useCase, type Overview } from './case';
+import { useCase, useHolds, type Overview } from './case';
 import '../../styles/day.css';
 import '../../styles/members.css';
 
@@ -52,7 +51,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
   const q = useCase(member.id);
-  const history = useMemberHistory(member.id);
+  const holds = useHolds(member);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
   const d = q.data;
@@ -65,10 +64,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.'); } finally { setBusy(false); }
   };
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
-  // A fact stands once: the task that leads the page is not listed again, and a coverage that the notice over the page already reports is not repeated as a hold.
+  // A fact stands once: the task that leads the page is not listed again.
   const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}`);
-  const banner = (history.data?.coverage ?? []).some((c) => coverageIsCurrent(c, d.today)) || (history.data !== undefined && member.status === 'active');
-  const holds = d.holds.filter((h) => !(banner && !d.coverage && h.kind === 'Coverage'));
   const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
   const steps = d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject === s.title));
   const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
@@ -107,6 +104,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap"><span>{h.reason}</span><small>{h.kind}</small></span><span className="dy-end">{h.link && <Link to={h.link}><Button size="small">Open</Button></Link>}</span></li>)}</ul>
         </Section>
       )}
+      <CaseWork episodeId={ep.id} />
       <Section title="Recent contacts">
         {d.contacts.length === 0 ? <p className="dy-none">No contacts yet</p> : (
           <ul className="dy-list">{d.contacts.map((c) => {

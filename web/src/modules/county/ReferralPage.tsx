@@ -4,6 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, InputNumber, Skeleton, type MenuProps } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import type { RecordRow } from '../../lib/types';
+import { useSeen } from '../../lib/recent';
+import { belongsTo } from '../../lib/belongs';
 import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
@@ -26,8 +29,8 @@ type Dialog = 'safety' | 'contact' | 'extend' | 'answer' | 'close' | 'version' |
 export function ReferralPage() {
   const { id = '' } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const { can, option, personName } = useMeta(); const { modal } = App.useApp(); const [dialog, setDialog] = useState<Dialog>(null);
   const q = useQuery({ queryKey: ['county', 'referral', id], queryFn: () => act<Detail>('show_county_referral', { id }) }); const d = q.data; const r = d?.record; const live = r?.status === 'active';
-  const safety = useSafety(id, Boolean(d?.dv && r?.member_id && r.status !== 'superseded')).data; const services = useQuery({ queryKey: ['county', 'services'], queryFn: () => act<Queue>('list_county_referrals', { tab: 'verify' }), enabled: r?.status === 'received' }).data?.services ?? [];
-  const back = { to: '/county-referrals', label: 'County referrals' };
+  useSeen('county_authorization', r?.id); const safety = useSafety(id, Boolean(d?.dv && r?.member_id && r.status !== 'superseded')).data; const services = useQuery({ queryKey: ['county', 'services'], queryFn: () => act<Queue>('list_county_referrals', { tab: 'verify' }), enabled: r?.status === 'received' }).data?.services ?? [];
+  const back = belongsTo(r as RecordRow | undefined, can) ?? { to: '/county-referrals', label: 'County referrals' };
   if (q.isLoading) return <Page><Head title="County referral" back={back} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!d || !r) return <Page><Head title="County referral" back={back} /><Nothing title="This county referral could not be opened." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const names = (r._labels ?? {}) as Record<string, string>; const member = names.member_id ?? null; const [tone, word] = STATUS[String(r.status)] ?? ['none', String(r.status)]; const newer = d.versions.find((v) => v.status === 'active' && v.version > Number(r.version));
@@ -53,7 +56,7 @@ export function ReferralPage() {
         { title: 'Session', key: 'title', render: (_, x) => <><b>{formatDate(x.on)}</b><small className="cy-sub">{x.title}{x.makeup ? ', make-up' : ''}</small>{x.outside_dates && <Status tone="warn">Outside the authorized dates</Status>}</> },
         { title: 'Attendance', key: 'attendance', render: (_, x) => (x.attendance ? <>{option('group_attendance_status', x.attendance)?.label ?? x.attendance}{['attended', 'late', 'left_early'].includes(x.attendance) && !x.evidence && <small className="cy-sub">No signature</small>}</> : <span className="cy-quiet">Not marked</span>) },
         { title: 'Units', key: 'units', render: (_, x) => (!d.can_edit || !live ? x.units ?? '' : <InputNumber key={`${x.event_id}:${x.units}`} aria-label={`Units on ${formatDate(x.on)}`} className="cy-units" size="small" min={0} max={24} disabled={!x.attendance} defaultValue={x.units ?? undefined} placeholder={x.suggested === null ? undefined : String(x.suggested)} onBlur={(e) => { const v = e.target.value.trim() === '' ? null : Number(e.target.value); if (v !== null && !Number.isNaN(v) && v !== x.units) void set(x, { units: v }); }} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} />) },
-        { title: 'On the invoice', key: 'invoice', render: (_, x) => (!d.can_edit || !live ? (x.invoice === null ? '' : x.invoice ? 'Yes' : 'No') : <Choose label={`On the invoice, ${formatDate(x.on)}`} disabled={!x.attendance} value={x.invoice === null ? null : x.invoice ? 'yes' : 'no'} onChange={(v) => void set(x, { invoice: v === 'yes' })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />) },
+        { title: 'On the invoice', key: 'invoice', render: (_, x) => <>{!d.can_edit || !live ? (x.invoice === null ? '' : x.invoice ? 'Yes' : 'No') : <Choose label={`On the invoice, ${formatDate(x.on)}`} disabled={!x.attendance} value={x.invoice === null ? null : x.invoice ? 'yes' : 'no'} onChange={(v) => void set(x, { invoice: v === 'yes' })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />}{x.invoice_number && <small className="cy-sub">Invoice {x.invoice_number}</small>}</> },
       ]} />}
       {live && L.sessions.some((x) => x.attendance && x.units === null) && <p className="cy-by">The gray number is what the program’s rule suggests. Type a number to set it yourself.</p>}
     </Section>

@@ -3,6 +3,7 @@
 // schedule. Members whose check got no answer stay on the billing work queues ("Eligibility checks with no answer").
 // Follows the benchmark EHR's batch eligibility and its automated batch eligibility process (parity M-122, M-123).
 import { query } from '../../db/client.js';
+import { mine } from './access.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
@@ -21,6 +22,7 @@ export async function startUnbilledEligibility(ctx: Ctx, input: UnbilledEligibil
   if (input.from) { params.push(input.from); where.push(`service_date >= $${params.length}`); }
   if (input.to) { params.push(input.to); where.push(`service_date <= $${params.length}`); }
   if (input.payerId) { params.push(input.payerId); where.push(`payer_id = $${params.length}`); }
+  if (!options.system) where.push(mine(ctx, 'service_line', 'o_service_line.id', params));
   const found = await query<{ member_id: string; service_date: string }>(`select distinct member_id, service_date::text from o_service_line where ${where.join(' and ')} order by service_date`, params);
   if (!found.length) throw badRequest(input.from || input.to ? 'No unbilled charges in that period.' : 'There are no unbilled charges, so there is no one to check.');
   // When each date of service needs its own answer, the last unanswered date of a member's month is asked: the payer's dates in that answer usually cover the earlier ones.

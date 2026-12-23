@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Card, Col, Descriptions, Dropdown, Result, Row, Skeleton, Tabs, Tag, Timeline, Typography, type MenuProps, type TabsProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { RecordBack } from '../../platform/RecordBack';
 import { api, ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -17,7 +18,6 @@ import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { OpenStep, StepLine } from '../compliance/types';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import type { Detail, Kind } from './types';
-import { Back } from '../../ui/Page';
 
 export function StatusTag({ list, value }: { list: string; value: unknown }) {
   const { option } = useMeta(); const o = option(list, value); if (!value) return null;
@@ -68,7 +68,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
     <div className="ss-page ss-record">
       <header className="ss-record-head">
         <div className="ss-record-title">
-          <Back to={back} label={def.plural} />
+          <RecordBack object={object} record={r} to={back} label={def.plural} />
           <div>
             <Typography.Title level={3} className="ss-page-title">{parts.title ?? number} <StatusTag list={status?.picklist ?? ''} value={r.status} /></Typography.Title>
             <Typography.Text type="secondary" className="ss-record-kind">{def.label}{parts.title ? ` ${number}` : ''}</Typography.Text>

@@ -10,11 +10,12 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { maySaveBeyond } from '../../platform/lookup-purposes.js';
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
 import { openCoverage } from '../billing/lines.js';
 import { notify } from '../messaging/notify.js';
-import { findDuplicates } from '../../routes/crm.js';
+import { memberCandidates } from '../../routes/crm.js';
 import { assertAssignable } from '../workforce/checks.js';
 import { isMinor, missingElements } from './elements.js';
 export { missingElements };
@@ -148,7 +149,7 @@ export async function markDuplicate(ctx: Ctx, id: string, input: { ofReferralId?
   if (!input.ofReferralId && !input.memberId) throw badRequest('Choose the referral or member this one repeats.');
   if (input.ofReferralId === id) throw badRequest('A referral cannot duplicate itself.');
   if (input.ofReferralId) await getRecord(ctx, 'referral', input.ofReferralId);
-  if (input.memberId) await getRecord(ctx, 'member', input.memberId);
+  if (input.memberId) await getRecord(ctx, 'member', input.memberId, { system: maySaveBeyond(ctx, 'referral') });
   const saved = await updateRecord(ctx, 'referral', id, {
     status: 'duplicate', duplicate_of_id: input.ofReferralId ?? null, ...(input.memberId && !r.member_id ? { member_id: input.memberId } : {}),
     notes: [r.notes, input.note ? `Duplicate: ${input.note}` : null].filter(Boolean).join('\n') || null,
@@ -250,7 +251,7 @@ export interface MemberMatch {
  *  linked here: a person looks at them and decides. Strong means the Medi-Cal ID, or the name and birth date, agree. */
 export async function memberMatches(ctx: Ctx, r: RecordRow): Promise<MemberMatch[]> {
   if (r.member_id || !ctx.can('member.view')) return [];
-  const found = await findDuplicates(ctx, 'member', { first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin, phone: r.person_phone });
+  const found = await memberCandidates(ctx, { first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin, phone: r.person_phone });
   if (!found.length) return [];
   const rows = await query<{ id: string; number: string; first_name: string | null; last_name: string | null; dob: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null }>(
     `select id, number, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob, cin, phone, city, status from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, found.map((f) => f.id)]);
@@ -264,14 +265,14 @@ export async function memberMatches(ctx: Ctx, r: RecordRow): Promise<MemberMatch
       dob: Boolean(r.person_dob) && m.dob === String(r.person_dob instanceof Date ? r.person_dob.toISOString() : r.person_dob).slice(0, 10),
       cin: Boolean(r.person_cin) && flat(m.cin) === flat(r.person_cin), phone: digits(r.person_phone).length === 10 && digits(m.phone) === digits(r.person_phone),
     };
-    return { id: m.id, number: m.number, name: [m.first_name, m.last_name].filter(Boolean).join(' '), date_of_birth: m.dob, cin: m.cin, phone: m.phone, city: m.city, status: m.status, score: f.score, reasons: f.reasons, strong: same.cin || f.score >= 85, same };
+    return { id: m.id, number: m.number, name: [m.first_name, m.last_name].filter(Boolean).join(' '), date_of_birth: m.dob, cin: f.open || same.cin ? m.cin : null, phone: f.open || same.phone ? m.phone : null, city: f.open ? m.city : null, status: m.status, score: f.score, reasons: f.reasons, strong: same.cin || f.score >= 85, same };
   });
 }
 
 export async function linkMember(ctx: Ctx, id: string, input: { memberId?: string | null; create?: boolean; notSamePerson?: boolean; reason?: string | null }) {
   const r = await referralFor(ctx, id);
   if (input.memberId) {
-    await getRecord(ctx, 'member', input.memberId);
+    await getRecord(ctx, 'member', input.memberId, { system: maySaveBeyond(ctx, 'referral') });
     await carryToMember(ctx, r, input.memberId);
     return updateRecord(ctx, 'referral', id, { member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { system: true, reason: 'Member linked from the referral' });
   }

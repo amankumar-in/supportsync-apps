@@ -84,7 +84,7 @@ defineObject({
     text('claims_address', 'Paper claims address'), multi('counties', 'Counties served', 'county_ca'),
     bool('requires_auth_ecm', 'Authorization required'), num('renewal_lead_days', 'Renewal due (days before the end)', { default: 10, min: 0, max: 120, help: 'CenCal Health’s public guide says at least 10. Not confirmed by contract.' }), num('ack_window_days', 'Acknowledgment window (days)'),
     pick('form_set', 'Plan forms', 'plan_form_set', { }), num('form_ack_days', 'Form acknowledgment (days)', { min: 1, max: 90 }), num('form_answer_days', 'Form answer (days)', { min: 1, max: 365 }), text('form_days_ref', 'Source of the form deadlines', { maxLength: 200, help: 'The contract, manual or letter that says so. Without it the deadlines show as Not confirmed.' }),
-    pick('form_copy', 'Accepts forms completed on a computer', 'plan_accepts', { default: 'unknown' }), text('form_copy_ref', 'Written confirmation (completed forms)', { maxLength: 200 }), area('form_copy_note', 'Conditions (completed forms)'), pick('form_esign', 'Accepts electronic signatures on forms', 'plan_accepts', { default: 'unknown' }), text('form_esign_ref', 'Written confirmation (signatures)', { maxLength: 200 }), pick('status_route', 'Referral statuses go by', 'status_route', { }),
+    pick('form_copy', 'Accepts forms completed on a computer', 'plan_accepts', { default: 'unknown' }), text('form_copy_ref', 'Written confirmation (completed forms)', { maxLength: 200 }), area('form_copy_note', 'Conditions (completed forms)'), pick('form_esign', 'Accepts electronic signatures on forms', 'plan_accepts', { default: 'unknown' }), text('form_esign_ref', 'Written confirmation (signatures)', { maxLength: 200 }), pick('verbal_consent', 'Accepts a recorded verbal consent', 'plan_accepts', { default: 'unknown' }), text('verbal_consent_ref', 'Written confirmation (verbal consent)', { maxLength: 200 }), pick('status_route', 'Referral statuses go by', 'status_route', { }),
 area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }), text('renewal_items_confirmed_ref', 'Renewal confirmation reference', { }),
     pick('assessment_source', 'Comprehensive assessment source', 'assessment_source', { }),
     area('notes', 'Notes'),
@@ -94,7 +94,7 @@ area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }
     { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'coding_edits', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
     { key: 'eligibility', label: 'Eligibility rules', columns: 2, collapsed: true, fields: ['eligibility_test_mode', 'eligibility_transport_next', 'eligibility_transport_from', 'eligibility_fallback', 'eligibility_alert_after', 'eligibility_search', 'eligibility_provider_npi', 'eligibility_provider_number', 'eligibility_service_types', 'eligibility_days_back', 'eligibility_days_ahead', 'eligibility_no_dependents', 'eligibility_rules_source'] },
     { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },
-    { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_copy', 'form_copy_ref', 'form_copy_note', 'form_esign', 'form_esign_ref', 'form_ack_days', 'form_answer_days', 'form_days_ref', 'status_route', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
+    { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_copy', 'form_copy_ref', 'form_copy_note', 'form_esign', 'form_esign_ref', 'verbal_consent', 'verbal_consent_ref', 'form_ack_days', 'form_answer_days', 'form_days_ref', 'status_route', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
   ],
   listColumns: ['name', 'type', 'payer_id', 'claim_route', 'timely_filing_days', 'status'],
   related: [{ object: 'coverage', field: 'payer_id', label: 'Members covered' }, { object: 'authorization', field: 'payer_id' }],
@@ -235,11 +235,11 @@ defineObject({
     pick('relationship', 'Relationship', 'relationship'), phone('phone', 'Phone'), email('email', 'Email'), pick('language', 'Language', 'language'),
     bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
     bool('may_discuss', 'May we talk with them about care?', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
-    text('authority_basis', 'Authority basis', { }), date('authority_verified_on', 'Authority checked on', { readOnly: true }), user('authority_verified_by', 'Checked by', { readOnly: true }),
-    ref('authority_document_id', 'Document of the authority', 'document'),
+    text('authority_basis', 'Authority basis', { }), pick('authority_covers', 'What the document covers', 'authority_covers', { help: 'For a power of attorney: read it in the document.' }), date('authority_verified_on', 'Authority checked on', { readOnly: true }), user('authority_verified_by', 'Checked by', { readOnly: true }),
+    ref('authority_document_id', 'Document of the authority', 'document'), date('authority_document_on', 'Document date'),
     // While a safety hold is on, a helper is covered by it unless a named person set them apart with a reason (set_outside_safety_hold). Emptied when the hold is lifted or set again.
     bool('outside_safety_hold', 'Not covered by the safety hold', { readOnly: true }), text('outside_safety_hold_reason', 'Why not covered', { readOnly: true, sensitive: true }),
-    date('outside_safety_hold_on', 'Set apart on', { readOnly: true }), user('outside_safety_hold_by', 'Set apart by', { readOnly: true }), date('authority_document_on', 'Document date'),
+    date('outside_safety_hold_on', 'Set apart on', { readOnly: true }), user('outside_safety_hold_by', 'Set apart by', { readOnly: true }),
     date('valid_from', 'Valid from'), date('valid_until', 'Valid until'), date('revoked_on', 'Revoked date'), area('notes', 'Notes'),
   ],
   sections: [
@@ -247,7 +247,7 @@ defineObject({
     { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'may_discuss'] },
     { key: 'more', label: 'More about them', columns: 2, collapsed: true, fields: ['email', 'language', 'is_emergency', 'is_primary_contact', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'linked_member_id'] },
     { key: 'address', label: 'Address', columns: 3, collapsed: true, fields: addressKeys() },
-    { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_verified_on', 'authority_verified_by', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
+    { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_covers', 'authority_verified_on', 'authority_verified_by', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
   ],
   hooks: {
     // A check of authority is about one paper with its dates: when any of them changes, nobody has checked it (check_authority sets it again).
@@ -286,10 +286,11 @@ defineObject({
 });
 
 defineObject({
-  key: 'member_group', label: 'Member group', plural: 'Member groups', group: 'care', icon: 'usergroup-add', hidden: true, everyoneViews: true, nameField: 'name', description: 'Named lists of members', route: '/member-groups',
-  fields: [text('name', 'Name', { required: true, searchable: true, maxLength: 120 }), area('description', 'Description'), pick('kind', 'Type', 'member_group_kind', { required: true, default: 'picked' }), bool('shared', 'Shared with all staff', { default: false }), json('filters', 'Rules'), text('match', 'Match', { maxLength: 3 })],
-  sections: [{ key: 'main', label: 'Member group', columns: 2, fields: ['name', 'kind', 'shared', 'description'] }], listColumns: ['name', 'kind', 'shared'], defaultSort: { field: 'name', dir: 'asc' },
-  ownAccessRule: true, rowFilter: (ctx, p) => `(t.shared or t.created_by = ${p(ctx.user.id)})`,
+  key: 'member_group', label: 'Group', plural: 'Groups', group: 'care', icon: 'usergroup-add', hidden: true, everyoneViews: true, nameField: 'name', description: 'Named lists of members, contacts, leads or organizations', route: '/member-groups',
+  fields: [text('name', 'Name', { required: true, searchable: true, maxLength: 120 }), area('description', 'Description'), pick('of_object', 'Of', 'member_group_of', { required: true, default: 'member' }), pick('kind', 'Type', 'member_group_kind', { required: true, default: 'picked' }), bool('shared', 'Shared with all staff', { default: false }), json('filters', 'Rules'), text('match', 'Match', { maxLength: 3 })],
+  sections: [{ key: 'main', label: 'Group', columns: 2, fields: ['name', 'of_object', 'kind', 'shared', 'description'] }], listColumns: ['name', 'of_object', 'kind', 'shared'], defaultSort: { field: 'name', dir: 'asc' },
+  // A group is there only for whoever may see what it is of.
+  ownAccessRule: true, rowFilter: (ctx, p) => `(t.shared or t.created_by = ${p(ctx.user.id)}) and coalesce(t.of_object, 'member') = any(${p(['member', 'contact', 'lead', 'organization'].filter((o) => ctx.can(`${o}.view`)))}::text[])`,
 });
 
 defineObject({
@@ -612,7 +613,7 @@ defineObject({
     afterSave: async (ctx, saved, existing) => {
       if (existing) return;
       if (saved.episode_id && saved.method !== 'mass') {
-        await ctx.query(`update o_episode set outreach_attempts = coalesce(outreach_attempts, 0) + 1, last_contact_on = case when $2 then $3::date else last_contact_on end, outreach_started_on = coalesce(outreach_started_on, $3::date) where id = $1`, [
+        await ctx.query(`update o_episode set outreach_attempts = coalesce(outreach_attempts, 0) + 1, last_contact_on = case when $2 then greatest(last_contact_on, $3::date) else last_contact_on end, outreach_started_on = coalesce(outreach_started_on, $3::date) where id = $1`, [
           saved.episode_id, ['reached', 'reached_helper', 'booked'].includes(String(saved.outcome)), dayOfValue(await zoneOf(ctx.query, ctx.agencyId), saved.attempted_at),
         ]);
       }

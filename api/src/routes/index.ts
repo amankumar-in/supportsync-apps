@@ -12,6 +12,8 @@ import { installPartners } from '../modules/crm/partners.js';
 import { installLeadQueues } from '../modules/crm/queues.js';
 import '../modules/crm/stage-facts.js';
 import '../modules/crm/forecast.js';
+import '../modules/records/record-page.js';
+import { installCampaigns } from '../modules/crm/campaigns.js';
 import '../modules/crm/message-timeline.js';
 import { installHiddenDuplicates } from '../modules/crm/convert.js';
 import { installScoring } from '../modules/crm/scoring.js';
@@ -22,6 +24,7 @@ installContactLog();
 installFollowUps();
 installLeadQueues();
 installPartners();
+installCampaigns();
 installScoring();
 installHiddenDuplicates();
 

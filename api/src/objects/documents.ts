@@ -161,7 +161,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'version', 'times_used', 'description'] },
     { key: 'text', label: 'Text', columns: 1, fields: ['body', 'font_size'] },
-    { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'check_question', 'check_answer', 'verbal_allowed', 'verbal_script'] },
+    { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'verbal_allowed', 'verbal_script'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_type', 'valid_months', 'wording_source'] },
     { key: 'form', label: 'PDF form', columns: 2, fields: ['blank_document_id', 'blank_sha256', 'mapping_version', 'flatten_on_finalize'] },
   ],
@@ -171,12 +171,6 @@ defineObject({
       takeInternal(next);
       const value = (key: string) => (next[key] === undefined ? existing?.[key] : next[key]);
       if (typeof next.body === 'string' && next.body.trim()) parseTemplate(next.body);
-      const question = String(value('check_question') ?? '').trim();
-      if (question) {
-        const options = value('check_options');
-        if (!Array.isArray(options) || options.filter((o) => String(o).trim()).length < 2) throw fieldError('check_options', 'Give at least two answer choices for the question that checks understanding.');
-        if (!options.map(String).includes(String(value('check_answer') ?? ''))) throw fieldError('check_answer', 'Choose which answer is the correct one.');
-      }
       if (next.mapping !== undefined && next.mapping !== null) next.mapping = checkMapping(next.mapping);
       if (next.questions !== undefined && next.questions !== null) next.questions = checkQuestions(next.questions);
       if (next.blank_document_id !== undefined && next.blank_document_id !== (existing?.blank_document_id ?? null)) {
@@ -196,7 +190,7 @@ defineObject({
       const changed = (keys: string[]) => keys.some((key) => next[key] !== undefined && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing?.[key] ?? null));
       // A document to sign is put in use only when it is complete (FORM-188, FORM-189). Consent forms are held to this when their words are approved.
       if (kind === 'signable' && !value('consent_type') && value('status') === 'active' && existing?.status !== 'active') {
-        const facts = { title: String(value('name') ?? ''), body: value('body') as string, file: Boolean(value('blank_document_id')), summary: value('summary') as string, what_it_means: value('what_it_means') as string, check_question: question, check_options: value('check_options'), check_answer: value('check_answer') as string, font_size: Number(value('font_size') ?? 11), release: value('category') === 'release' };
+        const facts = { title: String(value('name') ?? ''), body: value('body') as string, file: Boolean(value('blank_document_id')), summary: value('summary') as string, what_it_means: value('what_it_means') as string, font_size: Number(value('font_size') ?? 11), release: value('category') === 'release' };
         const problem = signableProblem(facts);
         if (problem) throw fieldErrors(problem, signableFields(facts));
       }
@@ -239,7 +233,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Request', columns: 2, fields: ['number', 'title', 'status', 'progress', 'document_id', 'template_id', 'member_id', 'episode_id', 'owner_id'] },
-    { key: 'how', label: 'Settings', columns: 2, fields: ['order_mode', 'identity_check', 'require_explanation', 'verbal_allowed', 'expires_at', 'remind_every_days', 'message', 'category'] },
+    { key: 'how', label: 'Settings', columns: 2, fields: ['order_mode', 'identity_check', 'verbal_allowed', 'expires_at', 'remind_every_days', 'message', 'category'] },
     { key: 'proof', label: 'Proof', columns: 2, fields: ['sent_at', 'completed_at', 'voided_at', 'void_reason', 'source_sha256', 'signed_sha256', 'signed_document_id'] },
   ],
   listColumns: ['number', 'title', 'status', 'progress', 'member_id', 'owner_id', 'sent_at', 'expires_at', 'completed_at'],

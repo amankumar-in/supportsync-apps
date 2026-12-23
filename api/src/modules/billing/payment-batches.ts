@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction as define, fieldError, mine, mineOf } from './access.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createReceipt, memberBillingSettings, whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, postRemittance } from './posting.js';
@@ -35,15 +35,17 @@ const openBatch = async (ctx: Ctx, id: string): Promise<Row> => { const b = awai
 const view = async (ctx: Ctx, id: string) => {
   const batch = await get(ctx, 'payment_batch', id);
   const items = await rows(ctx, 'payment_batch_item', 't.batch_id = $2', [id], 'order by t.created_at');
-  const names = await Promise.all(items.map(async (i) => ({ ...i, payer_name: i.payer_id ? String((await find(ctx, 'payer', i.payer_id))?.name ?? '') : null, member_name: i.member_id ? await find(ctx, 'member', i.member_id).then((m) => (m ? `${m.first_name} ${m.last_name}` : null)) : null, remittance_number: i.remittance_id ? String((await find(ctx, 'remittance', i.remittance_id))?.number ?? '') : null })));
+  const open = await mineOf(ctx, 'member', items.map((i) => i.member_id as string).filter(Boolean));
+  const names = await Promise.all(items.map(async (i) => ({ ...i, payer_name: i.payer_id ? String((await find(ctx, 'payer', i.payer_id))?.name ?? '') : null, member_name: i.member_id && !open.has(i.member_id) ? 'Restricted' : i.member_id ? await find(ctx, 'member', i.member_id).then((m) => (m ? `${m.first_name} ${m.last_name}` : null)) : null, remittance_number: i.remittance_id ? String((await find(ctx, 'remittance', i.remittance_id))?.number ?? '') : null })));
   return { batch, items: names, check: await checkBatch(ctx, batch) };
 };
 
 const batchId = z.uuid('Batch is required.').describe('The payment batch.');
 const POST = ['billing.post'];
+const defineAction = ((def) => define({ names: { batch_id: 'payment_batch', item_id: 'payment_batch_item' }, ...def })) as typeof define;
 defineAction({
   name: 'list_payment_batches', title: 'List payment batches', effect: 'read', permission: ['remittance.view'], description: 'Lists payment batches, open ones first, with their control total and what has been entered.', input: z.object({ status: z.enum(['open', 'posted']).optional().describe('Left out: both.') }),
-  run: async (ctx, i) => ({ batches: await Promise.all((await rows(ctx, 'payment_batch', i.status ? 't.status = $2' : 'true', i.status ? [i.status] : [], `order by (t.status = 'open') desc, t.deposit_date desc, t.created_at desc limit 200`)).map(async (b) => ({ ...b, ...(b.status === 'open' ? { check: await checkBatch(ctx, b) } : {}) }))) }),
+  run: async (ctx, i) => { const params: unknown[] = i.status ? [i.status] : []; const where = `${i.status ? 't.status = $2' : 'true'} and ${mine(ctx, 'payment_batch', 't.id', params, 1)}`; return { batches: await Promise.all((await rows(ctx, 'payment_batch', where, params, `order by (t.status = 'open') desc, t.deposit_date desc, t.created_at desc limit 200`)).map(async (b) => ({ ...b, ...(b.status === 'open' ? { check: await checkBatch(ctx, b) } : {}) }))) }; },
 });
 defineAction({ name: 'get_payment_batch', title: 'Open payment batch', effect: 'read', permission: ['remittance.view'], description: 'Shows one payment batch with its payments and what keeps it from being posted.', input: z.object({ batch_id: batchId }), run: (ctx, i) => view(ctx, i.batch_id) });
 defineAction({

@@ -31,6 +31,8 @@ export interface FieldDef {
   offByDefault?: boolean;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */
   ownScreen?: boolean;
+  /** A whole file that names several members (a claim file, a remittance). Only a role that opens every member gets it; for the others the generic routes leave it out and nothing filters or reports by it. */
+  wholeFile?: boolean;
   /** About the staff member in this field (why somebody is off): read by them and by who manages staff, pay or HR, and empty for everyone else. */
   privateOf?: string;
   /** Set by the system, not editable in forms. */
@@ -55,6 +57,30 @@ export interface FieldDef {
   requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>;
   /** Agency-added field (stored in the record's custom column). */
   custom?: boolean;
+  /** How many decimals a number may have. */
+  decimals?: number;
+  /** The form a text must have: 9 is a digit, A a letter, * either, any other sign itself. */
+  pattern?: string;
+  /** A date that cannot lie ahead, or not behind, today. */
+  dates?: 'not_future' | 'not_past';
+  /** A date that must not be before this other date of the record. */
+  after?: string;
+  /** Only some of the choices go with an answer to another field. An answer that is not listed allows every choice. */
+  dependsOn?: { field: string; map: Record<string, string[]> };
+  /** Roles (by key) that do not see this field, or only read it. Asked in one place: `fieldsFor` in platform/fields.ts. */
+  access?: Record<string, 'hidden' | 'read'>;
+  /** A number shown as stars, or as hours and minutes. */
+  display?: 'rating' | 'duration';
+  /** Numbers given one after the other when a record is added. */
+  numbering?: { prefix?: string; digits?: number };
+  /** Worked out from other fields when it is read (platform/formula.ts), so it is never out of date. */
+  formula?: string;
+  /** Worked out over the records that link here: how many, or the sum, average, smallest or largest of one of their fields. */
+  rollup?: { object: string; field: string; op: 'count' | 'sum' | 'avg' | 'min' | 'max'; of?: string; filters?: Filter[]; match?: 'and' | 'or' };
+  /** Set by `linkComputed`: the SQL of a worked-out field, the record types and custom fields it reads, and why it cannot work. */
+  sql?: (alias: string) => string;
+  needs?: () => { types: Set<string>; fields: FieldDef[] };
+  problem?: string;
 }
 
 export interface SectionDef {
@@ -186,6 +212,10 @@ export interface PicklistOption {
   reverse?: string;
   /** For pipelines: records only move to a later stage. */
   forward_only?: boolean;
+  /** First and last day on which the value can be chosen, for records of those days. `dated` is worked out: only the dates keep it out today. */
+  start_date?: string | null;
+  end_date?: string | null;
+  dated?: boolean;
 }
 
 export interface Filter {

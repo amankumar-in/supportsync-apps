@@ -403,14 +403,14 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         }} />}
       {folderEdit && <FolderDialog folder={folderEdit.folder} parentId={folderEdit.parentId} onClose={() => setFolderEdit(null)} onSaved={() => { setFolderEdit(null); void refresh(); }} />}
 
-      <Modal open={Boolean(renaming)} title="Rename" okText="Rename" confirmLoading={busy} onCancel={() => setRenaming(null)} destroyOnHidden onOk={() => void form.validateFields(['name']).then(async ({ name: next }) => { if (await run(() => patchDocument(renaming!.id, { name: next.trim() }), 'Renamed')) setRenaming(null); })}>
+      <Modal open={Boolean(renaming)} title="Rename" okText="Rename" confirmLoading={busy} onCancel={() => setRenaming(null)} destroyOnHidden onOk={() => void form.validateFields(['name']).then(async ({ name: next }) => { if (await run(() => patchDocument(renaming!.id, { name: next.trim() }), 'Renamed')) setRenaming(null); }).catch(() => undefined)}>
         <Form form={form} layout="vertical"><Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={200} autoFocus /></Form.Item></Form>
       </Modal>
-      <Modal open={Boolean(combining)} title="Combine into PDF" okText="Combine" confirmLoading={busy} onCancel={() => setCombining(null)} destroyOnHidden onOk={() => void form.validateFields(['name']).then(async ({ name: next }) => { if (await run(() => act('combine_documents', { document_ids: combining, name: next.trim() }), 'Combined')) { setCombining(null); setSelected([]); } })}>
+      <Modal open={Boolean(combining)} title="Combine into PDF" okText="Combine" confirmLoading={busy} onCancel={() => setCombining(null)} destroyOnHidden onOk={() => void form.validateFields(['name']).then(async ({ name: next }) => { if (await run(() => act('combine_documents', { document_ids: combining, name: next.trim() }), 'Combined')) { setCombining(null); setSelected([]); } }).catch(() => undefined)}>
         <Form form={form} layout="vertical"><Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={160} autoFocus /></Form.Item></Form>
         <ol className="dx-order">{(combining ?? []).map((id) => <li key={id}>{docs.find((d) => d.id === id)?.name}</li>)}</ol>
       </Modal>
-      <Modal open={Boolean(tagging)} title={(tagging?.length ?? 1) === 1 ? 'Add tag' : `Add tag to ${tagging!.length} documents`} okText="Add tag" confirmLoading={busy} onCancel={() => setTagging(null)} destroyOnHidden onOk={() => void form.validateFields(['tag']).then(async ({ tag }) => { if (await bulk(tagging!, { action: 'tag', tag: tag.trim() }, 'Tag added')) setTagging(null); })}>
+      <Modal open={Boolean(tagging)} title={(tagging?.length ?? 1) === 1 ? 'Add tag' : `Add tag to ${tagging!.length} documents`} okText="Add tag" confirmLoading={busy} onCancel={() => setTagging(null)} destroyOnHidden onOk={() => void form.validateFields(['tag']).then(async ({ tag }) => { if (await bulk(tagging!, { action: 'tag', tag: tag.trim() }, 'Tag added')) setTagging(null); }).catch(() => undefined)}>
         <Form form={form} layout="vertical">
           <Form.Item name="tag" label="Tag" rules={[{ required: true, whitespace: true, message: 'Tag is required.' }]} extra={overview.data?.tags.length ? `Existing tags: ${overview.data.tags.slice(0, 12).map((t) => t.tag).join(', ')}` : undefined}><Input maxLength={40} autoFocus /></Form.Item>
         </Form>

@@ -14,6 +14,7 @@ registerDdl(
      reviewer_id text, reviewer_name text, reviewer_license text, ground text, blocking_exception text, decided_at timestamptz,
      second_reviewer_name text, second_decision text, second_reason text, second_at timestamptz, released boolean not null default false,
      unique (request_id, object, record_id))`,
+  `alter table records_request_item add column if not exists ground_code text`,
   `create index if not exists records_request_item_idx on records_request_item (agency_id, request_id, section, item_date)`,
   `create table if not exists policy_ack (
      agency_id uuid not null references agency(id) on delete cascade, policy_id uuid not null, version text not null, user_id text not null, user_name text not null, at timestamptz not null, primary key (policy_id, version, user_id))`,
