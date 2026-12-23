@@ -54,7 +54,11 @@ export async function rxWarnings(ctx: Ctx, settings: RxSettings, r: { member_id:
   const listed = await query<{ name: string; number: string }>(`select name, '' as number from o_medication where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active','on_hold') and ($3::uuid is null or id <> $3) ${ctx.can('phi.sensitive') ? '' : 'and sensitive is not true'}`, [A, r.member_id, r.medication_id ?? null]);
   const waiting = await query<{ name: string; number: string }>(`select name, number from o_prescription where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('draft','pending','signed','error') and ($3::uuid is null or id <> $3) and ($4::uuid is null or id <> $4) ${ctx.can('phi.sensitive') ? '' : 'and sensitive is not true'}`, [A, r.member_id, r.id ?? null, r.replaces_id ?? null]);
   const weighed = day(r.weight_on);
-  return chartChecks(r.name, { allergies, taking: [...listed, ...waiting], weight: weighed && settings.weight_days !== null ? { on: weighed, today: agencyToday(ctx), limit: settings.weight_days } : null });
+  const own = chartChecks(r.name, { allergies, taking: [...listed, ...waiting], weight: weighed && settings.weight_days !== null ? { on: weighed, today: agencyToday(ctx), limit: settings.weight_days } : null });
+  if (!network().connected) return own;
+  // The connected vendor's drug checks. A check that could not be made is said, never read as "no warning".
+  try { return [...own, ...(await network().drugWarnings({ agencyId: A, memberId: r.member_id, name: r.name }))]; }
+  catch { return [...own, { kind: 'unchecked', severity: null, text: 'The drug interaction, condition, and dose range checks could not be run' }]; }
 }
 
 async function latestWeight(agencyId: string, memberId: string) {

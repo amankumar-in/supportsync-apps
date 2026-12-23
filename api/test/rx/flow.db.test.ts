@@ -179,14 +179,17 @@ describe.skipIf(!url)('prescribing', () => {
 
   it('lists a failed transmission until it is sent another way, and takes the network’s answers', async () => {
     let fail = true; const sent: string[] = [];
-    net.setNetwork({ ...net.noNetwork, name: 'ZZTEST network', connected: true, send: async (r) => { if (fail) throw new Error('The network did not answer.'); sent.push(r.prescriptionId); return { reference: `REF-${r.prescriptionId.slice(0, 8)}` }; }, cancel: async () => undefined, medicationHistory: async () => [{ name: 'Zztest outside', dose: '5 mg', frequency: 'once a day', prescriber: 'Outside Prescriber', pharmacy: 'ZZTEST Pharmacy', filled_on: '2026-09-01' }] });
+    net.setNetwork({ ...net.noNetwork, name: 'ZZTEST network', connected: true, send: async (r) => { if (fail) throw new Error('The network did not answer.'); sent.push(r.prescriptionId); return { reference: `REF-${r.prescriptionId.slice(0, 8)}` }; }, cancel: async () => undefined, drugWarnings: async (r) => (r.name === 'Zztestin' ? [{ kind: 'interaction', severity: 'Major', text: 'ZZTEST interaction' }] : []), medicationHistory: async () => [{ name: 'Zztest outside', dose: '5 mg', frequency: 'once a day', prescriber: 'Outside Prescriber', pharmacy: 'ZZTEST Pharmacy', filled_on: '2026-09-01' }] });
     const r = await rx.prepareRx(doctor, base({ name: 'Zztestin', pharmacy_id: pharmacy }));
-    expect(await approve(doctor, r.id, { route: 'electronic' })).toMatchObject({ status: 'error' }); // a demo agency reaches nobody
+    // A demo agency reaches nobody: the vendor's checks could not be run, which is said, and the send fails.
+    await expect(approve(doctor, r.id, { route: 'electronic' })).rejects.toThrow(/could not be run/);
+    expect(await approve(doctor, r.id, { route: 'electronic', override_reason: 'Checked by hand' })).toMatchObject({ status: 'error' });
     expect((await views.list(doctor, { tab: 'failed' })).rows.map((x) => x.id)).toContain(r.id);
     const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await patchPlatformInfo(agencyId, { kind: 'production', baaReference: 'ZZTEST BAA' });
     fail = false;
     expect(await rx.resendRx(nurse, r.id)).toMatchObject({ status: 'sent', sent_to: 'ZZTEST Pharmacy' });
     expect(await task(`prescription:${r.id}:error`)).toMatchObject({ status: 'done' });
+    expect((await views.detail(doctor, (await rx.prepareRx(doctor, base({ name: 'Zztestin' }))).id)).warnings).toContainEqual(expect.objectContaining({ kind: 'interaction', severity: 'Major' }));
     await rx.applyNetworkStatus(agencyId, `REF-${r.id.slice(0, 8)}`, 'verified');
     expect(await get('prescription', r.id)).toMatchObject({ status: 'verified' });
     expect(await rx.cancelRx(doctor, r.id, { reason: 'Changed plan', stop_on_list: true })).toMatchObject({ status: 'cancelled' });
