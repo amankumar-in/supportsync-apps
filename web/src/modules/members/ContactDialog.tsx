@@ -2,6 +2,7 @@
 // how and when it is safe to make contact and what was already tried; logging takes a method, an outcome and a save.
 // Every attempt logged here is the same record the outreach count, the clocks, the workflow and billing read.
 // Precedent: call logging in a CRM (Salesforce "Log a Call", HubSpot call outcome), with the outreach rules on top.
+import { AiTextItem } from '../ai/AiTextItem';
 import { CheckCircleFilled, StopOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Grid, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
@@ -238,7 +239,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 {used.show && <Form.Item name="contactUsed" label={chosenMethod === 'email' ? 'Email address used' : 'Number used'}>{used.options.length > 1 ? <Radio.Group optionType="button" className="cs-choices" options={used.options} /> : <Input />}</Form.Item>}
                 <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
               </div>
-              <Form.Item name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : 'Comments'} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
+              <AiTextItem name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : 'Comments'} memberId={memberId} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]} maxLength={4000} />
             </Form>
           )}
         </div>

@@ -728,3 +728,4 @@ td .pg-nothing p { margin-inline: auto; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-active { flex: 1; min-width: 0; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
 }
+.ai-optional { color: var(--ant-color-text-secondary); }

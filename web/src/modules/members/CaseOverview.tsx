@@ -131,7 +131,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           })}</ul>
         )}
       </Section>
-      {conferring && <ConferenceDialog episodeId={ep.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
+      {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
       <CareGaps memberId={String(member.id)} />
       <Folds>
         {(!can('authorization.view') || (!service && !outreach)) && (

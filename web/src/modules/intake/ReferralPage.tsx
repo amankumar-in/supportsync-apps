@@ -2,6 +2,8 @@
 // in the research's sections, each DHCS referral element marked when missing; beside it, what the referral came
 // with (the plan's file row, as sent), the member it belongs to, values that disagree side by side, and possible
 // duplicates. Actions: claim, assign, ask for information, mark duplicate, decline, accept (opens the case).
+import { useAiButtons, WriteWithAi } from '../ai/WriteWithAi';
+import { ReadText } from './ReadText';
 import { RecordBack } from '../../platform/RecordBack';
 import { Columns, Head, MoreActions, Notice, Page } from '../../ui/Page';
 import { RecordsCard } from '../billing/RecordsCard';
@@ -71,7 +73,7 @@ export function ReferralPage() {
   const def = object('referral');
   const q = useQuery({ queryKey: ['intake', 'referral', id], queryFn: () => api<Detail>(`/api/intake/referrals/${id}`) });
   const [form] = Form.useForm();
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(false); const aiOn = useAiButtons(); const [reading, setReading] = useState(false);
   const [params, setParams] = useSearchParams();
   const step = params.has('step') ? Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step')) || 0)) : null;
   const goStep = (n: number | null) => setParams(n === null ? {} : { step: String(n) }, { replace: true });
@@ -129,6 +131,7 @@ export function ReferralPage() {
     !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     { key: 'assign', label: 'Change owner', onClick: () => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); } },
     { key: 'guided', label: step === null ? 'Guided intake' : 'Show the whole referral', onClick: () => goStep(step === null ? firstOpen() : null) },
+    aiOn && !r.sensitive_tags && { key: 'read', label: 'Fill from referral text', onClick: () => setReading(true) },
     { key: 'status', label: 'Change status', onClick: () => setDialog('status') },
     r.status !== 'waitlisted' && { key: 'waitlist', label: 'Put on the waitlist', onClick: () => setDialog('waitlist') },
     r.status === 'waitlisted' && { key: 'unlist', label: 'Take off the waitlist', onClick: () => setDialog('unlist') },
@@ -152,6 +155,7 @@ export function ReferralPage() {
           {Boolean(r.episode_id) && (r.sensitive_tags ? <Button type="primary" onClick={() => navigate(`/o/member/${String(r.member_id)}`)}>Open member</Button> : <Button type="primary" onClick={() => navigate(`/o/episode/${String(r.episode_id)}`)}>Open episode</Button>)}
         </>} />
       {sensitive.dialog}
+      {reading && <ReadText referralId={id} onClose={() => setReading(false)} onUse={(values) => { form.setFieldsValue(values); setDirty(true); }} />}
       {letter && d.member && <CreateDocument record={{ object: 'referral', id }} onClose={() => setLetter(false)} />}
       {onward && d.member && <RecordForm object="referral_out" open defaults={{ member_id: d.member.id, referral_id: id }} defaultLabels={{ member_id: d.member.name, referral_id: String(r.number) }} title="Refer elsewhere" onClose={() => setOnward(false)} onSaved={() => setOnward(false)} />}
       <Notice of={[
@@ -281,7 +285,9 @@ export function ReferralPage() {
       <Modal title="Request information" open={dialog === 'info'} onCancel={() => setDialog(null)} okText="Request information" confirmLoading={busy} onOk={() => void act('Information requested.', () => api(`/api/intake/referrals/${id}/request-information`, { json: { what: text, dueDate: due ?? null } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
           <Typography.Text>Information requested from {r.referrer_name ? String(r.referrer_name) : 'the referrer'}</Typography.Text>
-          <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} aria-label="Information requested" />
+          <WriteWithAi place="form" memberId={(r.member_id as string | null) ?? null} field="info_requested" name="Information requested" value={text} onChange={setText} label={<span>What is needed</span>}>
+            <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} aria-label="Information requested" />
+          </WriteWithAi>
           <label className="ri-field"><span>Follow-up date</span><DateInput value={due} onChange={(v) => setDue(v ?? undefined)} /></label>
         </Space>
       </Modal>

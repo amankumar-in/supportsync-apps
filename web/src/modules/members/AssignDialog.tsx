@@ -1,4 +1,5 @@
 // Changing who leads or backs up a case: the choice says what each person already carries, their languages and whether they work in the program (MEMB-158, 162).
+import { AiTextItem } from '../ai/AiTextItem';
 import { App, Form, Input, Modal, Radio, Select } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -31,7 +32,7 @@ export function AssignDialog({ episodeId, member, onClose }: { episodeId: string
         <Form.Item name="user_id" label="Person" rules={[{ required: true, message: 'Person is required.' }]}>
           {choices.length > 0 && choices.length <= 8 ? <Radio.Group className="cs-people" options={choices} /> : <Select showSearch={{ optionFilterProp: 'label' }} loading={q.isLoading} options={choices} />}
         </Form.Item>
-        <Form.Item name="note" label="Handoff note" extra="Required when the lead changes. The new lead gets it with a task, and the open tasks of the case move to them."><Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} /></Form.Item>
+        <AiTextItem name="note" label="Handoff note" extra="Required when the lead changes. The new lead gets it with a task, and the open tasks of the case move to them." rows={3} maxLength={2000} />
       </Form>
     </Modal>
   );

@@ -80,3 +80,5 @@
 .ri-filters .ri-filter { min-width: 8rem; }
 @media (max-width: 40rem) { .ri-filters .ri-filter { flex: 1 1 8rem; } }
 .ri-namecell { min-width: 12rem; }
+.ri-quote { display: block; color: var(--ant-color-text-secondary); overflow-wrap: anywhere; }
+.ri-again { padding: 0; }
