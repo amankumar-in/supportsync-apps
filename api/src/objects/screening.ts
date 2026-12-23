@@ -113,3 +113,19 @@ defineObject({
   listColumns: ['member_id', 'level', 'total', 'computed_on'],
   hooks: workflowOnly('A risk level is computed by the product from its formula.'),
 });
+
+definePicklist('measure_channel', 'Reminder method', [c('none', 'Member website only'), c('email', 'Email'), c('sms', 'Text message')], true);
+
+defineObject({
+  key: 'measure_assignment', label: 'Assigned measure', plural: 'Assigned measures', group: 'clinical', icon: 'form', hidden: true, phi: true, dateField: 'next_on',
+  description: 'A measure the member fills in once or on a schedule',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('form_id', 'Measure', 'form_definition', { required: true, readOnly: true }),
+    num('every_days', 'Every (days)', { readOnly: true }), num('remind_days', 'Remind after (days)', { readOnly: true }), pick('channel', 'Reminder method', 'measure_channel', { default: 'none', readOnly: true }),
+    date('next_on', 'Next date', { readOnly: true }), date('sent_on', 'Date sent', { readOnly: true }), date('reminded_on', 'Date reminded', { readOnly: true }),
+    ref('response_id', 'Latest form', 'form_response', { readOnly: true }), bool('active', 'Active', { default: true, readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Assigned measure', columns: 2, fields: ['member_id', 'form_id', 'every_days', 'remind_days', 'channel', 'next_on', 'sent_on', 'reminded_on', 'response_id', 'active'] }],
+  listColumns: ['member_id', 'form_id', 'every_days', 'next_on', 'active'],
+  hooks: workflowOnly('A measure is assigned from the member’s assessments.'),
+});

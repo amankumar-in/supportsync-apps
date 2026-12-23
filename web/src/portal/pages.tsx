@@ -86,11 +86,13 @@ function SignCard({ item }: { item: ToSign }) {
 function FormCard({ item, onDone }: { item: FormItem; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
+  const navigate = useNavigate();
   return (
     <Card tone="do" title={item.title}>
       <p className="pt-quiet">{t.fillForm}{item.due_on ? ` · ${t.due(longDate(item.due_on, lang))}` : ''}</p>
+      {item.can_open && <Button type="primary" size="large" onClick={() => void papi<{ path: string }>(`/api/portal/forms/${item.id}/open`, { json: {} }).then((r) => navigate(r.path)).catch((e: unknown) => void message.error(say(e, t)))}>{t.openForm}</Button>}
       <Button size="large" onClick={() => void papi(`/api/portal/forms/${item.id}/call-me`, { json: {} }).then(() => { void message.success(t.callAsked); onDone(); }).catch((e: unknown) => void message.error(say(e, t)))}>{t.callMe}</Button>
-      <p className="pt-quiet">{t.formByPhone}</p>
+      {!item.can_open && <p className="pt-quiet">{t.formByPhone}</p>}
     </Card>
   );
 }

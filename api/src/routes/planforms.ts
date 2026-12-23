@@ -19,6 +19,7 @@ export async function planFormRoutes(app: FastifyInstance) {
       forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
       import('../modules/casework/authorization.js').then(async (m) => { await (await import('../modules/casework/closing.js')).makeGraduationReviews(); await m.flagExpiring(); await m.flagStreamlinedEnds(); await (await import('../modules/casework/auth-use.js')).flagUnits(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
       import('../modules/clinical/assessment-tasks.js').then((m) => m.syncAllAssessmentTasks()).catch((e: Error) => app.log.error({ error: e.message }, 'Assessment task check failed'));
+      import('../modules/clinical/measures.js').then((m) => m.runMeasures()).catch((e: Error) => app.log.error({ error: e.message }, 'Assigned measure check failed'));
       checkEditions().then((r) => { if (r.changed.length) app.log.warn({ changed: r.changed }, 'A plan has posted a new edition of a mapped form'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form edition check failed'));
     };
     timer = setInterval(tick, 24 * 60 * 60 * 1000); timer.unref();

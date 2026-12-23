@@ -19,6 +19,7 @@ import { TransitionCard } from '../screening/TransitionCard';
 import { ReassessmentCard } from '../screening/ReassessmentCard';
 import { NeedsCard } from '../screening/NeedsCard';
 import { RiskCard } from '../screening/RiskCard';
+import { MeasuresCard } from '../screening/MeasuresCard';
 import { DataTable, useRowOpens } from '../../../platform/DataTable';
 
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
@@ -58,6 +59,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           ))}
         </div>
       )}
+      <MeasuresCard memberId={memberId} />
       <NeedsCard memberId={memberId} />
       <RiskCard memberId={memberId} />
       <ReassessmentCard memberId={memberId} />

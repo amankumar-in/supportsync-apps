@@ -121,6 +121,32 @@ describe.skipIf(!url)('screening and assessment', () => {
     expect((await forms.getResponse(clinician, r.response.id)).response.level_of_care).toMatchObject({ recommended: 'ZZTEST level two', chosen: 'ZZTEST level one', reason: 'Recent gains seen at the visit' });
   });
 
+  it('assigns a measure on a schedule, reminds, and keeps what the member sends apart until staff verify it', async () => {
+    const measures = await import('../../src/modules/clinical/measures.js');
+    const member = await person({ portal_enabled: false }); await enrol(member.id);
+    const phq = await forms.getFormByKey(admin, 'phq9');
+    const { id } = await act(cm, 'assign_measure', { member_id: member.id, form_id: phq.id, every_days: 30, remind_days: 7 });
+    const assignment = () => engine.getRecord(admin, 'measure_assignment', id);
+    const first = String((await assignment()).response_id);
+    expect((await forms.getResponse(cm, first)).response).toMatchObject({ status: 'draft', fill_source: 'member' });
+    expect(await open(`measure:${id}:send:%`)).toHaveLength(1);
+    await expect(act(cm, 'assign_measure', { member_id: member.id, form_id: phq.id })).rejects.toThrow('already assigned');
+    const clock = await import('../../src/lib/clock.js');
+    const later = (days: number) => clock.setClockOffset(days * 86_400_000);
+    later(8); await measures.runMeasures(admin.agency.id); expect((await assignment()).reminded_on).toBeTruthy();
+    later(31); await measures.runMeasures(admin.agency.id);
+    expect(String((await assignment()).response_id)).toBe(first); // nothing is stacked on an unanswered one
+    const link = await forms.createMemberLink(cm, first);
+    await forms.publicSave(link.token, Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`q${i + 1}`, 1])), true);
+    expect((await forms.getResponse(cm, first)).response).toMatchObject({ status: 'completed', verified: false, given_by_method: 'member_online' });
+    later(62); await measures.runMeasures(admin.agency.id);
+    expect(String((await assignment()).response_id)).not.toBe(first);
+    const trend = await measures.measureTrends(admin, member.id);
+    expect(trend.measures.find((m) => m.formKey === 'phq9')!.points).toMatchObject([{ score: 9, reported: true }]);
+    clock.setClockOffset(0);
+    await act(cm, 'stop_measure', { assignment_id: id }); expect((await assignment()).active).toBe(false);
+  });
+
   it('starts the transition tool only from a clinician’s decision, keeps its fields, and holds a task until the member is connected', async () => {
     const member = await person({ cin: '91234567A', city: 'Santa Zztest' }); const episode = await enrol(member.id);
     await expect(forms.startResponse(cm, { formKey: 'dhcs_8765_b', memberId: member.id })).rejects.toThrow('Record the clinician’s decision');
