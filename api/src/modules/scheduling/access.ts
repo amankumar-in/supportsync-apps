@@ -195,7 +195,6 @@ export interface SchedulingSettings {
   /** Reminders every member appointment gets unless the appointment says otherwise. */
   member_reminders: Reminder[];
   /** Wording by language code; "en" is the fallback. Merge fields: {first_name} {date} {time} {staff} {location} {agency} {link}. */
-  reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>;
   /** Whether titles and details may leave the product (invitations to outside guests, published links, outside calendars).
    *  Off until an administrator records the agreement with the outside calendar provider that covers it. */
   outside_detail: { allowed: boolean; agreement: string | null; by: string | null; at: string | null };
@@ -243,21 +242,6 @@ export interface SchedulingSettings {
   not_confirmed: string[];
 }
 
-export const DEFAULT_TEMPLATES = {
-  sms: '{agency}: reminder of your appointment on {date} at {time}. To confirm or cancel: {link}',
-  email_subject: 'Appointment reminder from {agency}',
-  email_body: 'Hello {first_name},\n\nThis is a reminder of your appointment with {agency} on {date} at {time}.\n\nTo confirm or cancel, open this link: {link}\n\nThank you.',
-  confirm_sms: '{agency}: please confirm your appointment on {date} at {time}: {link}',
-};
-
-/** Spanish wording shipped with the product (Spanish is a Medi-Cal threshold language across California). Agencies can change it in Setup. */
-export const DEFAULT_TEMPLATES_ES = {
-  sms: '{agency}: le recordamos su cita el {date} a las {time}. Para confirmar o cancelar: {link}',
-  email_subject: 'Recordatorio de cita de {agency}',
-  email_body: 'Hola {first_name}:\n\nLe recordamos su cita con {agency} el {date} a las {time}.\n\nPara confirmar o cancelar, abra este enlace: {link}\n\nGracias.',
-  confirm_sms: '{agency}: por favor confirme su cita el {date} a las {time}: {link}',
-};
-
 /** Statuses an agency may choose to lock an appointment at. */
 export const LOCKABLE = ['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'];
 
@@ -279,7 +263,6 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     agency_statuses: Array.isArray(saved.agency_statuses) ? saved.agency_statuses : [], status_rules: saved.status_rules && typeof saved.status_rules === 'object' ? saved.status_rules : {},
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
     member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
-    reminder_templates: { ...(saved.reminder_templates ?? {}), en: { ...DEFAULT_TEMPLATES, ...(saved.reminder_templates?.en ?? {}) }, es: { ...DEFAULT_TEMPLATES_ES, ...(saved.reminder_templates?.es ?? {}) } },
     outside_detail: (() => { const o = (saved.outside_detail ?? {}) as Partial<SchedulingSettings['outside_detail']>; const agreement = typeof o.agreement === 'string' && o.agreement.trim() ? o.agreement.trim() : null; return { allowed: o.allowed === true && Boolean(agreement), agreement, by: o.by ?? null, at: o.at ?? null }; })(),
     not_confirmed: ['late_cancel_hours', 'missing_note_days', 'contact_from', 'feed_refresh_minutes'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
   };

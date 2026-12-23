@@ -3,7 +3,7 @@
 // Show/hide, required, validation, calculated values and scores come from forms-eval.ts, the same code the server runs.
 import { WriteWithAi, type Place } from '../ai/WriteWithAi';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Grid, Input, InputNumber, Rate, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
+import { App, Button, Checkbox, Grid, Input, InputNumber, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
@@ -11,6 +11,7 @@ import { Fold } from '../../ui/Page';
 import { api } from '../../lib/api';
 import { formatDate, formatTime } from '../../lib/format';
 import { uploadFile } from '../documents/api';
+import { Stars } from '../../platform/Stars';
 import { DateInput, TimeInput } from '../../platform/FieldInput';
 import { DatePicker, TimePicker } from '../../platform/pickers';
 import { DATE_FORMATS, TIME_FORMATS } from '../../lib/dates-input';
@@ -374,7 +375,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'rating': {
       const max = field.scale?.max ?? 5;
       if (field.icon === 'smileys') { const faces = ['😞', '🙁', '😐', '🙂', '😀']; return <Radio.Group id={id} aria-labelledby={labelledBy} size="large" optionType="button" disabled={disabled} value={value === undefined ? undefined : Number(value)} onChange={(e) => onChange(e.target.value)} options={faces.map((f, i) => ({ value: i + 1, label: <span role="img" aria-label={`${i + 1}`}>{f}</span> }))} />; }
-      return <div id={id}><Rate count={max} disabled={disabled} value={Number(value ?? 0)} onChange={(v) => onChange(v || null)} /></div>;
+      return <div id={id}><Stars count={max} disabled={disabled} value={Number(value ?? 0)} onChange={(v) => onChange(v || null)} /></div>;
     }
     case 'slider': {
       const scale = field.scale ?? { min: 0, max: 10 };
@@ -462,12 +463,14 @@ export function ScoreDisplay({ evaluation, scoreKey, lang = 'en', large }: { eva
   const t = TEXT[lang];
   const score = scoreKey ? evaluation?.scores[scoreKey] : undefined;
   if (!score || score.value === null) return <span className="ss-empty">{t.noScore}</span>;
+  // A follow-up question that the answers never asked is not a question left open.
+  const open = score.missing.filter((path) => evaluation?.visible[path.split('.')[0]!] !== false).length;
   return (
     <div className={`cl-score cl-sev-${score.severity ?? 'unknown'}${large ? ' cl-score-large' : ''}`}>
       <span className="cl-score-value ss-num">{score.value}</span>
       {score.max !== null && <span className="cl-score-max">{t.outOf} {score.max}</span>}
       {score.band && <span className="cl-score-band">{score.band}</span>}
-      {score.missing.length > 0 && <span className="cl-score-missing">{score.missing.length} {t.missing}</span>}
+      {open > 0 && <span className="cl-score-missing">{open} {t.missing}</span>}
       {score.guidance && <div className="cl-score-guidance">{score.guidance}</div>}
     </div>
   );
@@ -494,6 +497,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   }, [evaluation]);
   const prefill = useMemo(() => new Map((def.prefill ?? []).map((p) => [p.field, p])), [def]);
   const editable = Boolean(onChange) && !readOnly;
+  const firstFilled = def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields)).find((f) => prefill.has(f.key) && prefill.get(f.key)!.editable !== false && !f.readOnly && !isEmpty(answers[f.key]))?.key;
   const set = (key: string, value: unknown) => {
     if (!onChange) return;
     const next = { ...answers };
@@ -518,8 +522,9 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     if (field.type === 'image') return <figure key={field.key} className="cl-ff-image cl-span-4"><img src={field.image} alt={label} /></figure>;
     const required = evaluation?.required[field.key] ?? field.required;
     const error = errorFor(field);
-    const mark = marks?.[field.key] ?? (prefill.has(field.key) && !isEmpty(answers[field.key]) && editable ? `${t.prefilled} ${prefillSourceLabel(prefill.get(field.key)!.source)}. ${t.check}` : null);
-    const locked = !editable || Boolean(evaluation?.readOnly?.[field.key]) || ['unique_id', 'sequence', 'timestamp'].includes(field.type) || (prefill.get(field.key)?.editable === false && !isEmpty(answers[field.key]));
+    const locked = !editable || Boolean(field.readOnly) || Boolean(evaluation?.readOnly?.[field.key]) || ['unique_id', 'sequence', 'timestamp'].includes(field.type) || (prefill.get(field.key)?.editable === false && !isEmpty(answers[field.key]));
+    // Where an answer came from is said small; the request to check it stands once, at the first one that can be changed.
+    const mark = marks?.[field.key] ?? (prefill.has(field.key) && !isEmpty(answers[field.key]) && !locked ? `${t.prefilled} ${prefillSourceLabel(prefill.get(field.key)!.source)}${field.key === firstFilled ? `. ${t.check}` : ''}` : null);
     const span = field.layout?.span ?? (['long_text', 'matrix', 'table', 'signature', 'initials', 'address', 'multi_choice', 'single_choice', 'scale', 'file', 'person_name', 'grid', 'ranking', 'body_map', 'terms'].includes(field.type) ? 4 : 2);
     let body: ReactNode;
     if (field.type === 'calculated') body = <div className="cl-calc ss-num" id={id}>{isEmpty(evaluation?.values[field.key]) ? <span className="ss-empty">—</span> : String(evaluation?.values[field.key])}</div>;

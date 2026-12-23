@@ -6,6 +6,7 @@ import { App, Button, ConfigProvider, Dropdown, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { agencyToday, formatClock, formatDate, formatDateTime } from '../../../lib/format';
+import { useWayBack } from '../../../lib/way-back';
 import { useMeta } from '../../../lib/meta';
 import { DocumentEditor, type NoteCard } from '../../../ui/document/Editor';
 import { penReason, useDocumentPen, useKeptWords, usePenSituation, type Pen } from '../../../ui/document/pen';
@@ -136,6 +137,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const marks: Record<string, ReactNode> = { ...Object.fromEntries((copied.includes('content') ? Object.keys(view.note.content ?? {}) : []).map((k) => [k, copyMark])), ...Object.fromEntries(copied.filter((f) => f !== 'content').map((f) => [f, copyMark])), ...Object.fromEntries(written.map((f) => [f, ASSISTANT_MARK])) };
   const tools: NoteTools = { view, note, edit, set, template, evaluation, showErrors: asked, today, goals: goals.data, marks, ideas, suggesting, stepFocus: null, suggest: aiOn && edit ? () => void suggest() : null, attach: { file: () => picker.current?.click(), assessment: () => setOpen('assessment') }, writer: edit ? { place: 'note', recordId: id, memberId: note.member_id, goals: ticked, around } : null };
 
+  const back = useWayBack(note.member_id ? { to: memberPath(note.member_id), label: 'Member' } : { to: '/notes', label: 'Notes' });
   const failed = saving.state === 'error' || saving.state === 'conflict'; const retry = () => { if (saving.state === 'conflict') kept(work.unsaved(), () => { work.forget(); reload(); }); else void save(); };
   const state = saving.state === 'saving' || saving.state === 'dirty' ? 'Saving…' : failed ? <span className="pl-unsaved"><Icon name="warning" />Not saved</span> : saving.at ? `Saved ${formatClock(saving.at)}` : null;
   const others = usePenSituation(pen, meta.user.id);
@@ -161,7 +163,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const comment = can('note.view') && (edit || !mayEdit);
   return (
     <div className="pl nt">
-      <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={{ to: note.member_id ? memberPath(note.member_id) : '/notes', label: note.member_id ? 'Member' : 'Notes' }} actions={actions}
+      <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions}
         about={<span className="pg-who">{note.member_id && <><MemberLink id={note.member_id} name={note._labels?.member_id} /><MemberFacts id={note.member_id} /></>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       <Notice of={situations} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}

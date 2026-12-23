@@ -137,7 +137,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
         {kind === 'appointment' && (
           <>
             <div className={memberMissing && !memberId ? 'cal-field-error' : undefined}>
-              <RecordSelect canAdd object="member" value={memberId} label={memberName} placeholder="Member" ariaLabel="Member" onChange={(v: never) => { setMemberId(v as string | null); setMemberMissing(false); if (v && staffId === me?.id) void caseDefaults(v as string, day).then((d) => { if (d.careManagerId && boot?.staff.some((p) => p.id === d.careManagerId)) setStaffId(d.careManagerId); }).catch(() => undefined); }} onLabel={(_, name) => setMemberName(name)} />
+              <RecordSelect canAdd purpose="booking" object="member" value={memberId} label={memberName} placeholder="Member" ariaLabel="Member" onChange={(v: never) => { setMemberId(v as string | null); setMemberMissing(false); if (v && staffId === me?.id) void caseDefaults(v as string, day).then((d) => { if (d.careManagerId && boot?.staff.some((p) => p.id === d.careManagerId)) setStaffId(d.careManagerId); }).catch(() => undefined); }} onLabel={(_, name) => setMemberName(name)} />
               {memberMissing && !memberId && <Typography.Text type="danger" className="cal-note">Member is required.</Typography.Text>}
             </div>
             <Select

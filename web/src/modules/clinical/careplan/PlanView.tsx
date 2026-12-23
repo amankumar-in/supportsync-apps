@@ -6,6 +6,7 @@ import { Alert, App, Button, ConfigProvider, Modal, Segmented } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatClock, formatDateTime } from '../../../lib/format';
+import { useWayBack } from '../../../lib/way-back';
 import { useMeta } from '../../../lib/meta';
 import { UserInput } from '../../../platform/FieldInput';
 import { DocumentEditor } from '../../../ui/document/Editor';
@@ -40,7 +41,7 @@ export function CarePlanView({ planId, embedded, onOpenPlan }: { planId: string;
 }
 
 function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embedded?: boolean; onOpenPlan: (id: string) => void; reload: () => void }) {
-  const { plan } = view; const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const refresh = useRefreshClinical(); const ask = useAsk(); const today = useToday(); const label = usePickLabel(); const navigate = useNavigate(); const kept = useKeptWords();
+  const { plan } = view; const back = useWayBack({ to: `/o/member/${plan.member_id}?tab=chart-care-plan`, label: 'Member' }, !embedded); const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const refresh = useRefreshClinical(); const ask = useAsk(); const today = useToday(); const label = usePickLabel(); const navigate = useNavigate(); const kept = useKeptWords();
   const [goalEdit, setGoalEdit] = useState<{ goal?: GoalRow; domain?: string } | null>(null); const [actionEdit, setActionEdit] = useState<{ action?: ActionRow; goalId?: string } | null>(null); const [teamEdit, setTeamEdit] = useState<{ person?: TeamRow } | null>(null);
   const [progressGoal, setProgressGoal] = useState<GoalRow | null>(null); const [referGoal, setReferGoal] = useState<GoalRow | null>(null); const [stepsGoal, setStepsGoal] = useState<GoalRow | null>(null); const [rating, setRating] = useState<{ goal: GoalRow; index: number } | null>(null); const [asking, setAsking] = useState<'funds' | 'summary' | null>(null); const [signOpen, setSignOpen] = useState(false); const [compareOpen, setCompareOpen] = useState(false); const [libraryOpen, setLibraryOpen] = useState(false); const [submitOpen, setSubmitOpen] = useState(false);
   const [reviewer, setReviewer] = useState<string | null>(plan.reviewer_id ?? null); const [busy, setBusy] = useState(false); const [suggesting, setSuggesting] = useState(false); const [added, setAdded] = useState<Array<{ after: string; id: string; kind: 'objective' | 'action'; record?: string }>>([]); const [wanted, setWanted] = useState<string | null>(null); const [core, setCore] = useState<Core | null>(null);
@@ -126,7 +127,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
   return (
     <div className="pl">
       {embedded ? <div className="pl-embedded"><h2>Care plan <Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status></h2><div className="pg-actions">{actions}</div></div>
-        : <Head title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status>} back={{ to: `/o/member/${plan.member_id}?tab=chart-care-plan`, label: 'Member' }} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
+        : <Head title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status>} back={back} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
 
       {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Returned for changes" description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
       {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Approver’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}

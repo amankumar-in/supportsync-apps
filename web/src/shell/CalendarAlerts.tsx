@@ -41,11 +41,11 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
       const read = () => { close(); void api('/api/notifications/read', { json: { ids: [n.id] } }).then(refresh).catch(() => undefined); };
       const snooze = (minutes: number) => { close(); void act('snooze_calendar_reminder', { notification_id: n.id, minutes }).then(refresh).catch(() => notification.error({ title: 'Reminder not snoozed' })); };
       notification.open({
-        key: n.id, title: n.title, description: n.body, duration: 0, placement: 'bottomRight', onClose: read,
+        key: n.id, title: n.title, description: n.body, duration: 0, onClose: read,
         actions: (
           <Space>
             {n.kind === 'reminder' && <ConfigProvider theme={{ components: { Dropdown: { zIndexPopup: 2100 } } }}><Dropdown trigger={['click']} menu={{ onClick: ({ key }) => snooze(Number(key)), items: [5, 10, 15, 30, 60].map((m) => ({ key: String(m), label: m === 60 ? '1 hour' : `${m} minutes` })) }}><Button size="small">Snooze</Button></Dropdown></ConfigProvider>}
-            {n.link && <Button size="small" type="primary" onClick={() => { read(); navigate(n.link!); }}>Open</Button>}
+            {n.link && <Button size="small" onClick={() => { read(); navigate(n.link!); }}>Open</Button>}
           </Space>
         ),
       });

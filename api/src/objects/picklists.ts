@@ -15,6 +15,8 @@ list('us_state', 'State', ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA
 list('priority', 'Priority', [c('low', 'Low', 'default'), c('normal', 'Normal', 'blue'), c('high', 'High', 'orange'), c('urgent', 'Urgent', 'red')]);
 list('language', 'Language', ['English', 'Spanish', 'Mixteco', 'Vietnamese', 'Chinese (Traditional)', 'Chinese (Simplified)', 'Armenian', 'Russian', 'Farsi', 'Korean', 'Arabic', 'Tagalog', 'Hmong', 'Khmer', 'Punjabi', 'American Sign Language', 'Other']);
 list('reminder_channel', 'Reminder channel', ['Text message', 'Email']);
+// Locked: read by the sending rules. A kind of notice and how it would come; the member chooses, and it can only take notices away.
+list('notice_choice', 'Notices turned off', [c('todo_text', 'To-dos by text'), c('todo_email', 'To-dos by email'), c('appointment_text', 'Appointments by text'), c('appointment_email', 'Appointments by email'), c('message_text', 'Messages by text'), c('message_email', 'Messages by email'), c('document_text', 'Documents by text'), c('document_email', 'Documents by email'), c('bill_text', 'Bills by text'), c('bill_email', 'Bills by email')], true);
 list('contact_method', 'Contact method', ['Phone call', 'Text message', 'Email', 'Mail', 'In person', 'Video', { value: 'member_app', label: 'Member website' }, 'Through a helper']);
 list('yes_no_unsure', 'Yes / No / Unsure', [c('yes', 'Yes'), c('no', 'No'), c('unsure', 'Unsure')], true);
 list('county_ca', 'County', ['Santa Barbara', 'San Luis Obispo', 'Ventura', 'Kern', 'Los Angeles', 'Riverside', 'San Bernardino', 'Orange', 'San Diego', 'Monterey', 'Fresno', 'Other']);
@@ -48,6 +50,7 @@ list('opportunity_pipeline', 'Opportunity pipeline', [c('partnerships', 'Partner
 list('opportunity_type', 'Opportunity type', ['Plan contract', 'Referral partnership', 'Grant', 'County contract', 'Program expansion', 'Renewal', 'Other']);
 list('lost_reason', 'Lost reason', ['No response', 'Chose another provider', 'Not eligible', 'Funding not available', 'Timing', 'Capacity', 'Other']);
 list('campaign_type', 'Campaign type', ['Outreach event', 'Email', 'Text message', 'Mailer', 'Health fair', 'Provider visit', 'Webinar', 'Social media', 'Other']);
+list('campaign_response', 'Campaign status of a person', [c('added', 'Added', 'default'), c('invited', 'Invited', 'blue'), c('responded', 'Responded', 'green'), c('attended', 'Attended', 'green'), c('declined', 'Declined', 'default')], true);
 list('campaign_status', 'Campaign status', [c('planned', 'Planned'), c('active', 'Active', 'green'), c('completed', 'Completed', 'default', true), c('cancelled', 'Canceled', 'default', true)]);
 
 // ----- Programs, payers -----
@@ -91,7 +94,8 @@ list('ecm_population', 'ECM population of focus', [
   c('child_welfare', 'Children and youth involved in child welfare'), c('birth_equity', 'Birth equity: pregnant and postpartum people'),
 ], true);
 list('registry_sharing', 'Immunization registry sharing', [c('share', 'Shared with other clinicians'), c('lock', 'Locked')], true);
-list('member_group_kind', 'Group type', [c('picked', 'Picked members'), c('rules', 'Rules')], true);
+list('member_group_of', 'Group of', [c('member', 'Members'), c('contact', 'Contacts'), c('lead', 'Leads'), c('organization', 'Organizations')], true);
+list('member_group_kind', 'Group type', [c('picked', 'Picked by hand'), c('rules', 'Rules')], true);
 list('employment_status', 'Employment status', ['Employed full time', 'Employed part time', 'Self-employed', 'Looking for work', 'Not working', 'Unable to work', 'Student', 'Retired']);
 list('episode_stage', 'Stage', [c('referral', 'Referral', 'blue'), c('outreach', 'Outreach', 'gold'), c('enrolled', 'Enrolled', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true)], true);
 list('referral_type', 'Referral type', [c('community', 'Community referral'), c('plan', 'Identified by the plan')], true);

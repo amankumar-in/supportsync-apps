@@ -1,4 +1,5 @@
 import { RouteBoundary } from './shell/ErrorBoundary';
+import { OpenLink } from './platform/OpenLink';
 import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
 import { Icon } from './ui/Icon';
@@ -15,6 +16,7 @@ import './portal/staff';
 import './modules/assistant';
 import './modules/guidance';
 
+import { NOTICES } from './ui/Notices';
 import { IdleGuard } from './lib/IdleGuard';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
@@ -117,7 +119,7 @@ export function App() {
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
       <DarkContext value={dark}>
-      <AntApp className="ss-app">
+      <AntApp className="ss-app" notification={NOTICES}>
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>
@@ -127,6 +129,7 @@ export function App() {
             <Route path="/access-hours" element={<AfterHoursPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
+            <Route path="/n/:to" element={<OpenLink />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
             <Route path="/shared/:token" element={<SharedFilePage />} />
             <Route path="/upload/:token" element={<UploadRequestPage />} />

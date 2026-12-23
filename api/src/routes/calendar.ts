@@ -16,7 +16,7 @@ import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { createRecord, deleteRecord, invalidateAgencySetup, updateRecord } from '../platform/engine.js';
-import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, eventAccess, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
+import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
 import { visitSettings } from '../modules/visits/settings.js';
 import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
 import { feedbackPage, giveFeedback } from '../modules/scheduling/feedback.js';
@@ -155,15 +155,14 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
-    return { settings: schedulingSettings(ctx.agency), merge_fields: ['first_name', 'date', 'time', 'staff', 'location', 'agency', 'link'], lists: ['appointment_status', 'appointment_cancel_reason', 'appointment_no_show_reason', 'appointment_reschedule_reason', 'schedule_override_reason', 'time_off_type', 'group_attendance', 'appointment_modality', 'schedule_resource_type'] };
+    return { settings: schedulingSettings(ctx.agency), lists: ['appointment_status', 'appointment_cancel_reason', 'appointment_no_show_reason', 'appointment_reschedule_reason', 'schedule_override_reason', 'time_off_type', 'group_attendance', 'appointment_modality', 'schedule_resource_type'] };
   });
   app.put('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const template = z.object({ sms: z.string().max(480).optional(), email_subject: z.string().max(200).optional(), email_body: z.string().max(5000).optional(), confirm_sms: z.string().max(480).optional() });
     const body = z.object({
       late_cancel_hours: z.number().min(0).max(720), time_off_needs_approval: z.boolean(), follow_up_task_on_no_show: z.boolean(), follow_up_task_on_late_cancel: z.boolean(), missing_note_days: z.number().int().min(0).max(365),
-      notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10), reminder_templates: z.record(z.string().max(40), template),
+      notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10),
       outside_detail: z.object({ allowed: z.boolean(), agreement: z.string().max(500).nullable().optional() }),
       locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(), map_links: z.boolean(),
       participation_evidence_required: z.boolean(), missed_alert_count: z.number().int().min(1).max(50).nullable(), missed_alert_days: z.number().int().min(1).max(730).nullable(), no_show_fee: z.number().min(0).max(1000).nullable(), late_cancel_fee: z.number().min(0).max(1000).nullable(),
@@ -258,10 +257,11 @@ export async function calendarRoutes(app: FastifyInstance) {
     const calendar = await requireCalendar(ctx, request.params.id, 'details');
     const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null order by start_at limit 20000`, [ctx.agency.id, calendar.id]);
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const level = calendarLevel(ctx, calendar);
+    // An entry about a member outside the caseload is “Busy” in the file, as on the screen.
+    const clear = new Set((await presentAll(ctx, rows.map(asInstance))).filter((e) => e.access === 'details').map((e) => String(e.id)));
     const events = rows.filter((r) => !(r.series_id && r.original_start && !byId.has(r.series_id))).map((r) => {
       const master = r.series_id ? byId.get(r.series_id) : undefined;
-      const minimal = eventAccess(ctx, level, r).see !== 'details';
+      const minimal = !clear.has(r.id);
       return { ...toIcsEvent(r, ctx.agency.timezone, { minimal, recurrenceId: master ? r.original_start : null }), ...(master ? { uid: master.ics_uid ?? `${master.id}@supportsync` } : {}) };
     });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported calendar "${calendar.name}" (${count(events.length, 'entry', 'entries')})`, ip: ctx.ip });

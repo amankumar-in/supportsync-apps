@@ -1,185 +1,79 @@
-import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, Modal, Result, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { api } from '../../lib/api';
+// Record types and how an agency shapes each: fields, page layout, list columns and names. Precedent: Salesforce Object Manager, one list of record types and
+// one page for each, with its parts as tabs.
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Form, Input, Result, Select, Skeleton, Tabs } from 'antd';
+import { useCallback, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
-import type { FieldDef, ObjectDef, SectionDef } from '../../lib/types';
-import { GROUPS } from '../../shell/nav';
+import type { ObjectDef } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
-import { Back } from '../../ui/Page';
-
-const TYPE_LABEL: Record<string, string> = {
-  text: 'Text', textarea: 'Text area', richtext: 'Rich text', number: 'Number', currency: 'Currency', percent: 'Percent', date: 'Date', datetime: 'Date/time', time: 'Time', boolean: 'Checkbox',
-  picklist: 'Picklist', multipicklist: 'Picklist (multi-select)', tags: 'Tags', lookup: 'Lookup', user: 'User', email: 'Email', phone: 'Phone', url: 'URL', json: 'System data', autonumber: 'Auto number',
-};
-const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags'];
-
-interface Override { label?: string; plural?: string; fieldLabels?: Record<string, string>; fieldHelp?: Record<string, string>; hiddenFields?: string[]; requiredFields?: string[]; sections?: SectionDef[]; listColumns?: string[] }
-interface CustomField { id: string; key: string; label: string; type: string; config: Record<string, unknown>; section: string | null; active: boolean }
-interface SetupData { base: ObjectDef; override: Override; customFields: CustomField[] }
+import { GROUPS } from '../../shell/nav';
+import '../../styles/crm.css';
+import '../../styles/setup.css';
+import { Head, MoreActions, Notice, Page } from '../../ui/Page';
+import { SortRows } from '../crm/SortRows';
+import { TYPE_LABEL, type FieldsData } from './field-model';
+import { FieldsTab } from './FieldsTab';
+import { LayoutTab, type RecordTypeData } from './LayoutTab';
 
 export function ObjectsSetup() {
-  const { meta } = useMeta();
-  const [search, setSearch] = useState('');
-  const rows = meta.objects.filter((o) => `${o.label} ${o.plural}`.toLowerCase().includes(search.toLowerCase()));
-  return (
-    <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Object manager</Typography.Title></div></header>
-      <Card>
-        <Input.Search allowClear placeholder="Search record types" className="ss-list-search ss-gap-bottom" onChange={(e) => setSearch(e.target.value)} />
-        <DataTable<ObjectDef> opens={{ to: (row) => `/setup/objects/${row.key}` }} rowKey="key" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Record type', dataIndex: 'plural', sorter: (a, b) => a.plural.localeCompare(b.plural), render: (v: string, row) => <Link className="ss-row-link" to={`/setup/objects/${row.key}`}>{v}</Link> },
-            { title: 'Area', dataIndex: 'group', filters: GROUPS.map((g) => ({ text: g.label, value: g.key })), onFilter: (value, row) => row.group === value, render: (g: string) => GROUPS.find((x) => x.key === g)?.label ?? g },
-            { title: 'Description', dataIndex: 'description', ellipsis: true },
-            { title: 'Fields', render: (_, row) => row.fields.length, align: 'right' },
-            { title: 'Custom fields', render: (_, row) => row.fields.filter((f) => f.custom).length || '', align: 'right' },
-          ]}
-        />
-      </Card>
-    </div>
-  );
+  const { meta } = useMeta(); const [search, setSearch] = useState(''); const own = (o: ObjectDef) => o.fields.filter((f) => f.custom).length;
+  const rows = meta.objects.filter((o) => `${o.label} ${o.plural} ${o.description ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
+  return <Page>
+    <Head title="Object manager" tab="Object manager" />
+    <div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search record types" aria-label="Search record types" className="ss-list-search" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+    <DataTable<ObjectDef> opens={{ to: (o) => `/setup/objects/${o.key}` }} rowKey="key" dataSource={rows} pagination={false} cards={['Area', 'Fields']} locale={{ emptyText: 'No record types' }} columns={[
+      { title: 'Record type', key: 'plural', sorter: (a, b) => a.plural.localeCompare(b.plural), render: (_, o) => <Link className="ss-row-link" to={`/setup/objects/${o.key}`}>{o.plural}</Link> },
+      { title: 'Area', key: 'group', filters: GROUPS.map((g) => ({ text: g.label, value: g.key })), onFilter: (value, o) => o.group === value, render: (_, o) => GROUPS.find((x) => x.key === o.group)?.label ?? '' },
+      { title: 'Description', dataIndex: 'description', ellipsis: true },
+      { title: 'Fields', key: 'fields', align: 'right', render: (_, o) => o.fields.length },
+      { title: 'Custom fields', key: 'own', align: 'right', sorter: (a, b) => own(a) - own(b), render: (_, o) => own(o) || '' },
+    ]} />
+  </Page>;
 }
 
+const TABS = ['fields', 'layout', 'columns', 'names'];
 export function ObjectSetup() {
-  const { object } = useParams();
-  const { meta, refresh } = useMeta();
-  const { message, modal } = App.useApp();
-  const client = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ['setup-object', object], queryFn: () => api<SetupData>(`/api/setup/objects/${object}`) });
-  const [override, setOverride] = useState<Override>({});
-  const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [fieldOpen, setFieldOpen] = useState(false);
-  const [fieldForm] = Form.useForm();
-  const fieldType = Form.useWatch('type', fieldForm) as string | undefined;
-  useEffect(() => { if (data) { setOverride(data.override); setDirty(false); } }, [data]);
+  const { object = '' } = useParams(); const { modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [dirty, setDirty] = useState(false); const onDirty = useCallback((d: boolean) => setDirty(d), []);
+  const type = useQuery({ queryKey: ['record-type', object], queryFn: () => act<RecordTypeData>('get_record_type', { object }) }); const fields = useQuery({ queryKey: ['record-fields', object], queryFn: () => act<FieldsData>('get_record_fields', { object }) });
+  const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'fields'; const go = (key: string) => setParams(key === 'fields' ? {} : { tab: key }, { replace: true }); const d = type.data; const error = type.error ?? fields.error;
+  if (error) return <Result status="404" title={(error as Error).message || 'Record type not found'} extra={<Link to="/setup/objects"><Button type="primary">Object manager</Button></Link>} />;
+  if (!d || !fields.data) return <Page><Skeleton active /></Page>;
+  const reload = () => Promise.all([type.refetch(), fields.refetch()]);
+  return <Page>
+    <Head title={d.now.plural} tab={`${d.standard.plural} setup`} back={{ to: '/setup/objects', label: 'Object manager' }} about={d.now.plural !== d.standard.plural ? `Standard label: ${d.standard.plural}` : undefined} actions={<Link to={`/o/${object}`}><Button>Open list</Button></Link>} />
+    <Tabs activeKey={tab} destroyOnHidden onChange={(key) => { if (!dirty) go(key); else modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { setDirty(false); go(key); } }); }} items={[
+      { key: 'fields', label: 'Fields', children: <FieldsTab object={object} /> },
+      { key: 'layout', label: d.draft ? 'Page layout (draft)' : 'Page layout', children: <LayoutTab data={d} fields={fields.data} reload={reload} onDirty={onDirty} /> },
+      { key: 'columns', label: 'List columns', children: <ColumnsTab data={d} fields={fields.data} reload={reload} onDirty={onDirty} /> },
+      { key: 'names', label: 'Labels', children: <NamesTab data={d} reload={reload} onDirty={onDirty} /> },
+    ]} />
+  </Page>;
+}
 
-  if (error) return <Result status="404" title="Record type not found" extra={<Link to="/setup/objects"><Button type="primary">Back</Button></Link>} />;
-  if (isLoading || !data) return <div className="ss-page"><Card loading /></div>;
-  const base = data.base;
-  const patch = (p: Partial<Override>) => { setOverride({ ...override, ...p }); setDirty(true); };
-  const customDefs: FieldDef[] = data.customFields.filter((c) => c.active).map((c) => ({ key: c.key, label: c.label, type: c.type as FieldDef['type'], custom: true, required: Boolean(c.config.required) }));
-  const allFields = [...base.fields, ...customDefs];
-  const labelOf = (key: string) => override.fieldLabels?.[key] ?? allFields.find((f) => f.key === key)?.label ?? (key === 'owner_id' ? 'Owner' : key);
-  const hidden = new Set(override.hiddenFields ?? base.fields.filter((f) => f.offByDefault).map((f) => f.key));
-  const required = new Set(override.requiredFields ?? []);
-  const sections: SectionDef[] = override.sections ?? base.sections;
-  const placed = new Set(sections.flatMap((s) => s.fields));
-  const unplaced = allFields.filter((f) => !placed.has(f.key) && f.type !== 'json').map((f) => f.key);
-  const listColumns = override.listColumns ?? base.listColumns;
-
-  const reload = async () => { await client.invalidateQueries({ queryKey: ['setup-object', object] }); await refresh(); };
-  const save = async () => {
-    setBusy(true);
-    try { await api(`/api/setup/objects/${base.key}`, { method: 'PUT', json: override }); await reload(); message.success('Saved'); }
-    catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
-  };
-  const resetAll = () => modal.confirm({ title: 'Reset to standard setup?', content: 'This removes your labels, layout, hidden fields and required settings for this record type. Custom fields stay.', okText: 'Reset', onOk: async () => { await api(`/api/setup/objects/${base.key}`, { method: 'PUT', json: {} }); await reload(); } });
-  const addField = async (values: Record<string, unknown>) => {
-    try {
-      await api(`/api/setup/objects/${base.key}/fields`, { json: { ...values, options: typeof values.options === 'string' ? values.options.split('\n').map((s) => s.trim()).filter(Boolean) : undefined } });
-      setFieldOpen(false); fieldForm.resetFields(); await reload(); message.success('Field added');
-    } catch (e) { message.error(e instanceof Error ? e.message : 'Could not add field.'); }
-  };
-  const setFieldActive = async (field: CustomField, active: boolean) => { await api(`/api/setup/fields/${field.id}`, { method: 'PATCH', json: { active } }); await reload(); };
-  const toggleSet = (set: Set<string>, key: string, on: boolean, name: 'hiddenFields' | 'requiredFields') => { const next = new Set(set); if (on) next.add(key); else next.delete(key); patch({ [name]: [...next] }); };
-  const setSections = (next: SectionDef[]) => patch({ sections: next });
-  const moveSection = (index: number, delta: number) => { const next = [...sections]; const t = index + delta; if (t < 0 || t >= next.length) return; [next[index], next[t]] = [next[t]!, next[index]!]; setSections(next); };
-  const moveField = (sIndex: number, key: string, delta: number) => setSections(sections.map((s, i) => { if (i !== sIndex) return s; const f = [...s.fields]; const a = f.indexOf(key); const b = a + delta; if (b < 0 || b >= f.length) return s; [f[a], f[b]] = [f[b]!, f[a]!]; return { ...s, fields: f }; }));
-  const placeField = (key: string, target: string | null) => setSections(sections.map((s) => ({ ...s, fields: s.key === target ? [...s.fields.filter((f) => f !== key), key] : s.fields.filter((f) => f !== key) })));
-
-  return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div className="ss-record-title">
-          <Back to="/setup/objects" label="Object manager" />
-          <div><Typography.Title level={3} className="ss-page-title">{override.plural ?? base.plural}</Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Record type</Typography.Text></div>
-        </div>
-        <Space><Button onClick={resetAll}>Reset to standard</Button><Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button></Space>
-      </header>
-      <Card>
-        <Tabs items={[
-          { key: 'fields', label: 'Fields', children: (
-            <>
-              <div className="ss-list-toolbar"><span className="ss-toolbar-spacer" /><Button type="primary" icon={<PlusOutlined />} onClick={() => setFieldOpen(true)}>Add field</Button></div>
-              <DataTable<FieldDef> opens={null} rowKey="key" size="small" pagination={false} dataSource={allFields.filter((f) => f.type !== 'json')} scroll={{ x: 'max-content' }}
-                columns={[
-                  { title: 'Label', width: 280, render: (_, f) => <Input value={labelOf(f.key)} maxLength={80} aria-label={`Label for ${f.label}`} onChange={(e) => patch({ fieldLabels: { ...(override.fieldLabels ?? {}), [f.key]: e.target.value } })} /> },
-                  { title: 'Type', render: (_, f) => <>{TYPE_LABEL[f.type] ?? f.type} {f.custom && <Tag color="blue">Custom</Tag>}{f.sensitive && <Tag color="red">Sensitive</Tag>}</> },
-                  { title: 'Required', width: 110, align: 'center', render: (_, f) => (f.readOnly || f.type === 'autonumber' ? <span className="ss-empty">—</span> : <Checkbox aria-label={`${f.label} required`} checked={Boolean(base.fields.find((b) => b.key === f.key)?.required) || Boolean(f.custom && f.required) || required.has(f.key)} disabled={Boolean(base.fields.find((b) => b.key === f.key)?.required)} onChange={(e) => toggleSet(required, f.key, e.target.checked, 'requiredFields')} />) },
-                  { title: 'Visible', width: 110, align: 'center', render: (_, f) => <Switch size="small" aria-label={`Show ${f.label}`} checked={!hidden.has(f.key)} disabled={Boolean(base.fields.find((b) => b.key === f.key)?.required) || required.has(f.key)} onChange={(on) => toggleSet(hidden, f.key, !on, 'hiddenFields')} /> },
-                  { title: 'Help text', render: (_, f) => <Input value={override.fieldHelp?.[f.key] ?? f.help ?? ''} maxLength={300} aria-label={`Help for ${f.label}`} onChange={(e) => patch({ fieldHelp: { ...(override.fieldHelp ?? {}), [f.key]: e.target.value } })} /> },
-                ]}
-              />
-              {data.customFields.some((c) => !c.active) && (
-                <>
-                  <Typography.Title level={5} className="ss-gap-top">Inactive fields</Typography.Title>
-                  {data.customFields.filter((c) => !c.active).map((c) => <Tag key={c.id} closeIcon={false}>{c.label} <Button type="link" size="small" onClick={() => void setFieldActive(c, true)}>Activate</Button></Tag>)}
-                </>
-              )}
-              {data.customFields.some((c) => c.active) && <Typography.Paragraph className="ss-gap-top">Deactivate custom field: {data.customFields.filter((c) => c.active).map((c) => <Button key={c.id} size="small" type="link" danger onClick={() => modal.confirm({ title: `Deactivate “${c.label}”?`, content: 'The field is removed from forms and lists. Its data is kept.', okText: 'Deactivate', onOk: () => setFieldActive(c, false) })}>{c.label}</Button>)}</Typography.Paragraph>}
-            </>
-          ) },
-          { key: 'layout', label: 'Page layout', children: (
-            <>
-              {sections.map((section, sIndex) => (
-                <div className="ss-layout-section" key={section.key}>
-                  <div className="ss-layout-section-head">
-                    <Input className="ss-filter-field" value={section.label} maxLength={80} aria-label="Section name" onChange={(e) => setSections(sections.map((s, i) => (i === sIndex ? { ...s, label: e.target.value } : s)))} />
-                    <Select value={section.columns ?? 2} aria-label="Columns" onChange={(columns) => setSections(sections.map((s, i) => (i === sIndex ? { ...s, columns } : s)))} options={[1, 2, 3, 4].map((n) => ({ value: n, label: `${n} column${n > 1 ? 's' : ''}` }))} />
-                    <Checkbox checked={Boolean(section.collapsed)} onChange={(e) => setSections(sections.map((s, i) => (i === sIndex ? { ...s, collapsed: e.target.checked } : s)))}>Collapsed by default</Checkbox>
-                    <span className="ss-toolbar-spacer" />
-                    <Space.Compact><Button icon={<ArrowUpOutlined />} disabled={sIndex === 0} aria-label="Move section up" onClick={() => moveSection(sIndex, -1)} /><Button icon={<ArrowDownOutlined />} disabled={sIndex === sections.length - 1} aria-label="Move section down" onClick={() => moveSection(sIndex, 1)} /></Space.Compact>
-                    <Button danger icon={<DeleteOutlined />} aria-label="Remove section" disabled={sections.length === 1} onClick={() => setSections(sections.filter((_, i) => i !== sIndex))} />
-                  </div>
-                  <div className="ss-layout-fields">
-                    {section.fields.length === 0 && <Typography.Text type="secondary">No fields in this section.</Typography.Text>}
-                    {section.fields.map((key) => (
-                      <Tag key={key} className={hidden.has(key) ? 'ss-empty' : undefined}>
-                        <Button type="text" size="small" aria-label={`Move ${labelOf(key)} earlier`} onClick={() => moveField(sIndex, key, -1)}>‹</Button>
-                        {labelOf(key)}
-                        <Button type="text" size="small" aria-label={`Move ${labelOf(key)} later`} onClick={() => moveField(sIndex, key, 1)}>›</Button>
-                        <Select size="small" variant="borderless" value={section.key} aria-label={`Section for ${labelOf(key)}`} popupMatchSelectWidth={false} onChange={(target) => placeField(key, target === '__none' ? null : target)} options={[...sections.map((s) => ({ value: s.key, label: s.label })), { value: '__none', label: 'Remove from page' }]} />
-                      </Tag>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              <Space wrap>
-                <Button icon={<PlusOutlined />} onClick={() => setSections([...sections, { key: `s_${Date.now().toString(36)}`, label: 'New section', columns: 2, fields: [] }])}>Add section</Button>
-                {unplaced.length > 0 && <Select className="ss-import-match-field" placeholder={`Add field to page (${unplaced.length} unplaced)`} value={null} onChange={(key: string) => placeField(key, sections[sections.length - 1]!.key)} options={unplaced.map((k) => ({ value: k, label: labelOf(k) }))} />}
-              </Space>
-            </>
-          ) },
-          { key: 'columns', label: 'List columns', children: (
-            <>
-              <Select mode="multiple" className="ss-full" value={listColumns} onChange={(next) => patch({ listColumns: next })} options={[...allFields.filter((f) => f.type !== 'json').map((f) => ({ value: f.key, label: labelOf(f.key) })), { value: 'owner_id', label: 'Owner' }, { value: 'created_at', label: 'Created' }, { value: 'updated_at', label: 'Last modified' }]} optionFilterProp="label" />
-            </>
-          ) },
-          { key: 'names', label: 'Labels', children: (
-            <Form layout="vertical" className="ss-inline-form">
-              <Form.Item label="Singular label"><Input value={override.label ?? base.label} maxLength={60} onChange={(e) => patch({ label: e.target.value })} /></Form.Item>
-              <Form.Item label="Plural label"><Input value={override.plural ?? base.plural} maxLength={60} onChange={(e) => patch({ plural: e.target.value })} /></Form.Item>
-            </Form>
-          ) },
-        ]} />
-      </Card>
-      <Modal title={`New field: ${base.plural.toLowerCase()}`} open={fieldOpen} onCancel={() => setFieldOpen(false)} footer={null} destroyOnHidden>
-        <Form form={fieldForm} layout="vertical" onFinish={(v) => void addField(v)} initialValues={{ type: 'text', required: false, sensitive: false }}>
-          <Form.Item name="label" label="Field label" rules={[{ required: true, message: 'Field label is required.' }]}><Input maxLength={80} autoFocus /></Form.Item>
-          <Form.Item name="type" label="Data type" rules={[{ required: true, message: 'Data type is required.' }]}><Select options={CUSTOM_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))} /></Form.Item>
-          {(fieldType === 'picklist' || fieldType === 'multipicklist') && <Form.Item name="options" label="Values" extra="Enter one value per line." rules={[{ required: true, message: 'Values are required.' }]}><Input.TextArea autoSize={{ minRows: 4, maxRows: 10 }} /></Form.Item>}
-          {fieldType === 'lookup' && <Form.Item name="ref" label="Related to" rules={[{ required: true, message: 'Related record type is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={meta.objects.map((o) => ({ value: o.key, label: o.plural }))} /></Form.Item>}
-          <Form.Item name="section" label="Section"><Select allowClear placeholder="Additional information" options={sections.map((s) => ({ value: s.key, label: s.label }))} /></Form.Item>
-          <Form.Item name="help" label="Help text"><Input maxLength={300} /></Form.Item>
-          <Form.Item name="required" valuePropName="checked" className="ss-tight"><Checkbox>Required</Checkbox></Form.Item>
-          <Form.Item name="sensitive" valuePropName="checked"><Checkbox>Sensitive: visible only to roles with sensitive access</Checkbox></Form.Item>
-          <div className="ss-modal-actions"><Button onClick={() => setFieldOpen(false)}>Cancel</Button><Button type="primary" htmlType="submit">Add field</Button></div>
-        </Form>
-      </Modal>
-    </div>
-  );
+interface TabProps { data: RecordTypeData; reload: () => Promise<unknown>; onDirty: (dirty: boolean) => void }
+/** Saves one part of the record type. */
+function useKeep({ data, reload, onDirty }: TabProps) {
+  const { refresh } = useMeta(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const save = async (part: Record<string, unknown>) => { setBusy(true); setProblem(null); try { await act('change_record_type', { object: data.key, version: data.version, ...part }); onDirty(false); await Promise.all([reload(), refresh()]); message.success('Saved'); return true; } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); return false; } finally { setBusy(false); } };
+  return { save, busy, notice: <Notice of={[problem && { tone: 'bad', title: problem }]} /> };
+}
+const SYSTEM = [['owner_id', 'Owner'], ['created_at', 'Created'], ['updated_at', 'Last changed']] as const;
+function ColumnsTab({ fields, ...props }: TabProps & { fields: FieldsData }) {
+  const { data, onDirty } = props; const now = data.now.listColumns; const [columns, setColumns] = useState(now); const { save, busy, notice } = useKeep(props); const dirty = JSON.stringify(columns) !== JSON.stringify(now);
+  const set = (next: string[]) => { setColumns(next); onDirty(JSON.stringify(next) !== JSON.stringify(now)); };
+  const all = new Map<string, { label: string; type: string }>([...fields.fields.filter((f) => f.state === 'on').map((f) => [f.key, { label: f.label, type: TYPE_LABEL[f.type] ?? '' }] as const), ...SYSTEM.map(([k, label]) => [k, { label, type: k === 'owner_id' ? 'User' : 'Date/time' }] as const)]); const rows = columns.filter((k) => all.has(k));
+  return <div className="fs-narrow">{notice}
+    <div className="ss-list-toolbar"><Select className="fs-show" aria-label="Add column" placeholder="Add column" value={null} showSearch={{ optionFilterProp: 'label' }} options={[...all].filter(([k]) => !columns.includes(k)).map(([value, f]) => ({ value, label: f.label }))} onChange={(k: string | null) => k && set([...columns, k])} /><span className="ss-toolbar-spacer" />
+      <MoreActions items={[{ key: 'undo', label: 'Undo changes', disabled: !dirty, onClick: () => set(now) }, { key: 'standard', label: 'Reset to standard', disabled: !data.changed.includes('listColumns'), onClick: () => void save({ listColumns: null }).then((ok) => ok && setColumns(data.standard.listColumns)) }]} /><Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save({ listColumns: rows })}>Save</Button></div>
+    <SortRows rows={rows.map((k) => ({ key: k, name: all.get(k)!.label, facts: [all.get(k)!.type], ...(rows.length > 1 ? { onRemove: () => set(columns.filter((c) => c !== k)) } : {}) }))} onOrder={set} />
+  </div>;
+}
+function NamesTab(props: TabProps) {
+  const { data, onDirty } = props; const [form] = Form.useForm<{ label: string; plural: string }>(); const { save, busy, notice } = useKeep(props); const changed = data.changed.some((k) => k === 'label' || k === 'plural'); const rule = (words: string) => [{ required: true, whitespace: true, message: `${words} is required.` }];
+  return <div className="fs-narrow">{notice}<Form form={form} layout="vertical" initialValues={{ label: data.now.label, plural: data.now.plural }} onValuesChange={(_, v) => onDirty(v.label !== data.now.label || v.plural !== data.now.plural)} onFinish={(v) => void save(v)}>
+    <Form.Item name="label" label="Singular label" extra={`Standard: ${data.standard.label}`} rules={rule('Singular label')}><Input maxLength={60} /></Form.Item><Form.Item name="plural" label="Plural label" extra={`Standard: ${data.standard.plural}`} rules={rule('Plural label')}><Input maxLength={60} /></Form.Item>
+    <div className="ss-modal-actions">{changed && <Button onClick={() => void save({ label: null, plural: null }).then((ok) => ok && form.setFieldsValue({ label: data.standard.label, plural: data.standard.plural }))}>Reset to standard</Button>}<Button type="primary" htmlType="submit" loading={busy}>Save</Button></div>
+  </Form></div>;
 }

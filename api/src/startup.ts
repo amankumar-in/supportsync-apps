@@ -15,12 +15,15 @@ import { prepareCrm } from './modules/crm/start.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole } from './modules/compliance/role-sync.js';
 import { grantImportPermissions } from './modules/imports/permissions.js';
+import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
 import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
 import { ensureFirstOperator } from './modules/platform-console/first-operator.js';
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
 import { grantFromServer } from './modules/platform-console/server-operator.js';
+import { clearAutoClose } from './modules/messaging/settings.js';
+import { moveReminderWords } from './modules/scheduling/member-words.js';
 import { ensureStarterAppointmentTypes } from './modules/scheduling/starter.js';
 import { moveRuleTemplates } from './modules/workflow/messages.js';
 import { adoptOpenInvitations } from './modules/workforce/access.js';
@@ -29,8 +32,8 @@ import { repairSignatureNames } from './platform/signatures.js';
 
 export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
 export const START_STEPS: StartStep[] = [
-  { key: 'crm', failed: 'Older leads could not be prepared', run: () => prepareCrm() },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
+  { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
   { key: 'partner_role', failed: 'Referrals could not be taken from the partner role', run: removeReferralsFromPartnerRole },
@@ -45,7 +48,10 @@ export const START_STEPS: StartStep[] = [
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },
   { key: 'safe_phones', failed: 'Safe phone numbers could not be moved to the member', run: moveSafePhones },
+  { key: 'discreet', failed: 'Discreet notifications could not be moved to the member', run: moveDiscreet },
   { key: 'rule_templates', failed: 'Message templates of automation rules could not be moved', run: moveRuleTemplates },
+  { key: 'reminder_words', failed: 'Reminder wording could not be moved to message templates', run: moveReminderWords },
+  { key: 'auto_close', failed: 'Closing conversations by themselves could not be turned off', run: clearAutoClose },
   { key: 'signature_names', failed: 'Names of signatures could not be repaired', run: () => repairSignatureNames() },
   { key: 'billing_tasks', failed: 'Old billing tasks could not be repaired', run: repairOldBillingTasks },
   { key: 'remittance_dates', failed: 'Remittance dates could not be repaired', run: repairRemittanceDates },

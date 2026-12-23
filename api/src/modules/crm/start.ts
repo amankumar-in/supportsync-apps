@@ -1,6 +1,7 @@
 // Runs at every start and changes nothing the second time: what agencies made before a CRM rule still need for it.
 import { query } from '../../db/client.js';
 import { picklistOptions } from '../../platform/engine.js';
+import { addLeadsOfCampaigns } from './campaigns.js';
 import { refreshScore, scoringOf } from './scoring.js';
 
 export async function prepareCrm(): Promise<void> {
@@ -10,6 +11,8 @@ export async function prepareCrm(): Promise<void> {
   await query(`update o_lead set result = case when status = 'converted' then 'won' when status in ('unqualified', 'lost') then 'lost' else 'open' end where result is null`);
   await query(`update o_opportunity set result = case when stage in ('won', 'lost') then stage else 'open' end where result is null`);
   await query(`update o_lead set closed_on = agency_day(agency_id, updated_at) where closed_on is null and result = 'lost'`);
+  await addLeadsOfCampaigns();
+  await query(`update o_member_group set of_object = 'member' where of_object is null`);
   // Contacts from before contact types: everyone the CRM kept until then was there for work.
   await query(`update o_contact set type = 'professional' where type is null`);
   // Opportunities from before a stage had a probability and a forecast category: what their stage says, the agency's own list first.

@@ -1,10 +1,15 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
-import { createReadStream } from 'node:fs';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import '../modules/messaging/template-versions.js';
+import '../modules/messaging/text-details.js';
+import { copyShape } from '../modules/messaging/email-actions.js';
+import { receiveEmail } from '../modules/messaging/email-in.js';
+import { readAddress } from '../modules/messaging/email.js';
+import { mailFile } from '../modules/messaging/forward.js';
+import { cleanDoc, docText, readEmailHtml } from '../modules/messaging/rich-text.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -13,32 +18,41 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
-import { lookupSearch } from '../platform/engine.js';
-import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, stripQuotedReply, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
-import { cancelBroadcast, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
+import { lookupSearch, visibleIds } from '../platform/engine.js';
+import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
+import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
 import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
 import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
+import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
-import { sendUpload } from '../modules/messaging/files.js';
-import { DEFAULT_SETTINGS, messagingSettings, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
+import { keepFile, refusedFile, sendUpload } from '../modules/messaging/files.js';
+import type { Ctx } from '../lib/context.js';
+import { recordSetupChange } from '../platform/setup-history.js';
+import { DEFAULT_SETTINGS, type MessagingSettings, messagingSettings, UNDO_CHOICES, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
 
 const uuid = z.string().uuid();
 const channelEnum = z.enum(['secure', 'sms', 'email', 'note']);
 const purposeEnum = z.enum(['operational', 'action_prompt', 'secure_prompt', 'sensitive']);
-const attachmentList = z.array(z.object({ id: uuid, name: z.string().max(255), mime: z.string().max(120).optional(), size: z.number().optional() })).max(10);
+const attachmentList = z.array(z.object({ id: uuid, name: z.string().max(255), mime: z.string().max(120).optional(), size: z.number().optional() })).max(20);
 const personRef = z.object({ object: z.string().optional(), id: uuid.optional(), userId: z.string().optional(), address: z.string().max(200).optional(), name: z.string().max(120).optional() });
 const patchSchema = z.object({
   status: z.enum(['open', 'pending', 'closed']).optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().max(30).optional(),
   tags: z.array(z.string().max(40)).max(30).optional(), addTags: z.array(z.string().max(40)).max(30).optional(), removeTags: z.array(z.string().max(40)).max(30).optional(),
   snoozedUntil: z.string().nullable().optional(), subject: z.string().max(200).optional(), category: z.string().max(60).nullable().optional(), sensitive: z.boolean().optional(), repliesOff: z.boolean().optional(),
+  spam: z.boolean().optional(), trash: z.boolean().optional(), blockSender: z.boolean().optional(),
+});
+const listSchema = z.object({
+  view: z.enum(svc.VIEWS).optional(), q: z.string().max(300).optional(), status: z.string().optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.optional(), tag: z.string().optional(), channel: z.string().optional(),
+  priority: z.string().optional(), category: z.string().optional(), memberId: uuid.optional(), linkedObject: z.string().optional(), linkedId: uuid.optional(), unread: z.boolean().optional(),
+  sort: z.enum(['newest', 'oldest', 'due', 'waiting']).optional(), page: z.number().int().min(1).optional(), pageSize: z.number().int().min(1).max(100).optional(),
 });
 const sendSchema = z.object({
   channel: channelEnum, body: z.string().max(20000).optional(), subject: z.string().max(200).nullable().optional(), templateId: uuid.nullable().optional(), purpose: purposeEnum.optional(), participantId: uuid.nullable().optional(),
   urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
-  promptBy: z.enum(['auto', 'sms', 'email']).nullable().optional(), dryRun: z.boolean().optional(),
+  promptBy: z.enum(['auto', 'sms', 'email']).nullable().optional(), dryRun: z.boolean().optional(), doc: z.unknown().optional(), cc: z.array(copyShape).max(20).optional(), bcc: z.array(copyShape).max(20).optional(), filesChecked: z.boolean().optional(), undo: z.boolean().optional(), draftId: uuid.nullable().optional(),
 });
 
 export async function messagingRoutes(app: FastifyInstance) {
@@ -54,7 +68,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     await svc.ensureDefaults(ctx.agency.id, ctx.user.id);
     const [counts, queues, templates, mine, tags, chatUnread] = await Promise.all([
       svc.viewCounts(ctx),
-      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id]),
+      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id]),
       svc.templatesFor(ctx.agency.id, ctx.user.id),
       userSetting(ctx.agency.id, ctx.user.id),
       query<{ tag: string }>(`select distinct unnest(tags) as tag from o_conversation where agency_id = $1 and deleted_at is null order by 1 limit 200`, [ctx.agency.id]),
@@ -62,7 +76,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     ]);
     return {
       counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
-      mergeFields: MERGE_FIELDS, me: { signature: mine.signature, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
+      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, me: { signature: mine.signature, signatureDoc: mine.signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
 
@@ -75,12 +89,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Conversations -----
   app.post('/api/messaging/threads/query', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({
-      view: z.enum(svc.VIEWS).optional(), q: z.string().max(300).optional(), status: z.string().optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.optional(), tag: z.string().optional(), channel: z.string().optional(),
-      priority: z.string().optional(), category: z.string().optional(), memberId: uuid.optional(), linkedObject: z.string().optional(), linkedId: uuid.optional(), unread: z.boolean().optional(),
-      sort: z.enum(['newest', 'oldest', 'due', 'waiting']).optional(), page: z.number().int().min(1).optional(), pageSize: z.number().int().min(1).max(100).optional(),
-    }).parse(request.body ?? {});
-    return svc.listThreads(ctx, body);
+    return svc.listThreads(ctx, listSchema.parse(request.body ?? {}));
   });
 
   app.post('/api/messaging/threads', async (request, reply) => {
@@ -89,10 +98,8 @@ export async function messagingRoutes(app: FastifyInstance) {
       subject: z.string().max(200).optional(), person: personRef.nullable().optional(), memberId: uuid.nullable().optional(), linked: z.object({ object: z.string(), id: uuid }).nullable().optional(), queueId: uuid.nullable().optional(),
       assigneeId: z.string().nullable().optional(), category: z.string().nullable().optional(), priority: z.string().optional(), sensitive: z.boolean().optional(), tags: z.array(z.string().max(40)).optional(), message: sendSchema.optional(),
     }).parse(request.body);
-    const thread = await svc.createThread(ctx, body);
-    // Files attached while composing belong to the new conversation from now on.
-    const files = (body.message?.attachments ?? []).map((a) => a.id);
-    if (files.length) await query(`update attachment set record_id = $1 where agency_id = $2 and object = 'conversation' and record_id is null and uploaded_by = $3 and id = any($4::uuid[])`, [thread.id, ctx.agency.id, ctx.user.id, files]);
+    // The conversation is named after its first email, unless the person named it.
+    const thread = await svc.createThread(ctx, { ...body, subject: body.subject?.trim() || (body.message?.channel === 'email' && !body.sensitive && body.message.subject?.trim()) || undefined });
     // A first message the rules refuse leaves no empty conversation behind: the person sees why and can change it.
     const discard = () => query(`update o_conversation set deleted_at = $2 where id = $1`, [thread.id, now()]);
     let result: Awaited<ReturnType<typeof svc.sendMessage>> | null = null;
@@ -130,8 +137,10 @@ export async function messagingRoutes(app: FastifyInstance) {
 
   app.post('/api/messaging/threads/bulk', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ ids: z.array(uuid).min(1).max(200), patch: patchSchema.extend({ read: z.boolean().optional() }) }).parse(request.body);
-    return svc.bulkUpdate(ctx, body.ids, body.patch);
+    // Either the chosen conversations, or every one that a view or search finds.
+    const body = z.object({ ids: z.array(uuid).max(200).optional(), matching: listSchema.optional(), patch: patchSchema.extend({ read: z.boolean().optional() }) }).parse(request.body);
+    const ids = body.matching ? await svc.matchingIds(ctx, body.matching) : body.ids ?? []; if (!ids.length) throw badRequest('Choose at least one conversation.');
+    return svc.bulkUpdate(ctx, ids, body.patch);
   });
 
   app.post<{ Params: { id: string } }>('/api/messaging/threads/:id/messages', async (request) => {
@@ -272,49 +281,44 @@ export async function messagingRoutes(app: FastifyInstance) {
     return { fields: mergeFieldsIn(body.text ?? ''), sms: smsSegments(body.text ?? '') };
   });
 
-  app.post<{ Params: { id: string } }>('/api/messaging/templates/:id/approve', async (request) => {
-    const ctx = await requireMember(request);
-    if (!ctx.can('setup.customize')) throw forbidden('Only someone who can customize the product may approve templates for sending outside the secure inbox.');
-    const body = z.object({ approved: z.boolean() }).parse(request.body);
-    const rows = await query<{ name: string }>(`update o_message_template set approved = $3, approved_by = $4, updated_at = $5 where id = $1 and agency_id = $2 and deleted_at is null returning name`, [request.params.id, ctx.agency.id, body.approved, body.approved ? ctx.user.id : null, now()]);
-    if (!rows[0]) throw notFound('Template');
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'message_template', recordId: request.params.id, recordLabel: rows[0].name, summary: body.approved ? 'Approved the template for texts and email' : 'Withdrew approval of the template', ip: ctx.ip });
-    return { ok: true };
-  });
-
   // ----- Rules for who gets new conversations -----
   app.get('/api/messaging/rules', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'conversation.view');
     return { rules: await query(`select id, name, position, active, "when", "then", matched_count, last_matched_at from msg_rule where agency_id = $1 order by position, created_at`, [ctx.agency.id]) };
   });
-  const ruleSchema = z.object({
-    name: z.string().min(1).max(120), active: z.boolean().default(true), position: z.number().int().min(0).max(1000).default(10),
-    when: z.object({ channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }).default({}),
-    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional() }).default({}),
-  });
+  const ruleFields = {
+    name: z.string().trim().min(1, 'Name is required.').max(120), active: z.boolean(), position: z.number().int().min(0).max(1000),
+    when: z.object({ channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }),
+    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional() }),
+  };
+  // A change names only what it changes. Defaults belong to a new rule: in a change they would wipe the conditions that were not sent.
+  const ruleChange = z.object(ruleFields).partial(); const newRule = z.object({ ...ruleFields, active: ruleFields.active.default(true), position: ruleFields.position.default(10), when: ruleFields.when.default({}), then: ruleFields.then.default({}) });
+  const ruleHistory = (ctx: Ctx, id: string, name: string, before: Record<string, unknown> | null, after: Record<string, unknown> | null) => recordSetupChange(ctx, { kind: 'inbox_rule', item: id, label: `Inbox rule: ${name}`, before, after });
   app.post('/api/messaging/rules', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = ruleSchema.parse(request.body);
-    const [row] = await query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, body.name, body.position, body.active, JSON.stringify(body.when), JSON.stringify(body.then), ctx.user.id, now()]);
-    reply.code(201);
+    const body = newRule.parse(request.body);
+    const [row] = await query<{ id: string }>(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, body.name, body.position, body.active, JSON.stringify(body.when), JSON.stringify(body.then), ctx.user.id, now()]);
+    await ruleHistory(ctx, row!.id, body.name, null, body); reply.code(201);
     return row;
   });
   app.patch<{ Params: { id: string } }>('/api/messaging/rules/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = ruleSchema.partial().parse(request.body);
+    const body = ruleChange.parse(request.body);
     const [current] = await query<{ name: string; position: number; active: boolean; when: object; then: object }>(`select name, position, active, "when", "then" from msg_rule where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!current) throw notFound('Rule');
     await query(`update msg_rule set name = $3, position = $4, active = $5, "when" = $6, "then" = $7 where id = $1 and agency_id = $2`,
       [request.params.id, ctx.agency.id, body.name ?? current.name, body.position ?? current.position, body.active ?? current.active, JSON.stringify(body.when ?? current.when), JSON.stringify(body.then ?? current.then)]);
+    await ruleHistory(ctx, request.params.id, body.name ?? current.name, { ...current }, { ...current, ...body });
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/messaging/rules/:id', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    await query(`delete from msg_rule where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    const [gone] = await query<{ name: string; position: number; active: boolean; when: object; then: object }>(`delete from msg_rule where id = $1 and agency_id = $2 returning name, position, active, "when", "then"`, [request.params.id, ctx.agency.id]); if (!gone) throw notFound('Rule');
+    await ruleHistory(ctx, request.params.id, gone.name, { ...gone }, null);
     return reply.code(204).send();
   });
 
@@ -324,7 +328,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const api = svc.publicApiUrl();
     return {
       settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
-      connections: [channelStatus('sms'), channelStatus('email')],
+      discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')],
       webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
       outbox: (await query(`select status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
@@ -339,11 +343,12 @@ export async function messagingRoutes(app: FastifyInstance) {
     const body = z.object({
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
       capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
-      responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
-      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), defaultLanguage: z.string().max(40).optional(),
+      responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), discreetName: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
+      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
     }).parse(request.body);
     if (body.smsNumber) { const n = normalizeAddress('sms', body.smsNumber); if (!n) throw badRequest('Enter the agency’s texting number as a 10-digit US number.'); body.smsNumber = n; }
-    await saveMessagingSettings(ctx.agency.id, body);
+    if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
+    await saveMessagingSettings(ctx, body as Partial<MessagingSettings>);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed communication settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
     return { ok: true };
   });
@@ -351,17 +356,19 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.get('/api/messaging/me', async (request) => {
     const ctx = await requireMember(request);
     const s = await userSetting(ctx.agency.id, ctx.user.id);
-    return { signature: s.signature, outOfOffice: s.out_of_office };
+    return { signature: s.signature, signatureDoc: s.signature_doc, undoSeconds: s.undo_seconds, outOfOffice: s.out_of_office };
   });
   app.patch('/api/messaging/me', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({
-      signature: z.string().max(1000).nullable().optional(),
+      signature: z.string().max(1000).nullable().optional(), signatureDoc: z.unknown().optional(), undoSeconds: z.union(UNDO_CHOICES.map((n) => z.literal(n))).optional(),
       outOfOffice: z.object({ from: z.string().nullable(), until: z.string().nullable(), coverUserId: z.string().nullable().optional(), coverQueueId: uuid.nullable().optional(), note: z.string().max(300).nullable().optional() }).optional(),
     }).parse(request.body);
     if (body.outOfOffice?.from && body.outOfOffice.until && new Date(body.outOfOffice.until) < new Date(body.outOfOffice.from)) throw badRequest('The return date is before the first day away.');
     if (body.outOfOffice?.coverUserId === ctx.user.id) throw badRequest('Choose someone else to cover for you.');
-    await saveUserSetting(ctx.agency.id, ctx.user.id, { ...(body.signature !== undefined ? { signature: body.signature } : {}), ...(body.outOfOffice ? { out_of_office: body.outOfOffice } : {}) });
+    // The plain words of a formatted signature are made from it, so that both always say the same.
+    const doc = cleanDoc(body.signatureDoc); const signature = body.signatureDoc !== undefined ? { signature_doc: doc, signature: doc ? docText(doc).slice(0, 1000) : null } : body.signature !== undefined ? { signature: body.signature, signature_doc: null } : {};
+    await saveUserSetting(ctx.agency.id, ctx.user.id, { ...signature, ...(body.undoSeconds !== undefined ? { undo_seconds: body.undoSeconds } : {}), ...(body.outOfOffice ? { out_of_office: body.outOfOffice } : {}) });
     return { ok: true };
   });
 
@@ -371,22 +378,15 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (!ctx.can('conversation.edit') && !ctx.can('conversation.view')) throw forbidden();
     const file = await request.file();
     if (!file) throw badRequest('Choose a file.');
-    const blocked = /\.(exe|bat|cmd|com|scr|js|vbs|ps1|msi|jar|sh|app|dmg)$/i;
-    if (blocked.test(file.filename)) throw badRequest('This kind of file cannot be shared.');
+    if (refusedFile(file.filename)) throw badRequest('This kind of file cannot be shared.');
     const data = await file.toBuffer();
     if (file.file.truncated || data.length > 25 * 1024 * 1024) throw badRequest('Files can be at most 25 MB.');
     const fields = file.fields as Record<string, { value?: string } | undefined>;
     const scope = fields.scope?.value === 'chat' ? 'chat_channel' : 'conversation';
     const recordId = isUuid(fields.recordId?.value) ? fields.recordId!.value! : null;
-    const [row] = await query<{ id: string }>(`insert into attachment (agency_id, object, record_id, name, mime, size, storage_key, category, uploaded_by, created_at) values ($1,$2,$3,$4,$5,$6,'pending','message',$7,$8) returning id`,
-      [ctx.agency.id, scope, recordId, path.basename(file.filename).slice(0, 200), file.mimetype || 'application/octet-stream', data.length, ctx.user.id, now()]);
-    const key = path.join('messaging', ctx.agency.id, row!.id);
-    const full = path.resolve(env.UPLOAD_DIR, key);
-    await mkdir(path.dirname(full), { recursive: true });
-    await writeFile(full, data);
-    await query(`update attachment set storage_key = $2 where id = $1`, [row!.id, key]);
+    if (recordId) { if (scope === 'conversation') await svc.threadFor(ctx, recordId, 'edit'); else await chat.channelFor(ctx, recordId); }
     reply.code(201);
-    return { id: row!.id, name: path.basename(file.filename).slice(0, 200), mime: file.mimetype, size: data.length };
+    return keepFile(ctx.agency.id, { name: file.filename, mime: file.mimetype, data, object: scope, recordId, uploadedBy: ctx.user.id });
   });
 
   app.get<{ Params: { id: string } }>('/api/messaging/files/:id', async (request, reply) => {
@@ -400,11 +400,18 @@ export async function messagingRoutes(app: FastifyInstance) {
     return sendUpload(reply, row);
   });
 
+  /** An email as a file that other mail programs open. */
+  app.get<{ Params: { id: string } }>('/api/messaging/messages/:id/file', async (request, reply) => {
+    const ctx = await requireMember(request); if (!isUuid(request.params.id)) throw notFound('Message');
+    const file = await mailFile(ctx, request.params.id);
+    return reply.header('content-type', 'message/rfc822').header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`).header('x-content-type-options', 'nosniff').send(file.data);
+  });
+
   // ----- Broadcasts -----
   const broadcastSchema = z.object({
-    name: z.string().max(120).optional(), audience: z.enum(['member', 'contact', 'lead']), channel: z.enum(['sms', 'email']), templateId: uuid,
+    name: z.string().max(120).optional(), audience: z.enum(AUDIENCES), channel: z.enum(['sms', 'email']), templateId: uuid,
     filters: z.array(z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() })).max(30).optional(), match: z.enum(['and', 'or']).optional(), q: z.string().max(200).optional(),
-    throttlePerMinute: z.number().int().min(1).max(600).optional(), scheduledAt: z.string().nullable().optional(),
+    throttlePerMinute: z.number().int().min(1).max(600).optional(), scheduledAt: z.string().nullable().optional(), campaignId: uuid.nullable().optional(),
   });
   app.post('/api/messaging/broadcasts/preview', async (request) => {
     const ctx = await requireMember(request);
@@ -421,17 +428,19 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'broadcast.view');
     return { broadcasts: await query(`select b.id, b.name, b.status, b.audience, b.channel, b.template_id, t.name as template_name, b.throttle_per_minute, b.scheduled_at, b.started_at, b.finished_at, b.total_count, b.sent_count, b.skipped_count, b.failed_count, b.created_at, u.name as created_by_name
-                                       from o_broadcast b left join o_message_template t on t.id = b.template_id left join "user" u on u.id = b.created_by where b.agency_id = $1 and b.deleted_at is null order by b.created_at desc limit 100`, [ctx.agency.id]) };
+                                       from o_broadcast b left join o_message_template t on t.id = b.template_id left join "user" u on u.id = b.created_by where b.agency_id = $1 and b.deleted_at is null order by b.created_at desc limit 500`, [ctx.agency.id]) };
   });
   app.get<{ Params: { id: string } }>('/api/messaging/broadcasts/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'broadcast.view');
     const { status } = z.object({ status: z.string().optional() }).parse(request.query);
-    const [broadcast] = await query(`select b.*, t.name as template_name from o_broadcast b left join o_message_template t on t.id = b.template_id where b.id = $1 and b.agency_id = $2 and b.deleted_at is null`, [request.params.id, ctx.agency.id]);
+    const [broadcast] = await query(`select b.*, t.name as template_name, c.name as campaign_name, u.name as created_by_name from o_broadcast b left join "user" u on u.id = b.created_by left join o_message_template t on t.id = b.template_id left join o_campaign c on c.id = b.campaign_id and c.deleted_at is null where b.id = $1 and b.agency_id = $2 and b.deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!broadcast) throw notFound('Broadcast');
-    const recipients = await query(`select id, person_object, person_id, name, address, language, status, reasons, body, send_at, sent_at from msg_broadcast_recipient where broadcast_id = $1 ${status ? 'and status = $2' : ''} order by name nulls last limit 1000`, status ? [request.params.id, status] : [request.params.id]);
+    const all = await query<{ person_object: string; person_id: string }>(`select id, person_object, person_id, name, address, language, status, reasons, body, send_at, sent_at from msg_broadcast_recipient where broadcast_id = $1 ${status ? 'and status = $2' : ''} order by name nulls last limit 5000`, status ? [request.params.id, status] : [request.params.id]);
     const reasons = await query(`select r as reason, count(*)::int as count from msg_broadcast_recipient, jsonb_array_elements_text(reasons) r where broadcast_id = $1 and status in ('skipped','failed') group by 1 order by 2 desc`, [request.params.id]);
-    return { broadcast, recipients, reasons };
+    // Whoever this person may not open is counted, never named.
+    const seen = new Set<string>(); for (const object of new Set(all.map((r) => r.person_object))) for (const id of await visibleIds(ctx, object, all.filter((r) => r.person_object === object).map((r) => r.person_id))) seen.add(`${object}:${id}`);
+    const recipients = all.filter((r) => seen.has(`${r.person_object}:${r.person_id}`)); return { broadcast, recipients, hidden: all.length - recipients.length, reasons };
   });
   app.post<{ Params: { id: string } }>('/api/messaging/broadcasts/:id/cancel', async (request) => {
     const ctx = await requireMember(request);
@@ -569,7 +578,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (env.NODE_ENV === 'production') throw notFound('Page');
     const ctx = await requireMember(request);
     assertCan(ctx, 'conversation.edit');
-    const body = z.object({ channel: z.enum(['sms', 'email', 'secure']), from: z.string().max(200).optional(), threadId: uuid.optional(), body: z.string().min(1).max(5000), subject: z.string().max(200).optional() }).parse(request.body);
+    const body = z.object({ channel: z.enum(['sms', 'email', 'secure']), from: z.string().max(200).optional(), threadId: uuid.optional(), body: z.string().min(1).max(5000), subject: z.string().max(200).optional(), cc: z.array(z.string().max(200)).max(20).optional(), html: z.string().max(100_000).optional() }).parse(request.body);
     let from = body.from ?? ''; let participantId: string | null = null;
     if (body.threadId) {
       await svc.threadFor(ctx, body.threadId);
@@ -579,7 +588,9 @@ export async function messagingRoutes(app: FastifyInstance) {
       from = from || (body.channel === 'sms' ? person.phone : person.email) || '';
     }
     if (body.channel !== 'secure' && !from) throw badRequest('Enter the phone number or email the reply comes from.');
-    const result = await svc.receiveInbound(ctx.agency.id, { channel: body.channel, from, body: body.body, subject: body.subject, participantId, simulated: true });
+    const result = await svc.receiveInbound(ctx.agency.id, {
+      channel: body.channel, from, body: body.body, subject: body.subject, participantId, simulated: true, ...(body.channel === 'email' ? { threadId: body.threadId ?? null, cc: (body.cc ?? []).flatMap((c) => { const r = readAddress(c); return r ? [r] : []; }), ...(body.html ? (({ doc, quoted, images }) => ({ doc, quoted, images }))(readEmailHtml(body.html)) : {}) } : {}),
+    });
     await deliverDue(10).catch(() => 0);
     return result;
   });
@@ -619,12 +630,11 @@ async function setEmailOptOut(agencyId: string, address: string, optedOut: boole
     [agencyId, address, optedOut ? 'stop' : 'start', JSON.stringify(people.map((p) => ({ object: p.object, id: p.id, name: p.name }))), at, source, by]);
 }
 
-/** Which agency a carrier's webhook is for: the one whose texting number or inbound address was written to. */
-async function agencyForAddress(channel: 'sms' | 'email', to: string | null): Promise<string | null> {
-  const address = normalizeAddress(channel, to);
-  const key = channel === 'sms' ? 'smsNumber' : 'inboundEmail';
+/** Which agency a carrier's webhook is for: the one whose texting number was written to. */
+async function agencyForNumber(to: string | null): Promise<string | null> {
+  const address = normalizeAddress('sms', to);
   if (address) {
-    const rows = await query<{ id: string }>(`select id from agency where lower(settings->'messaging'->>'${key}') = $1 limit 1`, [address.toLowerCase()]);
+    const rows = await query<{ id: string }>(`select id from agency where lower(settings->'messaging'->>'smsNumber') = $1 limit 1`, [address.toLowerCase()]);
     if (rows[0]) return rows[0].id;
   }
   // One agency on this server: everything is theirs.
@@ -647,7 +657,7 @@ async function webhookRoutes(app: FastifyInstance) {
   app.post('/api/messaging/webhooks/twilio/inbound', async (request, reply) => {
     const { params, ok } = twilioParams(request);
     if (!ok) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
-    const agencyId = await agencyForAddress('sms', params.To ?? null);
+    const agencyId = await agencyForNumber(params.To ?? null);
     let answer: string | null = null;
     if (agencyId && params.From) {
       const result = await svc.receiveInbound(agencyId, { channel: 'sms', from: params.From, to: params.To ?? null, body: params.Body ?? '', providerId: params.MessageSid ?? null }).catch((error) => { request.log.warn({ err: String(error) }, 'inbound text not filed'); return null; });
@@ -685,13 +695,8 @@ async function webhookRoutes(app: FastifyInstance) {
         await takeIntakeMail(intake, { from: data.from, subject: data.subject ?? null, text: content?.text || '(The email had no text.)', providerId: data.message_id ?? data.email_id, files: attached.files, lost: attached.lost });
         return reply.code(204).send();
       }
-      const agencyId = await agencyForAddress('email', data.to?.[0] ?? null);
-      const content = await fetchReceivedEmail(data.email_id);
-      const text = stripQuotedReply(content?.text ?? '') || '(The email had no text.)';
-      if (agencyId) {
-        if (/^\s*unsubscribe\s*$/i.test(text)) await setEmailOptOut(agencyId, data.from.toLowerCase(), true, 'reply', null);
-        else await svc.receiveInbound(agencyId, { channel: 'email', from: data.from, to: data.to?.[0] ?? null, subject: data.subject ?? null, body: text, providerId: data.message_id ?? data.email_id }).catch((error) => request.log.warn({ err: String(error) }, 'inbound email not filed'));
-      }
+      await receiveEmail({ emailId: data.email_id, from: data.from, to: data.to ?? [], subject: data.subject ?? null, messageId: data.message_id ?? null }, { unsubscribe: (agencyId, address) => setEmailOptOut(agencyId, address, true, 'reply', null) })
+        .catch((error) => request.log.warn({ err: String(error) }, 'inbound email not filed'));
     } else if ((event.type === 'email.delivered' || event.type === 'email.bounced' || event.type === 'email.complained') && data.email_id) {
       await recordDeliveryStatus(data.email_id, event.type === 'email.delivered' ? 'delivered' : 'failed', event.type === 'email.bounced' ? 'The email bounced: the address does not accept mail.' : event.type === 'email.complained' ? 'The person marked the email as unwanted.' : null);
     }

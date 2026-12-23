@@ -67,7 +67,7 @@ const AREAS: AreaDef[] = [
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager', more: true },
   ] },
   { key: 'partners', label: 'Partners', icon: 'partners', pages: [
-    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view', keywords: 'quota commit best case pipeline quarter', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Gifts', object: 'crm_gift', more: true }, { label: 'Campaigns', object: 'campaign', more: true },
+    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Gifts', object: 'crm_gift', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Groups', path: '/member-groups', permission: 'contact.view', keywords: 'contact organization lead list segment audience', more: true },
   ] },
 ];
 
@@ -93,7 +93,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', keywords: 'rates fee schedule contracts reimbursement' },
   ] },
   { key: 'documents', label: 'Documents', icon: 'documents', description: 'Document templates, consent forms, required documents', pages: [{ label: 'Document settings', path: '/admin/documents', permission: 'setup.customize', keywords: 'storage quota sharing links trash retention file types categories folders tags outside sharing' }, { label: 'Document templates', object: 'document_template', keywords: 'letters forms consent templates' }, { label: 'Consent forms', path: '/admin/consent-forms', permission: 'consent.view', keywords: 'consent wording Spanish translation approval telehealth ASCMI electronic records' }, { label: 'Required documents', object: 'document_requirement', keywords: 'checklist compliance documents' }] },
-  { key: 'communication', label: 'Communication', icon: 'chat', description: 'Message templates, SMS and email providers', pages: [{ label: 'Message templates', path: '/messages/templates', keywords: 'SMS text email templates' }, { label: 'SMS and email providers', path: '/setup/messaging', keywords: 'texting twilio SMTP sender phone numbers email provider' }] },
+  { key: 'communication', label: 'Communication', icon: 'chat', description: 'Message templates, texting and email', pages: [{ label: 'Message templates', path: '/messages/templates', keywords: 'SMS text email templates' }, { label: 'Texting and email', path: '/setup/messaging', keywords: 'SMS and email providers texting SMTP sender office hours team inbox assignment opt-out phone numbers email provider' }] },
   { key: 'automation', label: 'Automation', icon: 'automation', description: 'Workflows, automation rules, approval processes', pages: [
     { label: 'Workflows', path: '/setup/workflows', keywords: 'processes pathways steps lifecycle' }, { label: 'Automation rules', path: '/setup/automation', keywords: 'rules triggers actions' }, { label: 'Approval processes', path: '/setup/approvals', keywords: 'co-sign sign-off supervisor approval' },
   ] },
@@ -155,7 +155,7 @@ const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => 
 const SALES_AREAS: AreaDef[] = [
   ...AREAS.filter((a) => ['home', 'inbox', 'tasks'].includes(a.key)),
   { key: 'sales', label: 'Sales', icon: 'partners', pages: [
-    { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Campaigns', object: 'campaign', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
+    { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Groups', path: '/member-groups', permission: 'contact.view', keywords: 'contact organization lead list segment audience', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
   ] },
   { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [{ label: 'Calendar', path: '/calendar', permission: 'calendar_event.view', own: true }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' }] },
   ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),

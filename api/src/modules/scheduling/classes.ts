@@ -3,6 +3,9 @@
 // and the facilitator. Each person invited has an invitation status. A class holds a set number of people: registering
 // past it is refused and a review task is made. Before reminders go out, a preview shows exactly who gets what, by which
 // channel, in their language; every message is addressed to one person and names nobody else.
+import { discreetFor, NO_NAME } from '../messaging/discreet.js';
+import { tellInstead } from '../messaging/call-instead.js';
+import { isOff } from '../messaging/notices.js';
 import { cameToSession } from './visit-rules.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
@@ -10,8 +13,8 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, updateRecord } from '../../platform/engine.js';
-import { publicBaseUrl, schedulingSettings } from './access.js';
+import { createRecord, updateRecord, visibleIds } from '../../platform/engine.js';
+import { canManageOthers, isScheduler, publicBaseUrl, schedulingSettings } from './access.js';
 import { readRow, sessionRow } from './actions.js';
 import type { InviteStatus, RosterEntry } from './event-rules.js';
 import { TABLE, type EventRow } from './events.js';
@@ -45,7 +48,9 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
   const seriesId = master?.id ?? (row.series_id as string | null) ?? null;
   const roster = (row.roster ?? []).filter((e) => e.status !== 'removed');
   const ids = roster.map((e) => e.member_id);
-  const seeNames = ctx.can('member.view');
+  // Whoever holds the session, and whoever books for others, needs every name on the list. Others see the members they may open.
+  const open = row.staff_id === ctx.user.id || row.organizer_id === ctx.user.id || row.created_by === ctx.user.id || isScheduler(ctx) || canManageOthers(ctx) ? null : await visibleIds(ctx, 'member', ids);
+  const seeName = (id: string) => ctx.can('member.view') && (!open || open.has(id));
   const members = ids.length ? await query<{ id: string; first_name: string | null; last_name: string | null }>(`select id, first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
   const day = dayIn(ctx.agency.timezone, start);
   // "Authorized" means that an authorization or county referral for the session's program covers the day. No program on the class: not judged.
@@ -67,7 +72,7 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
     facilitator: nameOf(row.staff_id), capacity: holds.limit, capacity_from: holds.from, capacity_confirmed: holds.confirmed, service: planService(row.group_service)?.label ?? null, dv,
     roster: roster.map((e) => {
       const m = members.find((x) => x.id === e.member_id);
-      return { member_id: e.member_id, name: seeNames && m ? `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() : 'Member', status: e.status, attendance: e.attendance,
+      return { member_id: e.member_id, name: seeName(e.member_id) && m ? `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() : 'Member', status: e.status, attendance: e.attendance,
         invite: inviteState(ctx, e, delivery), invited_at: e.invited_at ?? null, answered_at: e.answered_at ?? null, answered_how: e.answered_how ?? null,
         authorized: authorized.get(e.member_id) ?? null,
         // The last check of how to reach this person; a message needs one from the last 30 days.
@@ -141,7 +146,7 @@ export async function registerForClass(ctx: Ctx, id: string, occurrence: string 
   return { added, refused, capacity, task_id: taskId, view: await classView(ctx, row.id) };
 }
 
-interface Recipient { member_id: string; name: string; channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es'; subject: string | null; text: string | null; send_after: string | null; reason: string | null; invite: InviteStatus | null }
+interface Recipient { member_id: string; name: string; channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es'; subject: string | null; text: string | null; send_after: string | null; reason: string | null; invite: InviteStatus | null; /** Only “Please call us”. */ call_us?: boolean }
 
 async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>): Promise<Array<Recipient & { rawTo: string | null; sendAfter: Date | null }>> {
   const [site] = row.site_id ? await query<{ name: string }>(`select name from o_site where id = $1 and agency_id = $2`, [row.site_id, ctx.agency.id]) : [];
@@ -153,14 +158,16 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     const base = { member_id: entry.member_id, name: member ? [name, member.last_name].filter(Boolean).join(' ') : name, language: messageLanguage(member?.written_language), invite: entry.invite ?? null };
     const none = (reason: string) => ({ ...base, channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason });
     if (!member) { out.push(none('The member record could not be found.')); continue; }
+    if (member.staff_assisted) { out.push(none('The member is marked “No app: staff-assisted”. When you send the reminders, their care manager gets a task to tell them.')); continue; }
     if (member.safety_hold) { out.push(none('Messages to this member are on hold for their safety.')); continue; }
     const unsafe = await safeContactProblem(ctx.agency.id, entry.member_id, agencyToday(ctx));
     if (unsafe) { out.push(none(unsafe)); continue; }
     if (member.reminders_exempt === true) { out.push(none('The member asked for no reminders.')); continue; }
-    const canText = member.ok_text === true && Boolean(member.phone); const canEmail = member.ok_email === true && Boolean(member.email);
+    const noText = isOff(member.notices_off, 'appointment', 'sms'); const noEmail = isOff(member.notices_off, 'appointment', 'email'); const canText = member.ok_text === true && member.unsafe_to_text !== true && Boolean(member.phone) && !noText; const canEmail = member.ok_email === true && Boolean(member.email) && !noEmail;
     const preferred = member.reminder_channel === 'text_message' ? 'sms' : member.reminder_channel === 'email' ? 'email' : null;
     const channel: 'sms' | 'email' | null = preferred && (preferred === 'sms' ? canText : canEmail) ? preferred : canText ? 'sms' : canEmail ? 'email' : null;
-    if (!channel) { out.push(none(member.ok_text === true || member.ok_email === true ? 'The member agreed to be contacted, but no phone number or email address is on file.' : 'The member has not agreed to texts or email. Tell them in person or by phone.')); continue; }
+    if (!channel && ((noText && member.ok_text === true) || (noEmail && member.ok_email === true))) { out.push(none('The member turned off notices about appointments.')); continue; }
+    if (!channel) { out.push(none(member.unsafe_to_text === true && !member.ok_email ? 'The member is marked “Unsafe to text” and has not agreed to email. Tell them in person or by phone.' : member.ok_text === true || member.ok_email === true ? 'The member agreed to be contacted, but no phone number or email address is on file.' : 'The member has not agreed to texts or email. Tell them in person or by phone.')); continue; }
     const notThis = await safeContactProblem(ctx.agency.id, entry.member_id, agencyToday(ctx), channel === 'sms' ? member.phone : member.email); if (notThis) { out.push(none(notThis)); continue; }
     const lang = base.language; const when = formatWhen(row.start_at, tz, row.all_day === true, lang); const place = where(row, lang, site?.name ?? null);
     const link = `${publicBaseUrl()}/class/${tokens.get(entry.member_id) ?? 'LINK'}`;
@@ -168,7 +175,7 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
       // Neutral words only: anybody may read over the person's shoulder. No class, no topic, no place.
       const line = lang === 'es' ? `recordatorio de su cita el ${when.date} a las ${when.time}. Para decir si asistirá: ${link}` : `a reminder of your appointment on ${when.date} at ${when.time}. To say whether you will come: ${link}`;
       const sendAfter = quietUntil(member, now(), tz); const rawTo = channel === 'sms' ? member.phone! : member.email!; const call = mostSensitive(member) ? callUsWords(ctx.agency.name, lang, channel) : null;
-      out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: call ? call.subject : channel === 'email' ? (lang === 'es' ? 'Recordatorio de su cita' : 'Reminder of your appointment') : null, text: call ? call.body : `${ctx.agency.name}: ${line}`, send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null });
+      out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: call ? call.subject : channel === 'email' ? (lang === 'es' ? 'Recordatorio de su cita' : 'Reminder of your appointment') : null, text: call ? call.body : `${ctx.agency.name}: ${line}`, call_us: Boolean(call), send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null });
       continue;
     }
     const topic = row.class_topic ? (lang === 'es' ? ` Tema: ${row.class_topic}.` : ` Topic: ${row.class_topic}.`) : '';
@@ -179,9 +186,11 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     const sendAfter = quietUntil(member, now(), tz);
     const rawTo = channel === 'sms' ? member.phone! : member.email!;
     const held = { send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null };
-    if (mostSensitive(member)) { const w = callUsWords(ctx.agency.name, lang, channel); out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: w.subject, text: w.body, ...held }); continue; }
+    if (mostSensitive(member)) { const w = callUsWords(ctx.agency.name, lang, channel); out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: w.subject, text: w.body, call_us: true, ...held }); continue; }
     out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? `Recordatorio de su clase: ${row.title}` : `Reminder of your class: ${row.title}`) : null, text, ...held });
   }
+  // A member with discreet notifications gets the link and nothing else.
+  for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } else if (quiet === null) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: r.channel === 'sms' ? NO_NAME : 'The member has discreet notifications. Tell them in person or by phone.' }); }
   return out;
 }
 
@@ -208,9 +217,12 @@ export async function sendClassReminders(ctx: Ctx, id: string, occurrence: strin
   const list = (await recipients(ctx, row, tokens)).filter((r) => !input.member_ids || input.member_ids.includes(r.member_id));
   let sent = 0;
   for (const r of list) {
+    if (!r.channel && (await loadMemberContact(ctx.agency.id, r.member_id))?.staff_assisted) await tellInstead(ctx.agency.id, r.member_id, { what: 'a class is coming up', key: `${row.id}:class`, detail: `Class: ${formatWhen(row.start_at, ctx.agency.timezone).text}`, fallback: ctx.user.id, before: dayIn(ctx.agency.timezone, row.start_at) });
     if (!r.channel || !r.rawTo || !r.text) continue;
     const entry = roster.find((e) => e.member_id === r.member_id)!;
-    const messageId = await queueOutbox({ agencyId: ctx.agency.id, channel: r.channel, to: r.rawTo, subject: r.subject, body: r.text, eventId: row.id, memberId: r.member_id, userId: ctx.user.id, kind: 'class_reminder', sendAfter: r.sendAfter, at: now() });
+    const messageId = await queueOutbox({ agencyId: ctx.agency.id, channel: r.channel, to: r.rawTo, subject: r.subject, body: r.text, eventId: row.id, memberId: r.member_id, userId: ctx.user.id, kind: 'class_reminder', sendAfter: r.sendAfter, at: now(),
+      // Every sending rule of messaging is checked when it leaves; what may not go becomes a task to call.
+      meta: { recheck: true, use: 'appointment', person_object: 'member', person_id: r.member_id, purpose: 'call_us' in r && r.call_us ? 'sensitive' : 'operational', staff_body: r.text, staff_subject: r.subject, from_template: true } });
     // An answer already given stays; otherwise the line reads "Invited" from now.
     if (entry.invite !== 'accepted' && entry.invite !== 'declined') entry.invite = 'invited';
     entry.invited_at = now().toISOString(); entry.invite_message_id = messageId;

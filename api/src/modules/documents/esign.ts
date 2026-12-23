@@ -243,7 +243,8 @@ async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTem
   const problem = signableProblem(facts) ?? releaseProblem(facts);
   if (problem) throw badRequest(problem);
   const member = memberId ? await getRecord(ctx, 'member', memberId, { system: true }).catch(ifMissing(null)) : null;
-  if (!member || draftAllowed(ctx.agency, member as Record<string, unknown>)) return;
+  // Without a member (people outside, or a member not named yet) only an agency that works with fictional people may use wording nobody approved.
+  if (draftAllowed(ctx.agency, (member ?? {}) as Record<string, unknown>)) return;
   if (!String(template.lawyer_approval ?? '').trim()) throw badRequest('This template has no lawyer approval on record, so it can be used with fictional members only. Add the approval reference on the template.');
   if (String(template.language ?? 'English').toLowerCase() !== 'english' && !String(template.translator_review ?? '').trim()) throw badRequest('This template has no translator review on record. Add who reviewed the translation before using it.');
 }
