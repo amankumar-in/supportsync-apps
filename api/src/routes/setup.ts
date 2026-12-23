@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import '../modules/casework/auth-actions.js';
 import { acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
@@ -20,13 +21,14 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
+import { NEVER_TRAINEE } from '../platform/default-roles.js';
 import { tableOf } from '../platform/ddl.js';
 import { agencyObjects, getRecord, invalidateAgencySetup, picklistOptions, resolveObject } from '../platform/engine.js';
 import { changesFor } from '../platform/fields.js';
 import { allPermissionKeys } from '../platform/permissions.js';
-import { refreshResults, stageListProblem } from '../platform/stages.js';
 import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
+import { refreshResults, stageListProblem } from '../platform/stages.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
 
@@ -184,10 +186,11 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.roles');
     const body = roleSchema.partial().parse(request.body);
-    const [role] = await query<{ id: string; name: string; permissions: string[] }>(`select id, name, permissions from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    const [role] = await query<{ id: string; key: string; name: string; permissions: string[] }>(`select id, key, name, permissions from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!role) throw notFound('Role');
     const valid = new Set(allPermissionKeys());
     const permissions = body.permissions?.filter((p) => valid.has(p));
+    if (role.key === 'trainee' && permissions?.some((p) => NEVER_TRAINEE.includes(p))) throw badRequest('A trainee can never download, share or export recordings and transcripts.');
     if (permissions && role.id === ctx.role.id && (!permissions.includes('setup.roles') || !permissions.includes('setup.users'))) throw badRequest('You cannot remove your own access to manage users and roles.');
     await query(`update role set name = coalesce($2, name), description = coalesce($3, description), permissions = coalesce($4, permissions), record_access = coalesce($5, record_access), updated_at = $6 where id = $1`, [role.id, body.name ?? null, body.description ?? null, permissions ?? null, body.recordAccess ?? null, now()]);
     const added = permissions?.filter((p) => !role.permissions.includes(p)) ?? [];
