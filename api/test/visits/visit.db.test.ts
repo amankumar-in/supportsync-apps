@@ -305,9 +305,10 @@ describe.skipIf(!url)('video visits', () => {
     // Asking again returns the same note: one note per visit.
     expect((await care.startVisitNote(ana, id)).id).toBe(started.id);
     const note = await engine.getRecord(ana, 'note', started.id);
-    expect(note).toMatchObject({ member_id: memberId, contact_method: 'video', place_of_service: '10', duration_minutes: 25, encounter_status: 'completed', visit_id: id, narrative: 'Reviewed blood sugar log. Wants help with pharmacy pickup.' });
-    expect(String(note.start_time).slice(0, 5)).toBe('10:06');
-    expect(String(note.end_time).slice(0, 5)).toBe('10:31');
+    expect(note).toMatchObject({ member_id: memberId, contact_method: 'video', place_of_service: '10', duration_minutes: null, start_time: null, encounter_status: 'completed', visit_id: id, narrative: 'Reviewed blood sugar log. Wants help with pharmacy pickup.' });
+    // The connection times are kept with the visit; the note's times are typed by staff (CLIN-020).
+    expect((note.visit_facts as { start_time: string }).start_time.slice(0, 5)).toBe('10:06');
+    expect(note.end_time).toBeNull();
     expect(String(note.participants)).toMatch(/Luz Interpreter \(Interpreter\)/);
     expect((note.visit_facts as any).checks).toMatchObject({ consent: 'Verbal consent given at the start', location: { at_home: true, state: 'CA' } });
     v = await visits.visitView(ana, id);

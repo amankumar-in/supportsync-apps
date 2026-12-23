@@ -2,6 +2,7 @@
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
 import { refuseOthersPen } from './pen.js';
+import { composeMentalStatus, cosignFor, freezeIfDue, isApproved, planCheck, refuseFrozen, riskTask, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
 import { assertTraineeSupervised } from './note-corrections.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -19,7 +20,11 @@ import { assertMaySee, closeReview, createTask, logEvent, openReview, settingsOf
 import { buildAmendment, clampPercent, copyForward, cosignRequirement, noteAging, noteContentHash, signedNoteFields, signingProblems, timesOverlap, toDay, type Amendment } from './rules.js';
 
 // ----- Templates -----
-export const noteTemplatesFor = (ctx: Ctx, noteType?: string) => listForms(ctx, { category: 'note_template', status: 'published', noteType });
+/** The templates this person is offered for this kind of note: approved ones assigned to the type, program, appointment type and their credential. */
+export async function noteTemplatesFor(ctx: Ctx, noteType?: string, q: TemplateQuery = {}) {
+  const forms = (await listForms(ctx, { category: 'note_template', status: 'published', noteType })).forms.filter((f) => isApproved(f) && templateFits(ctx, f, { ...q, noteType }));
+  return { forms, total: forms.length };
+}
 
 /** The template's answers as plain text, so lists, search and printing work for templated notes too. */
 export function renderContent(def: FormDefinition, content: Answers): string {
@@ -73,7 +78,7 @@ async function lacksPlan(ctx: Ctx, note: Record<string, unknown>): Promise<boole
 }
 
 export async function getNote(ctx: Ctx, id: string) {
-  const note = await loadNote(ctx, id, true);
+  const note = await freezeIfDue(ctx, await loadNote(ctx, id, true));
   const template = await templateOf(ctx, note).catch(ifMissing(null));
   const links = (note.goal_links ?? []) as GoalLink[];
   const goals = links.length ? await query(`select id, goal, domain, status, progress_pct, care_plan_id from o_care_plan_goal where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, links.map((l) => l.goal_id)]) : [];
@@ -83,7 +88,8 @@ export async function getNote(ctx: Ctx, id: string) {
   return {
     ecmEpisodes: ecm.map((e) => e.id),
     note, template: template ? { definition: template.def, version: template.version } : null, goals,
-    warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging, noPlan: note.status === 'draft' && settingsOf(ctx).signWithoutPlan === 'warn' && (await lacksPlan(ctx, note)),
+    warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging, noPlan: note.status === 'draft' && (await planCheck(ctx, note)) === 'warn' && (await lacksPlan(ctx, note)),
+    rules: await rulesView(ctx, note, template?.def ?? null),
     can: {
       edit: note.status === 'draft' && ctx.can('note.edit'),
       sign: note.status === 'draft' && note.author_id === ctx.user.id,
@@ -117,9 +123,14 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
   const published = await publishedForm(ctx, String(templateId), !changedTemplate && existing?.template_version ? Number(existing.template_version) : undefined);
   if (published.form.category !== 'note_template') throw badRequest('Choose a note template.');
   if (changedTemplate || !existing?.template_version) out.template_version = published.version;
+  if (changedTemplate) {
+    const refusal = await templateRefusal(ctx, String(templateId), { noteType: (patch.type ?? existing?.type) as string | undefined, programId: (patch.program_id ?? existing?.program_id) as string | undefined });
+    if (refusal) throw badRequest(refusal);
+  }
   // Templates give headings only. Text is never filled in from an earlier note.
   if (patch.content !== undefined && patch.content !== null) {
-    const text = renderContent(published.definition, patch.content as Answers);
+    out.content = composeMentalStatus(published.definition, patch.content as Answers);
+    const text = renderContent(published.definition, out.content as Answers);
     if (text) out.narrative = text; // an empty template never wipes text typed outside it
   }
   return out;
@@ -130,12 +141,16 @@ export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
   assertCan(ctx, 'note.create');
   if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Say why this note is restricted.');
   const links = await checkGoalLinks(ctx, input.member_id, input.goal_links);
-  const patch = await withTemplate(ctx, { ...input, ...(links ? { goal_links: links } : {}) }, null);
+  const started = await withTypeDefaults(ctx, input);
+  // A template that is not approved or not assigned to this kind of note does not open with it; the note starts blank.
+  const templateSkipped = started.template_form_id ? await templateRefusal(ctx, String(started.template_form_id), { noteType: started.type as string, programId: (started.program_id as string | undefined) ?? undefined }) : null;
+  if (templateSkipped) delete started.template_form_id;
+  const patch = await withTemplate(ctx, { ...started, ...(links ? { goal_links: links } : {}) }, null);
   const { template_version, ...rest } = patch;
   let note = await createRecord(ctx, 'note', rest);
   if (template_version) note = await sysUpdate(ctx, 'note', note.id, { template_version });
   await snapshot(ctx, note, 'created');
-  return { note, warnings: await overlapWarnings(ctx, note) };
+  return { note, warnings: await overlapWarnings(ctx, note), templateSkipped };
 }
 
 /** Saves a draft. Called by autosave every few seconds; a copy goes into the version history every few minutes. */
@@ -143,6 +158,7 @@ export async function saveDraft(ctx: Ctx, id: string, patch: Record<string, unkn
   assertCan(ctx, 'note.edit');
   const existing = await loadNote(ctx, id);
   if (existing.status !== 'draft') throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');
+  refuseFrozen(await freezeIfDue(ctx, existing));
   const links = await checkGoalLinks(ctx, existing.member_id, patch.goal_links);
   const full = await withTemplate(ctx, { ...patch, ...(links ? { goal_links: links } : {}) }, existing);
   const { template_version, ...rest } = full;
@@ -155,6 +171,7 @@ export async function saveDraft(ctx: Ctx, id: string, patch: Record<string, unkn
   const last = await query<{ saved_at: string }>(`select saved_at from o_note_version where agency_id = $1 and note_id = $2 and deleted_at is null order by version desc limit 1`, [ctx.agency.id, id]);
   const due = !last[0] || now().getTime() - new Date(last[0].saved_at).getTime() >= settingsOf(ctx).draftVersionMinutes * 60_000;
   if (options.keepVersion || due) await snapshot(ctx, note, options.keepVersion ? 'saved' : 'autosave');
+  if (patch.content !== undefined) await riskTask(ctx, note);
   return { note, warnings: await overlapWarnings(ctx, note) };
 }
 
@@ -187,24 +204,31 @@ export async function restoreVersion(ctx: Ctx, id: string, versionId: string) {
   return { note: restored };
 }
 
-/** Starts a new draft from an earlier note. Only the fields the agency allows are carried over, and the new note says what was copied. */
+/** Starts a new draft from an earlier note, only where its template allows it. The copied text is marked and each part is reviewed before signing (CLIN-040). */
 export async function copyForwardNote(ctx: Ctx, input: { memberId: string; fromNoteId?: string; serviceDate?: string }) {
   assertCan(ctx, 'note.create');
   let previousId = input.fromNoteId;
   if (!previousId) {
     const rows = await query<{ id: string }>(
-      `select id from o_note where agency_id = $1 and member_id = $2 and author_id = $3 and deleted_at is null and status in ('signed','amended','pending_cosign') ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} order by service_date desc, created_at desc limit 1`,
+      `select n.id from o_note n join o_form_definition f on f.id = n.template_form_id and f.copy_forward where n.agency_id = $1 and n.member_id = $2 and n.author_id = $3 and n.deleted_at is null and n.status in ('signed','amended','pending_cosign') ${ctx.can('phi.sensitive') ? '' : 'and coalesce(n.sensitive, false) = false'} order by n.service_date desc, n.created_at desc limit 1`,
       [ctx.agency.id, input.memberId, ctx.user.id],
     );
-    if (!rows[0]) throw badRequest('There is no earlier note of yours for this member to copy from.');
+    if (!rows[0]) throw badRequest('There is no earlier note of yours for this member with a template that allows copying forward.');
     previousId = rows[0].id;
   }
   const previous = await loadNote(ctx, previousId);
   if (previous.member_id !== input.memberId) throw badRequest('That note is for a different member.');
+  const template = await templateOf(ctx, previous);
+  const [form] = previous.template_form_id ? await query<{ copy_forward: boolean | null }>(`select copy_forward from o_form_definition where agency_id = $1 and id = $2`, [ctx.agency.id, previous.template_form_id]) : [];
+  if (!template || !form?.copy_forward) throw badRequest('Copying forward is off for this note’s template.');
   const { values, copied } = copyForward(previous, settingsOf(ctx).copyForwardFields);
   const { template_form_id, ...rest } = values;
-  const created = await createNote(ctx, { ...rest, ...(template_form_id ? { template_form_id } : {}), member_id: input.memberId, episode_id: previous.episode_id, program_id: previous.program_id, service_date: input.serviceDate ?? todayOf(ctx), sensitive: previous.sensitive === true, restriction_reason: previous.restriction_reason ?? null });
-  const note = await sysUpdate(ctx, 'note', created.note.id, { copied_from_note_id: previous.id, copied_fields: { from_number: previous.number, from_service_date: toDay(previous.service_date), fields: copied, at: now().toISOString() } });
+  // The written answers of the template come across; choices such as a risk level are answered again each time.
+  const fields = allFields(template.def).filter((f) => ['long_text', 'short_text'].includes(f.type) && !f.key.startsWith('mse_') && !isEmpty(((previous.content ?? {}) as Answers)[f.key]));
+  const content = Object.fromEntries(fields.map((f) => [f.key, ((previous.content ?? {}) as Answers)[f.key]])) as Answers;
+  const created = await createNote(ctx, { ...rest, template_form_id: template_form_id ?? previous.template_form_id, content, member_id: input.memberId, episode_id: previous.episode_id, program_id: previous.program_id, type: previous.type, service_date: input.serviceDate ?? todayOf(ctx), sensitive: previous.sensitive === true, restriction_reason: previous.restriction_reason ?? null });
+  const sections = fields.map((f) => ({ key: f.key, label: tr(f.label), confirmed: false }));
+  const note = await sysUpdate(ctx, 'note', created.note.id, { copied_from_note_id: previous.id, copied_fields: { from_number: previous.number, from_service_date: toDay(previous.service_date), fields: copied, sections, at: now().toISOString() } });
   return { note, copied, from: { id: previous.id, number: previous.number, service_date: previous.service_date } };
 }
 
@@ -230,7 +254,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   if (note.author_id !== ctx.user.id) throw forbidden('Only the person who wrote a note can sign it.');
   await refuseOthersPen(ctx, 'note', id);
   const settings = settingsOf(ctx);
-  const personFlag = ctx.membership.preferences?.requires_cosign === true;
+  const personFlag = ctx.membership.preferences?.requires_cosign === true || cosignFor(ctx)?.required === true;
   const decision = cosignRequirement({ roleKey: ctx.role.key, noteType: note.type as string | null, personFlag, requested: note.cosign_requested === true || Boolean(input.cosignerId) }, settings);
   // People whose notes always go to a supervisor sign as the author even when their role cannot sign notes on its own.
   if (!ctx.can('notes.sign') && !decision.required) throw forbidden('Your role does not allow you to sign notes.');
@@ -243,15 +267,18 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
     const evaluation = evaluateForm(template.def, (note.content ?? {}) as Answers, { today: todayOf(ctx) });
     problems.push(...evaluation.errors.map((e) => e.message));
   }
-  if (settings.signWithoutPlan === 'block' && (await lacksPlan(ctx, note))) problems.push('The case has no active care plan, and your agency does not allow signing without one.');
-  if (problems.length) {
-    const error = new HttpError(400, 'invalid_input', problems.length === 1 ? problems[0]! : `Before signing: ${problems.join(' ')}`);
-    (error as HttpError & { fields?: unknown }).fields = problems.map((message) => ({ path: 'note', message }));
+  if ((await planCheck(ctx, note)) === 'block' && (await lacksPlan(ctx, note))) problems.push('The case has no active care plan, and your agency does not allow signing without one.');
+  // The note type's required elements, the ECM core service, copied text and the code (note-rules.ts), each with its field.
+  const ruled = await ruleProblems(ctx, note);
+  const all = [...problems.map((message) => ({ path: 'note', message })), ...ruled];
+  if (all.length) {
+    const error = new HttpError(400, 'invalid_input', all.length === 1 ? all[0]!.message : `Before signing: ${all.map((p) => p.message).join(' ')}`);
+    (error as HttpError & { fields?: unknown }).fields = all;
     throw error;
   }
   let cosigner: { id: string; name: string } | null = null;
   if (decision.required) {
-    const wanted = input.cosignerId ?? (note.cosigner_id as string | null) ?? (await supervisorOf(ctx, ctx.user.id, note.episode_id as string | null));
+    const wanted = input.cosignerId ?? (note.cosigner_id as string | null) ?? cosignFor(ctx)?.cosignerId ?? (await supervisorOf(ctx, ctx.user.id, note.episode_id as string | null));
     if (wanted === ctx.user.id) throw badRequest('You cannot co-sign your own note. Choose another co-signer.');
     cosigner = await cosignPerson(ctx, wanted);
     if (wanted && !cosigner) throw badRequest('The person chosen cannot co-sign notes. Choose a supervisor.');
@@ -265,6 +292,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
     returned_at: null, return_comment: null, ...(input.lateEntryReason ? { late_entry_reason: input.lateEntryReason.slice(0, 250) } : {}),
   });
   await snapshot(ctx, saved, 'signed');
+  await riskTask(ctx, saved);
   await logEvent(ctx, 'note', saved, 'sign', `Signed by ${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}${decision.required ? '; waiting for co-signature' : ''}`);
   if (decision.required) {
     await openReview(ctx, { type: 'cosign', object: 'note', record_id: id, summary: `Note ${saved.number} to co-sign`, member_id: String(saved.member_id), episode_id: saved.episode_id as string | null, reviewer_id: cosigner?.id ?? null });
@@ -391,19 +419,20 @@ export async function createGroupNotes(ctx: Ctx, sessionId: string) {
   const created: RecordRow[] = []; const updated: RecordRow[] = [];
   for (const attendee of attendees) {
     const came = ['attended', 'late', 'left_early'].includes(attendee.attendance);
-    if (!came && attendee.attendance !== 'no_show') continue; // absent or excused: no note
+    // Somebody who did not come gets an entry that says so, never a completed service (CLIN-258).
+    const missed = attendee.attendance === 'no_show' ? 'no_show' : attendee.attendance === 'excused' ? 'excused' : 'absent';
     // Each person's note carries only the shared part and their own part, never anything about the others.
     const values: Record<string, unknown> = {
-      shared_section: session.shared_narrative ?? null, narrative: attendee.individual_narrative ?? null, encounter_status: came ? 'completed' : 'no_show',
+      shared_section: came ? session.shared_narrative ?? null : null, narrative: attendee.individual_narrative || (came ? null : 'Did not attend the group session.'), encounter_status: came ? 'completed' : missed,
       duration_minutes: came ? attendee.minutes ?? session.duration_minutes ?? null : null, start_time: session.start_time ?? null, end_time: attendee.minutes ? null : session.end_time ?? null,
       contact_method: session.contact_method ?? null, place_of_service: session.place_of_service ?? null, site_id: session.site_id ?? null, program_id: session.program_id ?? null,
       billable: came ? session.billable !== false : false, service_code: came ? session.service_code ?? null : null, modifiers: came ? session.modifiers ?? null : null,
-      ...(template ? { template_form_id: template, content: { ...sharedContent, ...(attendee.individual_content ?? {}) } } : {}),
-      ...(attendee.goal_links ? { goal_links: attendee.goal_links } : {}),
+      ...(came && template ? { template_form_id: template, content: { ...sharedContent, ...(attendee.individual_content ?? {}) } } : {}),
+      ...(came && attendee.goal_links ? { goal_links: attendee.goal_links } : {}),
     };
     if (attendee.note_id) {
       const existing = await getRecord(ctx, 'note', attendee.note_id, { system: true }).catch(ifMissing(null));
-      if (existing && existing.status === 'draft') updated.push((await saveDraft(ctx, existing.id, { shared_section: values.shared_section, ...(template ? { content: { ...((existing.content ?? {}) as Answers), ...sharedContent } } : {}) })).note);
+      if (existing && existing.status === 'draft' && existing.encounter_status === 'completed') updated.push((await saveDraft(ctx, existing.id, { shared_section: values.shared_section, ...(template ? { content: { ...((existing.content ?? {}) as Answers), ...sharedContent } } : {}) })).note);
       if (existing) continue;
     }
     const { note } = await createNote(ctx, { ...values, member_id: attendee.member_id, episode_id: attendee.episode_id ?? null, type: 'group_session', service_date: toDay(session.session_date), participants: null });
@@ -420,7 +449,10 @@ export async function signGroupNotes(ctx: Ctx, sessionId: string) {
   await getRecord(ctx, 'group_session', sessionId);
   const rows = await query<{ id: string; number: string }>(`select id, number from o_note where agency_id = $1 and group_session_id = $2 and deleted_at is null and status = 'draft' and author_id = $3`, [ctx.agency.id, sessionId, ctx.user.id]);
   const signed: string[] = []; const problems: Array<{ id: string; number: string; message: string }> = [];
+  const { unopened } = await import('./note-opened.js'); const closed = new Set(await unopened(ctx, sessionId, rows.map((r) => r.id)));
   for (const row of rows) {
+    // No "sign all" without each note being opened (CLIN-067).
+    if (closed.has(row.id)) { problems.push({ id: row.id, number: row.number, message: 'Open this note before you sign it.' }); continue; }
     try { await signNote(ctx, row.id); signed.push(row.id); }
     catch (error) { if (error instanceof HttpError) problems.push({ id: row.id, number: row.number, message: error.message }); else throw error; }
   }

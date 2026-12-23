@@ -340,7 +340,8 @@ async function keptBecause(b: Batch, r: Row): Promise<string | null> {
 async function undoRow(ctx: Ctx, b: Batch, r: Row): Promise<void> {
   const reason = `Undo of import ${b.number}`; let why = await keptBecause(b, r);
   if (!why) try {
-    if (r.state === 'created') await deleteRecord(ctx, b.object, r.record_id!, { system: true, reason });
+    // Undoing an import takes back its draft notes too; a signed one stays (the note's own hook refuses it).
+    if (r.state === 'created') await deleteRecord(ctx, b.object, r.record_id!, { system: true, reason, skipHooks: b.object === 'note' && (await query(`select 1 from o_note where id = $1 and agency_id = $2 and status = 'draft'`, [r.record_id, ctx.agency.id])).length > 0 });
     else { const current = await beforeOf(b, r.record_id!, r.changed); const back = Object.fromEntries(r.changed.filter((k) => JSON.stringify(current[k] ?? null) === JSON.stringify(r.saved?.[k] ?? null)).map((k) => [k, r.before?.[k] ?? null])); if (Object.keys(back).length) await updateRecord(ctx, b.object, r.record_id!, { ...back, [Symbol.for('supportsync.system_write')]: true }, { system: true, quiet: true, reason }); }
   } catch (e) { why = e instanceof HttpError ? e.message : 'It could not be undone.'; }
   await query(`update import_row set state = $3, issues = $4 where batch_id = $1 and n = $2`, [b.id, r.n, why ? 'kept' : 'undone', JSON.stringify(why ? [{ field: null, column: null, message: why, level: 'warning' }] : [])]);

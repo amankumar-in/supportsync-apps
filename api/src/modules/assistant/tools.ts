@@ -65,7 +65,8 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
   { name: 'restore_record', title: 'Restore a deleted record', effect: 'change', contacts: false, description: 'Brings a record back from the trash.', input: { type: 'object', properties: { record_type: { type: 'string' }, id: { type: 'string' } }, required: ['record_type', 'id'] }, request: (i) => ({ method: 'POST', url: `/api/o/${encodeURIComponent(String(i.record_type))}/${encodeURIComponent(String(i.id))}/restore`, body: {} }) },
 ];
 /** Actions about the assistant itself stay with the person. */
-const OWN = ['get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen'];
+const OWN = ['get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen',
+  /* Psychotherapy notes are never the assistant's to open. */ 'list_psychotherapy_notes', 'save_psychotherapy_note', 'delete_psychotherapy_note', 'record_psychotherapy_authorization', 'release_psychotherapy_note'];
 export function doables(ctx: Ctx): Map<string, Doable> {
   if (!routeList.length) routeList.push(...routeActions.map(routeDoable));
   const named: Doable[] = actionsFor(ctx).filter((a) => !OWN.includes(a.name)).map((a) => ({ name: a.name, title: a.title, description: a.description, effect: a.effect, contacts: false, input: obj(a.input), request: (input) => ({ method: 'POST', url: `/api/actions/${a.name}`, body: input }) }));

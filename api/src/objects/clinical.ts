@@ -44,7 +44,7 @@ list('review_state', 'Review', [c('not_needed', 'Not needed', 'default'), c('pen
 list('form_delivery', 'How it was given', [c('in_person', 'In person'), c('telephone', 'Telephone'), c('video', 'Video'), c('member_online', 'Member online'), c('offline_field', 'Offline in the field')], true);
 list('review_item_type', 'Review type', [c('cosign', 'Note co-signature'), c('assessment', 'Assessment'), c('care_plan', 'Care plan'), c('screening_override', 'Screening score override'), c('closure_request', 'Closure request'), c('unable_to_reach', 'Unable-to-reach proposal'), c('reauthorization', 'Reauthorization packet'), c('other', 'Other')]);
 list('review_item_status', 'Review status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('returned', 'Returned for changes', 'orange', true), c('cancelled', 'Canceled', 'default', true)], true);
-list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Canceled', 'default'), c('failed', 'Failed', 'red')], true);
+list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Canceled', 'default'), c('absent', 'Absent', 'default'), c('excused', 'Excused', 'default'), c('failed', 'Failed', 'red')], true);
 list('note_restriction_reason', 'Restriction reason', [c('part2', 'Substance use treatment record (42 CFR Part 2)'), c('minor_consent', 'Service a minor consented to'), c('safety', 'Safety'), c('other', 'Other')]);
 list('group_attendance_status', 'Attendance', [c('attended', 'Attended', 'green'), c('late', 'Arrived late', 'gold'), c('left_early', 'Left early', 'gold'), c('absent', 'Absent', 'default'), c('no_show', 'No-show', 'orange'), c('excused', 'Excused', 'default')], true);
 list('group_session_status', 'Session status', [c('draft', 'Draft', 'default'), c('notes_created', 'Notes created', 'green')], true);
@@ -142,6 +142,9 @@ defineObject({
     text('key', 'Key', { required: true, unique: true, maxLength: 60 }), text('name', 'Form name', { required: true, searchable: true }),
     pick('category', 'Category', 'form_category', { required: true, default: 'other' }), pick('status', 'Status', 'form_status', { default: 'draft', readOnly: true }),
     area('description', 'Description'), multi('note_types', 'Note types', 'note_type'), ref('program_id', 'Program', 'program'),
+    // Who a note template is offered to, and who approved it (CLIN-040, 055, 057).
+    json('appointment_type_ids', 'Appointment types', { listOf: 'appointment_type' }), tags('credentials', 'Staff credentials'), bool('copy_forward', 'Copy forward allowed', { default: false }),
+    num('approved_version', 'Approved version', { readOnly: true }), datetime('approved_at', 'Approved date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     tags('languages', 'Languages'), multi('who_may_fill', 'Completed by', 'form_filler'),
     json('draft', 'Draft', { }),
     num('published_version', 'Published version', { readOnly: true }), datetime('published_at', 'Published date', { readOnly: true }), user('published_by', 'Published by', { readOnly: true }),
@@ -152,8 +155,8 @@ defineObject({
     text('source_name', 'Source'), text('source_edition', 'Edition'), num('min_age', 'Minimum age', { min: 0, max: 120 }), num('max_age', 'Maximum age', { min: 0, max: 120 }),
   ],
   sections: [
-    { key: 'main', label: 'Form', columns: 2, fields: ['name', 'key', 'category', 'status', 'description', 'note_types', 'program_id', 'languages', 'who_may_fill', 'min_age', 'max_age'] },
-    { key: 'version', label: 'Version', columns: 3, fields: ['published_version', 'published_at', 'published_by', 'standard', 'locked_content', 'wording_pending'] },
+    { key: 'main', label: 'Form', columns: 2, fields: ['name', 'key', 'category', 'status', 'description', 'note_types', 'program_id', 'appointment_type_ids', 'credentials', 'copy_forward', 'languages', 'who_may_fill', 'min_age', 'max_age'] },
+    { key: 'version', label: 'Version', columns: 3, fields: ['published_version', 'published_at', 'published_by', 'approved_version', 'approved_at', 'approved_by', 'standard', 'locked_content', 'wording_pending'] },
     { key: 'license', label: 'Source and license', columns: 2, fields: ['source_name', 'source_edition', 'license_status', 'license_note', 'license_confirm_needed', 'license_confirmed_at', 'license_confirmed_by', 'license_reference'] },
   ],
   listColumns: ['name', 'category', 'status', 'published_version', 'published_at', 'languages'],
@@ -209,6 +212,8 @@ defineObject({
     pick('review_status', 'Review status', 'review_state', { default: 'not_needed', readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Review date', { readOnly: true }), area('review_comment', 'Reviewer comments', { readOnly: true }),
     ref('prior_response_id', 'Prior response', 'form_response', { readOnly: true }), bool('is_reassessment', 'Reassessment', { readOnly: true }), date('next_due', 'Next due date'),
     json('override', 'Score override', { readOnly: true }), json('level_of_care', 'Level of care', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
+    // A safety or crisis plan the member agreed to see on the member website (CLIN-159).
+    datetime('shared_to_member_at', 'Shared with the member on', { readOnly: true }), user('shared_to_member_by', 'Shared by', { readOnly: true }),
     text('link_token_hash', 'Member link', { readOnly: true, sensitive: true }), datetime('link_expires_at', 'Link expiration', { readOnly: true }), datetime('link_used_at', 'Member submitted date', { readOnly: true }),
     ref('note_id', 'Note', 'note'), bool('sensitive', 'Restricted', { help: 'Only users with sensitive-record access can open it.' }),
   ],
