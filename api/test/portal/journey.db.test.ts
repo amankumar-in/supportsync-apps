@@ -491,6 +491,22 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await filed()).toBe(before);
   });
 
+  it('tells the member about a new to-do in neutral words, and keeps why when it cannot', async () => {
+    const make = () => call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title: 'Read about your benefits', detail: 'Secret words that must not leave.' });
+    await db.query(`update o_member set ok_text = true, ok_email = true where id = $1`, [memberId]);
+    const made = (await make()).json() as { id: string; notice: { sent: boolean; channel: string; reasons: string[] } };
+    const queued = await db.query<{ body: string; subject: string | null }>(`select body, subject from outbox_message where kind = 'member_notice' and meta ->> 'key' = $1`, [`todo:${made.id}:new`]);
+    if (made.notice.sent) { expect(queued).toHaveLength(1); expect(queued[0]!.body).toMatch(/You have 1 item to review/); expect(queued[0]!.body).not.toMatch(/benefits|Secret/); }
+    else { expect(queued).toHaveLength(0); expect(made.notice.reasons.length).toBeGreaterThan(0); }
+    await db.query(`update o_member set ok_text = false, ok_email = false where id = $1`, [memberId]);
+    const refused = (await make()).json() as { id: string; notice: { sent: boolean; reasons: string[] } };
+    expect(refused.notice.sent).toBe(false);
+    expect(refused.notice.reasons.join(' ')).toMatch(/\w/);
+    const overview = (await call('GET', `/api/members/${memberId}/portal`, staff)).json();
+    expect(overview.todos.find((t: { id: string }) => t.id === refused.id).notice.sent).toBe(false);
+    expect(overview.todo_notice).toMatchObject({ sent: false });
+  });
+
   it('shows medications and shared results, and turns a refill request into one task', async () => {
     const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]); const ctx = await systemCtx(a!.agency_id);

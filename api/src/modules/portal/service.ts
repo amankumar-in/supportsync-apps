@@ -1,6 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
-import { memberPath } from './links.js';
+import { memberLink, memberPath } from './links.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -10,7 +10,7 @@ import { auth } from '../../auth/auth.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
 import { closeTask } from '../clinical/common.js';
@@ -19,6 +19,8 @@ import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos, TODO_KINDS, type UploadCategory,
   DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer,
 } from './access.js';
+import { sendToPerson } from '../messaging/send.js';
+import { itemWords, langOf } from '../messaging/rules.js';
 import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
 import './tables.js';
 
@@ -280,9 +282,9 @@ export interface TodoRow {
   /** The approved Spanish of the template it was made from. Empty for wording staff typed. */ spanish: { title: string; question: string | null; detail: string | null } | null;
   response: { text?: string; choice?: string; category?: UploadCategory; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null } } | null;
   responded_at: Date | null; responded_as: string | null; responded_name: string | null; verified_by_name: string | null; verified_at: Date | null; return_reason: string | null; cancel_reason: string | null;
-  call_requested_at: Date | null; task_id: string | null; created_by: string; created_by_name: string; created_at: Date; updated_at: Date;
+  notice: TodoNotice | null; call_requested_at: Date | null; task_id: string | null; created_by: string; created_by_name: string; created_at: Date; updated_at: Date;
 }
-const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by, created_by_name, created_at, updated_at`;
+const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by, created_by_name, created_at, updated_at, notice`;
 
 export const memberTodos = (agencyId: string, memberId: string) => query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and member_id = $2 order by created_at desc`, [agencyId, memberId]);
 
@@ -697,6 +699,7 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
       };
     }),
     todos, threads, todo_templates: templates,
+    todo_notice: await noticePreview(ctx, memberId, account?.status === 'active' && account.lang === 'es' ? 'spanish' : member.written_language),
     settings: { ...settings, not_confirmed: ['invite_hours', 'assisted_minutes', 'min_member_age'] },
   };
 }
@@ -783,6 +786,36 @@ export async function revokeGrant(ctx: Ctx, grantId: string, reason: string) {
   return { ok: true };
 }
 
+export interface TodoNotice { sent: boolean; channel: 'sms' | 'email' | null; reasons: string[]; at: string }
+const NO_ACCOUNT = 'The member has no account on the member website yet, so no text or email was sent.';
+const hasAccount = async (agencyId: string, memberId: string) => (await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active' limit 1`, [agencyId, memberId])).length > 0;
+
+/** Tells the member that something waits, in the product's neutral words (PORT-099), through the one send function and all its
+ *  rules. What happened is kept on the to-do, so staff see when they need to call instead. A failed notice never undoes the to-do. */
+async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: string): Promise<TodoNotice> {
+  let notice: TodoNotice;
+  try {
+    if (!(await hasAccount(ctx.agency.id, memberId))) notice = { sent: false, channel: null, reasons: [NO_ACCOUNT], at: now().toISOString() };
+    else {
+      const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `todo:${todoId}:${key}` });
+      notice = { sent: answer.sent, channel: answer.sent ? answer.channel : null, reasons: answer.sent ? (answer.waits ? [answer.waits] : []) : answer.reasons, at: now().toISOString() };
+    }
+  } catch (error) {
+    logFailure('Member website: the to-do notice was not sent')(error);
+    notice = { sent: false, channel: null, reasons: ['The notice could not be sent. Tell the member another way.'], at: now().toISOString() };
+  }
+  await query(`update portal_todo set notice = $3 where id = $1 and agency_id = $2`, [todoId, ctx.agency.id, JSON.stringify(notice)]);
+  return notice;
+}
+
+/** What a new to-do would send this member, asked before it is made (PORT-098). Nothing is queued or logged. */
+async function noticePreview(ctx: Ctx, memberId: string, language: string | null) {
+  const words = itemWords(memberLink(ctx.agency), langOf(language));
+  if (!(await hasAccount(ctx.agency.id, memberId))) return { sent: false, channel: null, reasons: [NO_ACCOUNT], words };
+  const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', ask: true }).catch((error: unknown) => { logFailure('Member website: could not ask what a to-do notice would do')(error); return null; });
+  return { sent: answer?.sent === true, channel: answer?.sent ? answer.channel : null, reasons: answer && !answer.sent ? answer.reasons : [], words };
+}
+
 /** The approved Spanish of a to-do template, but only while staff send its English words unchanged. */
 async function spanishOfTodo(ctx: Ctx, templateId: string, said: { kind: string; title: string; question: string | null; detail: string | null }): Promise<TodoRow['spanish']> {
   const rows = await query<{ id: string; todo_kind: string | null; subject: string | null; body: string; language: string | null; approved: boolean | null }>(
@@ -810,7 +843,7 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) returning id`,
     [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), input.only_member === true || member.is_minor_consent, ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish)]);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
-  return { ok: true, id: row!.id };
+  return { ok: true, id: row!.id, notice: await tellAboutTodo(ctx, memberId, row!.id, 'new') };
 }
 
 export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify' | 'return' | 'cancel' | 'reopen', reason?: string | null) {
@@ -835,6 +868,8 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
   }
   // The to-do has moved on, so the work it asked of staff is done. A returned one is the member's turn again.
   await closeTodoWork(ctx, todo.id, action === 'reopen' ? ['call'] : action === 'return' ? ['check', 'change'] : ALL_TODO_WORK);
+  // Sent back to them, so it is their turn again and they are told.
+  if (action === 'return') await tellAboutTodo(ctx, todo.member_id, todo.id, `returned:${at.getTime()}`);
   await logEvent({ agencyId: ctx.agency.id, memberId: todo.member_id, actorKind: 'staff', actorName: ctx.user.name, action: `todo_${action}`, detail: { id: todo.id, reason: why || null } });
   return { ok: true };
 }

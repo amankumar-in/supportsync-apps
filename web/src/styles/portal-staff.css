@@ -34,3 +34,4 @@
 
 /* The to-do as the member will see it, under the form that makes it. */
 .ps-seen { display: grid; gap: var(--ss-4); padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ps-reasons { margin: var(--ss-4) 0 0; padding-left: var(--ss-16); }

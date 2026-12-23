@@ -24,7 +24,8 @@ interface Overview {
   account: null | { id: string; status: string; email: string; lang: string; created_at: string; last_seen_at: string | null; enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; closed_at: string | null; closed_reason: string | null };
   invites: Array<{ id: string; kind: 'link' | 'assisted'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
   helpers: Array<{ contact: { id: string; name: string; relationship: string | null; email: string | null; is_guardian: boolean | null }; ceiling: string[]; grant: null | { id: string; scopes: string[]; basis: string; expires_on: string | null; has_account: boolean; working_scopes: string[]; last_seen_at: string | null } }>;
-  todos: Array<StaffTodo & { detail: string | null; return_reason: string | null; cancel_reason: string | null; verified_by_name: string | null; verified_at: string | null; created_by_name: string; created_at: string }>;
+  todos: Array<StaffTodo & { detail: string | null; return_reason: string | null; cancel_reason: string | null; notice: { sent: boolean; channel: 'sms' | 'email' | null; reasons: string[] } | null; verified_by_name: string | null; verified_at: string | null; created_by_name: string; created_at: string }>;
+  todo_notice: { sent: boolean; channel: 'sms' | 'email' | null; reasons: string[]; words: { sms: string; email: string; subject: string } };
   threads: Array<{ thread: string; name: string; unread: number; total: number; last_at: string }>;
 }
 interface Thread { messages?: Array<{ id: string; conversation_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; body: string; created_at: string; read_at: string | null; files: Array<{ id: string; name: string }> }> }
@@ -37,6 +38,9 @@ const ANSWERS: Record<string, Array<{ value: string; label: string }>> = { confi
 const METHODS: Record<string, string> = { photo_id: 'Photo ID', known_to_staff: 'Known to staff', agency_records: 'Agency records', other: 'Other' };
 const TODO_STATUS: Record<string, { label: string; color: string }> = { open: { label: 'Pending member', color: 'gold' }, returned: { label: 'Returned', color: 'orange' }, reported: { label: 'Pending review', color: 'blue' }, verified: { label: 'Verified', color: 'green' }, done: { label: 'Done', color: 'green' }, call_requested: { label: 'Call requested', color: 'red' }, cancelled: { label: 'Canceled', color: 'default' } };
 type Dialog = null | { kind: 'invite'; contactId?: string; name: string } | { kind: 'grant'; contactId: string; name: string; ceiling: string[]; grant: Overview['helpers'][number]['grant'] } | { kind: 'todo' } | { kind: 'answer'; todo: Overview['todos'][number] } | { kind: 'reason'; title: string; ok: string; run: (reason: string) => Promise<unknown> } | { kind: 'preview'; grantId?: string; name: string } | { kind: 'thread'; thread: string; name: string };
+
+/** Why nobody was told, one reason to a line. */
+const Reasons = ({ list }: { list: string[] }) => <ul className="ps-reasons">{list.map((r) => <li key={r}>{r}</li>)}</ul>;
 
 export function MemberAppTab({ member }: { member: RecordRow }) {
   const id = String(member.id);
@@ -144,6 +148,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               <span className="ps-main"><strong>{t.title}</strong> <Tag color={TODO_STATUS[t.status]?.color ?? 'default'} variant="filled">{TODO_STATUS[t.status]?.label ?? t.status}</Tag>
                 <Typography.Text type="secondary" className="ps-block">{KINDS[t.kind] ?? t.kind}{t.question ? ` · ${t.question}` : ''}{t.due_on ? ` · Due ${formatDate(t.due_on)}` : ''} · {t.created_by_name} · {formatDate(t.created_at)}</Typography.Text>
                 {t.response && <Typography.Text className="ps-block ps-answer">{said(t)}: {todoAnswer(t)}{t.response.file?.document_id && <> · <Link to={`/o/document/${t.response.file.document_id}`}>Open file</Link></>}</Typography.Text>}
+                {t.notice && ['open', 'returned'].includes(t.status) && <Typography.Text type={t.notice.sent ? 'secondary' : 'warning'} className="ps-block">{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons.join(' ')}` : <>Not told by text or email:<Reasons list={t.notice.reasons} /></>}</Typography.Text>}
                 {t.status === 'call_requested' && t.call_requested_at && <Typography.Text type="warning" className="ps-block">Asked for a call {formatDateTime(t.call_requested_at)}</Typography.Text>}
               </span>
               {editable && (
@@ -239,7 +244,8 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
                 <strong>{v.title || 'No title yet'}</strong>
                 {v.detail && <span>{v.detail}</span>}
                 {v.question && <span>{v.question}</span>}
-                <Typography.Text type="secondary">{v.only_member ? 'Helpers do not see it.' : 'Helpers who may see to-dos see it too.'} No text or email is sent for a to-do.</Typography.Text>
+                <Typography.Text type="secondary">{v.only_member ? 'Helpers do not see it.' : 'Helpers who may see to-dos see it too.'}</Typography.Text>
+                <Typography.Text type={d.todo_notice.sent ? 'secondary' : 'warning'}>{d.todo_notice.sent ? (d.todo_notice.channel === 'sms' ? `Text message: ${d.todo_notice.words.sms}` : `Email “${d.todo_notice.words.subject}”: ${d.todo_notice.words.email}`) : <>No text or email will be sent:<Reasons list={d.todo_notice.reasons} /></>}</Typography.Text>
               </section>
             );
           }}</Form.Item>
