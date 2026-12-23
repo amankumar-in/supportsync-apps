@@ -12,7 +12,7 @@ import type { RecordRow } from '../../lib/types';
 import { DateInput, LookupInput, PicklistInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
 import { Icon } from '../../ui/Icon';
-import { Lead, Nothing, Section, Status } from '../../ui/Page';
+import { Nothing, Section, Status } from '../../ui/Page';
 
 interface Person {
   id: string; name: string; relationship: string | null; phone: string | null; memberId: string | null; household: boolean; tags: string[];
@@ -25,6 +25,9 @@ interface Around {
 }
 
 const useRelationships = (memberId: string) => useQuery({ queryKey: ['relationships', memberId], queryFn: () => api<Around>('/api/actions/list_relationships', { json: { member_id: memberId } }) });
+
+/** A tag or the approval notice already says a grant is waiting, so the line only says what that means. */
+const told = (p: Person) => (p.told!.basis === 'waiting' ? 'Do not share yet.' : p.told!.words.replace(' (grant)', ''));
 
 /** The tag says the access; the line under it says what may be told. */
 function PersonNode({ p }: { p: Person }) {
@@ -43,7 +46,7 @@ function PersonNode({ p }: { p: Person }) {
           {p.memberId && <Link to={`/o/member/${p.memberId}`}>Their member record</Link>}
         </span>
       )}
-      {p.told && <span className={p.told.basis === 'none' || p.told.basis === 'waiting' ? 'rm-line rm-stop' : 'rm-line'}>{p.told.words.replace(' (grant)', '')}</span>}
+      {p.told && <span className={p.told.basis === 'none' || p.told.basis === 'waiting' ? 'rm-line rm-stop' : 'rm-line'}>{told(p)}</span>}
     </li>
   );
 }
@@ -109,7 +112,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
             {d.helperFor.length > 0 && (
               <Branch title="Is a helper for">
                 {d.helperFor.map((h) => (
-                  <li key={h.id}><span className="rm-head"><Link to={`/o/member/${h.memberId}`}>{h.name}</Link>{h.relationship && <span className="rm-rel">{h.relationship}</span>}</span></li>
+                  <li key={h.id}><span className="rm-head"><Link to={`/o/member/${h.memberId}`}>{h.name}</Link>{h.relationship && <span className="rm-rel">{String(member.first_name ?? 'This member')} is their {h.relationship.toLowerCase()}</span>}</span></li>
                 ))}
               </Branch>
             )}
@@ -139,12 +142,10 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
   );
 }
 
-/** On a helper's own record: what staff may tell them (MEMB-049). */
+/** On a helper's own record: what staff may tell them (MEMB-049), as one line under the name and not a second box. */
 export function MayTell({ helper }: { helper: RecordRow }) {
-  const memberId = String(helper.member_id ?? '');
-  const q = useRelationships(memberId);
+  const q = useRelationships(String(helper.member_id ?? ''));
   const p = q.data?.people.find((x) => x.id === helper.id);
   if (!p?.told) return null;
-  const stop = p.told.basis === 'none' || p.told.basis === 'waiting';
-  return <Lead icon={stop ? 'warning' : 'shield'} tone={stop ? 'warn' : 'good'} title={p.told.words} actions={<Link to={`/o/member/${memberId}?tab=member-app`}><Button>Website access</Button></Link>} />;
+  return <p className={p.told.basis === 'none' || p.told.basis === 'waiting' ? 'rm-line rm-stop' : 'rm-line'}>{told(p)}</p>;
 }
