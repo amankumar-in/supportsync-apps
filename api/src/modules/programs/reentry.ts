@@ -7,6 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
+import { transitionsOf } from './custody-link.js';
 import { ruleFor, ruleNumber } from './rules.js';
 
 type Q = HookContext['query'];
@@ -41,7 +42,12 @@ async function followCustody(ctx: Ctx, stay: RecordRow): Promise<void> {
   const inside = stay.status === 'in_custody'; const released = day(stay.released_on);
   await ask('handoff', inside && Boolean(stay.handoff_due) && !stay.handoff_on, 'Do the warm handoff before release', day(stay.handoff_due));
   await ask('prerelease', Boolean(released) && (stay.prerelease_services ?? 'unknown') === 'unknown', 'Find out whether the member received pre-release services', today);
-  await ask('first', Boolean(stay.first_meeting_due) && !stay.first_meeting_on, 'Hold the first meeting after release', day(stay.recovery_due) ?? day(stay.first_meeting_due));
+  // One task for the first contact after a release: the meeting when there were pre-release services, else the agency's own contact. The earlier of the two dates counts.
+  const contact = released && released >= addDays(today, -60) ? (await import('../clinical/transitions.js')).releaseContact(ctx) : null; const meeting = day(stay.recovery_due) ?? day(stay.first_meeting_due);
+  const dues = [meeting, contact ? addDays(released!, contact.days) : null].filter((x): x is string => Boolean(x)).sort(); const spoken = !meeting && dues.length ? await query(`select 1 from o_transition_event where agency_id = $1 and custody_stay_id = $2 and type = 'custody_release' and deleted_at is null and follow_up_done_on is not null`, [ctx.agency.id, stay.id]) : [];
+  const subject = meeting ? 'Hold the first meeting after release' : contact?.subject ?? ''; await ask('first', dues.length > 0 && !stay.first_meeting_on && !spoken.length, subject, dues[0] ?? null);
+  const [open] = dues.length ? await query<{ id: string; subject: string; due: string | null }>(`select id, subject, to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, key('first')]) : [];
+  if (open && open.subject !== subject) { const { updateRecord } = await import('../../platform/engine.js'); const due = dues[0]! > today ? dues[0]! : today; await updateRecord(ctx, 'task', open.id, { subject, ...(open.due && open.due <= due ? {} : { due_date: due }) }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
   await ask('second', Boolean(stay.second_meeting_due) && !stay.second_meeting_on, 'Hold the second meeting and reassess after release', day(stay.second_meeting_due));
   // The case knows it too, so that the member's page and the care team do not ask again.
   if (at?.episode_id && stay.prerelease_services && stay.prerelease_services !== 'unknown') { const { updateRecord, getRecord } = await import('../../platform/engine.js'); const e = await getRecord(ctx, 'episode', at.episode_id, { system: true }); if (e.prerelease_services !== stay.prerelease_services) await updateRecord(ctx, 'episode', at.episode_id, { prerelease_services: stay.prerelease_services }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
@@ -55,5 +61,8 @@ async function meetingsFromNote(ctx: Ctx, note: RecordRow): Promise<void> {
   if (!stay.first) await updateRecord(ctx, 'custody_stay', stay.id, { first_meeting_on: on }, { system: true, reason: `From note ${String(note.number)}` }); else if (on > stay.first) await updateRecord(ctx, 'custody_stay', stay.id, { second_meeting_on: on }, { system: true, reason: `From note ${String(note.number)}` });
 }
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
-  if (type === 'deleted') return; if (object === 'custody_stay') await followCustody(ctx, record); if (object === 'note' && changes.status) await meetingsFromNote(ctx, record);
+  if (type === 'deleted') return; if (object === 'custody_stay') { await transitionsOf(ctx, record); await followCustody(ctx, record); }
+  // A conversation on the transition's contact log is the contact after release.
+  if (object === 'transition_event' && record.custody_stay_id && changes.follow_up_done_on) { const { getRecord } = await import('../../platform/engine.js'); await followCustody(ctx, await getRecord(ctx, 'custody_stay', String(record.custody_stay_id), { system: true })); }
+  if (object === 'note' && changes.status) await meetingsFromNote(ctx, record);
 });

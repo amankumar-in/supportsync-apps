@@ -86,6 +86,21 @@ describe.skipIf(!url)('programs and health plans', () => {
     await expect(engine.updateRecord(ctx, 'custody_stay', stay.id, { status: 'in_custody' })).rejects.toThrow(/new record/); expect((await make('custody_stay', { member_id: e.member_id, facility_name: 'ZZTEST County Jail', facility_type: 'jail', source: 'x' })).id).not.toBe(stay.id); expect((await read('episode', e.id)).stage).toBe('outreach');
   });
 
+  it('keeps one custody release: a stay and its transition make each other, with one task for the first contact', async () => {
+    const events = (stay: string) => db.query<{ id: string; type: string; on: string }>(`select id, type, to_char(admit_date, 'YYYY-MM-DD') as on from o_transition_event where agency_id = $1 and custody_stay_id = $2 and deleted_at is null order by created_at`, [ctx.agency.id, stay]);
+    // Entered as a stay first.
+    const e = await caseIn('ecm'); const stay = await make('custody_stay', { member_id: e.member_id, facility_name: 'ZZTEST County Jail', facility_type: 'jail', booked_on: addDays(today, -9), source: 'ZZTEST facility call' }); await expect.poll(async () => (await events(stay.id)).map((x) => x.type)).toEqual(['incarceration']);
+    await engine.updateRecord(ctx, 'custody_stay', stay.id, { released_on: addDays(today, -1) }); await expect.poll(async () => (await events(stay.id)).map((x) => [x.type, x.on])).toEqual([['incarceration', addDays(today, -9)], ['custody_release', addDays(today, -1)]]);
+    const release = (await events(stay.id))[1]!; await expect.poll(async () => (await tasks(`transition:${release.id}:%`)).length).toBeGreaterThan(2); expect((await tasks(`transition:${release.id}:%`)).map((t) => t.subject)).not.toContain('Contact the member after release from custody'); expect(await tasks(`custody:${stay.id}:first`)).toMatchObject([{ subject: 'Contact the member after release from custody', due: addDays(today, 1) }]);
+    // Pre-release services turn the contact into the meeting; it stays one task and keeps the earlier date.
+    await engine.updateRecord(ctx, 'custody_stay', stay.id, { prerelease_services: 'yes' }); await expect.poll(async () => tasks(`custody:${stay.id}:first`)).toMatchObject([{ subject: 'Hold the first meeting after release', due: addDays(today, 1) }]);
+    await engine.updateRecord(ctx, 'custody_stay', stay.id, { released_on: today }); await expect.poll(async () => (await events(stay.id)).map((x) => x.on)).toEqual([addDays(today, -9), today]);
+    // Entered as a transition first: it closes the open stay, or opens one.
+    const f = await caseIn('ecm'); const inside = await make('transition_event', { member_id: f.member_id, type: 'incarceration', admit_date: addDays(today, -5), source: 'staff', facility: 'ZZTEST Prison' }); const id2 = (await read('transition_event', inside.id)).custody_stay_id; expect(await read('custody_stay', id2)).toMatchObject({ status: 'in_custody', facility_name: 'ZZTEST Prison', facility_type: 'unknown' });
+    const out = await make('transition_event', { member_id: f.member_id, type: 'custody_release', admit_date: today, source: 'staff' }); expect((await read('transition_event', out.id)).custody_stay_id).toBe(id2); expect((await read('custody_stay', id2)).status).toBe('released'); expect(await events(id2)).toHaveLength(2); expect(await tasks(`custody:${id2}:first`)).toHaveLength(1);
+    await engine.updateRecord(ctx, 'transition_event', out.id, { follow_up_done_on: today }, { system: true }); await expect.poll(async () => (await tasks(`custody:${id2}:first`))[0]!.status).toBe('done');
+  });
+
   describe('county referrals', () => {
     let m: any; let r: any; let sessions: string[] = [];
     it('is used only after a person compared it with the original, and a change is a new version', async () => {
