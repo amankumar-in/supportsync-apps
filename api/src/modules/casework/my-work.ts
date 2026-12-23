@@ -10,6 +10,7 @@ import { now } from '../../lib/clock.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
+import { overdueDaysSql } from './caseload-fields.js';
 import { todoSettingsOf } from '../tasks/my.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
@@ -56,12 +57,13 @@ export async function myWork(ctx: Ctx) {
           and p.member_id in (select member_id from (${caseload}) c join o_episode e2 on e2.id = c.id)
         order by p.responded_at limit 50`, [A, me]),
     query<Record<string, unknown>>(
+      // Nobody was in touch this month, or the contact that the acuity asks for or the next attempt is due (casework/caseload-fields.ts has that rule).
       // Whom to try first: those whose next attempt is due, then those longest without contact. Each says how to reach them (MEMB-189).
-      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(case when e.stage = 'enrolled' then ${lastContactSql('e')} else e.last_contact_on end, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on
+      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(case when e.stage = 'enrolled' then ${lastContactSql('e')} else e.last_contact_on end, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on, ${overdueDaysSql('e')} as contact_overdue_days
          from o_episode e join o_member m on m.id = e.member_id
          left join lateral (select to_char(a.next_attempt_on, 'YYYY-MM-DD') as next_attempt_on from o_outreach_attempt a where a.agency_id = e.agency_id and a.member_id = e.member_id and a.deleted_at is null and a.next_attempt_on is not null order by a.attempted_at desc limit 1) n on true
-        where e.id in (${caseload}) and ((e.stage = 'outreach' and (e.last_contact_on is null or e.last_contact_on < $3::date)) or (${noContactSql('e', '$3::date')})) and m.date_of_death is null
-        order by (n.next_attempt_on <= $4) desc nulls last, last_contact_on nulls first limit 100`, [A, me, monthStart, today]),
+        where e.id in (${caseload}) and ((e.stage = 'outreach' and (e.last_contact_on is null or e.last_contact_on < $3::date)) or (e.stage = 'outreach' and n.next_attempt_on <= $4) or (${noContactSql('e', '$3::date')}) or ${overdueDaysSql('e')} is not null) and m.date_of_death is null
+        order by (n.next_attempt_on <= $4) desc nulls last, contact_overdue_days desc nulls last, last_contact_on nulls first limit 100`, [A, me, monthStart, today]),
     query<Record<string, unknown>>(
       `select c.id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as expires_on, c.member_id, m.first_name, m.last_name
          from o_consent c join o_member m on m.id = c.member_id

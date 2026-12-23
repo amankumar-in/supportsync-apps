@@ -3,5 +3,5 @@
 import pg from 'pg';
 import { env } from '../env.js';
 
-/** Closes its connections by itself when there is nothing left to do. */
-export const ownerPool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 2, idleTimeoutMillis: 1_000, allowExitOnIdle: true });
+/** Closes its connections by itself when there is nothing left to do. Two of them only hold a lock while tables are made (platform/ddl.ts, isolation.ts); the work needs another. */
+export const ownerPool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 4, idleTimeoutMillis: 1_000, allowExitOnIdle: true });

@@ -15,7 +15,7 @@ const RANK = ['', 'low', 'normal', 'high', 'urgent'];
 interface CaseRow {
   episode_id: string; number: string; stage: string; member_id: string; first_name: string | null; last_name: string | null; assessment_due: string | null; assessment_done: string | null;
   engagement_status: string | null; acuity: string | null; outreach_attempts: number | null; safety_hold: boolean; language: string | null;
-  care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; last_contact_on: string | null; authorization_ends: string | null; authorizations_ending: number; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
+  care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; contact_overdue_days: number | null; last_contact_on: string | null; authorization_ends: string | null; authorizations_ending: number; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
 }
 interface Manager {
   care_manager_id: string | null; care_manager_name: string; total: number; backup: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number; no_due_date: number;
@@ -50,7 +50,7 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
     case 'care_plans_overdue': return Boolean(row.care_plan_due && !row.care_plan_done && row.care_plan_due.slice(0, 10) < today);
     case 'no_due_date': return undated(row, 'assessment') || undated(row, 'care_plan');
     case 'no_contact_this_month': return row.no_contact_this_month;
-    case 'contact_overdue': return Boolean(row.next_contact_due && row.next_contact_due.slice(0, 10) < today);
+    case 'contact_overdue': return Boolean(row.contact_overdue_days);
     case 'consents_expiring': return row.consent_expiring;
     case 'authorizations_ending': return row.authorizations_ending > 0;
     default: return false;

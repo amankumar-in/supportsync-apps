@@ -1,7 +1,8 @@
 // Creates and extends the tables behind record types. Only ever adds (tables, columns, indexes);
 // nothing is dropped or retyped here, so start-up can never lose data.
 import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
-import { query, transaction } from '../db/client.js';
+import { query } from '../db/client.js';
+import { ownerPool } from '../db/owner.js';
 import { LOCKS } from '../db/locks.js';
 import { protectTables } from '../db/isolation.js';
 import { asOwner } from '../db/scope.js';
@@ -60,12 +61,13 @@ const extraSteps: Array<() => Promise<void>> = [];
 export function registerTables(make: () => Promise<void>): void { inTime(make.name || 'registerTables'); extraSteps.push(make); }
 
 /** Makes what is missing with the account that owns the tables, then puts the agency rule on every new one (db/isolation.ts). */
-export const syncObjectTables = (): Promise<void> => asOwner(() => transaction(async (q) => {
+export const syncObjectTables = (): Promise<void> => asOwner(async () => {
   // One server at a time, start to end: two that start together each change the same rows in their one-time steps and lock each other out.
-  // This connection only holds the lock; the work goes through the others.
-  await q(`select pg_advisory_xact_lock($1)`, [LOCKS['tables at start-up']]);
-  await makeTables(); await protectTables();
-}));
+  // This connection only holds the lock; the work goes through the others. It is the owner's: on a new database the limited account is made by this work.
+  const lock = await ownerPool.connect();
+  try { await lock.query(`select pg_advisory_lock($1)`, [LOCKS['tables at start-up']]); await makeTables(); await protectTables(); }
+  finally { await lock.query(`select pg_advisory_unlock_all()`).catch(() => undefined); lock.release(); }
+});
 /** The server says that all its tables are made. A module that is loaded later and names a new one is refused, instead of failing at its first use. */
 export const tablesDone = (): void => { made = true; };
 

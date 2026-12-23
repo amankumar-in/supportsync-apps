@@ -137,7 +137,6 @@ onRecordEvent(async (event) => {
   const agencyId = event.ctx.agency.id;
   const late = await query<{ id: string; number: string }>(`select id, number from o_task where agency_id = $1 and assignee_id = $2 and escalated_supervisor_at is not null and deleted_at is null and status not in ('done','cancelled')`, [agencyId, person]);
   for (const task of late) await notify(agencyId, next, { event: 'task.escalated', kind: 'task', title: 'An overdue task is now yours to follow', body: `${task.number}. You are now this person’s supervisor.`, link: `/tasks?task=${task.id}` });
-  if (before) await query(
-    `update approval_request set steps = (select jsonb_agg(case when s->>'status' = 'pending' and s->'approverIds' ? $3 then jsonb_set(s, '{approverIds}', (s->'approverIds') - $3 || to_jsonb($4::text)) else s end order by n) from jsonb_array_elements(steps) with ordinality as x(s, n))
-      where agency_id = $1 and submitted_by = $2 and status = 'pending' and steps::text like '%' || $3 || '%'`, [agencyId, person, before, next]);
+  // Somebody who covers an absence takes over nothing here: cover is read from the calendar and ends with the absence.
+  if (before) await (await import('../workflow/approvals.js')).supervisorChanged(agencyId, person, before, next);
 });
