@@ -5,7 +5,7 @@ import { noticeRows, withChoices, type NoticeChoices } from '../messaging/notice
 import { teamRole } from './team.js';
 import { memberLink, memberPath } from './links.js';
 import { dayIn } from '../../lib/agency-date.js';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { passwordProblem } from '../../auth/passwords.js';
@@ -744,7 +744,7 @@ async function setPortalFlag(agency: AgencyRow, memberId: string, enabled: boole
 
 export const IDENTITY_METHODS = ['photo_id', 'known_to_staff', 'agency_records', 'other'] as const;
 
-export interface InviteRow { id: string; agency_id: string; member_id: string; contact_id: string | null; kind: 'link' | 'assisted'; email: string | null; expires_at: Date; attempts: number; identity_method: string | null; used_at: Date | null; revoked_at: Date | null; created_by: string; created_by_name: string; created_at: Date }
+export interface InviteRow { code_hash?: string | null; id: string; agency_id: string; member_id: string; contact_id: string | null; kind: 'link' | 'assisted'; email: string | null; expires_at: Date; attempts: number; identity_method: string | null; used_at: Date | null; revoked_at: Date | null; created_by: string; created_by_name: string; created_at: Date }
 
 export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'link' | 'assisted'; email?: string | null; contact_id?: string | null; identity_method?: string | null }) {
   const member = await loadMember(ctx.agency.id, memberId);
@@ -768,18 +768,19 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
   if (input.kind === 'link' && (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) throw badRequest('Enter the email address this person will sign in with.');
   if (email) await assertEmailFree(ctx.agency.id, email, contact ? null : memberId);
   const token = randomBytes(32).toString('base64url');
+  const code = input.kind === 'link' ? String(randomInt(0, 1_000_000)).padStart(6, '0') : null;
   const at = now();
   const expires = new Date(at.getTime() + (input.kind === 'assisted' ? settings.assisted_minutes * 60_000 : settings.invite_hours * 3_600_000));
   // A new invitation replaces any earlier unused one for the same person.
   await query(`update portal_invite set revoked_at = $4, revoked_by = $5 where agency_id = $1 and member_id = $2 and contact_id is not distinct from $3 and used_at is null and revoked_at is null`, [ctx.agency.id, memberId, contact?.id ?? null, at, ctx.user.id]);
   const [row] = await query<{ id: string }>(
-    `insert into portal_invite (agency_id, member_id, contact_id, kind, email, token_hash, expires_at, identity_method, created_by, created_by_name, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
-    [ctx.agency.id, memberId, contact?.id ?? null, input.kind, email, hashToken(token), expires, input.identity_method ?? null, ctx.user.id, ctx.user.name, at]);
+    `insert into portal_invite (agency_id, member_id, contact_id, kind, email, token_hash, expires_at, identity_method, created_by, created_by_name, created_at, code_hash) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id`,
+    [ctx.agency.id, memberId, contact?.id ?? null, input.kind, email, hashToken(token), expires, input.identity_method ?? null, ctx.user.id, ctx.user.name, at, code ? hashToken(`${token}.${code}`) : null]);
   if (!contact) await setPortalFlag(ctx.agency, memberId, false, ctx.ip, today);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${input.kind === 'assisted' ? 'Started assisted set-up of the member website' : 'Created a member website invitation'}${contact ? ' for a helper' : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'invite_created', detail: { invite: row!.id, kind: input.kind, helper: Boolean(contact), identity_method: input.identity_method ?? null } });
   // The token is returned once and never stored. The link carries nothing about the person.
-  return { id: row!.id, path: memberPath(ctx.agency, `/start/${token}`), expires_at: expires, kind: input.kind };
+  return { id: row!.id, path: memberPath(ctx.agency, `/start/${token}`), expires_at: expires, kind: input.kind, code };
 }
 
 /** One sign-in identifier belongs to one person (PORT-001). */
@@ -806,7 +807,7 @@ const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, 
 
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
-  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
+  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
 }
 
 /** "I would rather talk to someone": one call for staff, whatever happens with the link. */
@@ -818,23 +819,25 @@ export async function inviteCall(token: string, ip: string) {
   return { ok: true, message: 'We will call you.' };
 }
 
-export async function acceptInvite(token: string, input: { password?: string; email?: string | null; date_of_birth?: string | null; lang?: string; spoken_language?: string | null; accept_terms?: boolean }, request: FastifyRequest) {
+export async function acceptInvite(token: string, input: { password?: string; email?: string | null; date_of_birth?: string | null; lang?: string; spoken_language?: string | null; accept_terms?: boolean; code?: string | null }, request: FastifyRequest) {
   const invite = await inviteByToken(token);
   const agency = invite.agency;
   const member = await loadMember(agency.id, invite.member_id);
   if (!member) throw expiredLink();
   if (input.accept_terms !== true) throw badRequest('Please tick the box to agree before you continue.');
-  if (invite.kind === 'link' && !invite.contact_id) {
+  const askDob = invite.kind === 'link' && !invite.contact_id;
+  if (askDob || invite.code_hash) {
     // A second check that was not in the link itself (PORT-017). Wrong answers lock the invitation.
     // The try is counted before the answer is known, so that many guesses sent at the same moment are many tries.
     const [row] = await query<{ attempts: number }>(`update portal_invite set attempts = attempts + 1 where id = $1 and attempts < $2 returning attempts`, [invite.id, MAX_INVITE_ATTEMPTS]); if (!row) throw expiredLink();
-    if (input.date_of_birth && input.date_of_birth === member.date_of_birth) await query(`update portal_invite set attempts = greatest(attempts - 1, 0) where id = $1`, [invite.id]);
+    const codeOk = !invite.code_hash || hashToken(`${token}.${(input.code ?? '').replace(/\D/g, '')}`) === invite.code_hash;
+    if (codeOk && (!askDob || (input.date_of_birth && input.date_of_birth === member.date_of_birth))) await query(`update portal_invite set attempts = greatest(attempts - 1, 0) where id = $1`, [invite.id]);
     else {
       if (!inviteUsable({ ...invite, attempts: row.attempts }, now())) {
-        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The date of birth was entered wrongly too many times. The invitation no longer works. Check with the member before making a new one.');
+        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The code or date of birth was entered wrongly too many times. The invitation no longer works. Check with the member before making a new one.');
         throw expiredLink();
       }
-      throw badRequest('That date of birth does not match. Check it and try again.');
+      throw badRequest(askDob ? 'The code or the date of birth does not match. Check them and try again.' : 'That code does not match. Check it and try again.');
     }
   }
   const email = (invite.email ?? clip(input.email, 200).toLowerCase()) || null;

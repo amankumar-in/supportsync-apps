@@ -72,16 +72,16 @@ export function NewPasswordPage() {
 export function StartPage() {
   const { token = '' } = useParams();
   const { t, lang } = usePortal();
-  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; languages: Choice[]; phone: string | null }>(`/api/portal/invite/${token}`) });
+  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_code?: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; languages: Choice[]; phone: string | null }>(`/api/portal/invite/${token}`) });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false); const [asked, setAsked] = useState(false);
   if (state.isLoading) return <Frame title={t.setUp}><Skeleton active /></Frame>;
   if (state.error) return <Frame title={t.setUp}><Result status="info" title={(state.error as PortalError).message || t.linkDead} /></Frame>;
   if (done) return <Frame title={t.setUp} agency={state.data?.agency}><Result status="success" title={t.setUpDone} extra={<Link to="/my/sign-in"><Button type="primary" size="large">{t.signIn}</Button></Link>} /></Frame>;
-  const submit = async (values: { email?: string; dob?: string; password: string; spoken?: string; terms: boolean }) => {
+  const submit = async (values: { code?: string; email?: string; dob?: string; password: string; spoken?: string; terms: boolean }) => {
     setBusy(true); setProblem(null);
-    try { await papi(`/api/portal/invite/${token}`, { json: { password: values.password, email: values.email ?? null, date_of_birth: values.dob ?? null, lang, spoken_language: values.spoken ?? null, accept_terms: values.terms === true } }); setDone(true); }
+    try { await papi(`/api/portal/invite/${token}`, { json: { password: values.password, email: values.email ?? null, date_of_birth: values.dob ?? null, code: values.code ?? null, lang, spoken_language: values.spoken ?? null, accept_terms: values.terms === true } }); setDone(true); }
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : error.message || t.problem); }
     finally { setBusy(false); }
   };
@@ -90,6 +90,7 @@ export function StartPage() {
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       <Form layout="vertical" size="large" requiredMark={false} initialValues={{ spoken: lang === 'es' ? 'spanish' : 'english' }} onFinish={(values) => void submit(values)}>
         {state.data!.needs_email && <Form.Item name="email" label={t.email} rules={[{ required: true, type: 'email', message: t.email }]}><Input type="email" autoComplete="email" /></Form.Item>}
+        {state.data!.needs_code && <Form.Item name="code" label={t.setupCode} extra={t.setupCodeWhy} rules={[{ required: true, pattern: /^\s*\d{6}\s*$/, message: t.setupCodeWhy }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>}
         {state.data!.needs_date_of_birth && <Form.Item name="dob" label={t.dob} extra={t.dobWhy} rules={[{ required: true, message: t.dobWrong }]}><BirthDate lang={lang} /></Form.Item>}
         <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: state.data!.min_password, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item>
         {state.data!.languages.length > 0 && <Form.Item name="spoken" label={t.callLanguage}><Select showSearch={{ optionFilterProp: 'label' }} options={state.data!.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} /></Form.Item>}

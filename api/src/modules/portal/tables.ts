@@ -16,6 +16,8 @@ registerDdl(
      contact_id uuid, kind text not null, email text, token_hash text not null unique, expires_at timestamptz not null, attempts integer not null default 0,
      identity_method text, used_at timestamptz, used_account_id uuid, revoked_at timestamptz, revoked_by text,
      created_by text not null, created_by_name text not null, created_at timestamptz not null)`,
+  // The code staff give by voice or on paper, never in the message that carries the link (PORT-017).
+  `alter table portal_invite add column if not exists code_hash text`,
   `create index if not exists portal_invite_member_idx on portal_invite (agency_id, member_id, created_at desc)`,
   // What one helper may see and do for one member, until when. The family-or-helper record (member_contact) stays the ceiling.
   `create table if not exists portal_grant (

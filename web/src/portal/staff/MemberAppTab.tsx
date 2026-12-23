@@ -61,7 +61,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [link, setLink] = useState<{ url: string; emailed: boolean; expires: string; kind: string } | null>(null);
+  const [link, setLink] = useState<{ url: string; emailed: boolean; expires: string; kind: string; code?: string | null } | null>(null);
   // One form per dialog: a shared one carried the last dialog's answers into the next.
   const [code, setCode] = useState<string | null>(null);
   const [codeForm] = Form.useForm();
@@ -128,7 +128,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           ]} />
         ) : <Typography.Paragraph type="secondary">{waiting ? `Invitation pending · Expires ${formatDateTime(waiting.expires_at)}` : 'No member website account'}</Typography.Paragraph>}
         {link && (
-          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Open this link on the member’s device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<><Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.</>} closable onClose={() => setLink(null)} />
+          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Open this link on the member’s device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<><Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.{link.code && <><br />They also need this code. Give it by phone or on paper, never in a text or email:<Typography.Title level={3} copyable>{link.code}</Typography.Title></>}</>} closable onClose={() => setLink(null)} />
         )}
         {d.invites.filter((i) => !i.contact_id).length > 0 && (
           <ul className="ps-list">{d.invites.filter((i) => !i.contact_id).slice(0, 4).map((i) => (
@@ -218,8 +218,8 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       <ReviewDialog item={reviewing} onClose={() => setReviewing(null)} onDone={() => void refresh()} />
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted'; email?: string; identity_method?: string; send?: boolean }) => {
-          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.kind === 'assisted' ? values.identity_method : null, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
-          if (result) setLink({ url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
+          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string; code?: string | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.kind === 'assisted' ? values.identity_method : null, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
+          if (result) setLink({ code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
         })}>
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
         <Form form={inviteForm} layout="vertical" requiredMark={false} initialValues={{ kind: 'link', email: d.member.email ?? '', send: true }}>

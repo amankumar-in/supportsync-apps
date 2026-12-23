@@ -97,7 +97,7 @@ export async function portalRoutes(app: FastifyInstance) {
   // ----- Setting up: the invitation link -----
   app.get<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.inviteState(token.parse(request.params).token));
   app.post<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.acceptInvite(token.parse(request.params).token,
-    z.object({ password: z.string().max(200).optional(), email: z.string().max(200).nullable().optional(), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), lang: z.enum(['en', 'es']).optional(), spoken_language: z.string().regex(/^[a-z_]{2,40}$/).nullable().optional(), accept_terms: z.boolean().optional() }).parse(request.body), request));
+    z.object({ password: z.string().max(200).optional(), email: z.string().max(200).nullable().optional(), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), lang: z.enum(['en', 'es']).optional(), spoken_language: z.string().regex(/^[a-z_]{2,40}$/).nullable().optional(), code: z.string().max(20).nullable().optional(), accept_terms: z.boolean().optional() }).parse(request.body), request));
   app.post<{ Params: { token: string } }>('/api/portal/invite/:token/call-me', async (request) => portal.inviteCall(token.parse(request.params).token, request.ip));
 
   // ----- The signed-in member or helper -----
