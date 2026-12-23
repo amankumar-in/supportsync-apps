@@ -76,7 +76,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
           <span className="msg-meta-channel">{channelIcon(m.channel)} {CHANNEL_LABELS[m.channel]}{m.direction === 'out' && m.to_address ? ` to ${m.channel === 'sms' ? formatPhone(m.to_address) : m.to_address}` : ''}</span>
           <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time>
         </div>
-        {(m.cc?.length || m.bcc?.length) ? <div className="msg-meta">{m.cc?.length ? <span>Cc {names(m.cc)}</span> : null}{m.bcc?.length ? <span>Bcc {names(m.bcc)}</span> : null}</div> : null}
+        {(m.cc?.length || m.bcc?.length) ? <div className="msg-meta">{m.cc?.some((c) => c.to) ? <span>Also to {names(m.cc.filter((c) => c.to))}</span> : null}{m.cc?.some((c) => !c.to) ? <span>Cc {names(m.cc.filter((c) => !c.to))}</span> : null}{m.bcc?.length ? <span>Bcc {names(m.bcc)}</span> : null}</div> : null}
         <div className="msg-bubble">
           {m.subject && m.channel === 'email' ? <div className="msg-bubble-subject">{m.subject}</div> : null}
           {m.doc && (m.direction === 'in' || !m.outside_body || m.outside_body.includes(m.body)) ? <RichText doc={m.doc} /> : <BodyText text={shown} />}

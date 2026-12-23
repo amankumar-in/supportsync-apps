@@ -126,6 +126,8 @@ registerDdl(
   `alter table msg_user_setting add column if not exists signature_doc jsonb`,
   `alter table msg_user_setting add column if not exists reply_signature_doc jsonb`,
   `alter table msg_user_setting add column if not exists undo_seconds integer`,
+  // Signatures a person keeps and picks from while writing (COMM-046).
+  `alter table msg_user_setting add column if not exists named_signatures jsonb`,
 
   // ----- Broadcast results -----
   `create table if not exists msg_broadcast_recipient (

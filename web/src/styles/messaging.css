@@ -393,3 +393,4 @@
 .msg-secure-line .ant-btn-link { color: inherit; text-decoration: underline; }
 
 .msg-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
+.msg-signature-row { border-block-end: 1px solid var(--ant-color-border-secondary); margin-block-end: var(--ss-space-4); padding-block-end: var(--ss-space-2); }

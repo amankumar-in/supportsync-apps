@@ -1,10 +1,12 @@
 // Parts of one message: its files with a look inside and "Save to Documents", and passing it on by email.
 // Precedents: Gmail (preview, Save to Drive), Front (Forward keeps the answer in the same conversation).
+import { useQuery } from '@tanstack/react-query';
+import '../../styles/documents-files.css';
 import type { JSONContent } from '@tiptap/core';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select, Spin } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { PicklistInput } from '../../platform/FieldInput';
@@ -17,7 +19,13 @@ import { EmailEditor } from './EmailEditor';
 import { wordsOf } from './rich';
 import { CopyField, useAfterSend } from './writing';
 
-const viewable = (f: Attachment) => /^image\/(png|jpe?g|gif|webp)$/.test(f.mime ?? '') || f.mime === 'application/pdf';
+const office = (f: Attachment) => /wordprocessingml|spreadsheetml|^text\/csv$/.test(f.mime ?? '');
+const viewable = (f: Attachment) => office(f) || /^image\/(png|jpe?g|gif|webp)$/.test(f.mime ?? '') || f.mime === 'application/pdf';
+function OfficeView({ file }: { file: Attachment }) {
+  const view = useQuery({ queryKey: ['messaging', 'file-view', file.id], queryFn: () => api<{ html: string }>(`/api/messaging/files/${file.id}/view`) });
+  if (view.error) return <p className="msg-quiet">This file cannot be previewed. Download it instead.</p>;
+  return view.data ? <div className="dx-preview-office" dangerouslySetInnerHTML={{ __html: view.data.html }} /> : <Spin />;
+}
 
 export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: boolean; onChanged: () => void }) {
   const { message } = App.useApp(); const navigate = useNavigate(); const [shown, setShown] = useState<Attachment | null>(null); const [busy, setBusy] = useState(false);
@@ -45,7 +53,7 @@ export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: b
         </span>
       ))}
       <Modal title={shown?.name} open={Boolean(shown)} width={960} onCancel={() => setShown(null)} destroyOnHidden footer={shown && <><Button href={fileUrl(shown.id)} target="_blank" rel="noreferrer">Download</Button>{canSave && <Button type="primary" loading={busy} onClick={() => void file(shown)}>Save to Documents</Button>}</>}>
-        {shown && (shown.mime === 'application/pdf' ? <iframe className="msg-view-file" src={fileUrl(shown.id)} title={shown.name} /> : <img className="msg-view-image" src={fileUrl(shown.id)} alt={shown.name} />)}
+        {shown && (office(shown) ? <OfficeView file={shown} /> : shown.mime === 'application/pdf' ? <iframe className="msg-view-file" src={fileUrl(shown.id)} title={shown.name} /> : <img className="msg-view-image" src={fileUrl(shown.id)} alt={shown.name} />)}
       </Modal>
     </div>
   );

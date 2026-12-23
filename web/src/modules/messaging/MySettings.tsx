@@ -14,7 +14,7 @@ import { docOf } from './rich';
 import { errorText, useBootstrap, useRefreshMessaging } from './data';
 import { DATE_FORMATS } from '../../lib/dates-input';
 
-interface Mine { signature: string | null; signatureDoc: JSONContent | null; replySignatureDoc: JSONContent | null; undoSeconds: number; outOfOffice: { autoReply?: string | null; from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
+interface Mine { signature: string | null; signatureDoc: JSONContent | null; replySignatureDoc: JSONContent | null; signatures: Array<{ name: string; doc: JSONContent }>; undoSeconds: number; outOfOffice: { autoReply?: string | null; from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
 
 const SignatureField = ({ value, onChange, id }: { value?: JSONContent | null; onChange?: (v: JSONContent | null) => void; id?: string }) => <EmailEditor id={id} label="Signature" doc={value ?? null} onChange={(v) => onChange?.(v)} />;
 
@@ -26,12 +26,12 @@ export function MySettings() {
   const { data, refetch, isLoading } = useQuery({ queryKey: ['messaging', 'me'], queryFn: () => api<Mine>('/api/messaging/me') });
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (data) form.setFieldsValue({ signatureDoc: data.signatureDoc ?? (data.signature ? docOf(data.signature) : null), replySignatureDoc: data.replySignatureDoc, autoReply: data.outOfOffice.autoReply ?? '', undoSeconds: data.undoSeconds, range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? toAgencyWall(data.outOfOffice.from, tz) : null, data.outOfOffice.until ? toAgencyWall(data.outOfOffice.until, tz) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form, tz]);
+  useEffect(() => { if (data) form.setFieldsValue({ signatureDoc: data.signatureDoc ?? (data.signature ? docOf(data.signature) : null), replySignatureDoc: data.replySignatureDoc, signatures: data.signatures, autoReply: data.outOfOffice.autoReply ?? '', undoSeconds: data.undoSeconds, range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? toAgencyWall(data.outOfOffice.from, tz) : null, data.outOfOffice.until ? toAgencyWall(data.outOfOffice.until, tz) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form, tz]);
   const away = Boolean(data && (data.outOfOffice.from || data.outOfOffice.until) && (!data.outOfOffice.from || dayjs(data.outOfOffice.from).isBefore(dayjs())) && (!data.outOfOffice.until || dayjs(data.outOfOffice.until).isAfter(dayjs())));
-  const save = async (v: { signatureDoc?: JSONContent | null; replySignatureDoc?: JSONContent | null; autoReply?: string; undoSeconds?: number; range?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null; coverUserId?: string; coverQueueId?: string }) => {
+  const save = async (v: { signatures?: Array<{ name: string; doc: JSONContent | null }>; signatureDoc?: JSONContent | null; replySignatureDoc?: JSONContent | null; autoReply?: string; undoSeconds?: number; range?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null; coverUserId?: string; coverQueueId?: string }) => {
     setSaving(true);
     try {
-      await api('/api/messaging/me', { method: 'PATCH', json: { signatureDoc: v.signatureDoc ?? null, replySignatureDoc: v.replySignatureDoc ?? null, undoSeconds: v.undoSeconds, outOfOffice: { autoReply: v.autoReply?.trim() || null, from: v.range?.[0] ? fromAgencyWall(v.range[0].startOf('day'), tz) : null, until: v.range?.[1] ? fromAgencyWall(v.range[1].endOf('day'), tz) : null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
+      await api('/api/messaging/me', { method: 'PATCH', json: { signatures: v.signatures ?? [], signatureDoc: v.signatureDoc ?? null, replySignatureDoc: v.replySignatureDoc ?? null, undoSeconds: v.undoSeconds, outOfOffice: { autoReply: v.autoReply?.trim() || null, from: v.range?.[0] ? fromAgencyWall(v.range[0].startOf('day'), tz) : null, until: v.range?.[1] ? fromAgencyWall(v.range[1].endOf('day'), tz) : null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
       message.success('Saved'); await refetch(); void refresh();
     } catch (e) { message.error(errorText(e, 'Could not save.')); } finally { setSaving(false); }
   };
@@ -41,6 +41,18 @@ export function MySettings() {
         <Card title="Email" loading={isLoading}>
           <Form.Item name="signatureDoc" label="Signature" extra="Added to emails only, not texts or secure messages. A team inbox with its own signature uses that one."><SignatureField /></Form.Item>
           <Form.Item name="replySignatureDoc" label="Signature for replies" extra="Leave empty to use the same one."><SignatureField /></Form.Item>
+          <Form.List name="signatures">{(list, ops) => (
+            <>
+              {list.map((f) => (
+                <div key={f.key} className="msg-signature-row">
+                  <Form.Item name={[f.name, 'name']} label="Signature name" rules={[{ required: true, message: 'Signature name is required.' }]}><Input maxLength={40} /></Form.Item>
+                  <Form.Item name={[f.name, 'doc']} label="Words" rules={[{ required: true, message: 'Words is required.' }]}><SignatureField /></Form.Item>
+                  <Button type="link" onClick={() => ops.remove(f.name)}>Remove signature</Button>
+                </div>
+              ))}
+              {list.length < 10 && <Form.Item extra="Pick one by name while you write an email."><Button onClick={() => ops.add({ name: '', doc: null })}>Add named signature</Button></Form.Item>}
+            </>
+          )}</Form.List>
           <Form.Item name="undoSeconds" label="Time to undo sending" extra="Texts and emails wait this long before they leave."><Segmented options={[{ value: 0, label: 'Off' }, ...[5, 10, 20, 30].map((n) => ({ value: n, label: `${n} sec` }))]} /></Form.Item>
         </Card>
         <Card title="Time away" loading={isLoading}>

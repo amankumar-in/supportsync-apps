@@ -14,8 +14,8 @@ import type { Purpose } from './rules.js';
 import { decide, type ThreadRow } from './service.js';
 import { messagingSettings } from './settings.js';
 
-export interface CopyInput { object?: string; id?: string; userId?: string; address?: string; name?: string }
-export interface Copy { name: string; address: string; object?: string; id?: string; userId?: string }
+export interface CopyInput { object?: string; id?: string; userId?: string; address?: string; name?: string; /** In the To line instead of Cc. */ to?: boolean }
+export interface Copy { name: string; address: string; object?: string; id?: string; userId?: string; to?: boolean }
 export const MAX_COPIES = 20;
 
 /** "Dana Lee <Dana@Example.org>" as a name and an address. */
@@ -32,20 +32,26 @@ export async function findCopies(ctx: Ctx, list: CopyInput[]): Promise<{ copies:
   const staff = async (where: 'id' | 'email', value: string) => (await query<{ id: string; name: string; email: string }>(`select u.id, u.name, u.email from "user" u join membership m on m.user_id = u.id and m.agency_id = $1 and m.status = 'active' where ${where === 'id' ? 'u.id = $2' : 'lower(u.email) = $2'} limit 1`, [ctx.agency.id, value]))[0];
   const add = (copy: Copy) => { if (!copies.some((c) => c.address === copy.address)) copies.push(copy); };
   for (const item of list) {
-    if (item.userId) { const u = await staff('id', item.userId); if (!u) throw notFound('Person'); add({ name: u.name, address: u.email.toLowerCase(), userId: u.id }); continue; }
+    const to = item.to ? { to: true } : {};
+    if (item.userId) { const u = await staff('id', item.userId); if (!u) throw notFound('Person'); add({ name: u.name, address: u.email.toLowerCase(), userId: u.id, ...to }); continue; }
     let { object, id } = item;
     if (!object || !id) {
       const read = readAddress(item.address); if (!read) { problems.push(`“${item.address ?? ''}” is not an email address.`); continue; }
-      const u = await staff('email', read.address); if (u) { add({ name: u.name, address: read.address, userId: u.id }); continue; }
+      const u = await staff('email', read.address); if (u) { add({ name: u.name, address: read.address, userId: u.id, ...to }); continue; }
       const people = await peopleOnAddress(ctx.agency.id, 'email', read.address);
       if (people.length !== 1) { problems.push(people.length ? `${read.address} is on more than one record. Choose the person by name.` : `${read.address} is not matched to a person. Add them as a contact first.`); continue; }
       object = people[0]!.object; id = people[0]!.id;
     }
-    if (!PERSON_OBJECTS.includes(object as never)) throw badRequest('Choose a member, a helper, a contact or a lead.');
+    if (object === 'organization') {
+      const org = await getRecord(ctx, object, id); const address = readAddress(String(org.email ?? ''))?.address;
+      if (!address) { problems.push(`${String(org.name)} has no email address on file.`); continue; }
+      add({ name: String(org.name), address, object, id, ...to }); continue;
+    }
+    if (!PERSON_OBJECTS.includes(object as never)) throw badRequest('Choose a member, a helper, a contact, a lead or an organization.');
     await getRecord(ctx, object, id);
     const person = await loadPerson(ctx.agency.id, object, id); if (!person) throw notFound('Person');
     const address = addressOf(person, 'email'); if (!address) { problems.push(`${person.name} has no email address on file.`); continue; }
-    add({ name: person.name, address, object, id });
+    add({ name: person.name, address, object, id, ...to });
   }
   return { copies, problems };
 }
@@ -56,6 +62,8 @@ export async function copyProblems(agency: AgencyRow, copies: Copy[], message: {
   const why = async (copy: Copy): Promise<string | null> => {
     if (copy.address === message.toAddress) return `${copy.name} already gets this email.`;
     if (copy.userId) return (await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agency.id, copy.userId])).length ? null : `${copy.name} no longer works here.`;
+    // An organization on an email about a member would be told about them: Forward records that instead.
+    if (copy.object === 'organization') return message.about ? `This conversation is about a member. Use Forward to include ${copy.name}: it records what is shared.` : null;
     const person = copy.object && copy.id ? await loadPerson(agency.id, copy.object, copy.id) : null; if (!person) return `${copy.name} no longer has a record.`;
     if (addressOf(person, 'email') !== copy.address) return `The email address of ${person.name} changed. Choose them again.`;
     // Everybody on an email sees the others. A copy would tell an outsider that this person is a member.

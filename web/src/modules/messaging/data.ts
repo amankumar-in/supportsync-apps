@@ -20,7 +20,7 @@ export interface Thread {
   sla: { state: SlaState; dueAt: string | null; minutesLeft: number | null };
 }
 /** Somebody who gets a copy of an email. */
-export interface Copy { name?: string | null; address?: string | null; object?: string | null; id?: string | null; userId?: string | null }
+export interface Copy { name?: string | null; address?: string | null; object?: string | null; id?: string | null; userId?: string | null; to?: boolean }
 export interface Attachment { id: string; name: string; mime?: string; size?: number }
 export interface Message {
   id: string; thread_id: string; direction: 'in' | 'out' | 'internal'; channel: Channel | 'event'; author_kind: string; author_user_id: string | null; author_name: string | null; recipient_participant_id: string | null;

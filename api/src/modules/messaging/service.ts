@@ -729,6 +729,7 @@ export function missingText(missing: string[]): string {
 }
 
 export interface SendInputBody {
+  /** Email only: one of the writer's saved signatures, chosen by name. */ signatureName?: string | null;
   /** Email only: the words and files stay here; the email carries a link. */ secure?: SecureInput; channel: Channel; body?: string; /** The words with their formatting (email). The plain words are made from it. */ doc?: unknown; cc?: CopyInput[]; bcc?: CopyInput[]; /** Email: the team inbox whose name and reply address it goes out under, when not the conversation's own. */ fromQueueId?: string | null; /** Staff looked: the files hold no health or identity details. Asked for when a file goes by email about a member. */ filesChecked?: boolean;
   /** Waits the few seconds in which the person can take the message back. */ undo?: boolean; /** Leaves the conversation as it stands (a forward answers nobody). */ keepState?: boolean; draftId?: string | null; subject?: string | null; templateId?: string | null; purpose?: Purpose; participantId?: string | null; urgentReason?: string | null;
   attachments?: MessageRow['attachments']; scheduledAt?: string | null; thenStatus?: 'open' | 'pending' | 'closed' | null; /** Tells the person that a secure message waits. 'auto' uses what they agreed to: a text, else an email. */ promptBy?: 'auto' | 'sms' | 'email' | null; dryRun?: boolean;
@@ -807,7 +808,9 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   // The shared inbox's signature, else the writer's own: the one for replies when the conversation already has an email.
   const [inbox] = input.channel === 'email' && thread.queue_id ? await query<{ email_signature: string | null }>(`select email_signature from o_message_queue where id = $1 and agency_id = $2 and deleted_at is null`, [thread.queue_id, ctx.agency.id]) : [];
   const replying = input.channel === 'email' && mine.reply_signature_doc && (await query(`select 1 from msg_message where thread_id = $1 and channel = 'email' and status not in ('cancelled','blocked') limit 1`, [threadId])).length > 0;
-  const signatureDoc = input.channel !== 'email' ? null : inbox?.email_signature?.trim() ? textDoc(inbox.email_signature.trim()) : replying ? mine.reply_signature_doc : mine.signature_doc;
+  const picked = input.signatureName ? mine.named_signatures.find((x) => x.name === input.signatureName) : null;
+  if (input.signatureName && !picked) throw badRequest('That signature is not there anymore. Choose another.');
+  const signatureDoc = input.channel !== 'email' ? null : picked ? picked.doc : inbox?.email_signature?.trim() ? textDoc(inbox.email_signature.trim()) : replying ? mine.reply_signature_doc : mine.signature_doc;
   const signature = input.channel !== 'email' ? null : signatureDoc ? docText(signatureDoc).slice(0, 1000) : mine.signature;
   const cc = input.channel === 'email' ? await findCopies(ctx, input.cc ?? []) : NO_COPIES; const bcc = input.channel === 'email' ? await findCopies(ctx, (input.bcc ?? [])) : NO_COPIES; const copies = [...cc.copies, ...bcc.copies];
   const answer = input.channel !== 'secure' && await isAnswer(ctx.agency.id, threadId, at);

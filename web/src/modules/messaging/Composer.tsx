@@ -1,5 +1,6 @@
 // The reply box. The channel picker says why a channel cannot be used; the preview shows the exact
 // words that will leave and every rule that was checked. Rules run again on the server when sending.
+import { useQuery } from '@tanstack/react-query';
 import { ReplyDraft } from '../ai/Drafts';
 import { WriteWithAi } from '../ai/WriteWithAi';
 import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
@@ -53,6 +54,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const [urgentReason, setUrgentReason] = useState('');
   const [promptBy, setPromptBy] = useState<'auto' | 'sms' | 'email' | null>('auto');
   const [doc, setDoc] = useState<JSONContent | null>(null);
+  const [signatureName, setSignatureName] = useState<string | null>(null);
+  const mySignatures = useQuery({ queryKey: ['messaging', 'me'], staleTime: 60_000, queryFn: () => api<{ signatures: Array<{ name: string }> }>('/api/messaging/me') }).data?.signatures ?? [];
   const [cc, setCc] = useState<Copy[]>([]); const [bcc, setBcc] = useState<Copy[]>([]); const [copies, setCopies] = useState(false);
   const [fromQueue, setFromQueue] = useState<string | null>(null);
   const froms = boot.queues.filter((x) => x.active !== false && x.email_address);
@@ -100,7 +103,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const payload = (extra: Record<string, unknown> = {}) => ({
     channel, body: channel === 'note' ? encodeMentions(body, meta.people) : body, subject: channel === 'email' ? subject || null : null, templateId: template?.templateId ?? null, ...(outside ? { purpose } : {}),
     urgentReason: urgent ? urgentReason : undefined, attachments: channel === 'sms' ? [] : files.files, filesChecked: files.checked, promptBy: channel === 'secure' ? promptBy : null,
-    ...(channel === 'email' && !neutral ? { doc, cc: secure ? [] : cc, bcc: secure ? [] : bcc, ...(fromQueue ? { fromQueueId: fromQueue } : {}), ...(secure ? { secure } : {}) } : {}), ...extra,
+    ...(channel === 'email' && !neutral ? { doc, cc: secure ? [] : cc, bcc: secure ? [] : bcc, ...(fromQueue ? { fromQueueId: fromQueue } : {}), ...(signatureName ? { signatureName } : {}), ...(secure ? { secure } : {}) } : {}), ...extra,
   });
   const clear = () => { setBody(''); setDoc(null); setSubject(''); setTemplate(null); files.setFiles([]); files.setChecked(false); setCc([]); setBcc([]); setCopies(false); setSecure(null); setUrgent(false); setUrgentReason(''); setPreview(null); setBegan(null); setOpen(false); };
   const after = useAfterSend();
@@ -186,7 +189,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       {channel === 'email' && !neutral && <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={detail.replySubject ?? 'Subject'} maxLength={200} className="msg-subject" aria-label="Subject" suffix={<span>{!copies && !secure && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}{!secure && <Button type="link" size="small" onClick={() => { setSecure({ days: 30, password: '' }); setCc([]); setBcc([]); setCopies(false); }}>Secure</Button>}</span>} />}
       {channel === 'email' && !neutral && secure && <SecureFields value={secure} onChange={setSecure} />}
       {channel === 'email' && !neutral && froms.length > 0 && <Select className="msg-from" aria-label="From" value={fromQueue ?? ''} onChange={(v) => setFromQueue(v || null)} popupMatchSelectWidth={false} options={[{ value: '', label: 'From: this conversation’s inbox' }, ...froms.map((x) => ({ value: x.id, label: `From: ${x.from_name?.trim() || boot.settings.displayName} <${x.email_address}>` }))]} />}
-      {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Cc" value={cc} onChange={setCc} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
+      {channel === 'email' && !neutral && !secure && mySignatures.length > 0 && <Select className="msg-from" aria-label="Signature" value={signatureName ?? ''} onChange={(v) => setSignatureName(v || null)} popupMatchSelectWidth={false} options={[{ value: '', label: 'Signature: usual' }, ...mySignatures.map((x) => ({ value: x.name, label: `Signature: ${x.name}` }))]} />}
+      {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Also to" value={cc.filter((c) => c.to)} onChange={(v) => setCc([...v.map((c) => ({ ...c, to: true })), ...cc.filter((c) => !c.to)])} /><CopyField label="Cc" value={cc.filter((c) => !c.to)} onChange={(v) => setCc([...cc.filter((c) => c.to), ...v])} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
       {neutral
         ? <Alert type="info" className="msg-composer-alert" title={purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} description={PURPOSE_HELP[purpose]} />
         : channel === 'note'
