@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { conflict, notFound } from '../../lib/errors.js';
@@ -26,6 +27,7 @@ async function pointOf(token: string): Promise<{ point: Point; agency: AgencyRow
   const [point] = /^[A-Za-z0-9_-]{20,60}$/.test(token) ? await query<Point>(`select * from check_in_point where token = $1 and active`, [token]) : [];
   const [agency] = point ? await query<AgencyRow>(`select * from agency where id = $1`, [point.agency_id]) : [];
   if (!point || !agency || agency.status === 'suspended') throw notFound('Check-in page');
+  enterAgency(agency.id);
   return { point, agency };
 }
 

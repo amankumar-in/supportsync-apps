@@ -3,6 +3,7 @@
 // sign in. Steps the product can see for itself (a BAA on file, staff added, two-factor on) complete on their own.
 import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../../db/client.js';
+import { enterAgency } from '../../../db/scope.js';
 import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
 import { badRequest, notFound } from '../../../lib/errors.js';
@@ -126,6 +127,7 @@ async function find(where: { agencyId?: string; token?: string }): Promise<Proje
   const [row] = where.token !== undefined ? (where.token.length >= 20 ? await query<ProjectRow>(`${SELECT} where p.token = $1`, [where.token]) : [])
     : await query<ProjectRow>(`${SELECT} where p.agency_id = $1`, [where.agencyId ?? null]);
   if (!row) throw notFound(where.token !== undefined ? 'This link is not valid any more. Ask SupportSync for a new one. Onboarding project' : 'Onboarding project');
+  if (where.token !== undefined) enterAgency(row.agency_id);
   return row;
 }
 

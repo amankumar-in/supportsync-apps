@@ -8,6 +8,7 @@
 import { moduleOn } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound, ifMissing } from '../../lib/errors.js';
@@ -99,6 +100,7 @@ export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | 
 export async function publicPayment(token: string) {
   const [t] = await query<Row>(`select t.*, a.name as agency_name from o_processor_transaction t join agency a on a.id = t.agency_id where t.link_token = $1 and t.deleted_at is null`, [token]);
   if (!t) throw notFound('That payment link');
+  enterAgency(String(t.agency_id));
   const expired = t.status === 'pending' && new Date(String(t.link_expires_at)) < now();
   return { agency: String(t.agency_name), amount: n(t.amount), status: expired ? 'expired' : String(t.status), test: t.processor === 'test', row: t };
 }

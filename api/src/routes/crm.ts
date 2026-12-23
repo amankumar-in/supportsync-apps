@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query, transaction } from '../db/client.js';
+import { enterAgency } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { assertCan, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
@@ -256,6 +257,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const [form] = await query<{ name: string; config: Record<string, unknown>; agency: string; branding: Record<string, unknown>; agency_id: string }>(
       `select f.name, f.config, a.name as agency, a.branding, f.agency_id from lead_form f join agency a on a.id = f.agency_id where f.token = $1 and f.active`, [request.params.token]);
     if (!form) throw notFound('Form');
+    enterAgency(form.agency_id);
     const lists = await agencyPicklists(form.agency_id);
     const options = (key: string) => lists.find((l) => l.key === key)?.options.filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })) ?? [];
     return { name: form.name, agency: form.agency, primaryColor: form.branding.primaryColor ?? null, config: form.config, options: { interests: options('lead_interest'), language: options('language'), preferred_contact: options('contact_method'), county: options('county_ca') } };
@@ -265,6 +267,7 @@ export async function crmRoutes(app: FastifyInstance) {
   app.post<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
     const [form] = await query<{ id: string; agency_id: string; name: string; config: z.infer<typeof leadFormConfig>; created_by: string | null }>(`select id, agency_id, name, config, created_by from lead_form where token = $1 and active`, [request.params.token]);
     if (!form) throw notFound('Form');
+    enterAgency(form.agency_id);
     // Simple protection against floods: at most 5 submissions a minute from one network address.
     const key = `${form.id}:${request.ip}`;
     const stamps = (recent.get(key) ?? []).filter((t) => t > Date.now() - 60_000);

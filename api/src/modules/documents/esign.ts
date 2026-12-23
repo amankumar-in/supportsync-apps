@@ -8,6 +8,7 @@
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
@@ -752,6 +753,7 @@ async function session(token: string): Promise<Session> {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
   const [signer] = await query<SignerRow>(`select * from sig_signer where token_hash = $1`, [hashToken(token)]);
   if (!signer) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
+  enterAgency(signer.agency_id);
   const [request] = await query<RequestRow>(`select * from o_signature_request where id = $1 and agency_id = $2 and deleted_at is null`, [signer.request_id, signer.agency_id]);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [signer.agency_id]);
   if (!request || !agency) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);

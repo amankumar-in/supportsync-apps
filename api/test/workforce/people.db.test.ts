@@ -233,7 +233,7 @@ describe.skipIf(!url)('workforce: people', () => {
     // none, and the columns go. (Put back here for the test, as such a database would have them.)
     const columns = async () => (await db.query<{ column_name: string }>(`select column_name from information_schema.columns where table_name = 'membership' and column_name in ('npi', 'title', 'credentials', 'phone', 'languages', 'supervisor_user_id')`)).length;
     expect(await columns()).toBe(0);
-    await db.query(`alter table membership add column npi text, add column title text, add column credentials text, add column phone text, add column supervisor_user_id text, add column languages text[] not null default '{}'`);
+    await (await import('../../src/db/scope.js')).asOwner(() => db.query(`alter table membership add column npi text, add column title text, add column credentials text, add column phone text, add column supervisor_user_id text, add column languages text[] not null default '{}'`));
     await db.query(`update o_staff_profile set npi = null, pronouns = null where id = $1`, [profileId]);
     await db.query(`update membership set npi = '1679576722', title = 'Older title', preferences = '{"profile": {"pronouns": "she/her"}, "staff_classification": "non_clinical", "homeDashboard": "x"}' where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]);
     await (await import('../../src/platform/ddl.js')).syncObjectTables();

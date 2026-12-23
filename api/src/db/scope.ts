@@ -18,7 +18,7 @@ export const WAYS = {
 } as const;
 export type Way = keyof typeof WAYS;
 
-export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean }
+export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean }
 
 const current = new AsyncLocalStorage<Scope>();
 let fallback: Way | null = null;
@@ -40,15 +40,16 @@ export const across = <T>(way: Way, run: () => T): T => current.run({ agency: nu
 export const asOwner = <T>(run: () => T): T => current.run({ agency: null, way: null, owner: true }, run);
 
 /** A request starts closed: until someone is recognized it reaches no agency at all. `way` is for addresses that have no sign-in. */
-export const requestScope = (way: Way | null): Scope => ({ agency: null, way });
+export const requestScope = (way: Way | null): Scope => ({ agency: null, way, request: true });
 export const runScope = <T>(scope: Scope, run: () => T): T => current.run(scope, run);
-/** The rest of this request belongs to this agency. Called where the person or the link was checked, never with an ID that was only sent along. */
+/** The rest of this request belongs to this agency. Called where the person or the link was checked, never with an ID that was only sent along.
+ *  Outside a request it changes nothing: a job names the agency with inAgency. */
 export function enterAgency(agencyId: string): void {
   const at = current.getStore();
-  if (!at || at.owner) return;
+  if (!at?.request) return;
   if (!uuid.test(agencyId)) throw new Error('An agency is named by its ID');
   if (at.agency && at.agency !== agencyId) throw new Error('This work already belongs to another agency');
   at.agency = agencyId; at.way = null;
 }
 /** The rest of this request works over all agencies, after the check that allows it. */
-export function enterWay(way: Way): void { const at = current.getStore(); if (at && !at.owner) { at.agency = null; at.way = way; } }
+export function enterWay(way: Way): void { const at = current.getStore(); if (at?.request) { at.agency = null; at.way = way; } }

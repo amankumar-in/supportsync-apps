@@ -3,6 +3,7 @@
 // a link that makes a new request for each person, and reports. Precedent: DocuSign "Correct", PowerForms, bulk send and reports.
 import { createHash, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
@@ -272,6 +273,7 @@ async function openLink(token: string) {
   const [agency] = link ? await query<AgencyRow>(`select * from agency where id = $1 and status <> 'closed'`, [link.agency_id]) : [];
   const [template] = link ? await query<{ name: string; language: string | null; status: string }>(`select name, language, status from o_document_template where id = $1 and agency_id = $2 and deleted_at is null`, [link.template_id, link.agency_id]) : [];
   if (!link || !agency || template?.status !== 'active') throw notFound('Link');
+  enterAgency(link.agency_id);
   return { link, agency, template };
 }
 export async function publicLinkState(token: string) {

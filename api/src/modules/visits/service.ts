@@ -9,6 +9,7 @@
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
@@ -264,6 +265,7 @@ async function byRoom(room: string): Promise<{ agency: AgencyRow; slot: Slot; se
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(room)) return null;
   const [hit] = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_calendar_event where telehealth_room = $1 and deleted_at is null limit 1`, [room]);
   if (!hit) return null;
+  enterAgency(hit.agency_id);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [hit.agency_id]);
   const row = await loadEventRow(hit.agency_id, hit.id);
   if (!agency || !row || !isVideo(row) || agency.status === 'suspended') return null;

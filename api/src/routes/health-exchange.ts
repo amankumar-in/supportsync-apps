@@ -2,6 +2,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
+import { enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { requireMember, type AgencyRow } from '../lib/context.js';
@@ -26,7 +27,7 @@ const recipient = z.object({ kind: z.enum(['member', 'other']), name: z.string()
 const chosen = z.object({ kinds, from: day.nullish(), to: day.nullish(), recipient, categories: z.record(z.string(), z.enum(disclosureCategories)).optional() });
 const file = (reply: FastifyReply, f: { data: Buffer; mime: string; name: string }) => reply.header('content-type', f.mime).header('cache-control', 'no-store').header('x-content-type-options', 'nosniff').header('content-disposition', `attachment; filename="${f.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`).send(f.data);
 
-export async function agencyBySlug(slug: string): Promise<AgencyRow> { const [a] = await query<AgencyRow>(`select * from agency where slug = $1 and status <> 'suspended'`, [slug]); if (!a) throw notFound('Agency'); return a; }
+export async function agencyBySlug(slug: string): Promise<AgencyRow> { const [a] = await query<AgencyRow>(`select * from agency where slug = $1 and status <> 'suspended'`, [slug]); if (!a) throw notFound('Agency'); enterAgency(a.id); return a; }
 
 export async function healthExchangeRoutes(app: FastifyInstance) {
   // ----- Outside records -----

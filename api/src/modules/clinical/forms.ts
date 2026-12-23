@@ -4,6 +4,7 @@ import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -698,6 +699,7 @@ export async function byToken(given: string): Promise<{ row: FillRow; def: FormD
   }
   const row = rows[0];
   if (!row) throw notFound('Form');
+  enterAgency(row.agency_id);
   if ((item === null && row.link_used_at) || row.status !== 'draft') throw new HttpError(410, 'already_submitted', 'This form was already sent in. Thank you.');
   if (new Date((expires ?? row.link_expires_at) as string).getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
   return { row, def: await openVersion(row) };
