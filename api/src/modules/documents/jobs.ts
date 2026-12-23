@@ -1,12 +1,13 @@
 // Hourly housekeeping: signature requests that ran out of time, reminders to signers, and reminders
 // to the owner of a document that is about to expire or has expired (IDs, releases, insurance cards).
+import { moduleOn } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { DEFAULT_SETTINGS, signatureSweep, type DocumentSettings } from './esign.js';
 import { todayIn } from './files.js';
 
 export async function expiryReminders(): Promise<number> {
-  const agencies = await query<{ id: string; timezone: string; settings: { documents?: Partial<DocumentSettings> } }>(`select id, timezone, settings from agency where status = 'active'`);
+  const agencies = await query<{ id: string; timezone: string; settings: { documents?: Partial<DocumentSettings> } }>(`select id, timezone, settings from agency where ${moduleOn('id', 'documents')}`);
   let sent = 0;
   for (const agency of agencies) {
     const days = [...(agency.settings.documents?.expiry_notice_days ?? DEFAULT_SETTINGS.expiry_notice_days)].filter((d) => Number.isFinite(d) && d > 0).sort((a, b) => b - a);

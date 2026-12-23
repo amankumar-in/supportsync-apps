@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { agencyHas } from '../platform-console/entitlements.js';
 import { addressFor, benefitLimits } from '../benefits/service.js';
 import { codingFacts, type CodingUse } from './coding-edits.js';
 import { codeProblem } from '../clinical/icd10.js';
@@ -555,6 +556,7 @@ export function agreedBy(episode: Row, date: string): boolean {
 
 /** Creates the charge for a signed, billable note. Safe to call again: a note gets one charge. */
 export async function captureFromNote(ctx: Ctx, noteId: string): Promise<CaptureResult> {
+  if (!agencyHas(ctx.agency, 'billing')) return { created: false, reason: 'Billing is not part of the agency’s package.' };
   const note = await get(ctx, 'note', noteId);
   if (!note.billable) return { created: false, reason: 'The note is marked not billable.' };
   if (!['signed', 'amended'].includes(String(note.status))) return { created: false, reason: 'The note is not signed.' };

@@ -69,3 +69,5 @@ export function heldPermissions(agency: AgencyLike, permissions: Iterable<string
 export function noteDenied(agencyId: string, permission: string, role: string, module = moduleOfPermission(permission)): void { void query(`insert into pc_denied (agency_id, key, role, day) values ($1,$2,$3,$4) on conflict (agency_id, key, role, day) do update set n = pc_denied.n + 1`, [agencyId, module, role, dayIn(null, now())]).catch(() => undefined); }
 /** For work without a person: whether a job of this module may do anything for the agency now. */
 export const jobMayRun = (agency: AgencyLike, module: string): boolean => (agency.status ?? 'active') === 'active' && holding(agency, module) === 'held';
+/** jobMayRun inside a query, for jobs that go through all agencies: `${moduleOn('a.id', 'billing')}`. The moment is the app's own clock. */
+export const moduleOn = (idColumn: string, module: string): string => `module_on(${idColumn}, '${module}', '${now().toISOString()}'::timestamptz)`;

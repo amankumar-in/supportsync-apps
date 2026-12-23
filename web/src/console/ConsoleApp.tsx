@@ -1,6 +1,6 @@
 // SupportSync's own administration: the agencies it serves, their onboarding and go-live, packages and Operators.
 // Separate from an agency's app, as Shopify Partners and Stripe Connect separate the platform from its accounts.
-import { AuditOutlined, BankOutlined, GiftOutlined, InboxOutlined, LogoutOutlined, MenuOutlined, ProfileOutlined, RocketOutlined, SafetyCertificateOutlined, SettingOutlined, ShopOutlined, TeamOutlined, ReadOutlined, SwapOutlined } from '@ant-design/icons';
+import { AuditOutlined, BankOutlined, GiftOutlined, InboxOutlined, LogoutOutlined, MenuOutlined, ProfileOutlined, RocketOutlined, SafetyCertificateOutlined, SettingOutlined, ShopOutlined, TeamOutlined, ReadOutlined, SwapOutlined, ControlOutlined } from '@ant-design/icons';
 import { Button, Drawer, Dropdown, Grid, Layout, Menu, Result, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
@@ -26,6 +26,7 @@ const ReadinessSetupPage = page(() => import('./pages/ReadinessSetupPage'), 'Rea
 const PackagesPage = page(() => import('./pages/PackagesPage'), 'PackagesPage');
 const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
 const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
+const ControlsPage = page(() => import('./pages/ControlsPage'), 'ControlsPage');
 const AuditPage = page(() => import('./pages/AuditPage'), 'AuditPage');
 
 const MENU: Array<{ path: string; label: string; icon: ReactNode; needs?: string }> = [
@@ -38,6 +39,7 @@ const MENU: Array<{ path: string; label: string; icon: ReactNode; needs?: string
   { path: '/console/packages', label: 'Packages', icon: <GiftOutlined /> },
   { path: '/console/setup/onboarding', label: 'Onboarding template', icon: <ProfileOutlined />, needs: 'readiness.manage' },
   { path: '/console/setup/readiness', label: 'Readiness setup', icon: <SettingOutlined />, needs: 'readiness.manage' },
+  { path: '/console/controls', label: 'Controls', icon: <ControlOutlined /> },
   { path: '/console/operators', label: 'Operators', icon: <TeamOutlined />, needs: 'operators.manage' },
   { path: '/console/audit', label: 'Audit trail', icon: <AuditOutlined />, needs: 'audit.view' },
 ];
@@ -100,6 +102,7 @@ export function ConsoleApp() {
               <Route path="packages" element={<PackagesPage />} />
               <Route path="setup/onboarding" element={<TemplatePage />} />
               <Route path="setup/readiness" element={<ReadinessSetupPage />} />
+              <Route path="controls" element={<ControlsPage />} />
               <Route path="operators" element={<OperatorsPage />} />
               <Route path="audit" element={<AuditPage />} />
               <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/console"><Button type="primary">Agencies</Button></Link>} />} />

@@ -1,5 +1,6 @@
 // Funding: grants after award. Plain records (grants, budget lines, spending, deliverables, measures, documents)
 // use the generic record routes; the routes here carry the rules a plain save cannot.
+import { moduleOn } from '../../platform-console/holdings.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../../db/client.js';
@@ -40,7 +41,7 @@ let timer: NodeJS.Timeout | null = null;
 /** Once a day: grants past their period start closing, and every open grant is swept for possible duplicate funding. */
 async function nightly(log: { warn: (o: object, m: string) => void }) {
   try {
-    const agencies = await query<{ agency_id: string }>(`select distinct agency_id from o_grant where deleted_at is null and status in ('active','closing')`);
+    const agencies = await query<{ agency_id: string }>(`select distinct agency_id from o_grant where deleted_at is null and status in ('active','closing') and ${moduleOn('agency_id', 'workforce')}`);
     for (const row of agencies) {
       const agency = await loadAgency(row.agency_id);
       if (!agency) continue;

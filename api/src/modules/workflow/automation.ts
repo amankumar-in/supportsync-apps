@@ -1,6 +1,7 @@
 // Automation rules: when something happens to a record (or a date arrives, or nothing has happened
 // for a while), check conditions and run actions in order. Every run is logged with what each action
 // did. Rules cannot set each other off endlessly: see loopCheck in conditions.ts.
+import { moduleOn } from '../platform-console/holdings.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -33,7 +34,7 @@ export const forgetRules = (agencyId: string) => ruleCache.delete(agencyId);
 async function enabledRules(agencyId: string): Promise<RuleRow[]> {
   const hit = ruleCache.get(agencyId);
   if (hit && Date.now() - hit.at < 10_000) return hit.rules;
-  const rules = await query<RuleRow>(`select * from auto_rule where agency_id = $1 and enabled and deleted_at is null order by created_at`, [agencyId]);
+  const rules = await query<RuleRow>(`select * from auto_rule where agency_id = $1 and enabled and ${moduleOn('agency_id', 'workflow')} and deleted_at is null order by created_at`, [agencyId]);
   ruleCache.set(agencyId, { rules, at: Date.now() });
   return rules;
 }
@@ -325,7 +326,7 @@ async function freshCandidates(ctx: Ctx, rule: RuleRow, extra: Filter[], sortFie
 export async function tickAutomation(agencyId?: string): Promise<{ dateRuns: number; scheduleRuns: number; inactivityRuns: number; resumed: number }> {
   const result = { dateRuns: 0, scheduleRuns: 0, inactivityRuns: 0, resumed: 0 };
   result.resumed = await resumeWaiting(agencyId);
-  const rules = await query<RuleRow>(`select * from auto_rule where enabled and deleted_at is null and body->'trigger'->>'type' = any($1::text[]) ${agencyId ? 'and agency_id = $2' : ''}`, agencyId ? [TIMED, agencyId] : [TIMED]);
+  const rules = await query<RuleRow>(`select * from auto_rule where enabled and deleted_at is null and ${moduleOn('agency_id', 'workflow')} and body->'trigger'->>'type' = any($1::text[]) ${agencyId ? 'and agency_id = $2' : ''}`, agencyId ? [TIMED, agencyId] : [TIMED]);
   for (const rule of rules) {
     const trigger = rule.body.trigger;
     const def = getObject(rule.object);

@@ -5,6 +5,7 @@
 // No processor is connected in this build: connecting one needs the agency's own merchant account and agreement.
 // Until then an administrator can switch on the TEST processor, which moves no money and says so on every screen, so the
 // whole flow (link, result, posting, refund, automatic payments) can be tried end to end.
+import { moduleOn } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -334,7 +335,7 @@ export const planConsentText = (ctx: Ctx, installment: number, frequency: string
 
 /** The hourly job: every agency that has member billing on. One agency's failure does not stop the others. */
 export async function runAllDuePlans(): Promise<number> {
-  const agencies = await query<{ id: string }>(`select id from agency where settings #>> '{billing,memberBilling,on}' = 'true'`);
+  const agencies = await query<{ id: string }>(`select id from agency where settings #>> '{billing,memberBilling,on}' = 'true' and ${moduleOn('id', 'billing')}`);
   const { systemCtx } = await import('../workflow/store.js');
   let taken = 0;
   for (const a of agencies) {

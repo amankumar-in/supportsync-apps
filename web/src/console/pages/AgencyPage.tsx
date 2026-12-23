@@ -15,13 +15,15 @@ import { useSave } from '../useSave';
 import { AuditTable } from './AuditPage';
 import { CopyLink } from './NewAgencyPage';
 import { CellTable } from './ReadinessPage';
+import { STATUS } from '../status';
+import { PackageTab, type Entitlements } from './AgencyPackage';
+import { SendingTab } from './AgencySending';
 import { DayInput } from '../DayInput';
 
-interface Grant { on: boolean; from?: string | null; to?: string | null; orderRef?: string | null }
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
   info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
-  entitlements: { packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant> } | null;
+  entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
   counts: { staff: number; members: number; claims: number };
 }
@@ -36,7 +38,7 @@ export function AgencyPage() {
       <QueryState query={query}>
         {(d) => (
           <>
-            <PageHead title={<>{d.agency.name} <Tag color={d.agency.status === 'active' ? 'green' : 'red'}>{d.agency.status === 'active' ? 'Active' : 'Suspended'}</Tag></>} />
+            <PageHead title={<>{d.agency.name} <Tag color={STATUS[d.agency.status]?.[1]}>{STATUS[d.agency.status]?.[0] ?? d.agency.status}</Tag></>} />
             {d.agency.status !== 'active' && d.info.suspendedReason && <Alert type="warning" showIcon className="ss-gap-bottom" title={d.info.suspendedReason} />}
             <Tabs activeKey={params.get('tab') ?? 'overview'} onChange={(tab) => setParams(tab === 'overview' ? {} : { tab }, { replace: true })} destroyOnHidden items={[
               { key: 'overview', label: 'Overview', children: <Overview d={d} manage={keys.includes('tenants.manage')} /> },
@@ -44,7 +46,8 @@ export function AgencyPage() {
               { key: 'questionnaire', label: 'Questionnaire', children: <Questions id={id} manage={keys.includes('readiness.manage')} /> },
               { key: 'plans', label: 'Health plans', children: <Plans id={id} manage={keys.includes('readiness.manage')} /> },
               { key: 'legal', label: 'Notices and consents', children: <Legal id={id} manage={keys.includes('readiness.manage')} /> },
-              { key: 'package', label: 'Package', children: <Package d={d} manage={keys.includes('entitlements.edit')} /> },
+              { key: 'package', label: 'Package', children: <PackageTab id={d.agency.id} held={d.entitlements} manage={keys.includes('entitlements.edit')} /> },
+              { key: 'sending', label: 'Sending', children: <SendingTab id={id} manage={keys.includes('production.switch')} /> },
               ...(keys.includes('audit.view') ? [{ key: 'history', label: 'History', children: <AuditTable agencyId={id} /> }] : []),
             ]} />
           </>
@@ -62,18 +65,17 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
   const [invite, setInvite] = useState<string | null>(null);
   const [form] = Form.useForm();
   const path = `/api/console/agencies/${d.agency.id}`;
-  const active = d.agency.status === 'active';
   const kindName = options?.kinds.find((k) => k.value === d.info.kind)?.label ?? d.info.kind;
   const open = (next: Dialog) => { clear(); setDialog(next); };
   const submit = async (v: Record<string, unknown>) => {
     const blank = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === '' ? null : x]));
-    const ok = dialog === 'reset' ? await save(`${path}/reset`, 'POST', v, 'Demo data reset') : await save(path, 'PATCH', dialog === 'status' ? { ...blank, status: active ? 'suspended' : 'active' } : blank, 'Agency saved');
+    const ok = dialog === 'reset' ? await save(`${path}/reset`, 'POST', v, 'Demo data reset') : await save(path, 'PATCH', blank, 'Agency saved');
     if (ok) setDialog(null);
   };
-  const title = { edit: 'Edit agency', status: active ? 'Suspend agency' : 'Reactivate agency', reset: 'Reset demo data' };
+  const title = { edit: 'Edit agency', status: 'Change status', reset: 'Reset demo data' };
   return (
     <>
-      {manage && <Space wrap className="ss-gap-bottom"><Button icon={<EditOutlined />} onClick={() => open('edit')}>Edit</Button><Button danger={active} onClick={() => open('status')}>{active ? 'Suspend' : 'Reactivate'}</Button>{d.info.kind === 'demo' && <Button onClick={() => open('reset')}>Reset demo data</Button>}</Space>}
+      {manage && <Space wrap className="ss-gap-bottom"><Button icon={<EditOutlined />} onClick={() => open('edit')}>Edit</Button><Button onClick={() => open('status')}>Change status</Button>{d.info.kind === 'demo' && <Button onClick={() => open('reset')}>Reset demo data</Button>}</Space>}
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={14}>
           <Card size="small" title="Details">
@@ -98,9 +100,9 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
       </Row>
       {invite && <Card size="small" className="ss-gap-top"><CopyLink label="Administrator invitation" url={invite} /></Card>}
       {!dialog && <Problem error={problem} />}
-      <Modal open={Boolean(dialog)} title={dialog ? title[dialog] : ''} okText={dialog === 'status' ? (active ? 'Suspend' : 'Reactivate') : dialog === 'reset' ? 'Reset' : 'Save'} okButtonProps={{ danger: dialog === 'reset' || (dialog === 'status' && active) }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDialog(null)} destroyOnHidden>
+      <Modal open={Boolean(dialog)} title={dialog ? title[dialog] : ''} okText={dialog === 'status' ? 'Change' : dialog === 'reset' ? 'Reset' : 'Save'} okButtonProps={{ danger: dialog === 'reset' }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDialog(null)} destroyOnHidden>
         <Problem error={problem} />
-        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void submit(v)} initialValues={dialog === 'edit' ? { name: d.agency.name, kind: d.info.kind, orderReference: d.info.orderReference ?? '', baaReference: d.info.baaReference ?? '', endsOn: d.info.trialEndsOn ?? '' } : {}}>
+        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void submit(v)} initialValues={dialog === 'edit' ? { name: d.agency.name, kind: d.info.kind, orderReference: d.info.orderReference ?? '', baaReference: d.info.baaReference ?? '', endsOn: d.info.trialEndsOn ?? '' } : dialog === 'status' ? { status: d.agency.status } : {}}>
           {dialog === 'edit' && <>
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
             <Form.Item name="kind" label="Type"><Select options={options?.kinds} /></Form.Item>
@@ -109,6 +111,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
             <Form.Item name="endsOn" label="End date"><DayInput /></Form.Item>
             <Form.Item name="reason" label="Reason for the change"><Input maxLength={1000} /></Form.Item>
           </>}
+          {dialog === 'status' && <Form.Item name="status" label="Status" extra="Suspended: members’ records, consent, records requests and export keep working. Read-only: everything can be read. Closed: nobody can open the agency."><Select options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} /></Form.Item>}
           {dialog === 'status' && <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>}
           {dialog === 'reset' && <><Typography.Paragraph>Every record in {d.agency.name} is deleted and replaced with new fictional records.</Typography.Paragraph><Form.Item name="name" label={`Type ${d.agency.name} to confirm`} rules={[{ validator: (_, v) => (v === d.agency.name ? Promise.resolve() : Promise.reject(new Error('The name does not match.'))) }]}><Input autoComplete="off" /></Form.Item></>}
         </Form>
@@ -225,35 +228,4 @@ function Plans({ id, manage }: { id: string; manage: boolean }) {
 function Legal({ id, manage }: { id: string; manage: boolean }) {
   const query = useConsole<{ templates: LegalTemplate[] }>(['agency', id, 'legal'], `/api/console/agencies/${id}/legal`);
   return <QueryState query={query}>{({ templates }) => <LegalList templates={templates} onRecord={manage ? async (key, input) => { await capi(`/api/console/agencies/${id}/legal/${key}`, { json: input }); await query.refetch(); } : undefined} />}</QueryState>;
-}
-
-function Package({ d, manage }: { d: Detail; manage: boolean }) {
-  const options = useOptions().data;
-  const { save, busy, problem, clear } = useSave();
-  const [open, setOpen] = useState(false);
-  const [form] = Form.useForm();
-  const held = d.entitlements;
-  const pack = options?.packages.find((p) => p.key === held?.packageKey);
-  const rows = (options?.modules ?? []).filter((m) => m.scope === 'tenant').map((m) => ({ ...m, grant: held?.modules[m.key] }));
-  const submit = async (v: Record<string, unknown>) => { if (await save(`/api/console/agencies/${d.agency.id}/package`, 'POST', Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x || null])), 'Package changed')) setOpen(false); };
-  return (
-    <>
-      <Card size="small" className="ss-gap-bottom" title={pack ? `${pack.name}, version ${held?.packageVersion ?? ''}` : 'No package assigned'} extra={manage && <Button size="small" onClick={() => { clear(); setOpen(true); }}>Change package</Button>}>
-        {pack && String(pack.version) !== held?.packageVersion ? <Typography.Text>Version {pack.version} is available.</Typography.Text> : <Typography.Text type="secondary">{held ? 'Current version' : 'All modules are available'}</Typography.Text>}
-      </Card>
-      <DataTable rowKey="key" size="small" pagination={false} opens={null} dataSource={rows} columns={[
-        { title: 'Module', dataIndex: 'name' }, { title: 'Included', width: 140, render: (_, r) => (r.neverGated || !held || r.grant?.on ? <Tag color="green">Included</Tag> : <Tag>Not included</Tag>) },
-        { title: 'Starts', width: 140, responsive: ['md'], render: (_, r) => formatDate(r.grant?.from) }, { title: 'Ends', width: 140, responsive: ['md'], render: (_, r) => formatDate(r.grant?.to) },
-      ]} />
-      <Modal open={open} title="Change package" okText="Change" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(false)} destroyOnHidden>
-        <Problem error={problem} />
-        <Form form={form} layout="vertical" preserve={false} initialValues={{ packageKey: held?.packageKey ?? undefined }} onFinish={(v) => void submit(v)}>
-          <Form.Item name="packageKey" label="Package" rules={[{ required: true, message: 'Package is required.' }]}><Select options={options?.packages.filter((p) => p.active).map((p) => ({ value: p.key, label: `${p.name}, version ${p.version}` }))} /></Form.Item>
-          <Row gutter={16}><Col span={12}><Form.Item name="from" label="Starts"><DayInput /></Form.Item></Col><Col span={12}><Form.Item name="to" label="Ends"><DayInput /></Form.Item></Col></Row>
-          <Form.Item name="orderRef" label="Order reference"><Input maxLength={200} /></Form.Item>
-          <Form.Item name="reason" label="Reason" rules={held ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
-        </Form>
-      </Modal>
-    </>
-  );
 }

@@ -9,11 +9,11 @@ export interface CatalogEntry { key: string; name: string; description: string; 
 
 /** The module catalog. Keys are lower case; "module.capability" for finer keys. */
 export const MODULE_CATALOG: CatalogEntry[] = [
-  { key: 'core', name: 'Members, referrals and care records', description: 'Member records, referrals, episodes, tasks, roles, the audit trail and setup.', neverGated: true, scope: 'tenant' },
+  { key: 'core', name: 'Members, referrals and care records', description: 'Member records, referrals, episodes, organizations, contacts, tasks, roles, the audit trail and setup.', neverGated: true, scope: 'tenant' },
   { key: 'safety', name: 'Safety and privacy protections', description: 'Safety hold, confidential address, sensitive-record separation, consent recording and revocation, records requests, the disclosure log and the staff-assisted path for every member action.', neverGated: true, scope: 'tenant' },
   { key: 'export', name: 'Full export of the agency’s own data', description: 'The agency can always take a full copy of its own records.', neverGated: true, scope: 'tenant' },
   { key: 'language_es', name: 'Spanish for staff and members', description: 'Spanish fixed text for staff and members.', neverGated: true, scope: 'tenant' },
-  { key: 'crm', name: 'Relationships and outreach (CRM)', description: 'Leads, organizations, contacts, opportunities, campaigns and lead forms.', scope: 'tenant' },
+  { key: 'crm', name: 'Relationships and outreach (CRM)', description: 'Leads, opportunities, campaigns and lead forms.', scope: 'tenant' },
   { key: 'scheduling', name: 'Calendar and scheduling', description: 'Calendars, appointments, availability, booking pages and reminders.', scope: 'tenant' },
   { key: 'clinical', name: 'Clinical documentation', description: 'Notes, assessments, screening tools, care plans and supervision.', scope: 'tenant' },
   { key: 'documents', name: 'Forms, documents and e-signature', description: 'Document library, templates, form filling, electronic signature and fax.', scope: 'tenant' },

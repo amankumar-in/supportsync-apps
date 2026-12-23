@@ -1,6 +1,7 @@
 // Eligibility checks from end to end: find the member's coverage, build the 270, send it by the
 // payer's connection, read the 271, store both with who asked and when, update the coverage, and
 // tell the care manager when something changed. Also batches and the monthly re-check.
+import { moduleOn } from '../platform-console/holdings.js';
 import { applyAnswer } from './apply.js';
 import { belongsTo, identityDifferences } from './match.js';
 import { escalateChanges } from './reviews.js';
@@ -633,7 +634,7 @@ export async function resumeBatches(deps: ServiceDeps = {}): Promise<number> {
 /** `options.agencyIds` limits the run, and `options.start: false` leaves the batches for the caller to process (tests). */
 export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
   const started: string[] = [];
-  const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency where status <> 'suspended' and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null]);
+  const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null]);
   for (const agency of agencies) {
     try {
       const today = todayIn(agency.timezone, at);
@@ -659,7 +660,7 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
  */
 export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
   const started: string[] = [];
-  for (const agency of await query<{ id: string; timezone: string }>(`select id, timezone from agency where status <> 'suspended' and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null])) {
+  for (const agency of await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null])) {
     try {
       const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: agency.timezone, hour: 'numeric', hourCycle: 'h23' }).format(at));
       if (hour < 5) continue;

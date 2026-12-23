@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
@@ -64,7 +65,7 @@ export function systemCtx(agency: AgencyRow, name: string, ip = '', responsibleU
 }
 
 async function agencyBySlug(slug: string): Promise<AgencyRow> {
-  const [agency] = await query<AgencyRow>(`select * from agency where slug = $1 and status <> 'suspended'`, [slug]);
+  const [agency] = await query<AgencyRow>(`select * from agency where slug = $1 and ${moduleOn('id', 'scheduling')}`, [slug]);
   if (!agency) throw notFound('Booking page');
   return agency;
 }

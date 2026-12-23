@@ -1,6 +1,7 @@
 // Workforce work that touches the database: keeping one staff profile per person, the directory and
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
+import { moduleOn } from '../platform-console/holdings.js';
 import { dayOfValue } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -967,7 +968,7 @@ async function once(agencyId: string, kind: string, recordId: string, marker: st
 /** Daily: expiry reminders to the person, their supervisor and the item's owner; training due reminders; enrollment follow-ups. */
 export async function runWorkforceReminders(): Promise<number> {
   let sent = 0;
-  const agencies = await query<{ id: string }>(`select id from agency where status = 'active'`);
+  const agencies = await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'workforce')}`);
   for (const agency of agencies) {
     const settings = await loadWorkforceSettings(agency.id);
     const today = todayIn(settings.timezone);

@@ -1,5 +1,7 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
+import { requireConfirmed } from '../confirm.js';
+import { runEndings } from '../endings.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../../env.js';
@@ -60,13 +62,13 @@ export async function tenantRoutes(app: FastifyInstance) {
   });
   app.get<P>('/api/console/agencies/:id', async (request) => { await forAgency(request); return tenantDetail(request.params.id!); });
   app.patch<P>('/api/console/agencies/:id', async (request) => {
-    const o = await forAgency(request, 'tenants.manage');
-    await changeTenant(request.params.id!, z.object({ name: z.string().min(2).max(120).optional(), kind: kind.optional(), baaReference: z.string().max(200).nullable().optional(), orderReference: z.string().max(200).nullable().optional(), endsOn: day.nullable().optional(), status: z.enum(['active', 'suspended']).optional(), reason: z.string().max(1000).nullish() }).parse(request.body), o);
+    const o = await forAgency(request, 'tenants.manage'); if ((request.body as { status?: string } | null)?.status) await requireConfirmed(request, o);
+    await changeTenant(request.params.id!, z.object({ name: z.string().min(2).max(120).optional(), kind: kind.optional(), baaReference: z.string().max(200).nullable().optional(), orderReference: z.string().max(200).nullable().optional(), endsOn: day.nullable().optional(), status: z.enum(['active', 'read_only', 'suspended', 'closed']).optional(), reason: z.string().max(1000).nullish() }).parse(request.body), o);
     return { ok: true };
   });
   app.post<P>('/api/console/agencies/:id/reset', async (request) => { await resetDemo(request.params.id!, z.object({ name: z.string() }).parse(request.body).name, await forAgency(request, 'tenants.manage')); return { ok: true }; });
   app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => ({ url: await resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')) }));
-  app.post<P>('/api/console/agencies/:id/package', async (request) => { const o = await forAgency(request, 'entitlements.edit'); await assignPackage(request.params.id!, z.object({ packageKey: z.string(), from: day.nullish(), to: day.nullish(), orderRef: z.string().max(200).nullish(), reason: z.string().max(1000).nullish() }).parse(request.body), o); return { ok: true }; });
+  app.post<P>('/api/console/agencies/:id/package', async (request) => { const o = await forAgency(request, 'entitlements.edit'); await requireConfirmed(request, o); await assignPackage(request.params.id!, z.object({ packageKey: z.string(), from: day.nullish(), to: day.nullish(), orderRef: z.string().max(200).nullish(), reason: z.string().max(1000).nullish() }).parse(request.body), o); return { ok: true }; });
 
   // ---- packages ----
   const packageBody = z.object({ name: z.string().max(80), description: z.string().max(500).nullish(), modules: z.array(z.string()).max(60), active: z.boolean().optional() });
@@ -214,7 +216,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
     const run = async () => {
       try {
-        await runTenantEndDates();
+        await runTenantEndDates(); await runEndings();
         const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: DEFAULT_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(now()));
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }
