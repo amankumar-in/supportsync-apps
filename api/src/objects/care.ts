@@ -27,8 +27,16 @@ defineObject({
     pick('type', 'Program type', 'program_type', { required: true }), pick('status', 'Status', 'active_status', { default: 'active' }),
     date('start_date', 'Start date'), num('capacity', 'Member capacity'), num('caseload_target', 'Caseload target'),
     user('manager_id', 'Program manager'), area('description', 'Description'),
+    tags('aliases', 'Also known as', { searchable: true, help: 'Search finds the program by these names too.' }), pick('delivery_type', 'Delivery type', 'delivery_type'), ref('funding_source_id', 'Funding source', 'funding_source'), multi('services', 'Services', 'plan_service'), area('eligibility_notes', 'Eligibility'),
+    json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved slots', { min: 0 }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
+    text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
+    pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
   ],
-  sections: [{ key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'start_date', 'capacity', 'caseload_target', 'manager_id', 'description'] }],
+  sections: [
+    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'services', 'start_date', 'manager_id', 'staff_ids', 'description', 'eligibility_notes'] },
+    { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target'] },
+    { key: 'case', label: 'Cases', columns: 2, fields: ['closing_steps', 'research'] }, { key: 'words', label: 'Words on screen', columns: 3, fields: ['word_member', 'word_episode', 'word_visit'] },
+  ],
   listColumns: ['name', 'code', 'type', 'status', 'capacity', 'manager_id'],
   related: [{ object: 'episode', field: 'program_id' }, { object: 'referral', field: 'program_id' }],
   defaultSort: { field: 'name', dir: 'asc' },
@@ -350,6 +358,9 @@ defineObject({
     pick('not_enrolled_reason', 'Not enrolled because', 'not_enrolled_reason'), pick('cs_discontinue_code', 'Community Supports discontinuation reason', 'cs_discontinue'), pick('tr_household_code', 'Transitional Rent household', 'tr_household'), pick('tr_pof_code', 'Transitional Rent population of focus', 'tr_pof'),
     // Kept in step with the closing page, so the case, the workflow and the clocks can read them.
     date('planned_end_date', 'Planned end date', { readOnly: true }), text('closure_discussion', 'Closure discussion', { readOnly: true }), date('closure_discussed_on', 'Closure discussion date', { readOnly: true }), date('closure_plan_response_on', 'Plan response date', { readOnly: true }),
+    // The one contracted service a case is for (a Community Supports service is a case of its own), what its return file calls the case's standing, and why the member qualifies.
+    pick('service_key', 'Service', 'plan_service'), pick('cs_status', 'Community Supports status', 'cs_engagement', { readOnly: true }), area('qualification', 'Qualification evidence'),
+    pick('prerelease_services', 'Received pre-release services', 'yes_no_unknown', { default: 'unknown' }), pick('sub_status', 'Sub-status', 'episode_sub_status'), text('sub_status_reason', 'Sub-status reason', { maxLength: 200 }), date('discontinuation_recommended_on', 'Discontinuation recommended on', { readOnly: true }), date('plan_notice_learned_on', 'Learned that the plan sent its notice'),
     area('summary', 'Summary'),
     // Intake screening and the AB 133 answers, recorded by the workflow's steps (or here).
     date('exclusion_screened_on', 'Exclusion screening date'), bool('duplicative_program', 'Duplicative care management'), text('duplicative_program_name', 'Duplicative program'),
@@ -357,11 +368,11 @@ defineObject({
     bool('ab133_managed_care', 'AB 133 managed care enrollment'), bool('ab133_bh_services', 'AB 133 behavioral health services'), bool('ab133_ji_prerelease', 'AB 133 pre-release benefits'),
   ],
   sections: [
-    { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'acuity', 'populations'] },
+    { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'acuity', 'populations', 'service_key', 'cs_status', 'sub_status', 'sub_status_reason'] },
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
     { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'next_reassessment_due', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
-    { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
-    { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'not_enrolled_reason', 'closure_notes'] },
+    { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'qualification', 'prerelease_services', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
+    { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'discontinuation_recommended_on', 'plan_notice_learned_on', 'not_enrolled_reason', 'closure_notes'] },
     { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary'] },
   ],

@@ -6,6 +6,7 @@ import { crmRoutes, touchLastContact } from './crm.js';
 import { setupRoutes } from './setup.js';
 import { installCasework } from '../modules/casework/engine.js';
 import { installContactLog } from '../modules/casework/contact.js';
+import '../modules/programs/index.js';
 
 onActivityLogged(touchLastContact);
 installCasework();
