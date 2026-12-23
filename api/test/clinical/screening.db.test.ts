@@ -165,7 +165,7 @@ describe.skipIf(!url)('screening and assessment', () => {
     await expect(forms.saveResponse(cm, id, { b49: '(805) 555-0100' }, { merge: true })).rejects.toThrow('only from a verified contact');
     const contact = await engine.createRecord(admin, 'destination_contact', { name: 'ZZTEST County MHP', kind: 'county_mhp', fax: '8055550100', phone: '8055550101' });
     await expect(act(cm, 'fill_destination_contact', { response_id: id })).rejects.toThrow('No verified');
-    await act(admin, 'verify_destination_contact', { contact_id: contact.id, source: 'ZZTEST letter' });
+    await act(admin, 'mark_destination_contact_verified', { contact_id: contact.id, source: 'ZZTEST letter' });
     await act(cm, 'fill_destination_contact', { response_id: id });
     expect((await forms.getResponse(cm, id)).response.answers).toMatchObject({ b48: 'ZZTEST County MHP' }); expect(await open(`toc:${decision.id}:destination`)).toHaveLength(0);
     // A changed number is verified again before it is used.

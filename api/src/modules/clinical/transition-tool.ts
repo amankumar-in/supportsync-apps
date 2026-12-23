@@ -127,7 +127,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'verify_destination_contact', title: 'Verify a destination contact', effect: 'change', permission: ['destination_contact.edit'],
+  name: 'mark_destination_contact_verified', title: 'Verify a destination contact', effect: 'change', permission: ['destination_contact.edit'],
   description: 'Records that a named person checked a plan’s fax and telephone numbers against a source. Only verified contacts are put on the Transition of Care Tool.',
   input: z.object({ contact_id: z.uuid().describe('The destination contact.'), source: z.string().trim().min(3, 'Verification source is required.').max(250).describe('Where the numbers were checked.') }),
   run: async (ctx, i) => {

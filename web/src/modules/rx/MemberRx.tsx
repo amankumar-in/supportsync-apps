@@ -28,7 +28,7 @@ export function MemberRx({ member, medications }: { member: RecordRow; medicatio
   // With prescribing off and nothing on file there is nothing to show here.
   if (!d.on && !d.rows.length && !d.pharmacies.length) return null;
   const pharmacy = async (input: Record<string, unknown>) => { try { await act('save_member_pharmacy', { member_id: memberId, ...input }); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
-  const history = async () => { try { setLines((await act<{ lines: Line[] }>('get_medication_history', { member_id: memberId })).lines); } catch (e) { void message.error(problem(e)); } };
+  const history = async () => { try { setLines((await act<{ lines: Line[] }>('request_medication_history', { member_id: memberId })).lines); } catch (e) { void message.error(problem(e)); } };
   const starts = d.on && d.can_prepare;
   const items = [
     ...(starts ? [{ key: 'renew', label: 'Renew medications', onClick: () => setOpen('renew') }, { key: 'set', label: 'Add order set', onClick: () => setOpen('set') }, { key: 'request', label: 'Record pharmacy request', onClick: () => setOpen('request') }] : []),
