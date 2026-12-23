@@ -4,7 +4,9 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
-import { getRecord } from '../../platform/engine.js';
+import { now } from '../../lib/clock.js';
+import { getRecord, updateRecord } from '../../platform/engine.js';
+import { publishedRules } from './lookup-steps.js';
 import { careManagerOf, createTask, todayOf } from '../clinical/common.js';
 import { answerCovers } from './order.js';
 import type { BatchItem } from './service.js';
@@ -47,5 +49,23 @@ defineAction({
       await createTask(ctx, { subject: WHY[item.result ?? ''] ?? (item.state === 'skipped' ? 'Complete the coverage so that eligibility can be checked' : 'Review the eligibility answer'), description: item.message ?? undefined, assignee_id: i.assignee_id ?? (member.care_manager_id as string | null) ?? (await careManagerOf(ctx, episode?.id)) ?? ctx.user.id, due_date: todayOf(ctx), member_id: id, episode_id: episode?.id ?? null, source: 'Eligibility', source_key: key }); made += 1;
     }
     return { made };
+  },
+});
+
+defineAction({
+  name: 'get_payer_eligibility_health', title: 'See how the eligibility connection to a payer does', effect: 'read', permission: ['payer.view'], description: 'Last answered check, checks and failures in the last 24 hours, failures in a row and the usual time to an answer. Checks by hand do not count.', input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.') }),
+  run: async (ctx, i) => {
+    const rows = await query<{ status: string; run_at: Date; ms: number | null }>(`select status, run_at, duration_ms::float as ms from o_eligibility_check where agency_id = $1 and payer_id = $2 and deleted_at is null and coalesce(method, '') not like 'manual%' and status <> 'pending' and run_at is not null order by run_at desc limit 500`, [ctx.agency.id, i.payer_id]);
+    const failed = (s: string) => ['payer_unavailable', 'error'].includes(s); const since = now().getTime() - 86_400_000; const day = rows.filter((r) => new Date(r.run_at).getTime() >= since); const good = rows.filter((r) => !failed(r.status)); const times = good.map((r) => r.ms ?? 0).filter((n) => n > 0).slice(0, 100); const at = rows.findIndex((r) => !failed(r.status));
+    return { last_answer: good[0]?.run_at ?? null, checks_24h: day.length, failed_24h: day.filter((r) => failed(r.status)).length, failed_in_a_row: at === -1 ? rows.length : at, average_seconds: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length / 100) / 10 : null };
+  },
+});
+
+/** Values a plan published, offered to fill what is empty. They say where they come from and are not confirmed as current (ELIG-028). */
+defineAction({
+  name: 'use_published_eligibility_rules', title: 'Fill in the eligibility rules a plan published', effect: 'change', permission: ['payer.edit'], description: 'Fills the empty eligibility settings of a payer with the values from the plan’s own companion guide. Nothing that is filled in already is changed.', input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.') }),
+  run: async (ctx, i) => {
+    const p = await getRecord(ctx, 'payer', i.payer_id, { audit: false }); const known = publishedRules(String(p.name)); if (!known) throw badRequest('No published rules are on file for this payer.'); const patch = Object.fromEntries(Object.entries(known.values).filter(([k]) => p[k] === null || p[k] === undefined || p[k] === '' || p[k] === false || p[k] === 'any')); if (!Object.keys(patch).length) throw badRequest('Everything the plan published is filled in already.');
+    await updateRecord(ctx, 'payer', i.payer_id, { ...patch, eligibility_rules_source: known.source }, { reason: known.source }); return { filled: Object.keys(patch).length, source: known.source, receiver_id_to_request: p.edi_receiver_id === known.receiver ? null : known.receiver };
   },
 });

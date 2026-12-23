@@ -201,7 +201,7 @@ export async function requestPacketReview(ctx: Ctx, memberId: string, reviewerId
   if (draft.packet_review_status === 'pending') throw conflict('The packet is already waiting for its reviewer.');
   const list = await checklist(ctx, memberId, episode, 'reauthorization');
   const missing = list.items.filter((i) => !i.done && !i.optional);
-  if (missing.length) throw badRequest(`The packet is not ready for review: ${missing.map((i) => i.label.toLowerCase()).join('; ')}.`);
+  if (missing.length) throw badRequest(`The packet is not ready for review: ${missing.map((i) => inText(i.label)).join('; ')}.`);
   const { openReview } = await import('../clinical/common.js');
   const member = await getRecord(ctx, 'member', memberId);
   await openReview(ctx, { type: 'reauthorization', object: 'authorization', record_id: String(draft.id), summary: `Renewal packet ${String(draft.number)} for ${String(member._name ?? '')}`.trim(), member_id: memberId, episode_id: String(episode.id), reviewer_id: reviewerId });
@@ -223,6 +223,8 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   return { ok: true };
 }
 
+/** A label inside a sentence: its first letter small, ECM and DHCS as they are. */
+const inText = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
 export interface SubmitInput { /** The plan's form, worked by hand, that carried this request. */ planFormId?: string | null; proofDocumentId?: string | null; route: string; requestedOn?: string | null; expedited?: boolean; unitsRequested?: number | null; startDate?: string | null; endDate?: string | null; reference?: string | null; overrideReason?: string | null }
 
 /** Staff send it themselves, so what was sent has proof: a number, who took the call, or a file. The plan's own form brings its proof with it. */
@@ -245,7 +247,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   // A renewal goes only after a supervisor approved the packet. Changing the packet after approval is a new review.
   if (kind === 'reauthorization' && draft?.packet_review_status !== 'approved') throw badRequest(draft?.packet_review_status === 'pending' ? 'The packet is waiting for its reviewer.' : draft?.packet_review_status === 'returned' ? 'The reviewer returned the packet. Make the changes and send it for review again.' : 'Send the packet to a supervisor for review before it goes to the plan.');
   // A person may send it anyway (the plan may hold different facts), but says why, and that is kept.
-  if (missing.length && !input.overrideReason?.trim()) throw badRequest(`Not ready to send: ${missing.map((i) => i.label.toLowerCase()).join('; ')}. Complete these, or say why the request is going without them.`);
+  if (missing.length && !input.overrideReason?.trim()) throw badRequest(`Not ready to send: ${missing.map((i) => inText(i.label)).join('; ')}. Complete these, or say why the request is going without them.`);
   const today = todayOf(ctx);
   const requestedOn = input.requestedOn ?? today;
   if (requestedOn > today) throw badRequest('The date sent cannot be in the future.');
@@ -255,7 +257,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
     status: 'submitted', requested_on: requestedOn, expedited: input.expedited === true, decision_due: decisionDue, submitted_via: input.route, request_reference: input.reference?.trim() || null, request_proof_id: input.proofDocumentId ? await proofOf(ctx, memberId, input.proofDocumentId) : null,
     units_requested: input.unitsRequested ?? null, ...(input.startDate ? { start_date: input.startDate } : {}), ...(input.endDate ? { end_date: input.endDate } : {}),
     info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, info_reply_proof_id: null, decision_overdue_flagged_at: null,
-    ...(missing.length ? { notes: [String(draft?.notes ?? '').trim(), `Sent without: ${missing.map((i) => i.label.toLowerCase()).join('; ')}. Reason: ${input.overrideReason!.trim()} (${ctx.user.name}, ${today})`].filter(Boolean).join('\n') } : {}),
+    ...(missing.length ? { notes: [String(draft?.notes ?? '').trim(), `Sent without: ${missing.map((i) => inText(i.label)).join('; ')}. Reason: ${input.overrideReason!.trim()} (${ctx.user.name}, ${today})`].filter(Boolean).join('\n') } : {}),
   };
   const saved = draft
     ? await updateRecord(ctx, 'authorization', String(draft.id), values, { system: true, reason: 'Authorization request sent to the plan' })

@@ -19,7 +19,7 @@ import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import '../../styles/documents.css';
 import '../../styles/planforms.css';
 import { acknowledgeForm, bringInCarePlan, startSigning, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, withdrawFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
-import { dateFormats } from '../../lib/dates-input';
+import { DATE_FORMATS } from '../../lib/dates-input';
 import { DocumentPage, penReason, useDocumentPen } from '../../ui/document/pen';
 import { Back } from '../../ui/Page';
 
@@ -372,7 +372,7 @@ export function PlanFormPage() {
           {v.form.consent && (
             <>
               <Alert className="pf-alert" type="info" showIcon title="Finalizing records the consent" description="The consent answers come from the boxes marked on this form. They must match the signed copy." />
-              <Form.Item name="signedOn" label="Date signed" initialValue={signedHere?.signedOn ? dayjs(signedHere.signedOn) : undefined} rules={[{ required: true, message: 'Date signed is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+              <Form.Item name="signedOn" label="Date signed" initialValue={signedHere?.signedOn ? dayjs(signedHere.signedOn) : undefined} rules={[{ required: true, message: 'Date signed is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
               <Form.Item name="signers" label="Signed by" rules={[{ required: true, message: 'Signed by is required.' }]}><Checkbox.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'Parent, guardian, or legal representative' }]} /></Form.Item>
               <Form.Item name="signerName" label="Signer name" rules={[{ required: true, whitespace: true, message: 'Signer name is required.' }]}><Input maxLength={200} /></Form.Item>
               <Form.Item noStyle shouldUpdate={(a, b) => a.signers !== b.signers}>

@@ -14,7 +14,7 @@ import { api } from '../../lib/api';
 import { formatDate, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { RenewalSteps, type Renewal } from './AuthorizationRenewal';
-import { dateFormats } from '../../lib/dates-input';
+import { DATE_FORMATS } from '../../lib/dates-input';
 import '../../styles/members.css';
 
 interface Item { key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm' }
@@ -143,11 +143,11 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         {d.sent_form && <Alert className="cs-auth-alert" type="info" showIcon title={<>From <Link to={`/plan-forms/${d.sent_form.id}`}>{d.sent_form.title} {d.sent_form.number}</Link></>} />}
         <Form form={sendForm} layout="vertical" requiredMark={false} initialValues={{ route: d.sent_form?.via ?? d.payer?.route ?? 'portal', requestedOn: d.sent_form?.on ? dayjs(d.sent_form.on) : agencyDay(), reference: d.sent_form?.reference ?? undefined, expedited: false }}>
           <Form.Item name="route" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES.filter((r) => r.value !== 'x12_278')} /></Form.Item>
-          <Form.Item name="requestedOn" label="Date submitted" rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="requestedOn" label="Date submitted" rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <Form.Item name="expedited" valuePropName="checked" extra="Expedited requests are decided in 72 hours; routine in up to 5 business days."><Checkbox>Expedited</Checkbox></Form.Item>
           <Form.Item name="unitsRequested" label="Units requested"><InputNumber min={0} max={100000} className="cs-wide" /></Form.Item>
           {d.sent_form ? <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item> : <ProofFields object="member" record={memberId} />}
-          {notReady.length > 0 && <Form.Item name="overrideReason" label="Override reason" extra={`Missing: ${notReady.map((i) => i.label.toLowerCase()).join('; ')}`} rules={[{ required: true, whitespace: true, message: 'Override reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
+          {notReady.length > 0 && <Form.Item name="overrideReason" label="Override reason" extra={`Missing: ${notReady.map((i) => i.label[0]!.toLowerCase() + i.label.slice(1)).join('; ')}`} rules={[{ required: true, whitespace: true, message: 'Override reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
         </Form>
       </Modal>
 
@@ -156,8 +156,8 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form form={infoForm} layout="vertical" requiredMark={false} initialValues={{ askedOn: agencyDay() }}>
           <Form.Item name="what" label="Information requested" rules={[{ required: true, whitespace: true, message: 'Information requested is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
-          <Form.Item name="askedOn" label="Date requested" rules={[{ required: true, message: 'Date requested is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
-          <Form.Item name="dueOn" label="Reply due" rules={[{ required: true, message: 'Reply due is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} className="cs-wide" /></Form.Item>
+          <Form.Item name="askedOn" label="Date requested" rules={[{ required: true, message: 'Date requested is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="dueOn" label="Reply due" rules={[{ required: true, message: 'Reply due is required.' }]}><DatePicker format={DATE_FORMATS} className="cs-wide" /></Form.Item>
         </Form>
       </Modal>
 
@@ -165,7 +165,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         onOk={() => void replyForm.validateFields().then((v: { repliedOn: Dayjs; reference?: string; proof?: ProofFile }) => run(() => api(`/api/authorizations/${a!.id}/info-reply`, { json: { repliedOn: iso(v.repliedOn), reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null } }), 'Reply recorded.'))}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form form={replyForm} layout="vertical" requiredMark={false} initialValues={{ repliedOn: agencyDay() }}>
-          <Form.Item name="repliedOn" label="Date replied" rules={[{ required: true, message: 'Date replied is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="repliedOn" label="Date replied" rules={[{ required: true, message: 'Date replied is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <ProofFields object="member" record={memberId} />
         </Form>
       </Modal>
@@ -175,11 +175,11 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form form={decisionForm} layout="vertical" requiredMark={false} initialValues={{ decision: 'approved', decisionOn: agencyDay() }}>
           <Form.Item name="decision" label="Decision"><Radio.Group options={[{ value: 'approved', label: 'Approved' }, { value: 'partial', label: 'Partially approved' }, { value: 'denied', label: 'Denied' }]} /></Form.Item>
-          <Form.Item name="decisionOn" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="decisionOn" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           {decisionKind !== 'denied' && (
             <>
               <Form.Item name="planReference" label="Plan reference" rules={[{ required: true, whitespace: true, message: 'Plan reference is required.' }]}><Input maxLength={60} /></Form.Item>
-              <Form.Item name="period" label="Approved period" rules={[{ required: true, message: 'Approved period is required.' }]}><DatePicker.RangePicker format={dateFormats('MMM D, YYYY')} className="cs-wide" /></Form.Item>
+              <Form.Item name="period" label="Approved period" rules={[{ required: true, message: 'Approved period is required.' }]}><DatePicker.RangePicker format={DATE_FORMATS} className="cs-wide" /></Form.Item>
               <Form.Item name="unitsAuthorized" label="Units approved" extra="Leave empty when the plan states none."><InputNumber min={0} max={100000} className="cs-wide" /></Form.Item>
               <Form.Item name="evidenceSource" label="Evidence source" rules={[{ required: true, message: 'Evidence source is required.' }]}><Select options={(picklist('auth_evidence')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             </>

@@ -13,7 +13,7 @@ registerRecordExtras('member', (record) => ({
 // Payers: how eligibility questions reach this payer, and a way to test it.
 registerRecordExtras('payer', (record) => ({
   actions: <SendTestCheckButton payer={record} />,
-  tabs: [{ key: 'eligibility', label: 'Eligibility connection', children: <PayerEligibilityTab payer={record} /> }],
+  tabs: [{ key: 'eligibility', label: 'Eligibility connection', ownWork: true, children: <PayerEligibilityTab payer={record} /> }],
 }));
 
 registerModule({

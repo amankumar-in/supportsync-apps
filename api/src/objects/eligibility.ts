@@ -16,6 +16,9 @@ definePicklist('eligibility_result', 'Eligibility result', [
 definePicklist('eligibility_method', 'Eligibility check method', [
   c('simulator', 'Simulator'), c('stedi', 'Stedi clearinghouse'), c('caqh_core', 'Direct to payer'), c('manual', 'By hand'), c('manual_portal', 'By hand, payer portal'), c('manual_phone', 'By hand, phone'), c('manual_state_line', 'By hand, state phone line'), c('manual_letter', 'By hand, letter'), c('manual_plan_file', 'By hand, plan file'), c('manual_other', 'By hand'),
 ], true);
+definePicklist('eligibility_search', 'Details a payer needs to find a member', [
+  c('any', 'Whatever is on file'), c('id_dob', 'Member ID and date of birth'), c('id_name', 'Member ID and name'), c('id_name_dob', 'Member ID, name and date of birth'),
+], true);
 definePicklist('eligibility_batch_kind', 'Batch type', [
   c('members', 'Chosen members'), c('appointments', 'Members with upcoming appointments'), c('unverified', 'Members not checked recently'), c('monthly', 'Monthly re-check of all active members'),
 ], true);

@@ -13,7 +13,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { fileUrl } from '../../modules/messaging/Bits';
 import type { RecordRow } from '../../lib/types';
-import { dateFormats } from '../../lib/dates-input';
+import { DATE_FORMATS } from '../../lib/dates-input';
 import '../../styles/portal-staff.css';
 
 interface Overview {
@@ -194,7 +194,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               <Checkbox.Group className="ps-choices" options={dialog.ceiling.map((s) => ({ value: s, label: SCOPES[s] ?? s }))} />
             </Form.Item>
             <Form.Item name="basis" label="Basis" rules={[{ required: true, message: 'Basis is required.' }]}><Select options={Object.entries(BASES).map(([value, label]) => ({ value, label }))} /></Form.Item>
-            <Form.Item name="expires_on" label="Expiration date"><DatePicker format={dateFormats('MMM D, YYYY')} className="ps-wide" /></Form.Item>
+            <Form.Item name="expires_on" label="Expiration date"><DatePicker format={DATE_FORMATS} className="ps-wide" /></Form.Item>
           </Form>
         )}
       </Modal>
@@ -215,7 +215,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               </>
             )}
           </Form.Item>
-          <Form.Item name="due_on" label="Due date"><DatePicker format={dateFormats('MMM D, YYYY')} className="ps-wide" /></Form.Item>
+          <Form.Item name="due_on" label="Due date"><DatePicker format={DATE_FORMATS} className="ps-wide" /></Form.Item>
           <Form.Item name="only_member" valuePropName="checked"><Checkbox>Member only (hide from helpers)</Checkbox></Form.Item>
         </Form>
       </Modal>

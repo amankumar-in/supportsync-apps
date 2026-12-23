@@ -64,7 +64,7 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     const found = await newCase({ populations: [], populations_confirmed: [], populations_evidence: 'Test evidence' }, 'hospital');
     panel = await auth.authorizationPanel(admin, found.memberId);
     expect(panel.checklist!.items.filter((i) => !i.done && !i.optional).map((i) => i.key)).toEqual(['pof', 'referral_form']);
-    await expect(auth.submitRequest(admin, found.memberId, { route: 'portal' })).rejects.toThrow(/Not ready to send: a qualified reviewer confirmed at least one population of focus; the plan’s ecm referral form was sent/);
+    await expect(auth.submitRequest(admin, found.memberId, { route: 'portal' })).rejects.toThrow(/Not ready to send: a qualified reviewer confirmed at least one Population of Focus; the plan’s ECM referral form was sent/);
     // A person may still send it, saying why, and that is kept on the authorization.
     const sent = await auth.submitRequest(admin, found.memberId, { route: 'portal', overrideReason: 'The plan’s nurse asked us by phone to send it today.' });
     const saved = await engine.getRecord(admin, 'authorization', String(sent.authorizationId), { system: true });

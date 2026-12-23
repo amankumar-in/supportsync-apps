@@ -1,24 +1,26 @@
 // On a member's page: a warning when coverage is not verified this month or was not active, and a
 // "Coverage" tab with each coverage, a Check now button, and the history of checks.
-import { EditOutlined, FormOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Descriptions, Empty, Form, Input, Modal, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Drawer, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
-import { formatDate, formatMoney } from '../../lib/format';
+import { agencyToday, formatDate, formatDateTime, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
+import { DateInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
+import { Choose, searchBox } from '../../ui/Choose';
+import { Facts, MoreActions, Nothing, Notice, Section, Status, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
-import { Kinds } from './Changes';
+import { RecordFiles } from '../documents/files/RecordFiles';
 import { CheckDrawer } from './CheckDrawer';
 import { runCheck, useEligibilityOptions, useEligibilityRefresh, useMemberHistory } from './data';
 import { ManualCheckForm } from './ManualCheckForm';
 import { MemberTimeline } from './MemberTimeline';
 import { coverageIsCurrent, errorText, rankLabel, resultIsActive, ResultTextTag } from './shared';
-import type { CoverageRow } from './types';
-import { useSearchParams } from 'react-router';
+import type { Check, CoverageRow } from './types';
 import { CardThumbs } from '../cards/CardThumbs';
 import { useMemberCards, useOpenScans } from '../cards/data';
 import { ScanCard, type CardResult } from '../cards/ScanCard';
@@ -61,181 +63,105 @@ function useCoverageCheck(memberId: string, memberName: string) {
 
 const coverageName = (coverage: CoverageRow) => coverage.payer_name ?? coverage.plan_name ?? 'this payer';
 
+/** What is in the way of billing this member's care, said once: a change to decide, coverage that is not active, not checked, or missing. */
 export function CoverageBanner({ member }: { member: RecordRow }) {
-  const { can } = useMeta();
-  const history = useMemberHistory(member.id);
-  const runner = useCoverageCheck(member.id, String(member._name ?? ''));
-  if (!history.data || !runner.today) return null;
-  const canRun = can('eligibility.run');
-  const all = history.data.coverage;
-  const current = all.filter((c) => coverageIsCurrent(c, runner.today));
-  const month = runner.today.slice(0, 7);
-  const deciding = new Set(history.data.changes.map((c) => String(c.coverage_id)));
-  const notActive = current.filter((c) => !deciding.has(c.id) && c.last_verified_result && !resultIsActive(c.last_verified_result));
-  const stale = current.filter((c) => !notActive.includes(c) && (!c.last_verified_on || c.last_verified_on.slice(0, 7) < month));
-  const button = (coverage: CoverageRow, label: string) => (canRun ? <Button size="small" icon={<SafetyCertificateOutlined />} loading={runner.busyId === coverage.id} onClick={() => void runner.check(coverage)}>{label}</Button> : null);
-
-  const banners: ReactNode[] = [];
-  for (const change of history.data.changes) banners.push(
-    <Alert key={change.id} type={change.urgent ? 'error' : 'warning'} showIcon className="ss-gap-bottom" title={<>Coverage change to decide <Kinds value={change.kinds} /></>} description={String(change.summary ?? '').split('\n')[0]}
-      action={<Link to={`/eligibility/changes/${change.id}`}><Button size="small">Decide</Button></Link>} />,
-  );
-  for (const coverage of current.filter((c) => c.qmb_from && (!c.qmb_to || c.qmb_to >= runner.today))) banners.push(<Alert key={`qmb-${coverage.id}`} type="info" showIcon className="ss-gap-bottom" title="Qualified Medicare Beneficiary: do not bill the member for Medicare cost sharing." />);
-  for (const coverage of notActive) {
-    banners.push(
-      <Alert
-        key={`bad-${coverage.id}`} type="error" showIcon className="ss-gap-bottom"
-        title={`${coverageName(coverage)} coverage: “${coverage.last_verified_result}” at last check`}
-        description={`Checked ${formatDate(coverage.last_verified_on)} · Claims may be denied`}
-        action={<span className="elig-banner-actions">{coverage.last_check_id && <Button size="small" type="link" onClick={() => runner.open(coverage.last_check_id)}>View check</Button>}{button(coverage, 'Recheck')}</span>}
-      />,
-    );
-  }
-  for (const coverage of stale) {
-    banners.push(
-      <Alert
-        key={`stale-${coverage.id}`} type="warning" showIcon className="ss-gap-bottom"
-        title={`${coverageName(coverage)} coverage not verified this month`}
-        description={coverage.last_verified_on ? `Last verified ${formatDate(coverage.last_verified_on)}` : 'Never verified'}
-        action={button(coverage, 'Check eligibility')}
-      />,
-    );
-  }
-  if (!current.length && member.status === 'active') {
-    banners.push(
-      <Alert
-        key="none" type="warning" showIcon className="ss-gap-bottom"
-        title={all.length ? 'No coverage in force today' : 'No coverage on file'}
-        action={<Link to={`/o/member/${member.id}?tab=eligibility`}><Button size="small">Add coverage</Button></Link>}
-      />,
-    );
-  }
-  if (!banners.length) return null;
-  return <>{banners}{runner.portal}</>;
+  const { can } = useMeta(); const history = useMemberHistory(member.id); const runner = useCoverageCheck(member.id, String(member._name ?? '')); if (!history.data || !runner.today) return null;
+  const all = history.data.coverage; const current = all.filter((c) => coverageIsCurrent(c, runner.today)); const month = runner.today.slice(0, 7); const deciding = new Set(history.data.changes.map((c) => String(c.coverage_id)));
+  const notActive = current.filter((c) => !deciding.has(c.id) && c.last_verified_result && !resultIsActive(c.last_verified_result)); const stale = current.filter((c) => !notActive.includes(c) && (!c.last_verified_on || c.last_verified_on.slice(0, 7) < month));
+  const check = (c: CoverageRow, label: string) => (can('eligibility.run') ? <Button size="small" loading={runner.busyId === c.id} onClick={() => void runner.check(c)}>{label}</Button> : undefined);
+  const of: Array<Situation | false> = [
+    ...history.data.changes.map((c): Situation => ({ tone: c.urgent ? 'bad' : 'warn', title: 'Coverage change to decide', why: String(c.summary ?? '').split('\n')[0], action: <Link to={`/eligibility/changes/${c.id}`}><Button size="small">Decide</Button></Link> })),
+    ...notActive.map((c): Situation => ({ tone: 'bad', title: `${coverageName(c)}: ${String(c.last_verified_result).toLowerCase()} at the last check`, why: `Checked ${formatDate(c.last_verified_on)}. Claims may be denied.`, action: check(c, 'Check again') })),
+    ...stale.map((c): Situation => ({ tone: 'warn', title: `${coverageName(c)} is not checked this month`, why: c.last_verified_on ? `Last checked ${formatDate(c.last_verified_on)}.` : 'Never checked.', action: check(c, runner.payerOf(c)?.manual ? 'Record manual check' : 'Check eligibility') })),
+    ...current.filter((c) => c.qmb_from && (!c.qmb_to || c.qmb_to >= runner.today)).map((): Situation => ({ tone: 'info', title: 'Qualified Medicare Beneficiary: do not bill the member for Medicare cost sharing' })),
+    ...history.data.warnings.map((w): Situation => ({ tone: 'warn', title: w.message, action: w.key.startsWith('msp:') && can('coverage.edit') ? <Link to={`/o/member/${member.id}?tab=eligibility&msp=${w.key.slice(4)}`}><Button size="small">Answer</Button></Link> : undefined })),
+    !current.length && member.status === 'active' && { tone: 'warn', title: all.length ? 'No coverage in force today' : 'No coverage on file', action: <Link to={`/o/member/${member.id}?tab=eligibility`}><Button size="small">Open coverage</Button></Link> },
+  ];
+  if (!of.some(Boolean)) return null; return <><Notice of={of} />{runner.portal}</>;
 }
 
-/** What a payer confirmed is shown with its source and date. */
-function details(c: CoverageRow) {
-  const line = (key: string, label: string, value: ReactNode, field = key) => { if (value === null || value === undefined || value === '') return []; const fact = c.payer_facts?.[field]; return [{ key, label, children: fact ? <Tooltip title={`${fact.source}, ${formatDate(fact.on)}`}><span className="elig-sourced">{value}</span></Tooltip> : value }]; };
+/** Every detail with where it comes from: a payer's answer opens its check, a typed value names the person. */
+function details(c: CoverageRow, open: (id: string) => void): Array<[ReactNode, ReactNode]> {
+  const line = (label: string, value: ReactNode, field?: string): Array<[ReactNode, ReactNode]> => {
+    if (value === null || value === undefined || value === '') return []; const fact = field ? c.payer_facts?.[field] : undefined;
+    return [[label, <>{value}{fact && <small className="elig-source">{fact.check_id ? <button type="button" onClick={() => open(fact.check_id!)}>{fact.source}, {formatDate(fact.on)}</button> : `${fact.source}, ${formatDate(fact.on)}`}</small>}</>]];
+  };
   const money = (v: number | null | undefined) => (v === null || v === undefined ? null : formatMoney(v)); const range = (a?: string | null, b?: string | null) => (a ? `${formatDate(a)} to ${formatDate(b) || 'no end date'}` : null);
   return [
-    ...line('aid', 'Aid code', c.aid_code, 'aid_code'), ...line('mcp', 'Managed care plan', c.managed_care_plan, 'managed_care_plan'), ...line('soc', 'Share of cost', c.share_of_cost ? money(c.share_of_cost) : null, 'share_of_cost'), ...line('state', 'State eligibility verified', formatDate(c.state_verified_on)), ...line('enrolled', 'Plan enrollment verified', formatDate(c.plan_verified_on)),
-    ...line('a', 'Medicare Part A', range(c.part_a_start, c.part_a_end), 'part_a_start'), ...line('b', 'Medicare Part B', range(c.part_b_start, c.part_b_end), 'part_b_start'), ...line('ma', 'Medicare Advantage', [c.advantage_plan, c.advantage_contract].filter(Boolean).join(', '), 'advantage_plan'), ...line('d', 'Part D plan', c.part_d_plan, 'part_d_plan'), ...line('qmb', 'QMB', range(c.qmb_from, c.qmb_to), 'qmb_from'), ...line('msp', 'Primary payer', c.medicare_secondary ? 'Another payer is primary to Medicare' : null),
-    ...(c.no_copay ? line('copay', 'Copay', 'No copay') : line('copay', 'Copay', money(c.copay))), ...line('ded', 'Deductible', money(c.deductible), 'deductible'), ...line('coins', 'Coinsurance', c.coinsurance_pct === null || c.coinsurance_pct === undefined ? null : `${c.coinsurance_pct}%`, 'coinsurance_pct'),
+    ...line('Plan', c.plan_name), ...line('Member ID', c.member_number_text || <Status tone="warn">Missing</Status>), ...line('Group number', c.group_number), ...line('Coverage dates', `${formatDate(c.effective_date) || 'No start date'} to ${formatDate(c.end_date) || 'no end date'}`), ...line('Subscriber', c.subscriber_name),
+    ...line('Aid code', c.aid_code, 'aid_code'), ...line('County', c.county, 'county'), ...line('Managed care plan', c.managed_care_plan, 'managed_care_plan'), ...line('Share of cost', c.share_of_cost ? money(c.share_of_cost) : null, 'share_of_cost'), ...line('Other health coverage code', c.ohc_code, 'ohc_code'), ...line('Card issued', formatDate(c.card_issue_date), 'card_issue_date'), ...line('State eligibility verified', formatDate(c.state_verified_on)), ...line('Plan enrollment verified', formatDate(c.plan_verified_on)),
+    ...line('Medicare Part A', range(c.part_a_start, c.part_a_end), 'part_a_start'), ...line('Medicare Part B', range(c.part_b_start, c.part_b_end), 'part_b_start'), ...line('Medicare Advantage', [c.advantage_plan, c.advantage_contract].filter(Boolean).join(', '), 'advantage_plan'), ...line('Part D plan', c.part_d_plan, 'part_d_plan'), ...line('Qualified Medicare Beneficiary', range(c.qmb_from, c.qmb_to), 'qmb_from'), ...line('Before Medicare', c.medicare_secondary ? 'Another payer pays first' : null), ...line('Secondary payer questions', c.msp_answered_on ? `Answered ${formatDate(c.msp_answered_on)} by ${c.msp_answers?.answered_by ?? ''}` : null),
+    ...(c.no_copay ? line('Copay', 'No copay') : line('Copay', money(c.copay), 'copay')), ...line('Deductible', money(c.deductible), 'deductible'), ...line('Coinsurance', c.coinsurance_pct === null || c.coinsurance_pct === undefined ? null : `${c.coinsurance_pct}%`, 'coinsurance_pct'),
   ];
 }
 
-function ReportChange({ coverage, onClose, onSaved }: { coverage: CoverageRow; onClose: () => void; onSaved: () => void }) {
-  const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
-  const save = async (v: { said: string; new_plan?: string }) => { setBusy(true); try { await act('report_coverage_change', { coverage_id: coverage.id, ...v }); void message.success('Recorded. A task asks for an eligibility check.'); onSaved(); onClose(); } catch (e) { void message.error(errorText(e, 'Not saved.')); } finally { setBusy(false); } };
+type Dialog = 'said' | 'stop' | 'confirm' | 'msp' | 'files'; const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }];
+const ANSWERS = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unknown', label: 'Not known' }];
+/** The short questions about one coverage. */
+function CoverageDialog({ kind, coverage, checks, onClose, onSaved }: { kind: Dialog; coverage: CoverageRow; checks: Check[]; onClose: () => void; onSaved: () => void }) {
+  const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const msp = useQuery({ queryKey: ['eligibility', 'msp'], enabled: kind === 'msp', queryFn: () => act<{ questions: Array<{ key: string; label: string }> }>('list_medicare_secondary_questions', {}) });
+  const run = async (name: string, input: Record<string, unknown>, done: string) => { setBusy(true); setProblem(null); try { await act(name, { coverage_id: coverage.id, ...input }); void message.success(done); onSaved(); onClose(); } catch (e) { setProblem(errorText(e, 'This was not saved.')); } finally { setBusy(false); } };
+  const error = <Notice of={[problem && { tone: 'bad', title: problem }]} />; const proofs = checks.filter((k) => k.payer_id === coverage.payer_id && k.status === 'active' && !k.replaced_by_id);
+  if (kind === 'files') return <Drawer open title={`Files of ${coverageName(coverage)}`} size={960} onClose={onClose} destroyOnHidden><RecordFiles object="coverage" id={coverage.id} label={coverageName(coverage)} /></Drawer>;
+  if (kind === 'msp') return (
+    <Drawer open title="Medicare Secondary Payer questions" size={640} onClose={onClose} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save answers</Button></div>}>
+      {error}{msp.isLoading ? <Skeleton active /> : <Form form={form} layout="vertical" requiredMark={false} initialValues={{ answered_on: agencyToday(), ...(coverage.msp_answers ? { answers: coverage.msp_answers.answers, details: coverage.msp_answers.details } : {}) }} onFinish={(v) => void run('save_medicare_secondary_questions', v as Record<string, unknown>, 'Answers saved')}>
+        {(msp.data?.questions ?? []).map((q) => <Form.Item key={q.key} name={['answers', q.key]} label={q.label} rules={[{ required: true, message: 'Choose an answer.' }]}><Choose options={ANSWERS} /></Form.Item>)}
+        <Form.Item name="details" label="Other payers, with policy numbers"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item><div className="elig-two"><Form.Item name="answered_by" label="Who answered" rules={need('Who answered')}><Input maxLength={160} /></Form.Item><Form.Item name="answered_on" label="Date answered" rules={need('Date answered')}><DateInput /></Form.Item></div>
+      </Form>}
+    </Drawer>
+  );
+  const [title, ok] = kind === 'said' ? ['Record what the member said', 'Record'] : kind === 'stop' ? [`Stop using ${coverageName(coverage)}`, 'Stop using'] : ['Mark coverage verified', 'Mark verified'];
   return (
-    <Modal open title="Member reported a change" okText="Save" okButtonProps={{ loading: busy }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark="optional" onFinish={(v) => void save(v as { said: string; new_plan?: string })}>
-        <Form.Item name="said" label="What the member said" rules={[{ required: true, message: 'What the member said is required.' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
-        <Form.Item name="new_plan" label="Plan they named"><Input maxLength={200} /></Form.Item>
+    <Modal open title={title} okText={ok} okButtonProps={{ loading: busy, danger: kind === 'stop', disabled: kind === 'confirm' && !proofs.length }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
+      {error}
+      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ check_id: proofs.length === 1 ? proofs[0]!.id : undefined }} onFinish={(v: Record<string, unknown>) => void (kind === 'said' ? run('report_coverage_change', v, 'Recorded. A task asks for an eligibility check.') : kind === 'stop' ? run('deactivate_coverage', v, 'No longer used') : run('mark_coverage_verified', v, 'Coverage verified'))}>
+        {kind === 'said' && <><Form.Item name="said" label="What the member said" rules={need('What the member said')}><Input.TextArea rows={3} maxLength={1000} /></Form.Item><Form.Item name="new_plan" label="Plan they named"><Input maxLength={200} /></Form.Item></>}
+        {kind === 'stop' && <><p>New checks and charges no longer use it. It stays on file and can be used again. When the plan ended, set the end date instead.</p><Form.Item name="reason" label="Reason" rules={need('Reason')}><Input maxLength={500} /></Form.Item></>}
+        {kind === 'confirm' && (proofs.length ? <Form.Item name="check_id" label="Check that proves it" rules={need('Check')}><Select showSearch={searchBox(proofs.length)} options={proofs.map((k) => ({ value: k.id, label: `${k.number}, ${formatDateTime(k.run_at)}` }))} /></Form.Item> : <p>No check of this payer says that the coverage is active. Check eligibility first.</p>)}
       </Form>
     </Modal>
   );
 }
 
 export function MemberCoverageTab({ member }: { member: RecordRow }) {
-  const { can } = useMeta();
-  const refresh = useEligibilityRefresh();
-  const memberName = String(member._name ?? '');
-  const history = useMemberHistory(member.id);
-  const runner = useCoverageCheck(member.id, memberName);
-  const [adding, setAdding] = useState(false);
-  const [editId, setEditId] = useState<string | null>(null);
-  const editing = useRecord('coverage', editId ?? undefined);
-  const defaults = useMemo(() => ({ member_id: member.id }), [member.id]);
-  const labels = useMemo(() => ({ member_id: memberName }), [memberName]);
-  const canRun = can('eligibility.run');
-  const cards = useMemberCards(member.id, can('coverage.view'));
-  const waiting = useOpenScans(member.id, can('coverage.view'));
-  const [params, setParams] = useSearchParams();
-  const reviewing = params.get('card');
-  const review = (id: string | null) => { const next = new URLSearchParams(params); if (id) next.set('card', id); else next.delete('card'); setParams(next, { replace: true }); };
-  const [scanned, setScanned] = useState<string | null>(null);
-  const [reporting, setReporting] = useState<CoverageRow | null>(null);
-  const cardSaved = (r: CardResult) => { refresh(); if (reviewing) review(null); setScanned(r.checkEligibility ? r.coverageId : null); };
-
-  if (!can('eligibility_check.view')) return <Alert type="info" showIcon title="Your role can’t see eligibility checks" description="Ask an administrator for access." />;
-  if (history.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
-  if (history.error || !history.data) return <Alert type="error" showIcon title="Could not load coverage" description={errorText(history.error, 'Try again.')} action={<Button size="small" onClick={() => void history.refetch()}>Retry</Button>} />;
-
-  const month = runner.today.slice(0, 7);
+  const { can } = useMeta(); const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const memberName = String(member._name ?? ''); const history = useMemberHistory(member.id); const runner = useCoverageCheck(member.id, memberName);
+  const [adding, setAdding] = useState(false); const [editId, setEditId] = useState<string | null>(null); const [old, setOld] = useState(false); const [dialog, setDialog] = useState<{ kind: Dialog; coverage: CoverageRow } | null>(null); const [scanned, setScanned] = useState<string | null>(null);
+  const editing = useRecord('coverage', editId ?? undefined); const defaults = useMemo(() => ({ member_id: member.id }), [member.id]); const labels = useMemo(() => ({ member_id: memberName }), [memberName]); const canRun = can('eligibility.run'); const cards = useMemberCards(member.id, can('coverage.view')); const waiting = useOpenScans(member.id, can('coverage.view'));
+  const [params, setParams] = useSearchParams(); const reviewing = params.get('card'); const review = (id: string | null) => { const next = new URLSearchParams(params); if (id) next.set('card', id); else next.delete('card'); setParams(next, { replace: true }); };
+  // The notice above links straight to the questions.
+  const asked = params.get('msp'); const askedOf = asked ? history.data?.coverage.find((c) => c.id === asked) ?? null : null; const doneAsking = () => { const next = new URLSearchParams(params); next.delete('msp'); setParams(next, { replace: true }); };
+  const cardSaved = (r: CardResult) => { refresh(); if (reviewing) review(null); setScanned(r.checkEligibility ? r.coverageId : null); }; const again = async (c: CoverageRow) => { try { await act('reactivate_coverage', { coverage_id: c.id }); void message.success('In use again'); refresh(); } catch (e) { void message.error(errorText(e, 'This was not saved.')); } };
+  if (!can('eligibility_check.view')) return <Nothing title="Your role cannot see coverage checks">An administrator can add it to your role.</Nothing>; if (history.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
+  if (history.error || !history.data) return <Nothing title="Coverage could not be loaded" action={<Button onClick={() => void history.refetch()}>Try again</Button>}>{errorText(history.error, '')}</Nothing>;
+  const all = history.data.coverage; const current = all.filter((c) => coverageIsCurrent(c, runner.today)); const past = all.filter((c) => !current.includes(c)); const month = runner.today.slice(0, 7); const fresh = scanned ? all.find((c) => c.id === scanned) : undefined;
+  const block = (c: CoverageRow) => {
+    const inUse = (c.status ?? 'active') === 'active'; const live = current.includes(c); const manual = runner.payerOf(c)?.manual; const card = cards.data?.cards.find((x) => x.coverage_id === c.id); const verified = Boolean(c.last_verified_on && c.last_verified_on.slice(0, 7) >= month);
+    return (
+      <Section key={c.id} title={<>{coverageName(c)} <Status tone="none">{rankLabel(c.rank)}</Status>{!live && <Status tone="warn">{inUse ? 'Not in force' : 'Not used'}</Status>}{c.imported_unverified && <Status tone="warn">Imported, not verified</Status>}</>} extra={<span className="elig-acts">
+        <MoreActions label={`Actions for ${coverageName(c)}`} items={[
+          ...(can('coverage.edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditId(c.id) }] : []), ...(can('coverage.view') && live ? [{ key: 'said', label: 'Member reported a change', onClick: () => setDialog({ kind: 'said', coverage: c }) }] : []), ...(c.payer_type?.startsWith('medicare') && can('coverage.edit') ? [{ key: 'msp', label: 'Medicare Secondary Payer questions', onClick: () => setDialog({ kind: 'msp', coverage: c }) }] : []),
+          ...(can('coverage.edit') && canRun && history.data!.checks.some((k) => k.payer_id === c.payer_id && k.status === 'active' && !k.replaced_by_id) ? [{ key: 'ok', label: 'Mark verified', onClick: () => setDialog({ kind: 'confirm', coverage: c }) }] : []), ...(can('document.view') ? [{ key: 'files', label: 'Files', onClick: () => setDialog({ kind: 'files', coverage: c }) }] : []),
+          ...(can('coverage.edit') ? [{ type: 'divider' as const }, inUse ? { key: 'stop', label: 'Stop using', danger: true, onClick: () => setDialog({ kind: 'stop', coverage: c }) } : { key: 'use', label: 'Use again', onClick: () => void again(c) }] : []),
+        ]} />{canRun && inUse && <Button size="small" loading={runner.busyId === c.id} onClick={() => void runner.check(c)}>{manual ? 'Record manual check' : 'Check eligibility'}</Button>}</span>}>
+        <Facts items={[['Last checked', <>{c.last_verified_on ? formatDate(c.last_verified_on) : 'Never'} {c.last_verified_result && (c.last_check_id ? <button type="button" className="elig-plain" onClick={() => runner.open(c.last_check_id)}><ResultTextTag text={c.last_verified_result} /></button> : <ResultTextTag text={c.last_verified_result} />)}{live && !verified && <Status tone="warn">Not checked this month</Status>}</>], ...details(c, (id) => runner.open(id))]} />
+        {card && <CardThumbs card={card} />}
+      </Section>
+    );
+  };
   return (
-    <div className="elig-stack">
-      <div className="elig-tab-head">
-        <Typography.Title level={5} className="elig-section-title">Coverage</Typography.Title>
-        <span className="ss-toolbar-spacer" />
-        <Link to={`/eligibility?member=${member.id}`}>Eligibility</Link>
-        <ScanCardButton kind="insurance" memberId={member.id} onSaved={cardSaved} />
-        {can('coverage.create') && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add coverage</Button>}
-      </div>
-      {(waiting.data?.scans ?? []).filter((s) => s.kind === 'insurance').map((s) => (
-        <Alert key={s.id} type="info" showIcon title={s.source === 'member_app' ? `Insurance card sent in the member website, ${formatDate(s.taken_at)}` : `Insurance card photo not reviewed, ${formatDate(s.taken_at)}`} action={<Button size="small" type="primary" onClick={() => review(s.id)}>Review card</Button>} />
-      ))}
-      {scanned && canRun && history.data.coverage.some((c) => c.id === scanned) && (
-        <Alert type="info" showIcon closable={{ onClose: () => setScanned(null) }} title="Insurance card saved. Coverage is not verified until eligibility is checked." action={<Button size="small" type="primary" loading={runner.busyId === scanned} onClick={() => { void runner.check(history.data!.coverage.find((c) => c.id === scanned)!).then(() => setScanned(null)); }}>Check eligibility</Button>} />
-      )}
+    <>
+      <Notice of={[
+        ...(waiting.data?.scans ?? []).filter((x) => x.kind === 'insurance').map((x): Situation => ({ tone: 'info', title: x.source === 'member_app' ? `The member sent an insurance card, ${formatDate(x.taken_at)}` : `Insurance card photo to review, ${formatDate(x.taken_at)}`, action: <Button size="small" onClick={() => review(x.id)}>Review card</Button> })),
+        fresh && canRun && { tone: 'info', title: 'Card saved. The coverage is not checked yet.', action: <Button size="small" loading={runner.busyId === fresh.id} onClick={() => void runner.check(fresh).then(() => setScanned(null))}>Check eligibility</Button> },
+      ]} />
+      <div className="elig-show"><Link to={`/eligibility?member=${member.id}`}>Eligibility checks</Link><span className="ss-toolbar-spacer" /><ScanCardButton kind="insurance" memberId={member.id} onSaved={cardSaved} />{can('coverage.create') && <Button onClick={() => setAdding(true)}>Add coverage</Button>}</div>
+      {!all.length && <Nothing title="No coverage" />}{current.map(block)}
+      {past.length > 0 && <Button type="text" onClick={() => setOld(!old)}>{old ? 'Hide coverage not in force' : `Show ${past.length} not in force`}</Button>}{old && past.map(block)}
+      <Section title="Checks"><MemberTimeline memberId={member.id} onOpen={runner.open} limit={8} /></Section>
+      {runner.portal}{askedOf && <CoverageDialog kind="msp" coverage={askedOf} checks={[]} onClose={doneAsking} onSaved={refresh} />}{dialog && <CoverageDialog kind={dialog.kind} coverage={dialog.coverage} checks={history.data.checks} onClose={() => setDialog(null)} onSaved={refresh} />}
       {reviewing && <ScanCard key={reviewing} kind="insurance" memberId={member.id} scanId={reviewing} onClose={() => review(null)} onSaved={cardSaved} />}
-      {!history.data.coverage.length && (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No coverage on file">
-          {can('coverage.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add coverage</Button>}
-        </Empty>
-      )}
-      {history.data.warnings.map((w) => <Alert key={w.key} type="warning" showIcon title={w.message} />)}
-      <div className="elig-coverage-grid">
-        {history.data.coverage.map((coverage) => {
-          const current = coverageIsCurrent(coverage, runner.today);
-          const fresh = Boolean(coverage.last_verified_on && coverage.last_verified_on.slice(0, 7) >= month);
-          const payer = runner.payerOf(coverage);
-          return (
-            <Card
-              key={coverage.id} size="small" className={`elig-coverage${current ? '' : ' elig-coverage-old'}`}
-              title={<span className="elig-coverage-title">{coverage.payer_name ?? 'No payer'} <Tag variant="filled">{rankLabel(coverage.rank)}</Tag>{!current && <Tag variant="filled">Not in force</Tag>}</span>}
-              extra={can('coverage.edit') ? <Button type="text" size="small" icon={<EditOutlined />} aria-label={`Edit coverage with ${coverageName(coverage)}`} onClick={() => setEditId(coverage.id)}>Edit</Button> : undefined}
-            >
-              <Descriptions
-                size="small" colon={false} column={1}
-                items={[
-                  ...(coverage.plan_name ? [{ key: 'plan', label: 'Plan', children: coverage.plan_name }] : []),
-                  { key: 'id', label: 'Member ID', children: coverage.member_number_text || <Typography.Text type="warning">Missing</Typography.Text> },
-                  ...(coverage.group_number ? [{ key: 'group', label: 'Group number', children: coverage.group_number }] : []),
-                  { key: 'dates', label: 'Coverage dates', children: `${formatDate(coverage.effective_date) || '—'} – ${formatDate(coverage.end_date) || 'No end date'}` },
-                  ...details(coverage),
-                  {
-                    key: 'verified', label: 'Last verified',
-                    children: (
-                      <span className="elig-verified">
-                        {coverage.last_verified_on ? formatDate(coverage.last_verified_on) : 'Never'} <ResultTextTag text={coverage.last_verified_result} />
-                        {coverage.imported_unverified && <Tag color="orange" variant="filled">Imported, not verified</Tag>}{current && !fresh && <Tag color="orange" variant="filled">Not verified this month</Tag>}
-                      </span>
-                    ),
-                  },
-                ]}
-              />
-              {(() => { const card = cards.data?.cards.find((x) => x.coverage_id === coverage.id); return card ? <CardThumbs card={card} /> : null; })()}
-              <div className="elig-coverage-actions">
-                {canRun && (
-                  <Button type={current && !fresh ? 'primary' : 'default'} icon={payer?.manual ? <FormOutlined /> : <SafetyCertificateOutlined />} loading={runner.busyId === coverage.id} onClick={() => void runner.check(coverage)}>
-                    {payer?.manual ? 'Record manual check' : 'Check eligibility'}
-                  </Button>
-                )}
-                {can('coverage.edit') && current && <Button type="link" onClick={() => setReporting(coverage)}>Member reported a change</Button>}
-                {coverage.last_check_id && <Button type="link" onClick={() => runner.open(coverage.last_check_id)}>View last check</Button>}
-              </div>
-            </Card>
-          );
-        })}
-      </div>
-      <Typography.Title level={5} className="elig-section-title">Check history</Typography.Title>
-      <MemberTimeline memberId={member.id} onOpen={runner.open} />
-      {runner.portal}
-      {reporting && <ReportChange coverage={reporting} onClose={() => setReporting(null)} onSaved={refresh} />}
-      <RecordForm object="coverage" open={adding} onClose={() => setAdding(false)} defaults={defaults} defaultLabels={labels} onSaved={() => refresh()} />
-      <RecordForm object="coverage" open={Boolean(editId) && Boolean(editing.data)} record={editing.data} onClose={() => setEditId(null)} onSaved={() => refresh()} />
-    </div>
+      <RecordForm object="coverage" open={adding} onClose={() => setAdding(false)} defaults={defaults} defaultLabels={labels} onSaved={() => refresh()} /><RecordForm object="coverage" open={Boolean(editId) && Boolean(editing.data)} record={editing.data} onClose={() => setEditId(null)} onSaved={() => refresh()} />
+    </>
   );
 }

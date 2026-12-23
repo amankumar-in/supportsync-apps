@@ -44,7 +44,7 @@ export interface CheckResult { check: Check; statusLabel: string; summary: Summa
 export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null; steps?: { lines: string[]; source: string } | null }
 export interface Options {
   canRun: boolean; today: string;
-  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null };
+  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null; notifyIds: string[] };
   statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
   rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
   payers: PayerOption[];
@@ -56,7 +56,7 @@ export interface CoverageRow {
   id: string; payer_id: string | null; payer_name: string | null; plan_name: string | null; member_number_text: string | null; group_number: string | null; rank: number | null;
   effective_date: string | null; end_date: string | null; status: string | null; last_verified_on: string | null; last_verified_result: string | null; last_check_id: string | null;
   payer_type?: string | null; aid_code?: string | null; managed_care_plan?: string | null; share_of_cost?: number | null; no_copay?: boolean | null; copay?: number | null; deductible?: number | null; coinsurance_pct?: number | null; state_verified_on?: string | null; plan_verified_on?: string | null; imported_unverified?: boolean | null;
-  part_a_start?: string | null; part_a_end?: string | null; part_b_start?: string | null; part_b_end?: string | null; advantage_plan?: string | null; advantage_contract?: string | null; part_d_plan?: string | null; medicare_secondary?: boolean | null; qmb_from?: string | null; qmb_to?: string | null; payer_facts?: Record<string, { value: string; source: string; on: string }> | null;
+  part_a_start?: string | null; part_a_end?: string | null; part_b_start?: string | null; part_b_end?: string | null; advantage_plan?: string | null; advantage_contract?: string | null; part_d_plan?: string | null; medicare_secondary?: boolean | null; qmb_from?: string | null; qmb_to?: string | null; payer_facts?: Record<string, { value: string; source: string; on: string; check_id?: string | null }> | null; county?: string | null; ohc_code?: string | null; card_issue_date?: string | null; subscriber_name?: string | null; msp_answered_on?: string | null; msp_answers?: { answers: Record<string, string>; answered_by: string; details: string | null } | null;
 }
 export type ChangeRow = RecordRow & { urgent: boolean };
 export interface MemberHistory { memberId: string; coverage: CoverageRow[]; warnings: Array<{ key: string; message: string }>; changes: ChangeRow[]; checks: Check[] }
