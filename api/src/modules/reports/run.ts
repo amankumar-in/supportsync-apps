@@ -52,6 +52,8 @@ export interface RunOptions {
   details?: { page?: number; pageSize?: number } | false;
   /** Leave out numbers derived from fewer people than this (suppress.ts), for readers who may not see the people. */
   suppress?: number | null;
+  /** Released copies of the same kind of numbers: what one less the other would show is left out as well. */
+  earlier?: ReportResult[];
   /** Leave out zeros too, when the Privacy Officer asked for it. */
   hideZeros?: boolean;
   fiscalStart?: number;
@@ -793,7 +795,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       const raw = await ask<Record<string, unknown>>(seconds, sql, builder.params, groups.length > 0);
       if (raw.length > MAX_GROUP_ROWS) result.warnings.push('This report has too many groups to show them all. Add a filter or group by fewer fields.');
       const behind = await assemble(ctx, result, def, groups, raw, measures, formulas, picklists, R, C);
-      if (threshold) applySuppression(result, threshold, behind, measures, formulas, options.hideZeros === true);
+      if (threshold) applySuppression(result, threshold, behind, measures, formulas, options.hideZeros === true, options.earlier ?? []);
     }
 
     // ----- Detail rows -----
@@ -1072,7 +1074,7 @@ function personOf(builder: Builder): string {
 }
 
 /** Leaves out what could point to a person (suppress.ts has the rule). Works on the finished table, as its last step. */
-function applySuppression(result: ReportResult, threshold: number, behind: People, measures: MeasureSpec[], formulas: Map<string, Node>, hideZeros: boolean): void {
+function applySuppression(result: ReportResult, threshold: number, behind: People, measures: MeasureSpec[], formulas: Map<string, Node>, hideZeros: boolean, earlier: ReportResult[]): void {
   const at = (row: GridRow, column: GridColumn) => `${row.id}|${column.id}`;
   // The sums a reader can do: each group with the groups under it, in both directions, up to the totals.
   const lines: SumLine[] = [];
@@ -1088,10 +1090,19 @@ function applySuppression(result: ReportResult, threshold: number, behind: Peopl
     all.set(id, p.all); p.each.forEach((n, i) => { if (n !== null) each[i]!.set(id, n); });
   }
   const zero = (counts: Map<string, number>) => new Set(hideZeros ? [...counts].filter(([, n]) => n === 0).map(([id]) => id) : []);
-  const whole = protect(all, lines, threshold, zero(all));
+  // Cells of released copies with the same groups: a difference of 1 to 10 points to the people who came or went in between.
+  const groupsOf = (r: ReportResult) => JSON.stringify([r.rowGroups.map((g) => [g.field, g.grain]), r.colGroups.map((g) => [g.field, g.grain])]); const near = measures.map(() => new Set<string>());
+  const place = (row: GridRow, column: GridColumn) => JSON.stringify([row.keys, column.keys]);
+  for (const old of earlier) {
+    if (groupsOf(old) !== groupsOf(result)) continue; const before = new Map(old.rows.flatMap((row) => old.columns.map((column) => [place(row, column), row.cells[column.id]] as const)));
+    measures.forEach((m, i) => { if (m.fn !== 'count' && m.fn !== 'count_distinct') return; const j = old.measures.findIndex((x) => x.id === result.measures[i]!.id && x.label === result.measures[i]!.label); if (j < 0) return;
+      for (const row of result.rows) for (const column of result.columns) { const was = before.get(place(row, column))?.v[j]; const is = cells.get(at(row, column))?.v[i]; if (typeof was === 'number' && typeof is === 'number' && isSmall(Math.abs(was - is), threshold)) near[i]!.add(at(row, column)); } });
+  }
+  const nearAll = new Set(measures.flatMap((_, i) => (each[i]!.size ? [] : [...near[i]!])));
+  const whole = protect(all, lines, threshold, new Set([...zero(all), ...nearAll]));
   // A measure with filters is a number of its own, and what it leaves out is one too: 39 accepted of 40 says that one was not.
   const remainder = (m: MeasureSpec) => m.fn === 'count' || m.fn === 'count_distinct';
-  const single = each.map((counts, i) => (counts.size ? protect(counts, lines, threshold, new Set([...zero(counts), ...[...counts].filter(([id, n]) => remainder(measures[i]!) && isSmall((all.get(id) ?? 0) - n, threshold)).map(([id]) => id)])) : new Map<string, Reason>()));
+  const single = each.map((counts, i) => (counts.size ? protect(counts, lines, threshold, new Set([...zero(counts), ...near[i]!, ...[...counts].filter(([id, n]) => remainder(measures[i]!) && isSmall((all.get(id) ?? 0) - n, threshold)).map(([id]) => id)])) : new Map<string, Reason>()));
   const index = new Map(measures.map((m, i) => [m.id, i])); const total = result.rows.find((r) => r.total)!; let hiddenCells = 0; let of = 0; const log: SuppressionEntry[] = [];
   const out = new Map<string, Set<number>>();
   for (const id of cells.keys()) {
@@ -1104,7 +1115,7 @@ function applySuppression(result: ReportResult, threshold: number, behind: Peopl
     const id = at(row, column); const cell = cells.get(id); if (!cell) continue; const gone = out.get(id)!;
     measures.forEach((m, i) => { if (!m.show || m.show === 'value') return; const base = m.show === 'pct_total' ? `${total.id}|total` : m.show === 'pct_row' ? `${row.id}|total` : `${total.id}|${column.id}`; if (out.get(base)?.has(i)) gone.add(i); });
     delete cell.b; of += measures.length; hiddenCells += gone.size; if (!gone.size) continue;
-    for (const i of gone) log.push({ row: row.labels, column: column.labels, measure: result.measures[i]!.label, reason: whole.get(id) ?? single[i]!.get(id) ?? 'derived' });
+    for (const i of gone) log.push({ row: row.labels, column: column.labels, measure: result.measures[i]!.label, reason: (near[i]!.has(id) || (whole.has(id) && nearAll.has(id))) && !isSmall(each[i]!.get(id) ?? all.get(id), threshold) ? 'differencing' : whole.get(id) ?? single[i]!.get(id) ?? 'derived' });
     if (gone.size === measures.length) { cell.v = cell.v.map(() => null); cell.n = null; cell.s = true; } else { cell.v = cell.v.map((v, i) => (gone.has(i) ? null : v)); cell.n = null; cell.h = [...gone].sort((a, b) => a - b); }
   }
   // A first or last date is one person's date: it is shown as its month.

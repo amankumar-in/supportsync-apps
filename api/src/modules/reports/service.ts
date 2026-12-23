@@ -10,7 +10,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifRefused } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { agencyPicklists, createRecord, updateRecord } from '../../platform/engine.js';
+import { agencyPicklists } from '../../platform/engine.js';
 import { CONTENT_TYPES, describeFilters, formatValue, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
 import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
@@ -45,7 +45,7 @@ export async function readAs(ctx: Ctx, report: ReportRow, options: RunOptions = 
   if (report.kind === 'pack' || report.audience === 'internal') return { ctx, options: own, totalsOnly: false };
   const objects = await loadObjects(ctx.agency.id); if (!objects.has(report.definition.object)) return { ctx, options: own, totalsOnly: false };
   if (report.audience === 'totals' && seesAll(ctx, report.definition, objects)) return { ctx, options: own, totalsOnly: false };
-  assertTotals(report.definition, objects); const hidden = { ...own, details: false as const, drill: null, suppress: settings.suppressThreshold };
+  assertTotals(report.definition, objects); const hidden = { ...own, details: false as const, drill: null, suppress: settings.suppressThreshold, hideZeros: report.hide_zeros };
   return { ctx: totalsCtx(ctx), options: report.audience === 'totals' ? { ...hidden, dashboard: null, extraFilters: undefined } : hidden, totalsOnly: report.audience === 'totals' };
 }
 
@@ -76,53 +76,6 @@ export async function runWithComparison(ctx: Ctx, definition: ReportDefinition, 
   const before = await runReport(ctx, definition, { ...options, dashboard: { ...options.dashboard, date: [from, to] }, details: false });
   const value = before.rows.find((r) => r.total)?.cells.total?.v[0];
   return { ...result, previous: { value: typeof value === 'number' ? value : null, from, to } };
-}
-
-// ---------- Outside sharing: approval before export ----------
-
-export interface ReleaseRow { id: string; number: string; report_id: string; report_version: number; status: string; recipient: string; purpose: string; requested_by: string; expires_on: string | null }
-
-export async function approvedRelease(ctx: Ctx, report: ReportRow): Promise<ReleaseRow | null> {
-  const rows = await query<ReleaseRow>(
-    `select id, number, report_id, report_version, status, recipient, purpose, requested_by, expires_on from o_report_release
-      where agency_id = $1 and deleted_at is null and report_id = $2 and status = 'approved' and report_version = $3 and (expires_on is null or expires_on >= $4::date) order by decided_at desc limit 1`,
-    [ctx.agency.id, report.id, report.version, todayIn(ctx.agency.timezone, now())],
-  );
-  return rows[0] ?? null;
-}
-
-export async function requestRelease(ctx: Ctx, report: ReportRow, input: { recipient: string; purpose: string }) {
-  if (!report.outside_sharing) throw badRequest('Only reports marked "for outside sharing" need an approval.');
-  if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
-  const settings = await getSettings(ctx.agency.id);
-  const pending = await query(`select 1 from o_report_release where agency_id = $1 and deleted_at is null and report_id = $2 and report_version = $3 and status = 'requested'`, [ctx.agency.id, report.id, report.version]);
-  if (pending.length) throw badRequest('This version of the report is already waiting for approval.');
-  const record = await createRecord(ctx, 'report_release', {
-    report_id: report.id, report_name: report.name, report_version: report.version, status: 'requested', recipient: input.recipient, purpose: input.purpose,
-    threshold: settings.suppressThreshold, requested_by: ctx.user.id, requested_at: now().toISOString(), export_count: 0,
-  }, { system: true });
-  // Tell everyone who can approve, except the person asking.
-  const approvers = await query<{ user_id: string }>(
-    `select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'report_release.edit' = any(r.permissions) and m.user_id <> $2`,
-    [ctx.agency.id, ctx.user.id],
-  );
-  for (const approver of approvers) await notify(ctx.agency.id, approver.user_id, 'A report is waiting for your approval', `${ctx.user.name} asked to share "${report.name}" with ${input.recipient}.`, '/reports/approvals', 'approval');
-  return record;
-}
-
-export async function decideRelease(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null; expiresOn?: string | null }) {
-  if (!ctx.can('report_release.edit')) throw forbidden('Your role cannot approve reports for outside sharing.');
-  const rows = await query<ReleaseRow>(`select id, number, report_id, report_version, status, recipient, purpose, requested_by, expires_on from o_report_release where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
-  const release = rows[0];
-  if (!release) throw badRequest('That request no longer exists.');
-  if (release.status !== 'requested') throw badRequest('This request has already been decided.');
-  if (release.requested_by === ctx.user.id) throw forbidden('You asked for this approval, so someone else has to decide it.');
-  if (!input.approve && !input.note?.trim()) throw badRequest('Say why the request is declined.');
-  const record = await updateRecord(ctx, 'report_release', id, {
-    status: input.approve ? 'approved' : 'declined', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: input.note?.trim() || null, expires_on: input.approve ? input.expiresOn ?? null : null,
-  }, { system: true, reason: input.approve ? 'Approved for outside sharing' : 'Declined for outside sharing' });
-  await notify(ctx.agency.id, release.requested_by, input.approve ? 'Your report was approved for outside sharing' : 'Your report was not approved for outside sharing', input.note?.trim() || null, `/reports/${release.report_id}`, 'approval');
-  return record;
 }
 
 // ---------- Exports ----------
@@ -156,24 +109,18 @@ async function build(format: ExportFormat, result: ReportResult, def: ReportDefi
 export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFormat, options: { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; scheduled?: boolean } = {}): Promise<ExportedFile> {
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
   if (report.kind === 'pack') return exportPack(ctx, report, options.dashboard?.date ?? null);
-  let release: ReleaseRow | null = null;
-  if (report.outside_sharing) {
-    release = await approvedRelease(ctx, report);
-    if (!release) throw forbidden('This report is marked for outside sharing. An approver has to approve this version before it can be exported.');
-  }
+  if (report.audience === 'outside') throw forbidden('This report is for readers outside the agency, so only an approved copy of it can be downloaded. Ask for approval first.');
   const settings = await getSettings(ctx.agency.id);
-  const result = await runSaved(ctx, report, { dashboard: options.dashboard, extraFilters: options.extraFilters, details: report.outside_sharing ? false : { page: 1, pageSize: 50_000 } });
+  const result = await runSaved(ctx, report, { dashboard: options.dashboard, extraFilters: options.extraFilters, details: { page: 1, pageSize: 50_000 } });
   if (result.missing) throw badRequest(result.missing.message);
-  if (report.outside_sharing && !result.rowGroups.length && !result.colGroups.length) throw badRequest('A report for outside sharing has to be grouped, so that it shows totals and not individual records.');
-  const meta = await metaFor(ctx, report.name, report.description, report.definition, result, periodText(ctx, options.dashboard?.date, settings.fiscalStart), release ? [`Approved for sharing with ${release.recipient} (${release.number}).`] : []);
+  const meta = await metaFor(ctx, report.name, report.description, report.definition, result, periodText(ctx, options.dashboard?.date, settings.fiscalStart));
   const buffer = await build(format, result, report.definition, meta);
   const rowCount = result.details?.total ?? result.rows.length;
   await audit({
     agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordId: report.id, recordLabel: report.name,
-    summary: `Exported report "${report.name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')}${options.scheduled ? ', scheduled' : ''}${release ? `, outside sharing approved in ${release.number} for ${release.recipient}` : ''})`,
+    summary: `Exported report "${report.name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')}${options.scheduled ? ', scheduled' : ''})`,
     reason: [...meta.filters].join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent,
   });
-  if (release) await query(`update o_report_release set export_count = coalesce(export_count, 0) + 1, last_exported_at = $3 where id = $1 and agency_id = $2`, [release.id, ctx.agency.id, now()]);
   return { buffer, fileName: `${slugName(report.name)}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: CONTENT_TYPES[format], rowCount, format };
 }
 
@@ -201,7 +148,7 @@ export async function exportPack(ctx: Ctx, pack: ReportRow, period: DashboardFil
     let report: ReportRow;
     try { report = await getReport(ctx, id); } catch { continue; }
     if (report.kind !== 'report') continue;
-    if (report.outside_sharing && !(await approvedRelease(ctx, report))) continue;
+    if (report.audience === 'outside') continue;
     try {
       const result = await runSaved(ctx, report, { dashboard: { date }, details: false });
       const meta = await metaFor(ctx, report.name, report.description, report.definition, result, null);
@@ -234,7 +181,7 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
       let saved: ReportRow | null = null;
       if (widget.reportId) {
         const report = saved = await getReport(ctx, widget.reportId);
-        if (report.outside_sharing) continue;
+        if (report.audience === 'outside') continue;
         definition = report.definition;
         title = title ?? report.name;
         description = report.description;

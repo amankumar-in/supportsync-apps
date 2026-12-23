@@ -21,7 +21,7 @@ export function suppressionThreshold(value: unknown): number {
 
 export const isSmall = (count: number | null | undefined, threshold: number) => typeof count === 'number' && count > 0 && count < threshold;
 
-export type Reason = 'small' | 'with_small' | 'derived';
+export type Reason = 'small' | 'with_small' | 'derived' | 'differencing';
 /** One sum a reader can do: the parent is the total of its children. `open` when some children are not on the page, so that nothing can be subtracted. */
 export interface SumLine { parent: string; children: string[]; open?: boolean }
 

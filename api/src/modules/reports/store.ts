@@ -22,6 +22,8 @@ export const REPORT_DDL = [
      visibility text not null default 'private', shared_roles text[] not null default '{}', outside_sharing boolean not null default false, library_key text, version int not null default 1,
      owner_id text, created_by text, created_at timestamptz not null default now(), updated_by text, updated_at timestamptz not null default now(), deleted_at timestamptz)`,
   `alter table report add column if not exists audience text not null default 'internal'`,
+  `alter table report add column if not exists hide_zeros boolean not null default false`,
+  `alter table report add column if not exists official_at timestamptz`, `alter table report add column if not exists official_by text`, `alter table report add column if not exists archived_at timestamptz`,
   `update report set audience = 'outside' where outside_sharing and audience <> 'outside'`,
   `create unique index if not exists report_library_idx on report (agency_id, library_key) where library_key is not null and deleted_at is null`,
   `create index if not exists report_agency_idx on report (agency_id, updated_at desc)`,
@@ -50,12 +52,14 @@ registerDdl(...REPORT_DDL);
 
 // ---------- Settings ----------
 
-export interface ReportSettings { fiscalStart: number; suppressThreshold: number; libraryVersion: number }
+/** The agency's own written approval for sharing totals outside (release.ts). */
+export interface OutsideApproval { approved_by: string; approved_on: string; method: 'small_numbers' | 'expert' | 'safe_harbor'; note: string | null; recorded_by: string; recorded_at: string }
+export interface ReportSettings { fiscalStart: number; suppressThreshold: number; libraryVersion: number; outside: OutsideApproval | null }
 
 export async function getSettings(agencyId: string): Promise<ReportSettings> {
   const rows = await query<{ config: Record<string, unknown> }>(`select config from report_settings where agency_id = $1`, [agencyId]);
   const config = rows[0]?.config ?? {};
-  return { fiscalStart: fiscalStartMonth(config.fiscalStart), suppressThreshold: suppressionThreshold(config.suppressThreshold), libraryVersion: Number(config.libraryVersion ?? 0) };
+  return { fiscalStart: fiscalStartMonth(config.fiscalStart), suppressThreshold: suppressionThreshold(config.suppressThreshold), libraryVersion: Number(config.libraryVersion ?? 0), outside: (config.outside as OutsideApproval | undefined) ?? null };
 }
 
 export async function saveSettings(agencyId: string, patch: Partial<ReportSettings>): Promise<ReportSettings> {
@@ -73,7 +77,7 @@ export interface SavedRow {
   id: string; agency_id: string; name: string; description: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; library_key: string | null;
   owner_id: string | null; created_at: string; updated_at: string; updated_by: string | null;
 }
-export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; folder_id: string | null; definition: ReportDefinition & { items?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; version: number }
+export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; folder_id: string | null; definition: ReportDefinition & { items?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; hide_zeros: boolean; official_at: string | null; official_by: string | null; archived_at: string | null; version: number }
 export interface DashboardRow extends SavedRow { definition: DashboardDefinition; default_roles: string[] }
 
 export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && (!row.shared_roles.length || row.shared_roles.includes(ctx.role.key) || ctx.can('setup.roles')));

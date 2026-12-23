@@ -21,6 +21,7 @@ route('POST /api/reports/folders', 'create_report_folder', 'Create a report fold
 route('PATCH /api/reports/folders/:id', 'update_report_folder', 'Rename or move a report folder', 'change', 'Renames or moves a report folder. id: the folder.', { fields: { parentId: 'id of the parent folder' } });
 route('DELETE /api/reports/folders/:id', 'delete_report_folder', 'Delete a report folder', 'final', 'Deletes a report folder. id: the folder.');
 route('POST /api/reports/:id/release-requests', 'request_report_release', 'Ask to share a report outside', 'change', 'Asks for approval to share a report\'s totals with an outside recipient. id: the report.', { fields: { recipient: 'who will receive it', purpose: 'why' } });
+route('POST /api/reports/how-counted', 'explain_report_numbers', 'Explain how a report is counted', 'read', 'Says how each number of a report is counted: the records, the conditions, what a rate is out of, the period and what is left out.', { fields: { reportId: 'the saved report', definition: 'an unsaved report definition, in place of reportId' } });
 route('GET /api/reports/releases', 'list_report_release_requests', 'List report release requests', 'read', 'Lists requests to share reports outside.');
 route('POST /api/reports/releases/:id/decide', 'decide_report_release', 'Approve or refuse a report release', 'final', 'The approver allows or refuses sharing a report outside. id: the request.', { fields: { expiresOn: 'date the approval ends, YYYY-MM-DD' } });
 
@@ -34,5 +35,5 @@ route('GET /api/reports/runs', 'list_report_runs', 'List report deliveries', 're
 route('GET /api/reports/runs/:id', 'get_report_run', 'Get a report delivery', 'read', 'Returns one run\'s status and counts. id: the run.');
 route('POST /api/reports/ecm-summary', 'get_ecm_summary', 'Get the ECM summary', 'read', 'Returns Enhanced Care Management figures for a period.', { fields: { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', programId: 'program id', payerId: 'health plan id' } });
 
-skip('file download', 'POST /api/reports/export', 'POST /api/reports/:id/export', 'GET /api/reports/runs/:id/file', 'POST /api/reports/ecm-summary/export');
+skip('file download', 'POST /api/reports/export', 'POST /api/reports/:id/export', 'GET /api/reports/runs/:id/file', 'GET /api/reports/releases/:id/file', 'POST /api/reports/ecm-summary/export');
 skip('screen preferences', 'POST /api/reports/:id/favorite');

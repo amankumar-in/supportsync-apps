@@ -455,33 +455,6 @@ describe.skipIf(!url)('reports with a database', () => {
     await expect(service.exportReport(ctxFor(admin, admin.user, {}, { deny: ['data.export'] }), saved, 'csv')).rejects.toThrow(/cannot export/);
   });
 
-  it('needs another person’s approval before a report for outside sharing can be exported', async () => {
-    const outside = await store.createReport(admin, { name: 'ZZTEST members by county for the plan', outsideSharing: true, definition: def({ object: 'member', rows: [{ field: 'county' }], cols: [{ field: 'status' }] }) });
-    await expect(service.exportReport(admin, outside, 'xlsx')).rejects.toThrow(/approver has to approve/);
-    const release = await service.requestRelease(admin, outside, { recipient: 'ZZTEST Health Plan', purpose: 'Quarterly partner meeting' });
-    await expect(service.requestRelease(admin, outside, { recipient: 'ZZTEST Health Plan', purpose: 'Again' })).rejects.toThrow(/already waiting/);
-    await expect(service.decideRelease(admin, release.id, { approve: true })).rejects.toThrow(/someone else has to decide/);
-    const approver = ctxFor(admin, cmB.user, { key: 'supervisor' });
-    await expect(service.decideRelease(ctxFor(admin, cmB.user, {}, { deny: ['report_release.edit'] }), release.id, { approve: true })).rejects.toThrow(/cannot approve/);
-    await service.decideRelease(approver, release.id, { approve: true, note: 'Totals only' });
-    const file = await service.exportReport(admin, outside, 'csv');
-    // 7 and 5 members: both under 11, so both are left out and the total stays. The file does not say which were small.
-    expect(file.buffer.toString('utf8')).toContain('Not shown');
-    expect(file.buffer.toString('utf8')).not.toMatch(/Santa Barbara,7/);
-    const [log] = await db.query<{ summary: string }>(`select summary from audit_log where agency_id = $1 and action = 'export' and record_id = $2 order by id desc limit 1`, [admin.agency.id, outside.id]);
-    expect(log!.summary).toMatch(/outside sharing approved in RPA-\d+ for ZZTEST Health Plan/);
-    const [counted] = await db.query<{ export_count: number }>(`select export_count from o_report_release where id = $1`, [release.id]);
-    expect(counted!.export_count).toBe(1);
-    // Changing the report makes the approval out of date.
-    const changed = await store.updateReport(admin, outside.id, { definition: def({ object: 'member', rows: [{ field: 'county' }] }) });
-    await expect(service.exportReport(admin, changed, 'csv')).rejects.toThrow(/approver has to approve/);
-    // Ungrouped reports can never be shared outside: they would list people.
-    const flat = await store.updateReport(admin, outside.id, { definition: def({ object: 'member', columns: [{ field: 'last_name' }] }) });
-    const second = await service.requestRelease(admin, flat, { recipient: 'ZZTEST Health Plan', purpose: 'List' });
-    await service.decideRelease(approver, second.id, { approve: true });
-    await expect(service.exportReport(admin, flat, 'csv')).rejects.toThrow(/Group the report first/);
-  });
-
   it('delivers a scheduled report in the app and through the email outbox, with the file kept on disk and a run history', async () => {
     const saved = await store.createReport(admin, { name: 'ZZTEST weekly caseload', definition: def({ object: 'episode', rows: [{ field: 'stage' }] }) });
     const insert = async (extra: Record<string, unknown> = {}) => {

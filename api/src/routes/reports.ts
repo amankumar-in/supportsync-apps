@@ -1,6 +1,7 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
 import '../modules/reports/required.js';
+import { decideRelease, releasedFile, releasesOf, requestRelease } from '../modules/reports/release.js';
 import { howCounted } from '../modules/reports/metrics.js';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -20,7 +21,7 @@ import { todayIn } from '../modules/reports/period.js';
 import { dashboardField, loadObjects, runReport } from '../modules/reports/run.js';
 import { describeSchedule, isValidTimezone, nextRun, type ScheduleSpec } from '../modules/reports/schedule.js';
 import {
-  approvedRelease, decideRelease, ecmSummary, executeSchedule, exportDashboard, exportDefinition, exportEcmSummary, exportReport, periodText, checkAudience, readAs, requestRelease, runSaved, runWithComparison,
+  ecmSummary, executeSchedule, exportDashboard, exportDefinition, exportEcmSummary, exportReport, periodText, checkAudience, readAs, runSaved, runWithComparison,
   startReportJobs, stopReportJobs, type ExportedFile, type ScheduleRow,
 } from '../modules/reports/service.js';
 import {
@@ -161,7 +162,7 @@ export async function reportRoutes(app: FastifyInstance) {
     ]);
     return {
       reports, dashboards, folders, roles,
-      settings: { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE },
+      settings: { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside },
       can: { build: ctx.can('reports.build'), export: ctx.can('data.export'), approve: ctx.can('report_release.edit'), customize: ctx.can('setup.customize') },
       pendingApprovals: pending[0]?.count ?? 0,
       today: todayIn(ctx.agency.timezone, now()),
@@ -171,7 +172,7 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get('/api/reports/settings', async (request) => {
     const ctx = await requireMember(request);
     const settings = await getSettings(ctx.agency.id);
-    return { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE };
+    return { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside };
   });
   app.put('/api/reports/settings', async (request) => {
     const ctx = await requireMember(request);
@@ -245,16 +246,15 @@ export async function reportRoutes(app: FastifyInstance) {
     assertCan(ctx, 'reports.view');
     const report = await getReport(ctx, request.params.id);
     await touchRecent(ctx, 'report', report.id);
-    const [favorite, release, releases, settings, objects] = await Promise.all([
+    const [favorite, releases, settings, objects] = await Promise.all([
       query(`select 1 from report_favorite where agency_id = $1 and user_id = $2 and kind = 'report' and item_id = $3`, [ctx.agency.id, ctx.user.id, report.id]),
-      report.outside_sharing ? approvedRelease(ctx, report) : Promise.resolve(null),
-      report.outside_sharing ? query(`select id, number, status, recipient, purpose, report_version, requested_by, requested_at, decided_by, decided_at, decision_note, expires_on from o_report_release where agency_id = $1 and deleted_at is null and report_id = $2 order by requested_at desc limit 20`, [ctx.agency.id, report.id]) : Promise.resolve([]),
+      report.audience === 'outside' ? releasesOf(ctx, report.id) : Promise.resolve([]),
       getSettings(ctx.agency.id),
       loadObjects(ctx.agency.id),
     ]);
     const root = objects.get(report.definition.object);
     return {
-      ...report, favorite: favorite.length > 0, canChange: canChange(ctx, report), approved: Boolean(release), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
+      ...report, favorite: favorite.length > 0, canChange: canChange(ctx, report), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
       dashboardFields: root && report.kind === 'report' ? Object.fromEntries((['date', 'program', 'payer', 'careManager'] as const).map((d) => [d, dashboardField(objects, root, report.definition, d)])) : {},
     };
   });
@@ -368,7 +368,7 @@ export async function reportRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/reports/:id/release-requests', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const body = z.object({ recipient: z.string().trim().min(2, 'Say who will receive the report.').max(300), purpose: z.string().trim().min(5, 'Say why the report is being shared.').max(2000) }).parse(request.body ?? {});
+    const body = z.object({ recipient: z.string().trim().min(2, 'Say who will receive the report.').max(300), purpose: z.string().trim().min(5, 'Say why the report is being shared.').max(2000), date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional() }).parse(request.body ?? {});
     reply.code(201);
     return requestRelease(ctx, await getReport(ctx, request.params.id), body);
   });
@@ -384,6 +384,10 @@ export async function reportRoutes(app: FastifyInstance) {
       [ctx.agency.id, all, ctx.user.id],
     );
     return { releases: rows, canApprove: ctx.can('report_release.edit'), me: ctx.user.id };
+  });
+  /** The approved copy. Nothing else leaves for an outside reader. */
+  app.get<{ Params: { id: string }; Querystring: { format?: string } }>('/api/reports/releases/:id/file', async (request, reply) => {
+    const ctx = await requireMember(request); return send(reply, await releasedFile(ctx, request.params.id, request.query.format === 'xlsx' ? 'xlsx' : 'pdf'));
   });
   app.post<{ Params: { id: string } }>('/api/reports/releases/:id/decide', async (request) => {
     const ctx = await requireMember(request);

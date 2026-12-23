@@ -8,7 +8,7 @@ const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('reports for people without the records', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let run: typeof import('../../src/modules/reports/run.js'); let library: typeof import('../../src/modules/reports/library.js');
-  let service: typeof import('../../src/modules/reports/service.js'); let store: typeof import('../../src/modules/reports/store.js'); let admin: Ctx; let community: Ctx; let manager: Ctx; let ecm: any; let org: any; let small: any; const referrals: any[] = [];
+  let service: typeof import('../../src/modules/reports/service.js'); let store: typeof import('../../src/modules/reports/store.js'); let admin: Ctx; let community: Ctx; let manager: Ctx; let privacy: Ctx; let ecm: any; let org: any; let small: any; const referrals: any[] = [];
   const make = async (object: string, data: Record<string, unknown>): Promise<any> => engine.createRecord(admin, object, data, { system: true, skipHooks: true, incomplete: true } as any);
   const def = (d: Partial<ReportDefinition> & { object: string }) => library.normalizeDefinition(d);
   const row = (r: ReportResult, label: string) => { const x = r.rows.find((y) => !y.total && y.labels[0] === label); if (!x) throw new Error(`No row ${label} in ${r.rows.map((y) => y.labels.join('/')).join(', ')}`); return x.cells.total!; };
@@ -21,7 +21,7 @@ describe.skipIf(!url)('reports for people without the records', () => {
     engine = await import('../../src/platform/engine.js'); run = await import('../../src/modules/reports/run.js'); library = await import('../../src/modules/reports/library.js'); service = await import('../../src/modules/reports/service.js'); store = await import('../../src/modules/reports/store.js');
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-audience-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Audience', slug, timezone: 'America/Los_Angeles' });
     const user = async (role: string, name: string) => (await store.ctxForUser(agency.id, await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' })))!;
-    admin = await user('agency_admin', 'Avery Admin'); community = await user('outreach_marketing', 'Cleo Community'); manager = await user('care_manager', 'Casey Manager');
+    admin = await user('agency_admin', 'Avery Admin'); community = await user('outreach_marketing', 'Cleo Community'); manager = await user('care_manager', 'Casey Manager'); privacy = await user('privacy_officer', 'Priya Privacy');
     ecm = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }); org = await make('organization', { name: 'ZZTEST Clinic' }); small = await make('organization', { name: 'ZZTEST Shelter' });
     // Fourteen people from the clinic, twelve accepted, eleven of them enrolled 10 days after the referral; three from the shelter; one referral that was sent out.
     for (let i = 0; i < 18; i += 1) {
@@ -134,5 +134,28 @@ describe.skipIf(!url)('reports for people without the records', () => {
   it('marks a column whose field is gone and opens the rest; a filter that is gone stops the report', async () => {
     const r = await run.runReport(admin, def({ object: 'referral', columns: [{ field: 'number' }, { field: 'no_such_field', label: 'Old field' }] }), { details: {} }); expect(r.details!.columns[1]).toMatchObject({ label: 'Old field', broken: true }); expect(r.details!.rows[0]!.values[0]).toBeTruthy(); expect(r.warnings[0]).toContain('Old field');
     await expect(run.runReport(admin, def({ object: 'referral', filters: [{ field: 'no_such_field', op: 'eq', value: 'x' }] }), { details: {} })).rejects.toThrow(/not a field/);
+  });
+
+  it('lets only the copy that a second person approved leave, and that copy never changes', async () => {
+    const release = await import('../../src/modules/reports/release.js'); const { runAction } = await import('../../src/platform/actions.js'); const { readFile, writeFile } = await import('node:fs/promises'); const path = await import('node:path'); const { env } = await import('../../src/env.js');
+    const report = await save('referrals for the plan', { object: 'referral', filters: [{ field: 'direction', op: 'eq', value: 'in' }], rows: [{ field: 'origin' }], measures: [{ id: 'n', fn: 'count', label: 'Referrals' }], dashboardFields: { date: 'received_at' } }, 'outside');
+    const ask = (more: Record<string, unknown> = {}) => release.requestRelease(admin, report, { recipient: 'ZZTEST Health Plan', purpose: 'Quarterly partner meeting', ...more } as any);
+    await expect(ask()).rejects.toThrow(/written approval/); await expect(runAction(manager, 'record_outside_sharing_approval', { approved_by: 'Dr. ZZTEST', approved_on: '2026-01-05', method: 'small_numbers' })).rejects.toThrow();
+    await runAction(privacy, 'record_outside_sharing_approval', { approved_by: 'ZZTEST Director', approved_on: '2026-01-05', method: 'small_numbers' });
+    await expect(service.exportReport(admin, report, 'pdf')).rejects.toThrow(/approved copy/); await expect(ask({ purpose: 'About ZZTEST Reader3 and others' })).rejects.toThrow(/name of a member/);
+    const one = await ask({ date: ['2026-01-01', '2026-12-31'] }); const id = String(one.id); await expect(ask()).rejects.toThrow(/already waiting/); await expect(release.releasedFile(admin, id, 'pdf')).rejects.toThrow(/has to approve/);
+    const seen = (await runAction(privacy, 'show_report_release', { id })) as any; expect(seen.copy.practice).toBe(true); expect(seen.copy.left_out.length).toBeGreaterThan(0); expect(JSON.stringify(seen.copy.result.rows)).not.toContain('[3]'); expect(JSON.stringify(seen)).not.toMatch(/pdf_path/); expect(seen.may_not_decide).toBeNull();
+    // Whoever built it or asked for it can't approve it.
+    await expect(release.decideRelease(admin, id, { approve: true })).rejects.toThrow(/someone else/); await expect(release.decideRelease(manager, id, { approve: true })).rejects.toThrow(/cannot approve/); await expect(engine.updateRecord(admin, 'report_release', id, { status: 'approved' })).rejects.toThrow(/its own page/); await release.decideRelease(privacy, id, { approve: true });
+    const first = await release.releasedFile(admin, id, 'xlsx'); const [copy] = await db.query<{ data_path: string }>(`select data_path from report_release_copy where release_id = $1`, [id]);
+    // Two more referrals arrive. The released copy stays; the next copy leaves out the numbers that the first one would give away.
+    for (let i = 0; i < 2; i += 1) await make('referral', { direction: 'in', status: 'declined', program_id: ecm.id, received_at: '2026-05-05T20:00:00Z', origin: 'provider', person_first_name: 'ZZTEST', person_last_name: `Later${i}` });
+    expect((await release.releasedFile(admin, id, 'xlsx')).buffer.equals(first.buffer)).toBe(true); const two = await ask({ date: ['2026-01-01', '2026-12-31'] }); const next = (await runAction(privacy, 'show_report_release', { id: String(two.id) })) as any;
+    expect(next.copy.left_out.some((x: any) => x.reason === 'differencing')).toBe(true); expect(next.copy.cautions.join(' ')).toMatch(/earlier released copy/); expect(JSON.stringify(next.copy.result.rows)).not.toContain('[19]'); expect(next.history).toHaveLength(2);
+    // Another period has other people in it.
+    const three = await ask({ date: ['2025-01-01', '2025-12-31'], recipient: 'ZZTEST County' }); expect(((await runAction(privacy, 'show_report_release', { id: String(three.id) })) as any).copy.left_out.some((x: any) => x.reason === 'differencing')).toBe(false);
+    await runAction(admin, 'withdraw_report_release', { id: String(three.id) }); await expect(release.decideRelease(privacy, String(three.id), { approve: true })).rejects.toThrow(/already been decided/);
+    // A file that somebody changed on the disk is not given out.
+    const at = path.resolve(env.UPLOAD_DIR, copy!.data_path); await writeFile(at, Buffer.concat([await readFile(at), Buffer.from('x')])); await expect(release.releasedFile(admin, id, 'xlsx')).rejects.toThrow(/no longer matches/);
   });
 });
