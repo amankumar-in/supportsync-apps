@@ -111,6 +111,40 @@ describe.skipIf(!url)('forms', () => {
     expect(file?.sensitive).toBe(true);
   });
 
+  it('shows nobody a record through a lookup question that their role does not let them see, and a member none at all', async () => {
+    const hidden = await make('member', { first_name: 'ZZTEST', last_name: 'Elsewhere', date_of_birth: '1970-02-02' });
+    const trainee = (await (await import('../../src/lib/agencies.js')).addUserToAgency({ agencyId, roleId: (await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'trainee'`, [agencyId]))[0]!.id, name: 'ZZTEST Toni', email: `toni-${Date.now()}@example.test`, password: PASS }));
+    const [who] = await db.query<{ email: string }>(`select email from "user" where id = $1`, [trainee]);
+    const signed = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: process.env.BETTER_AUTH_URL! }, payload: { email: who!.email, password: PASS } });
+    people.toni = { id: trainee, cookie: String([signed.headers['set-cookie']].flat()[0]).split(';')[0]! };
+    await db.query(`update o_member set care_manager_id = $2 where id = $1`, [member.id, trainee]);
+    const found = async (who: string) => (await request(who, 'GET', '/api/forms/lookup/member?q=ZZTEST')).b.options.map((o: { id: string }) => o.id);
+    expect(await found('admin')).toContain(hidden.id);
+    expect(await found('toni')).not.toContain(hidden.id);
+    expect((await request('toni', 'GET', '/api/forms/lookup/payer_claim')).s).toBe(404);
+
+    const id = await published([{ key: 'rel', type: 'lookup', label: 'Relative', lookup: { object: 'member' } }]);
+    const one = (await start(id)).b.response;
+    expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: hidden.id, name: 'x' } } })).s).toBe(400);
+    // The name comes from the record, never from what was sent.
+    const chosen = await request('ana', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: member.id, name: 'made up' } } });
+    expect(chosen.b.response.answers.rel.name).toContain('Formperson');
+    expect((await request('admin', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: hidden.id, name: '' } } })).s).toBe(200);
+    const seenBy = async (who: string) => (await request(who, 'GET', `/api/clinical/responses/${one.id}`)).b.response.answers.rel.name;
+    expect(await seenBy('toni')).toBe('Restricted');
+    expect(await seenBy('admin')).toContain('Elsewhere');
+    // Saving what they were shown leaves the choice as it was.
+    expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: '', name: 'Restricted' } } })).s).toBe(200);
+    expect((await read('form_response', one.id)).answers.rel.id).toBe(hidden.id);
+
+    // Through a link: no search, no record types, and nothing sent can name a record.
+    const two = (await start(id)).b.response; const { token } = await link(two.id);
+    const view = await open('GET', token); expect(JSON.stringify(view.b.definition)).not.toContain('"object"');
+    expect((await app.inject({ method: 'GET', url: '/api/forms/lookup/member?q=ZZ' })).statusCode).toBe(401);
+    expect((await open('POST', token, { answers: { rel: { id: hidden.id, name: 'x' } }, submit: true })).s).toBe(200);
+    expect((await read('form_response', two.id)).answers.rel).toBeUndefined();
+  });
+
   it('asks for the date of birth, locks after five tries, takes a file and never a drawn signature', async () => {
     const id = await published([{ key: 'story', type: 'short_text', label: 'Story', required: true }, { key: 'pic', type: 'file', label: 'Photo', validation: { fileTypes: ['.png'], maxFiles: 1 } }, { key: 'sig', type: 'signature', label: 'Signature', required: true }]);
     await act('admin', 'save_form_rules', { form_id: id, rules: { linkCheck: 'dob', notify: [{ user_id: people.sol!.id }], approver: { user_id: people.sol!.id } } });
