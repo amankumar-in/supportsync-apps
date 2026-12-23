@@ -2,20 +2,21 @@
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { memberDetailsIn } from '../modules/crm/partner-notes.js';
+import { checkOwners, mayWork } from '../modules/intake/restricted.js';
 import { defineObject } from '../platform/registry.js';
 import { area, date, datetime, money, pick, ref, text, user } from './helpers.js';
 
 defineObject({
-  key: 'crm_request', label: 'Request', plural: 'Requests', group: 'crm', icon: 'question', numberPrefix: 'RQ',
+  key: 'crm_request', taggable: true, memberFrom: null, label: 'Request', plural: 'Requests', group: 'crm', icon: 'question', numberPrefix: 'RQ',
   description: 'Questions and problems from partners and leads that need an answer',
   nameField: 'subject', stageField: 'status', dateField: 'due_on',
   fields: [
     text('subject', 'Subject', { required: true, searchable: true, maxLength: 200 }), pick('type', 'Type', 'crm_request_type', { default: 'question' }), pick('status', 'Status', 'crm_request_status', { required: true, default: 'open' }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
-    ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('lead_id', 'Lead', 'lead'), ref('opportunity_id', 'Opportunity', 'opportunity'),
+    ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('lead_id', 'Lead', 'lead'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('program_id', 'Program', 'program'),
     date('due_on', 'Due date'), area('description', 'Details'), area('answer', 'Answer'), datetime('answered_at', 'Answered', { readOnly: true }), user('answered_by', 'Answered by', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'subject', 'type', 'status', 'priority', 'due_on', 'owner_id'] },
+    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'subject', 'type', 'status', 'priority', 'due_on', 'program_id', 'owner_id'] },
     { key: 'about', label: 'From', columns: 2, fields: ['organization_id', 'contact_id', 'lead_id', 'opportunity_id'] },
     { key: 'text', label: 'Details', columns: 1, fields: ['description', 'answer', 'answered_at', 'answered_by'] },
   ],
@@ -23,6 +24,7 @@ defineObject({
   defaultSort: { field: 'created_at', dir: 'desc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
+      if (!existing || next.owner_id !== undefined) checkOwners(ctx, next, existing, await mayWork(ctx, next, existing));
       if (!['organization_id', 'contact_id', 'lead_id', 'opportunity_id'].some((k) => next[k] ?? (next[k] === undefined ? existing?.[k] : null))) throw fieldError('organization_id', 'Choose who the request is from.');
       const found = await memberDetailsIn(ctx.agencyId, next.subject as string, next.description as string, next.answer as string);
       if (found.length) throw fieldError(next.description ? 'description' : 'subject', `This seems to hold ${found.join(' and ')}. Remove it. The care team answers about a referral itself.`);

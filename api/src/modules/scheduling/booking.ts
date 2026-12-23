@@ -5,6 +5,7 @@ import { optOutIn } from '../messaging/rules.js';
 import { callFacts } from '../messaging/call-instead.js';
 import { memberLink } from '../portal/links.js';
 import { takeInquiry } from '../crm/inquiries.js';
+import { isRestricted } from '../intake/restricted.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
@@ -291,9 +292,10 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
   if (visitorHandler?.fits(agency)) leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization, okText: input.ok_text === true, answers, labelled, pageName: page.name, leadId: null, campaign: campaignOf(input.campaign) }, false);
   else {
     const said = labelled.map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`).join('\n');
-    ({ leadId } = await takeInquiry(ctx, { ownerId: owner, title: `Contact request: ${page.name}`, text: said, tell: false, facts: { first_name: firstName, last_name: lastName, company: organization, email, phone, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: said } }));
+    ({ leadId } = await takeInquiry(ctx, { ownerId: owner, title: `Contact request: ${page.name}`, text: said, tell: false, facts: { first_name: firstName, last_name: lastName, company: organization, email, phone, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: said, program_id: page.program_id ?? undefined } }));
   }
-  await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
+  // About a program with a tag the approved person hears of it as the lead is saved, without a name (intake/restricted.ts).
+  if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
   const contactWords = bookingWords(page.translations, bookingLanguage(input.language)).contact_message?.trim() || page.contact_message?.trim();
   if (EMAIL.test(email)) {
     const es = bookingLanguage(input.language) === 'es';
@@ -356,7 +358,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization: clip(input.organization, 200), okText: input.ok_text === true, answers, labelled: labelledAnswers(page, answers), pageName: page.name, leadId: link?.preset.lead_id ?? null, campaign: campaignOf(input.campaign) }, true);
     } else if (!link?.member_id && link?.preset.lead_id) leadId = link.preset.lead_id;
     else if (!link?.member_id) {
-      ({ leadId } = await takeInquiry(ctx, { ownerId: staffId, title: `Online booking: ${page.name}`, text: type.name, tell: false, facts: { first_name: firstName, last_name: lastName, company: clip(input.organization, 200), email, phone, date_of_birth: dob, cin, health_plan: healthPlan, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250) } }));
+      ({ leadId } = await takeInquiry(ctx, { ownerId: staffId, title: `Online booking: ${page.name}`, text: type.name, tell: false, facts: { first_name: firstName, last_name: lastName, company: clip(input.organization, 200), email, phone, date_of_birth: dob, cin, health_plan: healthPlan, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250), program_id: page.program_id ?? undefined } }));
     }
     const calendarId = page.calendar_id ?? (await ensurePersonalCalendar(ctx, staffId)).id;
     const others = page.assignment === 'collective' ? free.filter((id) => id !== staffId) : [];

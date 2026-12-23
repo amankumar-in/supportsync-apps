@@ -18,8 +18,8 @@ export async function closedLink(agencyId: string, userId: string, task: Record<
   if (!person) return { field: linked[0]![0], noun: linked[0]![2] };
   for (const [field, object, noun] of linked) {
     const id = String(task[field]);
-    // A task about a restricted referral says only which one, and only somebody approved gets it (intake/restricted.ts).
-    if (object === 'referral' && await isRestricted(agencyId, id)) continue;
+    // A task about a restricted referral or lead says only which one, and only somebody approved gets it (intake/restricted.ts).
+    if ((object === 'referral' || object === 'lead') && await isRestricted(agencyId, object, id)) continue;
     // The person who gives the work may not have opened a restricted case: whether the other one could open it is a question of their approval.
     if (object === 'episode') { const [e] = await openTags('follow-up', () => query<{ tags: string[] }>(`select sensitive_tags as tags from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null`, [agencyId, id])); if (e) { if (!(await approvedStaff(agencyId, e.tags, await todayAt(query, agencyId))).has(userId)) return { field, noun }; continue; } }
     if (!(await visibleIds(person, object, [id])).has(id)) return { field, noun };

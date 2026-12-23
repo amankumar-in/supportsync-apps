@@ -406,7 +406,8 @@ defineObject({
 });
 
 defineObject({
-  key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', addOnly: true, noClone: true, group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
+  // A check made for a restricted lead is as closed as the lead. Once the person is a member it is an ordinary check, which says nothing about a program, and loses the link to the lead.
+  key: 'eligibility_check', taggable: true, noTagsFrom: ['evidence_document_id', 'corrects_id', 'previous_check_id'], aboutMemberOnly: (r) => Boolean(r.member_id), unsealed: ['idempotency_key', 'service_type', 'aid_code', 'county_code', 'reject_code', 'trace_number', 'transport_reference'], label: 'Eligibility check', plural: 'Eligibility checks', addOnly: true, noClone: true, group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
   description: 'Eligibility checks (270/271)',
   nameField: 'number',
   fields: [

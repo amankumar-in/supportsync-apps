@@ -3,6 +3,7 @@
 // more entry on its timeline, not a second lead (precedent: HubSpot forms update the contact they recognize).
 // Anybody can type anybody's name into a public form, so what is on file is never replaced: only empty fields are filled.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
@@ -47,7 +48,13 @@ export interface Inquiry {
 /** Finds the lead this person already has, or makes one, and puts what they sent on its timeline. */
 export async function takeInquiry(ctx: Ctx, input: Inquiry): Promise<{ leadId: string; isNew: boolean }> {
   const facts = Object.fromEntries(Object.entries(input.facts).filter(([, v]) => !blank(v)));
-  const known = input.leadId !== undefined ? input.leadId : await knownPerson(ctx, 'lead', facts, { business: input.business });
+  // What somebody writes about a program with a tag joins only their lead about that program, never one that everybody reads. A lead that is closed to others is not looked for with an ordinary request.
+  const tag = typeof facts.program_id === 'string' ? (await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, facts.program_id]))[0]?.tag ?? null : null;
+  const run = () => write(ctx, input, facts, tag); return tag ? openTags('arrival', run) : run();
+}
+async function write(ctx: Ctx, input: Inquiry, facts: Record<string, unknown>, tag: string | null): Promise<{ leadId: string; isNew: boolean }> {
+  let known = input.leadId !== undefined ? input.leadId : await knownPerson(ctx, 'lead', facts, { business: input.business });
+  if (known && tag && !(await query(`select 1 from o_lead where agency_id = $1 and id = $2 and program_id = $3 and sensitive_tags is not null`, [ctx.agency.id, known, facts.program_id])).length) known = null;
   let leadId = known;
   if (known) {
     const lead = await getRecord(ctx, 'lead', known, { system: true });
@@ -60,9 +67,10 @@ export async function takeInquiry(ctx: Ctx, input: Inquiry): Promise<{ leadId: s
   const at = now();
   await query(`insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,'lead',$2,$7,$3,$4,$5,false,$6,null,$6,$6)`,
     [ctx.agency.id, leadId, input.title.slice(0, 300), input.text?.trim() || null, JSON.stringify(input.meta ?? {}), at, input.kind ?? 'form']);
-  if (input.tell !== false) {
+  // A new restricted lead is told as it is saved, to whoever is approved for it.
+  if (input.tell !== false && !(tag && !known)) {
     const [row] = await query<{ owner_id: string | null; number: string }>(`select owner_id, number from o_lead where id = $1`, [leadId]);
-    await notifyUsers(ctx.agency.id, [row?.owner_id], { kind: 'lead', title: known ? `New message on lead ${row?.number}` : `New lead ${row?.number}`, body: input.title, link: `/o/lead/${leadId}` });
+    await notifyUsers(ctx.agency.id, [row?.owner_id], { kind: 'lead', title: known ? `New message on lead ${row?.number}` : `New lead ${row?.number}`, body: tag ? 'Open it with a reason.' : input.title, link: `/o/lead/${leadId}` });
   }
   return { leadId: leadId!, isNew: !known };
 }

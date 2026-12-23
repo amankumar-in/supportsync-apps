@@ -110,7 +110,10 @@ async function makeTables(): Promise<void> {
   for (const make of extraSteps) await make();
   await alone(TAG_FUNCTIONS); if ((await query<{ t: string | null }>(`select to_regclass('public.o_program')::text as t`))[0]!.t) await alone(PROGRAM_FUNCTIONS);
   for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {
-    const table = tableOf(def); await alone(sealingSql(table, sealedColumns(def), def.restrictedField ?? (def.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null)));
+    const table = tableOf(def);
+    // A column that follows another by itself, so that nobody has to keep it: a lead has a member only after it became one.
+    if (def.memberFrom !== undefined) await alone(`alter table ${table} add column if not exists member_id uuid generated always as (${def.memberFrom ? `"${def.memberFrom}"` : 'null::uuid'}) stored`);
+    await alone(sealingSql(table, sealedColumns(def), def.restrictedField ?? (def.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null)));
     await query(`create index if not exists ${table}_tagged_idx on ${table} (agency_id, member_id) where sensitive_tags is not null`);
   }
   if ((await query<{ n: number }>(`select count(*)::int as n from pg_attribute where attrelid in (to_regclass('public.o_episode'), to_regclass('public.o_care_team_member')) and attname = 'sensitive_tags' and not attisdropped`))[0]!.n === 2) await alone(RESTRICTED_CARE);

@@ -172,6 +172,8 @@ export interface ObjectDef {
   restrictedField?: string;
   /** Its records can carry sensitive tags (platform/sensitive.ts). Every type with a `restrictedField` and a member can already. */
   taggable?: boolean;
+  /** On a taggable type without a `member_id`: the field that names the member once there is one, or null when there never is. The table then gets a `member_id` that follows it, for the rule of the database. */
+  memberFrom?: string | null;
   /** A record of this type that is about the member as a whole, whichever case it was made in: a general sharing form counts for every program. In a tagged case it stays readable and keeps no link to the case. */
   aboutMemberOnly?: (row: Record<string, unknown>) => boolean;
   /** Fields of a tagged record that stay readable in the database, because work looks inside them: who is busy, which link belongs to it. Never what somebody wrote about the member. */

@@ -437,7 +437,11 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
 
 /** The checks made while the person was a lead become the member's, and the last answer fills in the coverage as if it had come today. */
 export async function carryLeadChecks(ctx: Ctx, leadId: string, memberId: string): Promise<void> {
-  const checks = await query<Row>(`update o_eligibility_check set member_id = $3 where agency_id = $1 and lead_id = $2 and member_id is null and deleted_at is null returning *`, [ctx.agency.id, leadId, memberId]);
+  const closed: string[] = [];
+  // The checks of a restricted lead stop being restricted here: from now on they are about the member, and the lead they came from is not named.
+  const { setTags } = await import('../security/sensitive-records.js');
+  for (const c of await openTags('inherit', () => query<{ id: string }>(`select id from o_eligibility_check where agency_id = $1 and lead_id = $2 and member_id is null and sensitive_tags is not null`, [ctx.agency.id, leadId]))) { await setTags(ctx, 'eligibility_check', c.id, []); await query(`update o_eligibility_check set member_id = $3, lead_id = null where agency_id = $1 and id = $2`, [ctx.agency.id, c.id, memberId]); closed.push(c.id); }
+  const checks = await query<Row>(`update o_eligibility_check set member_id = $3 where agency_id = $1 and (lead_id = $2 and member_id is null or id = any($4::uuid[])) and deleted_at is null returning *`, [ctx.agency.id, leadId, memberId, closed]);
   const last = checks.filter((c) => DEFINITIVE.includes(str(c.status)) && c.test_check !== true).sort((a, b) => new Date(String(b.run_at)).getTime() - new Date(String(a.run_at)).getTime())[0]; if (!last) return;
   const [member, payer] = await Promise.all([rawRecord('o_member', ctx.agency.id, memberId), rawRecord('o_payer', ctx.agency.id, String(last.payer_id))]);
   const coverage = await openCoverage(ctx, memberId, String(last.payer_id), dateOnly(last.service_date) ?? agencyToday(ctx));

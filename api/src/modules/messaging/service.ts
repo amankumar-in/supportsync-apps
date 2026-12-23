@@ -514,7 +514,8 @@ export interface NewThread { subject?: string; person?: NewParticipant | null; m
 /** The sensitive tags of a record that a conversation is about to be linked to. The person has opened it, or it is not found. */
 async function tagsOfLinked(ctx: Ctx, object: string, id: string, memberId: string | null | undefined): Promise<string[]> {
   if (!getObject(object)) return []; const record = await getRecord(ctx, object, id, { audit: false }) as Record<string, unknown>; const tags = Array.isArray(record.sensitive_tags) ? record.sensitive_tags as string[] : [];
-  if (tags.length && !memberId) throw badRequest('This record is restricted. Link the conversation to its member first.');
+  // A lead has no member yet; its conversation opens with the lead itself.
+  if (tags.length && !memberId && object !== 'lead') throw badRequest('This record is restricted. Link the conversation to its member first.');
   return tags;
 }
 /** A conversation about a tagged case or referral is as closed as that record, before anything in it names the record. */
