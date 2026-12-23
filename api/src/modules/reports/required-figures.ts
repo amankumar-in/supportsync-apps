@@ -5,6 +5,7 @@ import { addDays, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { DV } from '../programs/services-list.js';
+import { NOT_A_CONTACT } from '../clinical/note-rules.js';
 import { ABSENT } from '../scheduling/visit-rules.js';
 import { count } from '../../lib/words.js';
 
@@ -20,6 +21,9 @@ const ASSIGNED = `${OPENED} <= $3::date and (e.enrolled_on is null or e.enrolled
 /** An attempt that counts, as in outreachMade (programs/outreach.ts): a corrected one once, as it was corrected. */
 const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and not exists (select 1 from o_outreach_attempt x where x.corrects_id = a.id and x.deleted_at is null) and coalesce(a.not_billable_reason, '') <> 'no_contact_consent' and a.method <> 'mass' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at)) and ${ASSIGNED}${more}`;
 const REACHED = ` and a.outcome in ('reached', 'reached_helper', 'booked', 'declined')`;
+
+/** Supervision and administrative notes are not contacts, so they are no service. */
+const CONTACT = `n.type <> all(array[${NOT_A_CONTACT.map((x) => `'${x}'`).join(', ')}])`;
 
 export const FIGURES: Record<string, Set_> = {
   outreach: {
@@ -37,14 +41,14 @@ export const FIGURES: Record<string, Set_> = {
   },
   services: {
     label: 'ECM services', path: (r) => `/o/member/${r.member_id}?group=case`,
-    rows: [{ key: 'members', label: 'Members enrolled in the period' }, { key: 'served', label: 'Members with a signed service' }, { key: 'contacts', label: 'Signed services' }, { key: 'in_person', label: 'In-person services' }, { key: 'closed', label: 'Members whose services ended' }],
+    rows: [{ key: 'members', label: 'Members enrolled in the period' }, { key: 'served', label: 'Members with a signed service' }, { key: 'contacts', label: 'Signed services' }, { key: 'in_person', label: 'In-person services with the member' }, { key: 'closed', label: 'Members whose services ended' }],
     sql: (k) => {
-      const note = (more = '') => `from o_note n join o_episode e on e.id = n.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = n.member_id and m.deleted_at is null where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and n.type <> 'outreach' and coalesce(n.encounter_status, 'completed') = 'completed' and n.service_date between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and e.enrolled_on <= $3::date and (e.closed_on is null or e.closed_on >= $2::date)${more}`;
+      const note = (more = '') => `from o_note n join o_episode e on e.id = n.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = n.member_id and m.deleted_at is null where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and n.type <> 'outreach' and ${CONTACT} and coalesce(n.encounter_status, 'completed') = 'completed' and n.service_date between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and e.deleted_at is null and n.service_date >= e.enrolled_on and (e.closed_on is null or n.service_date <= e.closed_on)${more}`;
       return ({
         members: `select distinct on (e.member_id) e.member_id::text as id, e.member_id::text, m.last_name || ', ' || m.first_name as name, e.number as detail ${CASES} and e.enrolled_on <= $3::date and (e.closed_on is null or e.closed_on >= $2::date)`,
         served: `select distinct on (n.member_id) n.member_id::text as id, n.member_id::text, m.last_name || ', ' || m.first_name as name, e.number as detail ${note()}`,
         contacts: `select n.id::text, n.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(n.service_date, 'YYYY-MM-DD') as detail ${note()}`,
-        in_person: `select n.id::text, n.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(n.service_date, 'YYYY-MM-DD') as detail ${note(` and n.contact_method in ('in_person', 'street')`)}`,
+        in_person: `select n.id::text, n.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(n.service_date, 'YYYY-MM-DD') as detail ${note(` and n.contact_method in ('in_person', 'street') and n.member_present is not false`)}`,
         closed: `select distinct on (e.member_id) e.member_id::text as id, e.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(e.closed_on, 'YYYY-MM-DD') as detail ${CASES} and e.enrolled_on is not null and e.closed_on between $2::date and $3::date`,
       } as Record<string, string>)[k]!;
     },
@@ -92,7 +96,7 @@ export async function figureRows(ctx: Ctx, set: string, key: string, s: Span): P
 export interface Gap { key: string; text: string; who: string | null; path: string | null; step: 'open' | 'write' | 'format' }
 /** What would change the figures once somebody finishes it: notes not signed, and cases without a plan. */
 export async function gapsFor(ctx: Ctx, set: string, s: Span): Promise<Gap[]> {
-  if (set.startsWith('county_')) return countyGaps(ctx, s); const out: Gap[] = []; const type = set === 'outreach' ? `n.type = 'outreach'` : `n.type <> 'outreach'`;
+  if (set.startsWith('county_')) return countyGaps(ctx, s); const out: Gap[] = []; const type = set === 'outreach' ? `n.type = 'outreach'` : `n.type <> 'outreach' and ${CONTACT} and coalesce(n.encounter_status, 'completed') = 'completed'`;
   const notes = await query<{ n: number; who: string | null; id: string; user_id: string | null }>(`select count(*)::int as n, u.name as who, n.author_id as user_id, min(n.id::text) as id from o_note n join o_episode e on e.id = n.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' left join "user" u on u.id = n.author_id where n.agency_id = $1 and n.deleted_at is null and n.status in ('draft', 'pending_cosign') and ${type} and n.service_date between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) group by u.name, n.author_id order by 1 desc limit 5`, args(ctx, s));
   for (const x of notes) out.push({ key: `notes:${x.user_id}`, text: `${count(x.n, 'note')} ${x.n === 1 ? 'is' : 'are'} not signed`, who: x.who, path: x.n === 1 ? `/notes/${x.id}` : '/notes?tab=aging', step: 'open' });
   const [none] = s.payerId ? await query<{ n: number }>(`select count(*)::int as n from o_episode e join o_program g on g.id = e.program_id and g.type = 'ecm' where e.agency_id = $1 and e.deleted_at is null and e.payer_id is null and ${ASSIGNED.replace(/\$4::uuid/g, 'null')}`, [ctx.agency.id, s.from, s.to]) : [];
@@ -107,6 +111,6 @@ async function unmarkedDates(ctx: Ctx, s: Span): Promise<number> {
 }
 /** What is unfinished in a county's month: sessions without attendance or without a decision on units. */
 async function countyGaps(ctx: Ctx, s: Span): Promise<Gap[]> {
-  const out: Gap[] = []; const [roll] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is null`)}) y`, args(ctx, s)); const waiting = (roll?.n ?? 0) + (await unmarkedDates(ctx, s)); if (waiting) out.push({ key: 'attendance', text: `${count(waiting, 'participant')} without attendance`, who: null, path: '/calendar', step: 'open' });
+  const out: Gap[] = []; const [roll] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is null and t.start_at <= $5 and coalesce(t.status, '') <> 'cancelled'`)}) y`, [...args(ctx, s), now()]); const waiting = (roll?.n ?? 0) + (await unmarkedDates(ctx, s)); if (waiting) out.push({ key: 'attendance', text: `${count(waiting, 'participant')} without attendance`, who: null, path: '/calendar', step: 'open' });
   const [units] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is not null and not exists (select 1 from county_session k where k.event_id = t.id and k.member_id = m.id and k.units is not null)`)}) y`, args(ctx, s)); if (units?.n) out.push({ key: 'units', text: `${count(units.n, 'session')} without a decision on units`, who: null, path: '/county-referrals', step: 'open' }); return out;
 }

@@ -563,11 +563,11 @@ describe.skipIf(!url)('reports with a database', () => {
     expect(summary.label).toMatch(/not an official/);
     const section = (title: string) => summary.sections.find((s) => s.title.startsWith(title))!.result!;
     // Enrolled on or before Dec 31 and not closed before Jul 1: members 1 to 4, 8 and 9.
-    expect(value(total(section('Members served')))).toBe(6);
+    expect(value(total(section('Members enrolled')))).toBe(6);
     expect(value(total(section('Enrollments')))).toBe(4);
     expect(value(total(section('Outreach attempts')))).toBe(6);
     expect(total(section('Members with at least one')).cells.total!.v).toEqual([3, 2, 6]);
-    const closed = section('Discontinuations');
+    const closed = section('Closed cases');
     expect(value(rowOf(closed, '1 Member met care plan goals'))).toBe(2);
     expect(value(rowOf(closed, '4 Unable to connect after multiple attempts'))).toBe(1);
     const file = await service.exportEcmSummary(admin, { from: '2026-07-01', to: '2026-12-31' }, 'xlsx');

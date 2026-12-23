@@ -208,6 +208,8 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
   const scope: ReportFilter[] = [];
   if (input.programId) scope.push({ field: 'program_id', op: 'in', value: [input.programId] });
   if (input.payerId) scope.push({ field: 'payer_id', op: 'in', value: [input.payerId] });
+  // An agency runs other programs beside ECM; their cases, contacts and charges are not in this summary.
+  scope.push({ field: 'program_id.type', op: 'in', value: ['ecm'] });
   const viaEpisode = scope.map((s) => ({ ...s, field: `episode_id.${s.field}` }));
   const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
   const run = async (title: string, help: string, partial: Parameters<typeof normalizeDefinition>[0]) => {
@@ -220,9 +222,9 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
   };
   const within = (field: string) => f(field, 'between', period);
   const sections = await Promise.all([
-    run('Members served', 'Different members with an episode that was open at any time in the period (enrolled on or before the last day, and not closed before the first day).', {
-      object: 'episode', filters: [f('enrolled_on', 'lte', input.to), f('enrolled_on', 'is_not_empty'), f('closed_on', 'gte', input.from), f('closed_on', 'is_empty'), ...scope], logic: scope.length ? `1 AND 2 AND (3 OR 4) AND ${scope.map((_, i) => i + 5).join(' AND ')}` : '1 AND 2 AND (3 OR 4)',
-      rows: [{ field: 'program_id' }], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members served' }, { id: 'episodes', fn: 'count', label: 'Episodes' }],
+    run('Members enrolled', 'Different members whose case was enrolled at any time in the period, with or without a service.', {
+      object: 'episode', filters: [f('enrolled_on', 'lte', input.to), f('enrolled_on', 'is_not_empty'), f('closed_on', 'gte', input.from), f('closed_on', 'is_empty'), ...scope], logic: `1 AND 2 AND (3 OR 4) AND ${scope.map((_, i) => i + 5).join(' AND ')}`,
+      rows: [{ field: 'program_id' }], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members enrolled' }, { id: 'episodes', fn: 'count', label: 'Episodes' }],
     }),
     run('Outreach attempts by method and outcome', 'Outreach attempts made in the period. A corrected attempt counts once; mass mailings and contacts without consent do not count.', {
       object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], related: [CORRECTED], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
@@ -237,8 +239,8 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
     run('Enrollments by population of focus', 'A member in two populations is counted in both.', {
       object: 'episode', filters: [within('enrolled_on'), ...scope], rows: [{ field: 'populations' }], measures: [{ id: 'enrollments', fn: 'count', label: 'Enrollments' }],
     }),
-    run('Discontinuations by DHCS reason code', 'Episodes closed in the period, by the reason services ended.', {
-      object: 'episode', filters: [within('closed_on'), f('stage', 'in', ['closed']), ...scope], rows: [{ field: 'closure_reason' }], measures: [{ id: 'closed', fn: 'count', label: 'Episodes closed' }, { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }],
+    run('Closed cases by reason', 'Cases closed in the period, by the reason services ended. Some were closed before the member enrolled.', {
+      object: 'episode', filters: [within('closed_on'), f('stage', 'in', ['closed']), ...scope], rows: [{ field: 'closure_reason' }], measures: [{ id: 'closed', fn: 'count', label: 'Cases closed' }, { id: 'enrolled', fn: 'count', label: 'After enrollment', filters: [f('enrolled_on', 'is_not_empty')] }, { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }],
     }),
     run('Encounters by procedure code and modifier', 'Charges with a service date in the period (billable and encounter-only), by code and modifiers.', {
       object: 'service_line', filters: [within('service_date'), f('status', 'not_in', ['non_billable', 'written_off']), ...scope], rows: [{ field: 'service_code' }, { field: 'modifier_1' }, { field: 'modifier_2' }],
