@@ -40,7 +40,7 @@ function SinglePersonControl({ exception, canEdit }: { exception: SinglePersonEx
           <span className="bl-hint">Requested by {e.requestedByName ?? 'someone'} · {formatDateTime(e.requestedAt)} · {e.reason}</span>
           {canEdit && (e.requestedBy === meta.user.id
             ? <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request withdrawn')}>Withdraw</Button>
-            : <Space size={4}><Button size="small" type="primary" loading={busy} onClick={() => void run('/single-person-exception/approve', 'Exception turned on')}>Approve</Button><Button size="small" danger loading={busy} onClick={() => void run('/single-person-exception/off', 'Request denied')}>Deny</Button></Space>)}
+            : <Space size={4}><Button size="small" loading={busy} onClick={() => void run('/single-person-exception/approve', 'Exception turned on')}>Approve</Button><Button size="small" danger loading={busy} onClick={() => void run('/single-person-exception/off', 'Request denied')}>Deny</Button></Space>)}
         </>
       )}
       {e.status === 'on' && (
@@ -183,6 +183,15 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         </Row>
         <Row id="s-warn" label="Timely filing warning">
           <InputNumber id="s-warn" disabled={!canEdit} min={0} max={365} precision={0} suffix="days" value={values.filingWarnDays} onChange={number('filingWarnDays', 30)} />
+        </Row>
+        <Row id="s-escalate" label="Tell supervisors about a hold after" help="0 turns this off.">
+          <InputNumber id="s-escalate" disabled={!canEdit} min={0} max={90} precision={0} suffix="days" value={values.holdEscalationDays} onChange={number('holdEscalationDays', 7)} />
+        </Row>
+        <Row id="s-target" label="A ready charge should be on a claim within" help="Later ones show under Missing on the Charges page.">
+          <InputNumber id="s-target" disabled={!canEdit} min={0} max={90} precision={0} suffix="days" value={values.claimTargetDays} onChange={number('claimTargetDays', 7)} />
+        </Row>
+        <Row id="s-approve" label="A person approves each charge" help="A charge goes on a claim only after someone who may submit claims approves it.">
+          <Switch id="s-approve" disabled={!canEdit} checked={values.chargeApproval} onChange={(v) => set('chargeApproval', v)} />
         </Row>
       </Card>
 

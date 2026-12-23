@@ -1,5 +1,6 @@
 // Remittances: recording what a payer paid and decided, matching it to claims and charges, posting
 // it to the ledger, and opening follow-up for denials, underpayments and money taken back.
+import { usMonth } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { lineCode } from './checks.js';
 import { codeMeaning, primeCodeSets } from './code-sets.js';
@@ -29,7 +30,7 @@ export async function safePick(ctx: Ctx, list: string, value: string | null, fal
 /** Postings cannot be dated inside a month that has been closed. */
 export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<void> {
   const closed = await rows(ctx, 'billing_period', `t.period = $2 and t.status = 'closed'`, [date.slice(0, 7)], 'limit 1');
-  if (closed[0]) throw badRequest(`${date.slice(0, 7)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
+  if (closed[0]) throw badRequest(`${usMonth(date)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
 }
 
 /** Payer money that is on no charge yet (payer-credit.ts). It counts as posted on the remittance it came with. */

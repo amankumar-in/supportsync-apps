@@ -9,7 +9,7 @@
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. Ant's own Table is not to be imported anywhere else (eslint.config.js).
-import { Dropdown, Button, Table, type TableProps } from 'antd';
+import { Dropdown, Button, Skeleton, Table, type TableProps } from 'antd';
 import { isValidElement, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { TableRef } from 'antd/es/table';
 import { useNavigate } from 'react-router';
@@ -144,12 +144,15 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, ...props }: Da
   // The heads are not on a phone, so sorting has its own button. It presses the head, and the table does the rest.
   const [sorted, setSorted] = useState<string | null>(null); const sorts = stack ? (props.columns ?? []).flatMap((c) => ('sorter' in c && c.sorter && typeof c.title === 'string' ? [c.title] : [])) : [];
   const sortBy = (title: string) => { const head = [...(table.current?.nativeElement.querySelectorAll<HTMLElement>('thead th.ant-table-column-has-sorters') ?? [])].find((th) => th.textContent?.trim() === title); head?.click(); setSorted(title); };
+  // A list still on its way is not an empty list: "No claims" appears only once the answer is there.
+  const waiting = Boolean(typeof props.loading === 'object' ? props.loading.spinning !== false : props.loading) && !props.dataSource?.length;
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
     <>
       {sorts.length > 0 && <div className="ss-sort"><Dropdown trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
       <Table<T>
         {...props} ref={table} className={[props.className, stack && 'ss-stack'].filter(Boolean).join(' ') || undefined}
+        {...(waiting ? { loading: false, locale: { ...props.locale, emptyText: <Skeleton active title={false} paragraph={{ rows: 4, width: '100%' }} aria-label="Loading" /> } } : {})}
         scroll={fits ? { ...scroll, x: true } : stack ? undefined : scroll}
         columns={pin ? [{ ...first, fixed: 'left' }, ...rest] : columns}
         onRow={(record, index) => {
