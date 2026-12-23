@@ -16,7 +16,7 @@ export interface SetupField {
   picklist: string | null; ref: string | null; section?: string | null; settings: Settings; version: number; state: 'on' | 'off' | 'deleted'; deleted_at?: string | null; deleted_by?: string | null; problem: string | null;
 }
 export interface Linked { object: string; field: string; label: string; by: string; numbers: Array<{ key: string; label: string; type: FieldType }> }
-export interface FieldsData { object: { key: string; label: string; plural: string }; sections: Array<{ key: string; label: string }>; roles: Array<{ key: string; name: string }>; linked: Linked[]; fields: SetupField[] }
+export interface FieldsData { object: { key: string; label: string; plural: string }; sections: Array<{ key: string; label: string }>; roles: Array<{ key: string; name: string; /** What the role can do with the record itself. */ most: 'edit' | 'read' | 'none' }>; linked: Linked[]; fields: SetupField[] }
 
 export interface Answers {
   label: string; type: FieldType; how: 'typed' | 'formula' | 'total'; section?: string | null; help?: string; list: 'new' | 'shared'; values?: string; picklist?: string; ref?: string; formula?: string; link?: string; op?: string; of?: string;

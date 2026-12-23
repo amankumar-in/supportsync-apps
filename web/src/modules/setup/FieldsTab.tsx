@@ -39,7 +39,7 @@ export function FieldsTab({ object }: { object: string }) {
       { title: 'Label', key: 'label', sorter: (a, b) => a.label.localeCompare(b.label), render: (_, f) => <><strong>{f.label}</strong>{f.changed && f.label !== f.standard_label && <div className="fs-was">{f.standard_label}</div>}</> },
       { title: 'Type', key: 'type', sorter: (a, b) => (TYPE_LABEL[a.type] ?? '').localeCompare(TYPE_LABEL[b.type] ?? ''), render: (_, f) => `${TYPE_LABEL[f.type] ?? f.type}${f.settings.formula ? ', formula' : f.settings.rollup ? ', total' : ''}` },
       { title: 'Required', key: 'required', render: (_, f) => (f.required ? 'Yes' : '') },
-      { title: 'Access by role', key: 'access', render: (_, f) => accessWords(f) },
+      ...(rows.some((f) => accessWords(f)) ? [{ title: 'Access by role', key: 'access', render: (_: unknown, f: SetupField) => accessWords(f) }] : []),
       { title: 'Source', key: 'from', render: (_, f) => (f.custom ? 'Custom' : f.changed ? 'Standard, changed' : 'Standard') },
       ...(show === 'deleted' ? [{ title: 'Deleted', key: 'gone', render: (_: unknown, f: SetupField) => `${formatDate(f.deleted_at)}${f.deleted_by ? `, ${f.deleted_by}` : ''}` }] : show === 'on' ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, f: SetupField) => <Status tone={f.shown ? 'good' : 'none'}>{f.shown ? 'Active' : 'Inactive'}</Status> }]),
       { title: <span className="ss-sr-only">Actions</span>, key: 'do', width: 48, render: (_, f) => <Dropdown trigger={['click']} menu={{ items: items(f) }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${f.label}`} /></Dropdown> },
