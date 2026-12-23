@@ -25,6 +25,17 @@ export function careTeamMembersSql(agencyParam: string, usersSql: string): strin
     union select c.member_id from o_care_team_member c where c.agency_id = ${agencyParam} and c.deleted_at is null and c.user_id in (${usersSql}) and coalesce(c.active, true) and (c.end_date is null or c.end_date >= agency_day(c.agency_id, '${now().toISOString()}'::timestamptz)))`;
 }
 
+/**
+ * A referral is seen by people who work in its program (MEMB-069): the program's staff or manager, or its owner. A referral
+ * without a program, or for a program that names nobody, is not narrowed. Roles that see the whole agency are not asked.
+ */
+export function programOfReferralSql(alias: string, me: string): string {
+  return `(${alias}.program_id is null or ${alias}.owner_id = ${me} or ${alias}.backup_owner_id = ${me} or ${alias}.created_by = ${me}
+    or exists (select 1 from o_program pp where pp.agency_id = ${alias}.agency_id and pp.id = ${alias}.program_id
+      and (coalesce(pp.manager_id = ${me}, false) or coalesce(pp.staff_ids, '[]'::jsonb) ? ${me} or jsonb_array_length(coalesce(pp.staff_ids, '[]'::jsonb)) = 0))
+    or exists (select 1 from o_staff_profile sp where sp.agency_id = ${alias}.agency_id and sp.user_id = ${me} and sp.deleted_at is null and coalesce(sp.program_ids, '[]'::jsonb) ? ${alias}.program_id::text))`;
+}
+
 /** An extra "or" clause for the access filter: the record is about a member on the user's care team. Null when the object is not about a member. */
 export function careTeamClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: string, agencyParam: string, usersSql: string): string | null {
   const members = careTeamMembersSql(agencyParam, usersSql);

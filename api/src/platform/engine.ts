@@ -4,7 +4,7 @@
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
-import { careTeamClause, emergencyClause } from './care-access.js';
+import { careTeamClause, emergencyClause, programOfReferralSql } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
@@ -420,7 +420,8 @@ function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<
     ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
     : `t.owner_id = ${me} or t.created_by = ${me}`;
   const emergency = def && linked ? emergencyClause(def, 't', agency, me) : null;
-  return `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  return def?.key === 'referral' ? `(${reach} and ${programOfReferralSql('t', me)})` : reach;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {

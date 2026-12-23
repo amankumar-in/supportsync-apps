@@ -12,6 +12,7 @@ describe.skipIf(!url)('caseload', () => {
   let engine: typeof import('../../src/platform/engine.js');
   let clock: typeof import('../../src/lib/clock.js');
   let admin: Ctx; let backup: Ctx;
+  let person: (name: string, role: string) => Promise<Ctx>;
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: mkdtempSync(path.join(os.tmpdir(), 'ss-')) });
@@ -22,7 +23,7 @@ describe.skipIf(!url)('caseload', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
     const slug = `cl-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Caseload', slug });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
-    const person = async (name: string, role: string): Promise<Ctx> => {
+    person = async (name: string, role: string): Promise<Ctx> => {
       const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
       const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
       return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[role]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[role]!, key: role, name: role, record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
@@ -37,6 +38,18 @@ describe.skipIf(!url)('caseload', () => {
     const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Quiet' }, { system: true, incomplete: true });
     await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: shelter.id, stage: 'enrolled', care_manager_id: admin.user.id }, { incomplete: true });
     expect((await engine.listRecords(admin, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: member.id }] })).total).toBe(0);
+  });
+
+  it('shows a program’s unassigned referrals only to people who work in it', async () => {
+    const team = await person('Tia Teamlead', 'care_manager');
+    const mine = { ...team, membership: { ...team.membership, team_id: '00000000-0000-4000-8000-000000000001' }, role: { ...team.role, record_access: 'team' as const } };
+    const other = await engine.createRecord(admin, 'program', { name: 'ZZTEST Other', type: 'chw', staff_ids: [admin.user.id] }, { system: true });
+    const r = await engine.createRecord(admin, 'referral', { direction: 'in', status: 'new', program_id: other.id, person_last_name: 'ZZTEST' }, { system: true, incomplete: true });
+    await db.query(`update o_referral set owner_id = null, backup_owner_id = null, created_by = null where id = $1`, [r.id]);
+    const seen = async () => (await engine.listRecords(mine, 'referral', { filters: [{ field: 'program_id', op: 'eq', value: other.id }] })).total;
+    expect(await seen()).toBe(0);
+    await engine.updateRecord(admin, 'program', other.id, { staff_ids: [admin.user.id, team.user.id] });
+    expect(await seen()).toBe(1);
   });
 
   it('lists the backup’s cover only while the care manager is away, and works out the overdue days', async () => {
