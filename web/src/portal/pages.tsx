@@ -104,8 +104,8 @@ function VisitCard({ a, main, onDone }: { a: Appointment; /** This card holds th
       {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
       {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon}</p>}
       {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type={main ? 'primary' : 'default'} size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
-      {a.prepare && <Link to={`/my/appointments/${encodeURIComponent(a.id)}/check-in`}><Button size="large" block>{t.checkIn}</Button></Link>}
       {a.prep && <div><strong>{t.prepare}</strong><p className="pt-words">{a.prep}</p>{a.prep_in_english && <Typed />}</div>}
+      {a.prepare && <Link to={`/my/appointments/${encodeURIComponent(a.id)}/check-in`}><Button size="large" block>{t.checkIn}</Button></Link>}
       {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
       {a.can_check_in && !a.arrived && <Button type={main ? 'primary' : 'default'} size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
       {!a.past && (

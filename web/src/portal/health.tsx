@@ -92,10 +92,10 @@ function Scores({ scores }: { scores: HealthScore[] }) {
           <li key={s.form_id}>
             <span className="pt-list-main">
               <strong>{s.name}</strong>
-              <span>{last.value}{last.band ? ` · ${last.band}` : ''}</span>
+              <span>{last.value}</span>
               <span className="pt-meta">{longDate(last.day, lang)}</span>
               <span>{s.explain}</span>
-              {(s.explain_in_english || last.band) && <Typed />}
+              {s.explain_in_english && <Typed />}
               {points.length > 1 && (
                 <details className="pt-history">
                   <summary>{t.earlier(points.length - 1)}</summary>
