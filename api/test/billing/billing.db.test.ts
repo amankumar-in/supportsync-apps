@@ -354,7 +354,8 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(second).toMatchObject({ status: 'held', hold_reason: 'authorization_units_used_up', auth_counted: false });
     expect(String(second.hold_detail)).toContain('has 1 of 4 units left and this charge needs 3');
     expect((await read('authorization', m.authorization!.id)).units_used).toBe(3);
-    await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { units_authorized: 10 }, { system: true });
+    // Units used in the prior system count against the approval, for the check as well as for the total.
+    await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { units_authorized: 10, units_used_prior: 5 }, { system: true }); await lines.recheckLine(ctx, second.id); expect(await read('service_line', second.id)).toMatchObject({ status: 'held', hold_reason: 'authorization_units_used_up' }); await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { units_used_prior: 0 }, { system: true }); await lines.recheckLine(ctx, second.id);
     expect(await read('service_line', second.id)).toMatchObject({ status: 'ready', auth_counted: true });
     expect((await read('authorization', m.authorization!.id)).units_used).toBe(6);
     // Marking a charge not billable gives its units back.
@@ -1096,9 +1097,23 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(preview.text).toContain('NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386~');
     expect(preview.text).toContain('SVD*95386*50*HC:G9008:U1**3~\nCAS*CO*45*10~\nCAS*PR*2*15~\nDTP*573*D8*20261218~');
     expect(await claims.createSecondaryClaim(ctx, s.claimId)).toMatchObject({ id: claim.id });
-    const statement = await posting.memberStatement(ctx, s.member.id);
-    expect(statement).toMatchObject({ balance: 15, owed: 15, paid: 0 });
-    expect(statement.lines).toHaveLength(1);
+    // The other plan left 15 to the member, who has Medi-Cal: it is shown as not billable and is no balance.
+    const account = await (await import('../../src/modules/billing/member-billing.js')).memberAccount(ctx, s.member.id);
+    expect(account).toMatchObject({ balance: 0, owes: 0 }); expect(account.not_billable).toMatchObject([{ amount: 15 }]);
+  });
+
+  it('holds a charge that passes the plan’s limit per day, week, month or amount, or is for another provider', async () => {
+    const m = await member(); const id = m.authorization!.id; const set = (v: Record<string, unknown>) => engine.updateRecord(ctx, 'authorization', id, { max_per_day: null, max_per_week: null, max_per_month: null, amount_authorized: null, approved_provider: null, ...v }, { system: true });
+    const first = (await signedNote(m.member.id, { service_date: '2026-11-03' })).line!; const second = (await signedNote(m.member.id, { service_date: '2026-11-05' })).line!; expect([first.status, second.status, second.units]).toEqual(['ready', 'ready', 3]);
+    const check = async () => { const l = await lines.recheckLine(ctx, second.id); return [l.status, ...findings(l)]; };
+    await set({ max_per_day: 2 }); expect(await check()).toEqual(['held', 'authorization_limit_day']); await set({ max_per_day: 3 }); expect(await check()).toEqual(['ready']);
+    await set({ max_per_week: 5 }); expect(await check()).toEqual(['held', 'authorization_limit_week']); expect(String((await read('service_line', second.id)).hold_detail)).toContain('allows 5 units per week. Other charges in that week use 3 and this one needs 3'); expect((await read('authorization', id)).units_used).toBe(3);
+    await set({ max_per_month: 5 }); expect(await check()).toEqual(['held', 'authorization_limit_month']); await set({ amount_authorized: 100 }); expect(await check()).toEqual(['held', 'authorization_limit_amount']);
+    await set({ approved_provider: 'NPI 1999999984' }); expect(await check()).toEqual(['held', 'authorization_other_provider']); await set({ approved_provider: 'ZZTEST Someone Else' }); expect(await check()).toEqual(['ready']); await set({}); expect(await check()).toEqual(['ready']); expect((await read('authorization', id)).units_used).toBe(6);
+  });
+
+  it('makes a production file only when nothing says test', async () => {
+    const [p] = await sql(`select * from o_payer where agency_id = $1 limit 1`, [ctx.agency.id]); expect(await claims.fileUsage(ctx, null)).toBe('T'); expect(await claims.fileUsage(ctx, { ...p!, edi_test_mode: true } as any)).toBe('T');
   });
 
   it('builds the claim to a third payer with both decisions before it', async () => {

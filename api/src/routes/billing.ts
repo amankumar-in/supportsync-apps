@@ -795,8 +795,8 @@ export async function billingRoutes(app: FastifyInstance) {
   // ----- Member balance and statement -----
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/balance', async (request) => {
     const ctx = await member(request, 'service_line.view');
-    const s = await posting.memberStatement(ctx, params(request));
-    return { memberId: s.member.id, balance: s.balance, owed: s.owed, paid: s.paid, notice: s.notice };
+    const a = await mb.memberAccount(ctx, params(request));
+    return { memberId: a.member.id, balance: a.balance, owed: a.owes, unapplied: a.unapplied_credit, not_billable: a.not_billable.reduce((n, l) => n + l.amount, 0) };
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/ledger', async (request) => {
@@ -806,7 +806,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/statement', async (request) => {
     const ctx = await member(request, 'service_line.view');
-    return posting.memberStatement(ctx, params(request));
+    return mb.memberAccount(ctx, params(request));
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/members/:id/payments', async (request, reply) => {
