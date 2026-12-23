@@ -29,7 +29,8 @@ import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
 import { cinWarning } from '../../lib/cin.js';
 import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
-import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type Row } from './store.js';
+import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type BillingSettings, type Row } from './store.js';
+import { CODED, diagnosisFields, noteDiagnoses } from './note-codes.js';
 import { computeUnits, isUnitRule, priceLine, ruleNeedsMinutes, type PaymentBasis, type UnitRule } from './units.js';
 
 const OPEN = ['ready', 'held', 'encounter_only'];
@@ -483,7 +484,8 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     payerFound: Boolean(payer),
     contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required) && !noAuthNeeded, auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && rate.amount !== null && rate.amount > 0), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
-    units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, ruleKnown: Boolean(rule) || overrides.includes('manual_units') },
+    // A person looked at the units: on the note's coding page, or by typing them on the charge. The contract's own rule counts once its terms are confirmed.
+    units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, ruleKnown: Boolean(rule) || overrides.includes('manual_units') || (Boolean(note?.units_confirmed_at) && units > 0), toConfirm: settings.confirmNoteUnits && Boolean(note) && !note?.units_confirmed_at && !overrides.includes('manual_units') },
     coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail, doubt: coverageDoubt },
     authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, limits, provider: chosen ? await providerMismatch(ctx, chosen, line) : null, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null,
       toLink: Boolean(waitingFlag),
@@ -606,6 +608,15 @@ export async function recheckWhere(ctx: Ctx, where: string, params: unknown[]): 
   return { checked: list.length, ready, held };
 }
 
+/** Settings that decide whether a charge is held. After one of them changed, every open charge is checked again, in the background: a large agency has thousands. */
+const CHECK_SETTINGS = ['eligibilityWindow', 'confirmNoteUnits', 'telehealthMethods', 'posByContactMethod', 'filingWarnDays', 'chargePolicy'] as const;
+export async function recheckAfterSettings(ctx: Ctx, before: BillingSettings, after: BillingSettings): Promise<number> {
+  if (!CHECK_SETTINGS.some((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))) return 0;
+  const open = await rows<{ id: string }>(ctx, 'service_line', `t.claim_id is null and t.status = any($2::text[])`, [OPEN], 'order by t.service_date, t.created_at');
+  for (const l of open) await recheckLine(ctx, String(l.id)).catch(logFailure('Checking a charge after the billing settings changed'));
+  return open.length;
+}
+
 // ---------- Capture ----------
 
 export interface CaptureResult { created: boolean; line?: RecordRow; reason?: string }
@@ -648,7 +659,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   // A monthly code (CHI, PIN): the note adds its minutes to the month's charge and makes none of its own.
   const family = familyOf(note.service_code);
   if (family) {
-    const line = await syncMonth(ctx, memberId, family, date.slice(0, 7), { payerId, coverageId: (coverage?.id as string) ?? null, programId, episodeId: (note.episode_id as string) ?? null, diagnosis: (note.diagnosis_code as string) ?? null, placeOfService: (note.place_of_service as string) ?? null });
+    const line = await syncMonth(ctx, memberId, family, date.slice(0, 7), { payerId, coverageId: (coverage?.id as string) ?? null, programId, episodeId: (note.episode_id as string) ?? null, diagnosis: noteDiagnoses(note)[0] ?? null, placeOfService: (note.place_of_service as string) ?? null });
     return { created: Boolean(line), line: (line as RecordRow | null) ?? undefined, reason: 'The note’s minutes count toward the month’s charge for this service.' };
   }
   const contract = payerId ? await resolveContract(ctx, payerId, programId, date) : null;
@@ -683,12 +694,12 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   const minutes = note.duration_minutes === null || note.duration_minutes === undefined ? null : Number(note.duration_minutes);
   const unitResult = rule ? computeUnits(rule, minutes) : null;
   const authorization = await find(ctx, 'authorization', note.authorization_id);
-  const diagnosis = (note.diagnosis_code as string) ?? (authorization?.diagnosis_code as string) ?? (contract?.default_diagnosis as string) ?? null;
+  const onNote = noteDiagnoses(note); const standing = (authorization?.diagnosis_code as string) ?? (contract?.default_diagnosis as string) ?? null;
   const line = await create(ctx, 'service_line', {
     member_id: memberId, episode_id: note.episode_id ?? null, note_id: noteId, payer_id: payerId, coverage_id: coverage?.id ?? null, contract_id: contract?.id ?? null, rate_id: chosen.rate?.id ?? null, program_id: programId,
     service_date: date, minutes, ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : n(note.units), unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
-    place_of_service: pos, site_id: note.site_id ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
+    place_of_service: pos, site_id: note.site_id ?? null, ...diagnosisFields(onNote.length ? onNote : standing ? [standing] : []), rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     // The supervisor of record on the date of service, from Workforce, for a person who works under supervision.
     supervising_user_id: await supervisorOfRecord(ctx.agency.id, staffId, date),
     status: 'held', hold_detail: code ? 'Being checked.' : 'No procedure code yet.', is_outreach: outreach, telehealth, contact_method: (note.contact_method as string) ?? null, start_time: note.start_time ?? null, end_time: note.end_time ?? null,
@@ -951,6 +962,13 @@ export async function restoreBillable(ctx: Ctx, lineId: string): Promise<RecordR
 
 // ---------- Reacting to changes elsewhere ----------
 
+/** Billing coded the note after its charge was made: the charge follows, as long as no claim was made from it. */
+async function recodeDiagnoses(ctx: Ctx, note: Row): Promise<void> {
+  const line = await find(ctx, 'service_line', note.service_line_id); if (!line || line.claim_id || !OPEN.includes(String(line.status))) return;
+  const codes = noteDiagnoses(note); const next = diagnosisFields(codes);
+  if (codes.length && Object.entries(next).some(([k, v]) => String(line[k] ?? '') !== String(v ?? ''))) await update(ctx, 'service_line', String(line.id), { ...next, approved_at: null, approved_by: null }, `Codes taken from note ${String(note.number)}`);
+  await recheckLine(ctx, String(line.id));
+}
 export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; object: string; record: RecordRow; changes: Record<string, { from: unknown; to: unknown }> }): Promise<void> {
   const { ctx, object, record, changes, type } = event;
   if (type === 'deleted') return;
@@ -961,6 +979,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
     case 'note': {
       const signed = ['signed', 'amended'].includes(String(record.status));
       if (signed && record.billable && !record.service_line_id && (type === 'created' || changes.status || changes.billable)) await captureFromNote(ctx, record.id);
+      else if (record.service_line_id && signed && CODED.some((k) => changes[k])) await recodeDiagnoses(ctx, record).catch(logFailure('Taking the codes of a note to its charge'));
       else if (record.service_line_id && changes.status) await recheckLine(ctx, String(record.service_line_id)).catch(logFailure('Checking the charge of a changed note'));
       break;
     }

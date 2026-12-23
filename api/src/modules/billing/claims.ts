@@ -30,6 +30,7 @@ import { cms1500, invoicePayload, portalWorksheet, type FormBox } from './forms.
 import { ub04 } from './ub04.js';
 import { recheckLine, recomputeAuthorization, repriceLine } from './lines.js';
 import { billingSettings, clockTime, create, find, get, isoDate, logBilling, modifiersOf, n, nextControl, round2, rows, sha256, staffFacts, today, update, type Row } from './store.js';
+import { noteDiagnoses } from './note-codes.js';
 import { transportFor, transportStatus } from './transports.js';
 import { countAnswers, holdForSending, notWaiting, waitingIn } from './batch-work.js';
 
@@ -172,6 +173,8 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
   const manual = typeof claim.diagnosis_codes === 'string' && claim.diagnosis_codes.trim() ? claim.diagnosis_codes.split(/[\s,;]+/).filter(Boolean).map((d: string) => d.toUpperCase()) : null;
   const diagnoses: string[] = manual ? [...manual] : [];
   if (!manual) for (const l of lines) for (const d of [l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4]) if (d && !diagnoses.some((x) => normDx(x) === normDx(d))) diagnoses.push(String(d).toUpperCase());
+  // A charge holds four codes; the claim names up to twelve, so the rest of what billing coded on the notes follows.
+  if (!manual) for (const x of lines.length ? await rows(ctx, 'note', 't.id = any($2::uuid[])', [lines.map((l) => l.note_id).filter(Boolean)]) : []) for (const d of noteDiagnoses(x).slice(4)) if (diagnoses.length < 12 && !diagnoses.some((y) => normDx(y) === normDx(d))) diagnoses.push(d);
 
   const authCache = new Map<string, string | null>();
   const authNumber = async (id: string | null) => {
