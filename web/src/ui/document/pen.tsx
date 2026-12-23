@@ -8,11 +8,12 @@ import { activeAgency, api } from '../../lib/api';
 
 export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing';
 export interface Pen { state: 'checking' | 'mine' | 'other' | 'reading'; holder: { id: string; name: string; since: string } | null; tab: string; take: () => void; taking: boolean }
-const EVERY = 15_000; let opened = 0;
+const EVERY = 15_000;
 
 export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
   // Each open window has its own name, so that one person in two windows does not write over their own words.
-  const [tab] = useState(() => `${WINDOW_ID}:${++opened}`);
+  // A window that is only loaded again keeps its name, so that nobody has to take over from themselves. The name begins with the window's own.
+  const kept = `pen:${object}:${id}`; const [tab] = useState(() => { const was = sessionStorage.getItem(kept); sessionStorage.removeItem(kept); return was?.startsWith(WINDOW_ID) ? was : `${WINDOW_ID}:${crypto.randomUUID().slice(0, 8)}`; });
   const ask = useCallback((take?: boolean) => api<{ mine: boolean; holder: Pen['holder'] }>('/api/actions/hold_pen', { json: { object, record_id: id, tab, ...(take ? { take } : {}) } }), [object, id, tab]);
   const q = useQuery({ queryKey: ['pen', object, id, tab], queryFn: () => ask(), enabled: wanted, refetchInterval: EVERY, refetchIntervalInBackground: true, gcTime: 0, staleTime: 0 });
   const take = useMutation({ mutationFn: () => ask(true), onSuccess: () => void q.refetch() });
@@ -20,8 +21,9 @@ export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
     if (!wanted) return undefined;
     // Leaving the page puts the pen down at once; a closed laptop loses it after a short quiet time on the server.
     const leave = () => { void fetch(`${API_URL}/api/actions/release_pen`, { method: 'POST', credentials: 'include', keepalive: true, headers: { 'content-type': 'application/json', ...(activeAgency.get() ? { 'x-agency-id': activeAgency.get()! } : {}) }, body: JSON.stringify({ object, record_id: id, tab }) }).catch(() => undefined); };
-    window.addEventListener('pagehide', leave); return () => { window.removeEventListener('pagehide', leave); leave(); };
-  }, [object, id, tab, wanted]);
+    const hide = () => { sessionStorage.setItem(kept, tab); leave(); };
+    window.addEventListener('pagehide', hide); return () => { window.removeEventListener('pagehide', hide); leave(); };
+  }, [object, id, tab, wanted, kept]);
   return { state: !wanted ? 'reading' : !q.data ? 'checking' : q.data.mine ? 'mine' : 'other', holder: q.data?.holder ?? null, tab, take: () => take.mutate(), taking: take.isPending };
 }
 

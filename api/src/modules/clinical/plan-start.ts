@@ -26,6 +26,7 @@ const Goal = z.object({
   title: z.string().trim().max(200).nullish().describe('Short name.'), text: words(600).describe('The goal.'), domain: words(60).describe('Area of need.'), problem: z.string().trim().max(2000).nullish().describe('The need behind it.'), measurable: z.string().trim().max(1000).nullish().describe('How it is measured.'),
   target_days: z.number().int().min(1).max(3650).nullish().describe('Days until the target date.'), objectives: z.array(z.object({ text: words(400).describe('The objective.'), days: z.number().int().min(1).max(3650).nullish().describe('Days until it is due.') })).max(12).default([]).describe('Measurable steps.'),
   interventions: z.array(Action).max(15).default([]).describe('Actions.'), core_services: z.array(z.string().max(40)).max(7).default([]).describe('ECM core services.'),
+  found_in: z.array(z.object({ label: z.string().max(300), quote: z.string().max(4000).nullish(), path: z.string().max(300).nullish() })).max(12).nullish().describe('The assessment findings behind the need.'),
   steps_for: z.string().trim().max(600).nullish().describe('The wording of the goal that the objectives and actions were made for, when the goal was reworded since.'),
 });
 export type PlanGoal = z.infer<typeof Goal>;
@@ -69,6 +70,12 @@ export function goalsFromAssessment(answers: Row, about: { label: string; path: 
     goals.push({ ...fromLibrary(base), domain: m.domain, problem: about.mayRead && summary ? summary : base.problem ?? null, key: `a_${area}`, sources: [{ kind: 'assessment', label: `${about.label}: ${m.name}`, quote: about.mayRead ? summary || null : null, path: about.path }] });
   }
   for (const g of goals) none.delete(g.domain); return { goals, no_need: [...none].map(([domain, source]) => ({ domain, label: areaName.get(domain)!, source })) };
+}
+
+/** What the signed assessment found, one line per need, for a goal to point to. */
+export async function findingsOf(ctx: Ctx, episodeId: string): Promise<Array<{ label: string; quote: string | null; path: string | null; domain: string }>> {
+  const episode = await getRecord(ctx, 'episode', episodeId); const a = await signedAssessment(ctx, episode); if (!a) return [];
+  return goalsFromAssessment(a.answers, a).goals.map((g) => ({ label: g.sources[0]!.label, quote: g.sources[0]!.quote ?? null, path: g.sources[0]!.path ?? null, domain: g.domain }));
 }
 
 // ---------- From a template ----------
@@ -125,7 +132,7 @@ async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanG
   // Days until a target count from the day the plan starts.
   const [{ start }] = (await query<{ start: string | null }>(`select start_date::text as start from o_care_plan where id = $1`, [planId])) as [{ start: string | null }]; const today = start ?? todayOf(ctx); const [{ n }] = (await query<{ n: number }>(`select coalesce(max(position), 0)::int as n from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])) as [{ n: number }]; const due = (d?: number | null) => (d ? addDays(today, d) : null);
   for (const [i, g] of goals.entries()) {
-    const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, position: n + i + 1 });
+    const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, found_in: g.found_in?.length ? g.found_in : null, position: n + i + 1 });
     const madeFor = g.steps_for ?? (await stepsMadeFor(ctx, g)); if (madeFor) await sysUpdate(ctx, 'care_plan_goal', goal.id, { steps_for: madeFor });
     for (const [k, a] of g.interventions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: planId, goal_id: goal.id, member_id: memberId, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, responsible_user_id: a.responsible_type === 'staff' ? manager : null, position: k + 1 });
   }

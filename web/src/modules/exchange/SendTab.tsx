@@ -308,7 +308,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
                   <Form layout="vertical" className="ss-gap-top">
                     <div className="exch-row">
                       <Form.Item label="Template and recipient" required><Input value={handNote} onChange={(e) => setHandNote(e.target.value)} maxLength={1000} placeholder="February return template, ECM mailbox" /></Form.Item>
-                      <Form.Item label="Reference (optional)"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item>
+                      <Form.Item label="Reference"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item>
                     </div>
                   </Form>
                   <div className="exch-actions"><Button disabled={handNote.trim().length < 10} loading={busy === 'entered-by-hand'} onClick={() => void run('entered-by-hand', { route: handRoute, reference: reference || null, note: handNote }, 'Manual submission recorded')}>Record manual submission</Button></div>
@@ -324,7 +324,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
                 <Radio value="portal">Uploaded to plan portal</Radio>
                 <Radio value="secure_email">Sent by secure email</Radio>
               </Radio.Group>
-              {route !== 'sftp' && <Form layout="vertical" className="ss-gap-top"><Form.Item label="Reference (optional)"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item></Form>}
+              {route !== 'sftp' && <Form layout="vertical" className="ss-gap-top"><Form.Item label="Reference"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item></Form>}
               <div className="exch-actions">
                 <Button type="primary" loading={busy === 'deliver'} onClick={() => void run('deliver', { route, reference: reference || null }, route === 'sftp' ? 'File sent' : 'Submission recorded')}>{route === 'sftp' ? 'Send via SFTP' : 'Record submission'}</Button>
                 <Typography.Text type="secondary">A sent file can’t change. Create a corrected version instead.</Typography.Text>
@@ -344,7 +344,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
                 <div className="exch-row">
                   <Form.Item label="Confirmation number"><Input value={planRef} onChange={(e) => setPlanRef(e.target.value)} maxLength={250} /></Form.Item>
                   <Form.Item label="Acknowledgment date"><DatePicker className="exch-wide" allowClear={false} value={planDate} format={DATE_FORMATS} onChange={(v) => v && setPlanDate(v)} /></Form.Item>
-                  <Form.Item label="Notes (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Form.Item>
+                  <Form.Item label="Notes"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Form.Item>
                 </div>
               </Form>
               <div className="exch-actions"><Button type="primary" disabled={!planRef.trim()} loading={busy === 'acknowledge'} onClick={() => void run('acknowledge', { reference: planRef, receivedOn: planDate.format('YYYY-MM-DD'), note: note || null }, 'Acknowledgment recorded')}>Record acknowledgment</Button></div>

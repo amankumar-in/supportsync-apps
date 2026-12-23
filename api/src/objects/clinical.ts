@@ -12,7 +12,7 @@ import {
   addDays, ascmiForms, ascmiProblems, bmi, consentExpiry, consentStatus, dayIn, isAscmi, isDay, resolveClinicalSettings, revocationEffective, toDay,
   type ClinicalSettings, type ConsentFacts,
 } from '../modules/clinical/rules.js';
-import { area, bool, date, datetime, email, json, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
+import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 /**
  * Marks a save made by the clinical module's own workflows (sign, approve, publish). A symbol cannot
@@ -57,6 +57,13 @@ list('care_domain', 'Care domain', [
 ]);
 list('goal_status', 'Goal status', [c('not_started', 'Not started', 'default'), c('in_progress', 'In progress', 'blue'), c('on_hold', 'On hold', 'gold'), c('met', 'Met', 'green', true), c('partly_met', 'Partly met', 'cyan'), c('not_met', 'Not met', 'orange'), c('discontinued', 'Discontinued', 'default', true)]);
 list('intervention_status', 'Action status', [c('planned', 'Planned', 'default'), c('in_progress', 'In progress', 'blue'), c('done', 'Done', 'green', true), c('cancelled', 'Canceled', 'default', true)]);
+list('need_status', 'Need status', [c('open', 'Open', 'gold'), c('working', 'Being worked on', 'blue'), c('resolved', 'Resolved', 'green', true), c('not_now', 'Member does not want help now', 'default')]);
+list('action_service_type', 'Action service type', [c('coordination', 'Care coordination'), c('education', 'Health education'), c('referral', 'Referral or warm handoff'), c('accompany', 'Going along to a visit'), c('application', 'Help with an application'), c('support', 'Support and coaching'), c('transport', 'Transportation'), c('treatment', 'Treatment by a provider'), c('other', 'Other')]);
+list('action_frequency', 'Action frequency', [c('once', 'Once'), c('daily', 'Daily'), c('weekly', 'Weekly'), c('every_2_weeks', 'Every 2 weeks'), c('monthly', 'Monthly'), c('every_3_months', 'Every 3 months'), c('as_needed', 'As needed'), c('after_stay', 'After each hospital stay')]);
+list('action_duration', 'Action duration', [c('one_time', 'One time'), c('30_days', '30 days'), c('60_days', '60 days'), c('90_days', '90 days'), c('6_months', '6 months'), c('until_met', 'Until the goal is met')]);
+list('signature_decline_reason', 'Reason for no signature', [c('declined', 'Member declined to sign'), c('unable', 'Member is not able to sign'), c('verbal', 'Member agreed but did not sign'), c('not_reached', 'Member could not be reached'), c('other', 'Other')]);
+list('flex_fund_category', 'Flexible funds category', [c('housing', 'Housing or deposit'), c('utilities', 'Utilities'), c('food', 'Food'), c('transportation', 'Transportation'), c('clothing', 'Clothing or household items'), c('health', 'Health or medical items'), c('documents', 'Identification or documents'), c('other', 'Other')]);
+list('flex_fund_status', 'Flexible funds status', [c('requested', 'Waiting for approval', 'gold'), c('approved', 'Approved', 'blue'), c('declined', 'Declined', 'default', true), c('paid', 'Paid', 'green', true)], true);
 list('responsible_type', 'Responsible party', [c('member', 'Member'), c('staff', 'Staff'), c('family', 'Family or helper'), c('outside_provider', 'Outside provider')], true);
 list('participation_method', 'Participation method', [c('in_person', 'In person'), c('phone', 'Phone'), c('video', 'Video'), c('not_present', 'Did not take part')]);
 list('care_team_kind', 'Care team member type', [c('internal', 'Our staff'), c('outside', 'Outside provider or supporter')], true);
@@ -284,10 +291,11 @@ defineObject({
     text('change_reason', 'Change reason'), ref('assessment_id', 'Assessment', 'form_response'),
     date('start_date', 'Start date', { default: '$today' }), num('review_cycle_months', 'Review cycle (months)', { min: 1, max: 36 }), date('review_due', 'Review due date'), date('last_reviewed_on', 'Last review date', { readOnly: true }),
     area('summary', 'Summary'), area('strengths', 'Strengths'), area('barriers', 'Barriers'), area('member_words', 'Member’s words'),
+    area('preferences', 'Preferences'), area('culture', 'Culture, language and beliefs'), area('graduation', 'Ready to leave the program when'),
     json('domains', 'Domains with no need', { }),
     bool('member_participated', 'Member participated'), pick('participation_method', 'Participation method', 'participation_method'), date('participation_date', 'Participation date'), text('participants', 'Other participants'),
     datetime('member_signed_at', 'Member signed date', { readOnly: true }), text('member_signer_name', 'Signer name', { readOnly: true }), pick('member_signer_relationship', 'Signer relationship', 'relationship', { readOnly: true }),
-    pick('member_signature_method', 'Signature method', 'consent_method', { readOnly: true }), text('member_signature_note', 'Signature note', { readOnly: true }), bool('member_declined_signature', 'Member declined signature', { readOnly: true }),
+    pick('member_signature_method', 'Signature method', 'consent_method', { readOnly: true }), text('member_signature_note', 'Signature note', { readOnly: true }), bool('member_declined_signature', 'Member declined signature', { readOnly: true }), pick('member_decline_reason', 'Reason for no signature', 'signature_decline_reason', { readOnly: true }),
     datetime('summary_shared_at', 'Summary shared date', { readOnly: true }), text('summary_shared_how', 'Summary shared method', { readOnly: true }),
     user('author_id', 'Author', { default: '$me', readOnly: true }), datetime('submitted_at', 'Submitted for approval', { readOnly: true }), user('submitted_by', 'Submitted by', { readOnly: true }), user('reviewer_id', 'Approver'),
     datetime('approved_at', 'Approval date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), text('approver_name', 'Approver name', { readOnly: true }), text('approver_credentials', 'Approver credentials', { readOnly: true }),
@@ -296,7 +304,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Care plan', columns: 3, fields: ['number', 'member_id', 'episode_id', 'version', 'status', 'prior_version_id', 'change_reason', 'assessment_id', 'start_date', 'review_cycle_months', 'review_due', 'last_reviewed_on'] },
-    { key: 'person', label: 'Member', columns: 1, fields: ['summary', 'member_words', 'strengths', 'barriers'] },
+    { key: 'person', label: 'Member', columns: 1, fields: ['summary', 'member_words', 'preferences', 'culture', 'strengths', 'barriers', 'graduation'] },
     { key: 'take_part', label: 'Member participation', columns: 3, fields: ['member_participated', 'participation_method', 'participation_date', 'participants', 'member_signed_at', 'member_signer_name', 'member_signer_relationship', 'member_signature_method', 'member_declined_signature', 'summary_shared_at', 'summary_shared_how'] },
     { key: 'approval', label: 'Approval', columns: 3, fields: ['author_id', 'submitted_at', 'submitted_by', 'reviewer_id', 'approved_at', 'approved_by', 'approval_comment', 'returned_at', 'return_comment'] },
   ],
@@ -330,10 +338,11 @@ defineObject({
     pick('priority', 'Priority', 'priority', { default: 'normal' }), area('strengths', 'Strengths'), area('barriers', 'Barriers'),
     json('objectives', 'Objectives', { }), multi('core_services', 'ECM core services', 'ecm_core_service'),
     ref('diagnosis_id', 'Related diagnosis', 'diagnosis'), date('met_on', 'Date met'), json('progress_log', 'Progress log', { readOnly: true }), num('position', 'Order'),
-    area('steps_for', 'Goal the steps were made for', { readOnly: true }),
+    area('steps_for', 'Goal the steps were made for', { readOnly: true }), user('owner_id', 'Responsible for the goal'), pick('need_status', 'Need status', 'need_status', { default: 'open' }),
+    json('barrier_plans', 'Barriers and what is done about them', { }), json('found_in', 'Assessment findings', { }), bool('withheld', 'Left out of the member’s copy', { default: false }),
   ],
   sections: [
-    { key: 'main', label: 'Goal', columns: 2, fields: ['care_plan_id', 'member_id', 'domain', 'priority', 'problem', 'goal', 'member_words', 'status', 'progress_pct', 'start_date', 'target_date', 'met_on', 'diagnosis_id', 'core_services'] },
+    { key: 'main', label: 'Goal', columns: 2, fields: ['care_plan_id', 'member_id', 'domain', 'priority', 'problem', 'need_status', 'owner_id', 'goal', 'member_words', 'status', 'progress_pct', 'start_date', 'target_date', 'met_on', 'diagnosis_id', 'core_services'] },
     { key: 'smart', label: 'SMART goal', columns: 1, fields: ['specific', 'measurable', 'achievable', 'relevant', 'time_bound'] },
     { key: 'context', label: 'Strengths and barriers', columns: 2, fields: ['strengths', 'barriers'] },
   ],
@@ -360,10 +369,10 @@ defineObject({
     ref('care_plan_id', 'Care plan', 'care_plan', { required: true }), ref('goal_id', 'Goal', 'care_plan_goal', { required: true }), ref('member_id', 'Member', 'member', { required: true }),
     text('lineage_id', 'Intervention lineage', { readOnly: true }), area('description', 'Intervention', { required: true, searchable: true }),
     pick('responsible_type', 'Responsible party', 'responsible_type', { required: true, default: 'staff' }), user('responsible_user_id', 'Responsible staff'), text('responsible_name', 'Responsible name'),
-    ref('care_team_member_id', 'Care team member', 'care_team_member'), text('frequency', 'Frequency'), date('start_date', 'Start date', { default: '$today' }), date('due_date', 'Due date'),
+    ref('care_team_member_id', 'Care team member', 'care_team_member'), pick('service_type', 'Service type', 'action_service_type'), text('frequency', 'Frequency'), text('duration', 'Duration'), date('start_date', 'Start date', { default: '$today' }), date('due_date', 'Due date'),
     pick('status', 'Status', 'intervention_status', { default: 'planned', required: true }), date('completed_on', 'Completion date'), ref('task_id', 'Task', 'task', { readOnly: true }), area('notes', 'Notes'), num('position', 'Order'),
   ],
-  sections: [{ key: 'main', label: 'Action', columns: 2, fields: ['care_plan_id', 'goal_id', 'member_id', 'description', 'responsible_type', 'responsible_user_id', 'responsible_name', 'care_team_member_id', 'frequency', 'start_date', 'due_date', 'status', 'completed_on', 'task_id', 'notes'] }],
+  sections: [{ key: 'main', label: 'Action', columns: 2, fields: ['care_plan_id', 'goal_id', 'member_id', 'description', 'responsible_type', 'responsible_user_id', 'responsible_name', 'care_team_member_id', 'service_type', 'frequency', 'duration', 'start_date', 'due_date', 'status', 'completed_on', 'task_id', 'notes'] }],
   listColumns: ['description', 'goal_id', 'responsible_type', 'responsible_user_id', 'frequency', 'due_date', 'status'],
   defaultSort: { field: 'position', dir: 'asc' },
   hooks: {
@@ -422,6 +431,28 @@ defineObject({
       }
       if (kind === 'internal' && next.sharing_basis === undefined && !existing) next.sharing_basis = 'treatment';
     },
+  },
+});
+
+// Money spent for one member as part of the plan (a deposit, a bus pass). One person asks, another approves, and only then can it be marked paid.
+defineObject({
+  key: 'flex_fund', label: 'Flexible funds entry', plural: 'Flexible funds', group: 'clinical', icon: 'dollar', hidden: true, phi: true, numberPrefix: 'FF', stageField: 'status', dateField: 'requested_on', noClone: true,
+  description: 'Flexible funds', nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode', { required: true }), ref('care_plan_id', 'Care plan', 'care_plan', { required: true }), ref('goal_id', 'Goal', 'care_plan_goal'),
+    pick('category', 'Category', 'flex_fund_category', { required: true }), money('amount', 'Amount', { required: true, min: 0.01, max: 1000000 }), text('vendor', 'Vendor', { required: true, searchable: true }), area('purpose', 'What it is for'),
+    pick('status', 'Status', 'flex_fund_status', { default: 'requested', readOnly: true }), date('requested_on', 'Date requested', { default: '$today', readOnly: true }), user('requested_by', 'Requested by', { default: '$me', readOnly: true }),
+    user('approver_id', 'Approver', { readOnly: true }), text('approver_name', 'Approver name', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), area('decision_note', 'Approver’s note', { readOnly: true }),
+    date('paid_on', 'Date paid', { readOnly: true }), user('paid_by', 'Marked paid by', { readOnly: true }), ref('receipt_id', 'Receipt', 'document'),
+  ],
+  sections: [{ key: 'main', label: 'Flexible funds', columns: 2, fields: ['number', 'member_id', 'episode_id', 'care_plan_id', 'goal_id', 'category', 'amount', 'vendor', 'purpose', 'status', 'requested_on', 'requested_by', 'approver_id', 'approved_at', 'decision_note', 'paid_on', 'receipt_id'] }],
+  listColumns: ['number', 'member_id', 'category', 'vendor', 'amount', 'status', 'approver_id', 'paid_on'],
+  defaultSort: { field: 'created_at', dir: 'desc' },
+  hooks: {
+    beforeSave: (_ctx, next, existing) => {
+      if (existing && !isSystemWrite(next) && existing.status !== 'requested' && changed(next, existing, new Set(['receipt_id'])).length) throw badRequest('This entry has been decided. Only the receipt can still be added.');
+    },
+    beforeDelete: (_ctx, raw) => { if (['approved', 'paid'].includes(String(raw.status))) throw badRequest('An approved or paid entry stays on the record.'); },
   },
 });
 

@@ -378,7 +378,7 @@ describe('health calculations', () => {
 });
 
 describe('care plans', () => {
-  const goal = (id: string, extra: Record<string, unknown> = {}) => ({ lineage_id: id, domain: 'housing', goal: 'I will have a stable place to live.', status: 'in_progress', progress_pct: 20, target_date: '2027-06-01', ...extra });
+  const goal = (id: string, extra: Record<string, unknown> = {}) => ({ lineage_id: id, domain: 'housing', goal: 'I will have a stable place to live.', status: 'in_progress', progress_pct: 20, target_date: '2027-06-01', core_services: ['coordination'], ...extra });
   const action = (id: string, goalId: string, extra: Record<string, unknown> = {}) => ({ lineage_id: id, goal_lineage_id: goalId, description: 'Complete the housing application.', responsible_type: 'staff', status: 'planned', ...extra });
   const noNeed = Object.fromEntries(['physical_developmental', 'mental_health', 'dementia', 'substance_use', 'ltss', 'oral_health', 'palliative', 'community_social'].map((k) => [k, 'no_need']));
   const v1: PlanSnapshot = { plan: { strengths: 'Motivated', domains: noNeed }, goals: [goal('g1'), goal('g2', { domain: 'food', goal: 'Enough food each month.' })], interventions: [action('a1', 'g1'), action('a2', 'g2')] };
@@ -398,6 +398,7 @@ describe('care plans', () => {
     expect(carePlanProblems(v1)).toEqual([]);
     expect(carePlanProblems({ ...v1, goals: [] })[0]).toBe('Add at least one goal.');
     expect(carePlanProblems({ ...v1, interventions: [action('a1', 'g1')] })).toEqual(['“Enough food each month.”: add at least one action.']);
+    expect(carePlanProblems({ ...v1, goals: [goal('g1', { core_services: [], goal: 'I will have a stable place to live close to my sister and her two children.' }), v1.goals[1]!] })).toEqual(['“I will have a stable place to live close to my sister and…”: choose at least one ECM core service.']);
     expect(carePlanProblems({ ...v1, plan: { domains: { ...noNeed, oral_health: undefined } } })).toEqual(['For each area, add a goal or record “No need identified”: Oral health.']);
   });
 });

@@ -51,24 +51,24 @@ export function BenefitCard({ memberId }: { memberId: string }) {
       <Drawer open={Boolean(adding)} title={adding ? `Add ${KIND[adding.kind][0]!.toLowerCase()}${KIND[adding.kind].slice(1)}` : ''} size={520} className="ss-form-drawer" onClose={() => setAdding(null)} destroyOnHidden
         footer={<div className="bf-foot"><Button onClick={() => setAdding(null)}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></div>}>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-        <Form form={form} layout="vertical" requiredMark={false} initialValues={{ basis: 'written' }} onFinish={(v) => adding && void run('record_benefit_evidence', { member_id: memberId, ...adding, basis: v.basis ?? 'written', provider_name: v.provider_name ?? null, provider_license: v.provider_license || null, starts_on: v.starts_on, ends_on: v.ends_on || null, content: v.content ?? null }, 'Saved')}>
+        <Form form={form} layout="vertical" initialValues={{ basis: 'written' }} onFinish={(v) => adding && void run('record_benefit_evidence', { member_id: memberId, ...adding, basis: v.basis ?? 'written', provider_name: v.provider_name ?? null, provider_license: v.provider_license || null, starts_on: v.starts_on, ends_on: v.ends_on || null, content: v.content ?? null }, 'Saved')}>
           {adding?.kind === 'recommendation' && adding.benefit !== 'asthma' && <Form.Item name="basis" label="Type"><Radio.Group options={[{ value: 'written', label: 'Written for this member' }, { value: 'standing', label: 'Statewide standing recommendation' }]} /></Form.Item>}
           {(basis !== 'standing' || adding?.kind !== 'recommendation') && <><Form.Item name="provider_name" label={adding?.kind === 'asthma_exception' ? 'Approved by' : 'Licensed provider'} rules={[{ required: true, whitespace: true, message: `${adding?.kind === 'asthma_exception' ? 'Approved by' : 'Licensed provider'} is required.` }]}><Input maxLength={200} /></Form.Item>
-            <Form.Item name="provider_license" label={adding?.kind === 'asthma_exception' ? 'Plan reference (optional)' : 'License or NPI (optional)'}><Input maxLength={60} /></Form.Item></>}
-          <div className="bf-two"><Form.Item name="starts_on" label="Start date" rules={[{ required: true, message: 'Start date is required.' }]}><DateInput /></Form.Item><Form.Item name="ends_on" label="End date (optional)"><DateInput /></Form.Item></div>
+            <Form.Item name="provider_license" label={adding?.kind === 'asthma_exception' ? 'Plan reference' : 'License or NPI'}><Input maxLength={60} /></Form.Item></>}
+          <div className="bf-two"><Form.Item name="starts_on" label="Start date" rules={[{ required: true, message: 'Start date is required.' }]}><DateInput /></Form.Item><Form.Item name="ends_on" label="End date"><DateInput /></Form.Item></div>
           {adding?.kind === 'chw_plan' && PLAN.map(([k, l]) => <Form.Item key={k} name={['content', k]} label={l} rules={[{ required: true, whitespace: true, message: `${l} is required.` }]}><Input.TextArea autoSize={{ minRows: k === 'frequency' || k === 'duration' ? 1 : 2, maxRows: 8 }} maxLength={4000} /></Form.Item>)}
         </Form>
       </Drawer>
       <Modal open={Boolean(prior)} title="Record earlier use" okText="Save" confirmLoading={busy} onCancel={() => setPrior(null)} onOk={() => priorForm.submit()} destroyOnHidden>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-        <Form form={priorForm} layout="vertical" requiredMark={false} onFinish={(v) => prior && void run('record_prior_benefit_use', { member_id: memberId, benefit: prior.benefit, amount: v.amount, source: v.source }, 'Earlier use saved')}>
+        <Form form={priorForm} layout="vertical" onFinish={(v) => prior && void run('record_prior_benefit_use', { member_id: memberId, benefit: prior.benefit, amount: v.amount, source: v.source }, 'Earlier use saved')}>
           <Form.Item name="amount" label={prior ? PRIOR[prior.benefit] : ''} rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber min={0} max={100000} precision={prior?.benefit === 'asthma' ? 2 : 0} prefix={prior?.benefit === 'asthma' ? '$' : undefined} className="ss-full" /></Form.Item>
           <Form.Item name="source" label="Source" rules={[{ required: true, whitespace: true, min: 3, message: 'Source is required.' }]}><Input maxLength={300} placeholder="Plan, other provider or member" /></Form.Item>
         </Form>
       </Modal>
       <Modal open={Boolean(ending)} title={ending ? `End ${KIND[ending.kind].toLowerCase()}` : ''} okText="End" confirmLoading={busy} onCancel={() => setEnding(null)} onOk={() => endForm.submit()} destroyOnHidden>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-        <Form form={endForm} layout="vertical" requiredMark={false} onFinish={(v) => ending && void run('end_benefit_evidence', { id: ending.id, reason: v.reason }, 'Ended')}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
+        <Form form={endForm} layout="vertical" onFinish={(v) => ending && void run('end_benefit_evidence', { id: ending.id, reason: v.reason }, 'Ended')}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
       </Modal>
       <Modal open={Boolean(shown)} title="Plan of care" footer={null} onCancel={() => setShown(null)}>{shown && <dl className="bf-plan">{PLAN.map(([k, l]) => <div key={k}><dt>{l}</dt><dd>{shown.content[k]}</dd></div>)}</dl>}</Modal>
     </>

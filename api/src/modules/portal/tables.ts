@@ -49,6 +49,8 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, todo_id uuid not null, account_id uuid,
      name text not null, size integer not null, sha256 text not null, received integer not null default 0, created_at timestamptz not null)`,
   `create table if not exists portal_upload_part (upload_id uuid not null references portal_upload(id) on delete cascade, at integer not null, bytes bytea not null, primary key (upload_id, at))`,
+  // The work a to-do stands for, so that both are finished together (clinical/plan-work.ts).
+  `alter table portal_todo add column if not exists source_key text`,
   `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,
   // Messages from before the Inbox and the member app had one store. Each one is moved to a conversation at start-up (messaging/member-app.ts); nothing writes here now.
   `create table if not exists portal_message (

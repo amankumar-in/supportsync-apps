@@ -17,7 +17,7 @@ export function CarePlanPrintPage() {
   if (query.isLoading) return <div className="ss-page"><Typography.Text type="secondary">Loading the plan…</Typography.Text></div>;
   if (query.error || !query.data) return <LoadError page error={query.error} onRetry={() => void query.refetch()} />;
   const { plan, goals, team } = query.data;
-  const shown = goals.filter((g) => g.status !== 'discontinued');
+  const shown = goals.filter((g) => g.status !== 'discontinued' && !g.withheld);
   const who = (a: ActionRow) => (a.responsible_type === 'staff' ? a.responsible_user_name ?? (a.responsible_user_id ? personName(a.responsible_user_id) : 'Your care team') : a.responsible_name || label('responsible_type', a.responsible_type));
   const actionLine = (a: ActionRow, withWho: boolean) => (
     <li key={a.id}>{a.description}{withWho ? ` (${who(a)})` : ''}{a.frequency ? `, ${a.frequency.toLowerCase()}` : ''}{a.due_date ? `, by ${formatDate(a.due_date)}` : ''}{a.status === 'done' ? ' ✓ done' : ''}</li>
@@ -47,10 +47,13 @@ export function CarePlanPrintPage() {
     >
       <p>This plan was made with you. It lists what you want to work on, what you will do and what your care team will do. You can ask to change it at any time.</p>
       {plan.member_words && <section className="cl-print-section"><h4>What I want</h4><p className="clp-print-quote">{quoted(plan.member_words)}</p></section>}
+      {plan.preferences && <section className="cl-print-section"><h4>How I like my care</h4><p className="cl-pre">{plan.preferences}</p></section>}
+      {plan.culture && <section className="cl-print-section"><h4>What my team should know and respect</h4><p className="cl-pre">{plan.culture}</p></section>}
       {plan.strengths && <section className="cl-print-section"><h4>My strengths</h4><p className="cl-pre">{plan.strengths}</p></section>}
       {plan.barriers && <section className="cl-print-section"><h4>What gets in the way</h4><p className="cl-pre">{plan.barriers}</p></section>}
       <Typography.Title level={4} className="clp-print-h">My goals</Typography.Title>
       {shown.length ? shown.map(goalBlock) : <p>No goals are written yet.</p>}
+      {plan.graduation && <section className="cl-print-section"><h4>I will be ready to finish the program when</h4><p className="cl-pre">{plan.graduation}</p></section>}
       <Typography.Title level={4} className="clp-print-h">Who is on my team and how to reach them</Typography.Title>
       {team.length ? (
         <table className="clp-print-table">

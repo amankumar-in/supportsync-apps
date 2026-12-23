@@ -18,6 +18,7 @@ export const specialPermissions = [
   { key: 'scheduling.cancel', group: 'Scheduling', label: 'Cancel appointments' },
   { key: 'scheduling.manage_others', group: 'Scheduling', label: 'Manage other people’s calendars, working hours and time off' },
   { key: 'notes.sign', group: 'Clinical', label: 'Sign notes and assessments' },
+  { key: 'notes.approve_funds', group: 'Clinical', label: 'Approve flexible funds in a care plan' },
   { key: 'notes.cosign', group: 'Clinical', label: 'Review and co-sign other people’s notes' },
   { key: 'notes.amend_signed', group: 'Clinical', label: 'Add amendments to signed notes' },
   { key: 'billing.submit', group: 'Billing', label: 'Submit claims and invoices to payers' },

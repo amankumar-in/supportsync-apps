@@ -25,6 +25,12 @@ export interface ClinicalSettings {
   /** Minutes between saved draft versions while autosaving. */
   draftVersionMinutes: number;
   carePlanReviewMonths: number;
+  /** Days before a care plan review is due on which the care manager is reminded, the earliest first. */
+  carePlanReminderDays: number[];
+  /** What the agency calls the levels of a care plan, and which of them it uses. */
+  carePlanLevels: Record<PlanLevel, { label: string; shown: boolean }>;
+  /** Who reviews what: the first line that fits the type and the program counts, else the author's supervisor. */
+  reviewers: Array<{ type: string; program_id?: string | null; user_id: string }>;
   /** A care plan needs a signed assessment first (scope CM-070). */
   carePlanRequiresAssessment: boolean;
   consentReminderDays: number;
@@ -49,10 +55,12 @@ export interface ClinicalSettings {
   consentChecklist: string[];
 }
 
+export type PlanLevel = 'need' | 'goal' | 'objective' | 'action';
 export const defaultClinicalSettings: ClinicalSettings = {
   noteLateEntryHours: 24, noteSignDueHours: 72, cosignDays: null, signWithoutPlan: 'warn', cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
-  draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanRequiresAssessment: true, consentReminderDays: 30, verbalConsentAccepted: false,
+  draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [],
+  carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30, verbalConsentAccepted: false,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null,
   consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
 };
@@ -68,6 +76,9 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   copyForwardFields: { label: 'What is carried over when a note is copied forward', confirmed: false, source: 'Agency policy. Narrative text is never carried over unless the agency adds it here (scope CM-092).' },
   draftVersionMinutes: { label: 'Minutes between saved draft versions', confirmed: true, source: 'Product setting.' },
   carePlanReviewMonths: { label: 'Months between care plan reviews', confirmed: false, source: 'Agency policy. CenCal asks for the care plan again with each reauthorization (scope CM-R48); no fixed review interval is published.' },
+  carePlanReminderDays: { label: 'Days before a care plan review on which staff are reminded', confirmed: false, source: 'Agency policy.' },
+  carePlanLevels: { label: 'Names of the levels of a care plan', confirmed: true, source: 'The agency’s own words. A goal and its actions are always used.' },
+  reviewers: { label: 'Who reviews what', confirmed: false, source: 'Agency policy. Without a line of its own, the author’s supervisor reviews.' },
   carePlanRequiresAssessment: { label: 'A care plan needs a signed assessment before approval', confirmed: true, source: 'Product scope CM-070.' },
   consentReminderDays: { label: 'Days before a consent ends to remind staff', confirmed: true, source: 'Product scope CM-053: 30 days before the one-year expiry or the 18th birthday.' },
   verbalConsentAccepted: { label: 'Our plans accept a recorded verbal consent', confirmed: false, source: 'To verify with each plan (scope CM-R43). Off until the agency records it.' },
@@ -534,10 +545,12 @@ export interface PlanDiff {
   interventions: { added: PlanItem[]; removed: PlanItem[]; changed: Array<{ lineage_id: string; title: string; changes: Array<{ field: string; from: unknown; to: unknown }> }> };
   unchanged: boolean;
 }
-const planFields = ['strengths', 'barriers', 'member_words', 'summary', 'domains', 'review_cycle_months', 'start_date', 'participation_method', 'participants'];
-const goalFields = ['domain', 'problem', 'goal', 'member_words', 'specific', 'measurable', 'achievable', 'relevant', 'time_bound', 'target_date', 'status', 'progress_pct', 'priority', 'strengths', 'barriers', 'objectives', 'core_services'];
-const interventionFields = ['goal_lineage_id', 'description', 'responsible_type', 'responsible_user_id', 'responsible_name', 'frequency', 'start_date', 'due_date', 'status'];
-const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a instanceof Date ? toDay(a) : a) ?? null) === JSON.stringify(canonical(b instanceof Date ? toDay(b) : b) ?? null);
+const planFields = ['preferences', 'culture', 'graduation', 'strengths', 'barriers', 'member_words', 'summary', 'domains', 'review_cycle_months', 'start_date', 'participation_method', 'participants'];
+const goalFields = ['domain', 'problem', 'goal', 'member_words', 'specific', 'measurable', 'achievable', 'relevant', 'time_bound', 'target_date', 'status', 'progress_pct', 'priority', 'strengths', 'barriers', 'objectives', 'core_services', 'owner_id', 'need_status', 'barrier_plans'];
+const interventionFields = ['goal_lineage_id', 'description', 'responsible_type', 'responsible_user_id', 'responsible_name', 'service_type', 'frequency', 'duration', 'start_date', 'due_date', 'status'];
+/** Nothing chosen is one thing, however it is stored. */
+const filled = (v: unknown) => (v === '' || (Array.isArray(v) && !v.length) ? null : v);
+const same = (x: unknown, y: unknown, a = filled(x), b = filled(y)) => JSON.stringify(canonical(a instanceof Date ? toDay(a) : a) ?? null) === JSON.stringify(canonical(b instanceof Date ? toDay(b) : b) ?? null);
 
 function diffItems(before: PlanItem[], after: PlanItem[], fields: string[], titleField: string) {
   const old = new Map(before.map((i) => [i.lineage_id, i]));
@@ -564,12 +577,15 @@ export function diffCarePlans(before: PlanSnapshot, after: PlanSnapshot): PlanDi
 
 /** What must be true before a care plan is sent for approval. */
 /** `areas`: the program asks for every one of the state's areas (ECM); a plan of another program has goals only. */
+/** A goal named in a sentence: cut after a whole word. The page finds the goal again by this name. */
+export const shortGoal = (goal: unknown): string => { const g = String(goal ?? '').trim(); return g.length <= 60 ? g : `${g.slice(0, 60).replace(/\s+\S*$/, '')}…`; };
 export function carePlanProblems(snapshot: PlanSnapshot, areas = true): string[] {
   const problems: string[] = [];
   if (!snapshot.goals.length) problems.push('Add at least one goal.');
   for (const goal of snapshot.goals) {
-    const name = String(goal.goal ?? '').slice(0, 60) || 'A goal';
+    const name = shortGoal(goal.goal) || 'A goal';
     if (!String(goal.goal ?? '').trim()) problems.push('Every goal needs a goal statement.');
+    if (areas && !(Array.isArray(goal.core_services) && goal.core_services.length) && !['met', 'discontinued'].includes(String(goal.status))) problems.push(`“${name}”: choose at least one ECM core service.`);
     if (!goal.domain) problems.push(`“${name}”: choose the area of need.`);
     if (!snapshot.interventions.some((i) => i.goal_lineage_id === goal.lineage_id) && !['met', 'discontinued'].includes(String(goal.status))) problems.push(`“${name}”: add at least one action.`);
   }
