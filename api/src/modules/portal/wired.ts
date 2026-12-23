@@ -263,6 +263,19 @@ export async function openToSign(view: View, signerId: string) {
   return { path: `/my/sign/${token}` };
 }
 
+/** The signer had asked for paper and now wants to sign on the screen after all. The paper task is closed with the choice. */
+export async function signOnlineAgain(view: View, id: string) {
+  noPreview(view);
+  await assertAllowed(view, { scope: 'todos' }, 'sign');
+  const line = (await signerLines(view)).find((l) => l.id === id);
+  if (!line) throw neutral();
+  await query(`update sig_signer set wants_paper_at = null where id = $1 and agency_id = $2`, [line.id, view.agency.id]);
+  const { closeTask } = await import('../clinical/common.js');
+  await closeTask(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip), `sign_paper:${line.request_id}`);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_online_again', detail: { request: line.request_id, signer: line.id } });
+  return { ok: true };
+}
+
 // ---------- Forms to fill (clinical module) ----------
 
 export async function listForms(view: View) {

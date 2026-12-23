@@ -663,6 +663,11 @@ describe.skipIf(!url)('member app journey', () => {
     expect(sent.statusCode, sent.body).toBe(200);
     expect(await item()).toMatchObject({ on_file: 'Release form sent, not signed' });
     expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ stage: 'form_sent' }] });
+    // Asked for paper, then changed their mind: the choice is taken back from the website.
+    const [line] = ((await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string }>).filter((w) => /ZZTEST release/.test(w.title));
+    await db.query(`update sig_signer set wants_paper_at = now() where id = $1`, [line!.id]);
+    expect((await call('POST', `/api/portal/sign/${line!.id}/online`, member, {})).statusCode).toBe(200);
+    expect((await db.query<{ wants_paper_at: Date | null }>(`select wants_paper_at from sig_signer where id = $1`, [line!.id]))[0]!.wants_paper_at).toBeNull();
     const token = await openMine(/ZZTEST release/);
     expect((await (await signWith(token, ['Yes'])).sign()).statusCode).toBeLessThan(300);
     await expect.poll(async () => (await db.query<{ consent_id: string | null }>(`select consent_id from o_records_request where id = $1`, [request!.id]))[0]!.consent_id).not.toBeNull();
