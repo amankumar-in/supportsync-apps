@@ -649,7 +649,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'outreach_attempt', label: 'Outreach attempt', plural: 'Outreach attempts', group: 'care', icon: 'phone', phi: true, hidden: true, dateField: 'attempted_at',
+  key: 'outreach_attempt', taggable: true, unsealed: ['source', 'message_id'], label: 'Outreach attempt', plural: 'Outreach attempts', group: 'care', icon: 'phone', phi: true, hidden: true, dateField: 'attempted_at',
   description: 'Outreach attempts',
   nameTemplate: '{method} {outcome}',
   fields: [

@@ -5,7 +5,7 @@
 import { sealBlobs } from '../documents/storage.js';
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
-import { openedFor, openTags } from '../../db/scope.js';
+import { inAgency, openedFor, openTags } from '../../db/scope.js';
 import { TAG_CHILDREN, TAG_RECORDS, tagKeyReady } from '../../db/tags.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -156,14 +156,35 @@ export async function tagsFollow(ctx: Ctx, object: string, r: { id: string }, af
   // What is already inside a tagged case or record gets the tag as well.
   // Only what is newly made from a conversation takes its tag; a case that exists already is not closed because somebody tagged a conversation.
   if (object !== 'conversation') for (const child of taggable()) for (const f of child.fields) if (f.type === 'lookup' && f.ref === object && !f.custom) {
-    const inside = await openTags('tagging', () => query<{ id: string; tags: string[] | null }>(`select id, sensitive_tags as tags from ${tableOf(child)} where agency_id = $1 and "${f.key}" = $2 and deleted_at is null and not coalesce(sensitive_tags, '{}') @> $3`, [ctx.agency.id, r.id, after]));
-    for (const x of inside) await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => (x.tags ?? []).includes(t) || after.includes(t)));
+    const inside = await openTags('tagging', () => query<{ id: string; tags: string[] | null }>(`select *, sensitive_tags as tags from ${tableOf(child)} where agency_id = $1 and "${f.key}" = $2 and deleted_at is null and not coalesce(sensitive_tags, '{}') @> $3`, [ctx.agency.id, r.id, after]));
+    for (const x of inside) if (child.aboutMemberOnly?.(x) && !x.tags) await query(`update ${tableOf(child)} set "${f.key}" = null where agency_id = $1 and id = $2`, [ctx.agency.id, x.id]); else await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => (x.tags ?? []).includes(t) || after.includes(t)));
   }
   // So do the files that hang on it, and the tasks about it lose their words.
   const files = object === 'document' ? [] : await openTags('tagging', () => query<{ id: string; tags: string[] | null }>(`select d.id, d.sensitive_tags as tags from o_document d where d.agency_id = $1 and not coalesce(d.sensitive_tags, '{}') @> $4 and exists (select 1 from doc_link l where l.document_id = d.id and l.object = $2 and l.record_id = $3)`, [ctx.agency.id, object, r.id, after]));
   for (const f of files) await setTags(ctx, 'document', f.id, TAG_KEYS.filter((t) => (f.tags ?? []).includes(t) || after.includes(t)));
   if (object !== 'conversation') await conversationsFollow(ctx, object, r.id, after);
   if (object === 'referral') { const { arrived, quietTasks } = await import('../intake/restricted.js'); await quietTasks(ctx, r.id); await openTags('arrival', async () => arrived(ctx, await getRecord(ctx, 'referral', r.id, { system: true }))); }
+}
+
+/** Records that belong to a tagged one and do not have its tags yet: written before their type could carry any. They get them at start-up, and find nothing to do from then on. */
+export async function tagsCatchUp(): Promise<number> {
+  const agencies = await query<{ id: string }>(`select distinct a.id from agency a join o_episode e on e.agency_id = a.id where e.sensitive_tags is not null union select distinct agency_id from o_program where record_tag is not null union select distinct agency_id from o_referral where sensitive_tags is not null`); let done = 0;
+  for (const a of agencies) await inAgency(a.id, () => openTags('inherit', async () => {
+    const ctx = await systemCtx(a.id);
+    // What gets a tag passes it on, so it is asked again until nothing is left.
+    for (let round = 0; round < 5; round += 1) {
+      let found = 0;
+      for (const child of taggable()) {
+        const parents = child.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && f.ref !== 'conversation' && taggable().some((p) => p.key === f.ref)); const program = child.fields.some((f) => f.key === 'program_id' && !f.custom);
+        for (const f of parents) for (const x of await query<Record<string, unknown> & { id: string; sensitive_tags: string[] | null; wanted: string[] }>(`select t.*, p.sensitive_tags as wanted from ${tableOf(child)} t join ${tableOf(f.ref!)} p on p.id = t."${f.key}" where t.agency_id = $1 and t.deleted_at is null and p.sensitive_tags is not null and not coalesce(t.sensitive_tags, '{}') @> p.sensitive_tags`, [a.id])) {
+          if (child.aboutMemberOnly?.(x) && !x.sensitive_tags) await query(`update ${tableOf(child)} set "${f.key}" = null where id = $1`, [x.id]); else await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => x.sensitive_tags?.includes(t) || x.wanted.includes(t))); found += 1;
+        }
+        if (program) for (const x of await query<{ id: string; tags: string[] | null; tag: string }>(`select t.id, t.sensitive_tags as tags, p.record_tag as tag from ${tableOf(child)} t join o_program p on p.id = t.program_id where t.agency_id = $1 and t.deleted_at is null and p.record_tag is not null and not coalesce(t.sensitive_tags, '{}') @> array[p.record_tag]`, [a.id])) { await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => x.tags?.includes(t) || x.tag === t)); found += 1; }
+      }
+      done += found; if (!found) break;
+    }
+  }));
+  return done;
 }
 
 defineAction({

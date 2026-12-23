@@ -5,6 +5,7 @@ import { keptBasis } from '../documents/basis.js';
 import { verbalAccepted } from '../consents/verbal.js';
 import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan, personId } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
@@ -242,7 +243,7 @@ export async function consentInForce(agencyId: string, memberId: string, type: s
 export async function consentFromSignedRequest(ctx: Ctx, request: RecordRow): Promise<void> {
   const payload = request.payload as { kind?: string; consent?: Row } | null;
   if (payload?.kind !== 'consent' || !payload.consent) return;
-  const [has] = await query(`select 1 from o_consent where agency_id = $1 and signature_request_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, request.id]);
+  const [has] = await openTags('follow-up', () => query(`select 1 from o_consent where agency_id = $1 and signature_request_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, request.id]));
   if (has) return;
   // The day it was signed, in the agency's time zone (the moment itself is on the request and its certificate).
   const signedOn = todayOf(ctx);

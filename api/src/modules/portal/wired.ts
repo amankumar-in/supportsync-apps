@@ -7,6 +7,8 @@ import type { Ctx } from '../../lib/context.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { isDvService } from '../programs/services-list.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
+import { tagsSql } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isUuid } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
@@ -352,13 +354,14 @@ export async function callMeAboutSign(view: View, id: string) {
 interface DocRow { episodes: string[]; id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; /** Papers of a request that somebody else made, or a permission the member gave alone while under 18. */ others: boolean; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }
 
 async function documentRows(view: View): Promise<DocRow[]> {
-  const rows = await query<DocRow>(
+  // A consent the member gave alone keeps its paper from a helper, also when the consent itself is closed to them. The documents themselves stay as closed as before.
+  const open = tagsSql('d'); const rows = await openTags('case privacy', () => query<DocRow>(
     `select d.id, d.name, d.kind, d.mime, d.size::int as size, d.sha256, d.sensitive, d.document_date::text as document_date, d.created_at, s.shared_at, s.viewed_at,
             (exists (select 1 from doc_link l join o_records_request q on q.agency_id = l.agency_id and q.id = l.record_id where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'records_request' and (q.requester <> 'representative' or q.contact_id is distinct from $3::uuid))
               or exists (select 1 from o_consent c where c.agency_id = d.agency_id and c.deleted_at is null and (c.document_id = d.id or c.signature_request_id in (select r.id from o_signature_request r where r.agency_id = d.agency_id and r.signed_document_id = d.id)) and ${givenAloneSql('c')})) as others,
             coalesce((select array_agg(l.record_id::text) from doc_link l where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'episode'), '{}') as episodes
        from o_document d left join portal_share s on s.agency_id = d.agency_id and s.kind = 'document' and s.ref_id = d.id and s.member_id = $2
-      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id, view.viewer.kind === 'helper' ? view.viewer.contact?.id ?? null : null]);
+      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ${open} and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id, view.viewer.kind === 'helper' ? view.viewer.contact?.id ?? null : null]));
   const rules = await episodeRules(view);
   return rows.filter((d) => allowed(view, { scope: 'documents', sensitive: d.sensitive === true || d.others }).allow && rules.see('documents', ...d.episodes));
 }

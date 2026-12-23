@@ -10,6 +10,7 @@ import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.
 import { agreementFromConsent } from '../messaging/agreements.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
@@ -261,7 +262,7 @@ const payloadOf = (request: { payload?: unknown }): ConsentPayload | null => ((r
 
 async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
   const p = payloadOf(request); if (!p || !request.member_id) return;
-  const [has] = await query(`select 1 from o_consent where agency_id = $1 and signature_request_id = $2 and type <> 'electronic_records' and deleted_at is null limit 1`, [ctx.agency.id, request.id]);
+  const [has] = await openTags('follow-up', () => query(`select 1 from o_consent where agency_id = $1 and signature_request_id = $2 and type <> 'electronic_records' and deleted_at is null limit 1`, [ctx.agency.id, request.id]));
   if (has) return;
   const signers = await query<SignerRow>(`select * from sig_signer where request_id = $1 and agency_id = $2 order by position, created_at`, [request.id, ctx.agency.id]); const first = signers[0]!;
   const ticked = await query<{ label: string; choice: string }>(`select label, choice from sig_field where request_id = $1 and type = 'checkbox' and value = 'true' and choice is not null`, [request.id]);

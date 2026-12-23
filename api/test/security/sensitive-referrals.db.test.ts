@@ -164,6 +164,31 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('a referral to a sensitive progr
     // Where a program stands for itself, people still choose it.
     expect((await ask('lead', 'POST', '/api/o/program/query', {})).text).toContain(program);
   });
+  it('closes the outreach attempts and the consents of the case, bills the attempt all the same, and keeps a form for the whole member open', async () => {
+    const [e] = await f.db.query<any>(`select id, member_id from o_episode where agency_id = $1 and program_id = $2 and sensitive_tags is not null limit 1`, [f.agencyId, program]); const words = 'Zztestattemptwords';
+    const o = answer(await act('second', 'open_restricted_records', { member_id: e.member_id, reason: 'care_coordination', details: 'ZZTEST working on the case' })).id as string;
+    const refused = await ask('second', 'POST', '/api/o/outreach_attempt', { member_id: e.member_id, episode_id: e.id, method: 'phone', outcome: 'no_answer', consent_exception: 'Zztest called back' }); expect(refused.status).toBeGreaterThanOrEqual(400);
+    const tried = await ask('second', 'POST', '/api/o/outreach_attempt', { member_id: e.member_id, episode_id: e.id, method: 'phone', outcome: 'no_answer', duration_minutes: 5, comment: words, consent_exception: 'Zztest called back' }, o); expect(tried.status, tried.text).toBeLessThan(300); expect(tried.body.sensitive_tags).toEqual(['sensitive_service']);
+    const release = await scope.openTags('follow-up', () => f.engine.createRecord(f.officer, 'consent', { member_id: e.member_id, episode_id: e.id, type: 'release_of_information', title: words, recipient_name: words, categories: ['general_medical'], signed_on: '2026-12-01', method: 'electronic', status: 'active', signers: ['member'] }, { system: true, skipHooks: true } as never)); expect(release.sensitive_tags).toEqual(['sensitive_service']);
+    const wide = await f.engine.createRecord(f.officer, 'consent', { member_id: e.member_id, episode_id: e.id, type: 'telehealth_video', signed_on: '2026-12-01', method: 'electronic', status: 'active', signers: ['member'] }, { system: true, skipHooks: true } as never); expect(wide).toMatchObject({ sensitive_tags: null, episode_id: null });
+    for (const object of ['outreach_attempt', 'consent']) {
+      const list = await ask('lead', 'POST', `/api/o/${object}/query`, { filters: [{ field: 'member_id', op: 'eq', value: e.member_id }] }); expect(list.status, list.text).toBe(200); expect(list.text).not.toContain(words); expect(list.body.total, object).toBe(object === 'consent' ? 1 : 0);
+      const mine = await ask('second', 'POST', `/api/o/${object}/query`, { filters: [{ field: 'member_id', op: 'eq', value: e.member_id }] }, o); expect(mine.text, object).toContain(words);
+      expect((await f.db.query<any>(`select count(*)::int as n from o_${object} t where position($1 in t::text) > 0`, [words]))[0].n, object).toBe(0);
+    }
+    expect((await ask('lead', 'GET', `/api/o/member/${e.member_id}/activity?all=1`)).text).not.toContain(words);
+    // The charge of the attempt is made and stands in billing's list, with a neutral program.
+    const { captureFromOutreach } = await import('../../src/modules/billing/lines.js'); const made = await scope.inAgency(f.agencyId, () => scope.closedTags(() => captureFromOutreach(f.officer, tried.body.id))); expect(made.line, JSON.stringify(made)).toBeTruthy();
+    const charges = await ask('lead', 'POST', '/api/o/service_line/query', { filters: [{ field: 'member_id', op: 'eq', value: e.member_id }] }); expect(charges.text).toContain(made.line!.number as string); expect(charges.text).not.toContain(program);
+    // The sharing check says no without naming what is on file, and yes for the person who opened the case.
+    const { canDisclose } = await import('../../src/modules/clinical/consents.js'); const asked = await scope.inAgency(f.agencyId, () => scope.closedTags(() => canDisclose(f.backup, { memberId: e.member_id, category: 'mental_health', recipientName: words }))); expect(JSON.stringify(asked)).not.toContain(words);
+  });
+  it('gives the tag at start-up to what was written before its type could carry one', async () => {
+    const [e] = await f.db.query<any>(`select id, member_id from o_episode where agency_id = $1 and program_id = $2 and sensitive_tags is not null limit 1`, [f.agencyId, program]); const [a] = await f.db.query<any>(`select id from o_outreach_attempt where episode_id = $1 limit 1`, [e.id]);
+    const { setTags, tagsCatchUp } = await import('../../src/modules/security/sensitive-records.js'); await scope.inAgency(f.agencyId, () => setTags(f.officer, 'outreach_attempt', a.id, [])); expect((await f.db.query<any>(`select sensitive_tags, comment from o_outreach_attempt where id = $1`, [a.id]))[0]).toEqual({ sensitive_tags: null, comment: 'Zztestattemptwords' });
+    expect(await scope.across('start-up', () => tagsCatchUp())).toBeGreaterThan(0); const [row] = await f.db.query<any>(`select sensitive_tags, position('Zztestattemptwords' in t::text) as at from o_outreach_attempt t where id = $1`, [a.id]); expect(row).toEqual({ sensitive_tags: ['sensitive_service'], at: 0 });
+    expect(await scope.across('start-up', () => tagsCatchUp())).toBe(0);
+  });
   it('closes what was written before, when an ordinary referral is moved to the program', async () => {
     const r = await ask('intake', 'POST', '/api/o/referral', details({ program_id: plain, person_first_name: 'Zztestmoved', person_last_name: 'Zztestmovedlast', person_dob: '1972-02-03', person_cin: null })); await ask('intake', 'POST', `/api/intake/referrals/${r.body.id}/request-information`, { what: 'Zztestmovedwords' });
     const m = await ask('intake', 'PATCH', `/api/o/referral/${r.body.id}`, { program_id: program }); expect(m.status, m.text).toBe(200); expect((await ask('intake', 'GET', `/api/intake/referrals/${r.body.id}`)).status).toBe(404);

@@ -994,6 +994,10 @@ async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<str
 }
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key);
+  if (whole.base.aboutMemberOnly && isUuid(input.episode_id)) {
+    const [now] = id && isUuid(id) && input.type === undefined ? await query<RecordRow>(`select * from ${tableOf(whole.base)} where agency_id = $1 and id = $2`, [ctx.agency.id, id]) : [];
+    if (whole.base.aboutMemberOnly({ ...now, ...input }) && await isTagged(ctx, 'episode', String(input.episode_id), true)) input = { ...input, episode_id: null };
+  }
   const linked = await inheritedTags(ctx, whole, input);
   // A program can put its tag on what is opened in it (MEMB-225). It comes from the program's setup, so nobody has to have opened anything.
   const own = whole.fieldMap.has('sensitive_tags') && isUuid(input.program_id) ? (await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, input.program_id]))[0]?.tag : null;
@@ -1007,9 +1011,9 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
   if (!id && linked.length && saved.id && whole.fields.some((f) => f.type === 'lookup' && f.ref && isUuid(input[f.key]) && linked.every((t) => openedFor(String(input[f.key])).includes(t)))) openAlso(saved.id);
   return saved;
 }
-async function isTagged(ctx: Ctx, key: string, id: string): Promise<boolean> {
+async function isTagged(ctx: Ctx, key: string, id: string, open = false): Promise<boolean> {
   const object = await resolveObject(ctx.agency.id, key); if (!object.fieldMap.has('sensitive_tags') || !isUuid(id)) return false;
-  return (await query(`select 1 from ${tableOf(object.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id])).length > 0;
+  const ask = async () => (await query(`select 1 from ${tableOf(object.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id])).length > 0; return open ? openTags('inherit', ask) : ask();
 }
 async function write(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }, tags: string[], seen: boolean): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole, true);

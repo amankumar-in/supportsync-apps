@@ -6,6 +6,7 @@ import { hasAgreed } from './engagement.js';
 import { addDays, agencyDay, agencyToday, dayIn, todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { fieldError } from '../../platform/actions.js';
@@ -193,7 +194,7 @@ export function installContactLog(): void {
     if (!event.memberId || event.broadcast || event.simulated || event.kind !== 'conversation') return;
     const { episode } = await openCase(event.agencyId, event.memberId);
     if (!episode || !['referral', 'outreach'].includes(String(episode.stage))) return;
-    if (event.messageId && (await query(`select 1 from o_outreach_attempt where agency_id = $1 and message_id = $2 and deleted_at is null limit 1`, [event.agencyId, event.messageId])).length) return;
+    if (event.messageId && (await openTags('messages', () => query(`select 1 from o_outreach_attempt where agency_id = $1 and message_id = $2 and deleted_at is null limit 1`, [event.agencyId, event.messageId]))).length) return;
     const ctx = await systemCtx(event.agencyId);
     await logContact(ctx, event.memberId, { method: event.channel === 'sms' ? 'text' : 'email', outcome: 'left_message', contactUsed: event.address, comment: 'Sent from the Inbox.', source: 'message', messageId: event.messageId, staffId: event.userId }, { system: true });
   });

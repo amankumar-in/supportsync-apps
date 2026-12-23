@@ -4,6 +4,7 @@
 // The workflows on top of these records live in modules/clinical and routes/clinical.ts.
 import { staffWitness, verbalAccepted } from '../modules/consents/verbal.js';
 import { randomUUID } from 'node:crypto';
+import { openTags } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
@@ -121,6 +122,8 @@ list('consent_type', 'Consent type', [
   c('privacy_notice', 'Notice of privacy practices'), c('services', 'Consent for services'), c('telehealth_video', 'Telehealth by video'), c('telehealth_audio', 'Telehealth by phone'),
   c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('medication_history', 'Medication history from pharmacies'), c('part2_own', 'Member’s own permission for substance use information'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
 ]);
+/** Consents that hold for the member in every program, so that nobody asks for them twice because they were signed in a restricted case. */
+const MEMBER_WIDE = new Set(['ascmi_ab133', 'ascmi_non_ab133', 'privacy_notice', 'telehealth_video', 'telehealth_audio', 'ai_assistance', 'text_messaging', 'medication_history', 'electronic_records']);
 list('consent_method', 'Signature method', [c('written', 'Paper form (scanned)'), c('electronic', 'Electronic signature'), c('verbal', 'Recorded verbal consent')], true);
 list('consent_status', 'Consent status', [c('not_signed', 'Not on file', 'default'), c('declined', 'Declined', 'orange'), c('active', 'Active', 'green'), c('expiring', 'Ending soon', 'gold'), c('expired', 'Expired', 'red', true), c('revoked', 'Revoked', 'red', true), c('superseded', 'Replaced', 'default', true), c('ended', 'Ended', 'default', true)], true);
 list('consent_signer', 'Signers', [c('member', 'Member'), c('representative', 'Parent, guardian or legal representative')], true);
@@ -842,7 +845,8 @@ async function signatureProof(ctx: HookContext, method: string, requestId: strin
 }
 
 defineObject({
-  key: 'consent', label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
+  // Who receives what, and what a member permits inside a restricted case, is closed with the case. A form that counts for the member everywhere is not (platform/types.ts).
+  key: 'consent', taggable: true, aboutMemberOnly: (row) => MEMBER_WIDE.has(String(row.type)), label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
   description: 'Consents, authorizations and notices',
   nameTemplate: '{number} {type}',
   fields: [
@@ -958,12 +962,13 @@ defineObject({
       const criteria = saved.criteria as { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown } | null;
       if (isAscmi(saved.type) && criteria && JSON.stringify(criteria) !== JSON.stringify(existing?.criteria ?? null)) {
         const answers = [criteria.managed_care, criteria.bh_services, criteria.ji_prerelease];
+        // The answers are about the member, so they reach a restricted case as well; nothing of it is read here.
         if (answers.every((a) => typeof a === 'boolean')) {
-          await ctx.query(
+          await openTags('follow-up', () => ctx.query(
             `update o_episode set ab133_managed_care = $3, ab133_bh_services = $4, ab133_ji_prerelease = $5, updated_at = $6
               where agency_id = $1 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' and (id = $2 or ($2::uuid is null and member_id = $7))`,
             [ctx.agencyId, saved.episode_id ?? null, answers[0], answers[1], answers[2], now(), saved.member_id],
-          );
+          ));
         }
       }
       // A new ASCMI form takes effect the day it is signed; the earlier one is marked as replaced that day.
