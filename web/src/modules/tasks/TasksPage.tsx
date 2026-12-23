@@ -2,7 +2,6 @@
 // tasks, in sections), the team queues I belong to with their counts (Salesforce queues; counts beside names as in
 // Epic In Basket folders), Unassigned for supervisors, and Workload for supervisors (Asana Workload). Recently deleted
 // sits apart at the bottom (TASK-023). Completing a workflow task moves its workflow on.
-import { MyDayCard, useMyDay } from './MyDay';
 import { AppstoreOutlined, CalendarOutlined, PlusOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography } from 'antd';
@@ -54,7 +53,6 @@ export function TasksPage() {
 
   const title = view === 'queue' ? (queue?.name ?? 'Queue') : view === 'unassigned' ? 'Unassigned' : view === 'workload' ? 'Workload' : view === 'person' && personId ? personName(personId) : view === 'deleted' ? 'Recently deleted' : view === 'member' ? 'Member tasks' : 'My tasks';
   const go = (patch: Record<string, string | null>) => set({ view: null, queue: null, person: null, member: null, task: null, ...patch });
-  const appointments = useMyDay(null, view === 'my' && can('calendar_event.view')).data?.counts.appointments ?? 0;
   // A phone keeps the search box and one Filter button; a wider screen keeps status and sort in the row too.
   const phone = useSize() === 'phone';
   const filtered = ['type', 'priority', 'due', ...(phone ? ['show', 'sort'] : [])].filter((k) => params.get(k)).length;
@@ -80,7 +78,6 @@ export function TasksPage() {
           </>
         )}
       />
-      {appointments > 0 && <div className="ss-gap-bottom"><MyDayCard /></div>}
       {view === 'my' && (
         <div className="tk-filterbar">
           <Input.Search allowClear placeholder="Search tasks" defaultValue={params.get('q') ?? ''} onSearch={(v) => set({ q: v || null })} className="tk-search" aria-label="Search tasks" />

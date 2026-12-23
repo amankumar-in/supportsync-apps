@@ -40,7 +40,7 @@ export function HomePage() {
   const canReports = can('reports.view') && !workHome && !supervisorHome;
   const home = useQuery({ queryKey: ['reports', 'home-dashboard'], queryFn: () => api<{ dashboard: SavedDashboard | null; canBuild: boolean }>('/api/dashboards/home'), enabled: canReports, retry: false });
   const schedule = can('calendar_event.view'); const tasks = can('task.view');
-  const day = useMyDay(null, schedule || tasks); const c = day.data?.counts;
+  const day = useMyDay(schedule || tasks); const c = day.data?.counts;
   // Billers land on the billing work queue (research BL-S01), which is Billing home.
   if (meta.role.key === 'billing_specialist') return <Navigate to="/billing" replace />;
   const dashboard = home.data?.dashboard; const all = <Link to="/reports?view=dashboards"><Button>Dashboards</Button></Link>;
