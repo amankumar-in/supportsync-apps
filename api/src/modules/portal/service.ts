@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { teamRole } from './team.js';
 import { memberLink, memberPath } from './links.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -527,15 +528,17 @@ export async function listMessages(view: View) {
     const mine = rows.filter((m) => m.thread_id === id); const last = mine[mine.length - 1]!; const mark = marks.get(id);
     return {
       id, topic: last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.body.slice(0, 120),
-      unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
+      from: { team: last.direction === 'out', name: last.direction === 'out' ? last.author_name.split(' ')[0] : last.author_name, user_id: last.direction === 'out' ? last.author_user_id : null }, unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
       // Put away until something new is written in it.
       hidden: Boolean(mark?.hidden_at && mark.hidden_at >= last.created_at), away: last.assignee_id ? gone.get(last.assignee_id) ?? null : null,
     };
   }).sort((a, b) => b.last_at.getTime() - a.last_at.getTime());
-  // Staff appear by first name and role only.
+  // Staff appear by first name and what they are to the member.
+  const roleOf = await teamRole(view);
   return {
-    can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [], threads,
-    messages: rows.map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
+    can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [],
+    threads: threads.map(({ from, ...x }) => ({ ...x, from: { team: from.team, name: from.name, role: roleOf(from.user_id) } })),
+    messages: rows.map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
     response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text),
   };
 }

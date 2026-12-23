@@ -49,7 +49,12 @@
 .pt-ask-us.ant-btn { justify-self: start; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 /* A card's rows of buttons and its closed lists take the card's width, so that every visit lines up. */
-.pt-card > .pt-actions, .pt-card > .pt-ask, .pt-card > .ant-collapse { justify-self: stretch; }
+.pt-card > .pt-actions, .pt-card > .pt-ask, .pt-card > .ant-collapse, .pt-card > .pt-menu { justify-self: stretch; }
+/* The other things a person can do with a visit: one list of plain rows. */
+.pt-menu { display: grid; }
+.pt-menu .ant-btn { justify-content: flex-start; min-height: var(--ss-48); height: auto; white-space: normal; text-align: left; border-bottom: 1px solid var(--ss-line); border-radius: 0; }
+.pt-later .pt-card { border-bottom: 0; padding: 0; }
+.pt-later .pt-card > .pt-when, .pt-later .pt-card > .pt-when + .pt-quiet { display: none; }
 /* Spanish labels are longer: a button wraps its label sooner than widen the page. */
 .pt-main { grid-template-columns: minmax(0, 1fr); }
 .pt-main .ant-btn { height: auto; white-space: normal; }

@@ -420,6 +420,11 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await ready()).toBe(false);
     await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"prepare_days": 3}') where id = (select agency_id from o_member where id = $1)`, [memberId]);
     expect(await ready()).toBe(true);
+    // Soonest first, and staff are named by what they are to the member, never by a job title or role.
+    const listed = (await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ start: string; with_role: string | null }>;
+    expect(listed.length).toBeGreaterThan(1);
+    expect(listed.map((a) => a.start)).toEqual(listed.map((a) => a.start).sort());
+    for (const a of listed) expect([null, 'care manager', 'backup care manager', 'care team']).toContain(a.with_role);
     // Asking for an appointment makes one task for staff and puts nothing on the calendar.
     const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
     expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');

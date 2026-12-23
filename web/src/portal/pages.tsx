@@ -1,5 +1,6 @@
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
-import { CalendarOutlined, CheckCircleFilled, DownOutlined, EnvironmentOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import type { Strings } from './strings';
+import { CalendarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useState } from 'react';
@@ -30,11 +31,19 @@ export function VisitConsent({ a, back }: { a: Appointment; back: string }) {
 /** How the visit happens, in words. */
 const howText = (how: string | null, t: ReturnType<typeof usePortal>['t']) => (how === 'telehealth' || how === 'video' ? t.howVideo : how === 'phone' ? t.howPhone : how === 'member_home' ? t.howHome : how === 'community' ? t.howCommunity : how === 'site' ? t.howSite : null);
 
+/** "Today" or "Tomorrow", by the calendar day where the visit is. */
+function nearDay(a: Appointment, t: Strings): string | null {
+  const day = (at: Date) => at.toLocaleDateString('en-CA', { timeZone: a.time_zone });
+  const now = new Date();
+  if (day(new Date(a.start)) === day(now)) return t.today;
+  return day(new Date(a.start)) === day(new Date(now.getTime() + 86_400_000)) ? t.tomorrow : null;
+}
+
 export function VisitLines({ a }: { a: Appointment }) {
   const { t, lang } = usePortal();
   return (
     <>
-      <p className="pt-when">{longDate(a.start, lang, a.time_zone)}, {clockTime(a.start, lang, a.time_zone)}</p>
+      <p className="pt-when">{[nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone)].filter(Boolean).join(', ')}</p>
       <p className="pt-quiet">{[a.kind_name, a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · ')}</p>
     </>
   );
@@ -60,7 +69,7 @@ function saveToCalendar(a: Appointment, title: string) {
 }
 
 
-function VisitCard({ a, me, onDone }: { a: Appointment; me: Me; onDone: () => void }) {
+function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | null>(null);
@@ -95,24 +104,24 @@ function VisitCard({ a, me, onDone }: { a: Appointment; me: Me; onDone: () => vo
       {a.sign_first && <><p>{t.signFirst}</p><VisitConsent a={a} back="/my/appointments" /></>}
       {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
       {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon}</p>}
-      {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type="primary" size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
+      {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type={main ? 'primary' : 'default'} size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
       {ready.length > 0 && a.prepare && <Collapse className="pt-past" items={[{ key: 'ready', label: t.getReady, children: <>{ready.map(([to, label]) => <div key={to} className="pt-actions"><Link to={to}><Button size="large" block>{label}</Button></Link></div>)}</> }]} />}
       {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
-      {a.can_check_in && !a.arrived && <Button type="primary" size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
+      {a.can_check_in && !a.arrived && <Button type={main ? 'primary' : 'default'} size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
       {!a.past && (
         <div className="pt-actions">
-          {a.can_confirm && a.response !== 'confirmed' && <Button type={a.sign_first || a.video_here || (a.can_check_in && !a.arrived) ? 'default' : 'primary'} size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }), t.confirmed)}>{t.confirm}</Button>}
+          {a.can_confirm && a.response !== 'confirmed' && <Button type={!main || a.sign_first || a.video_here || (a.can_check_in && !a.arrived) ? 'default' : 'primary'} size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }), t.confirmed)}>{t.confirm}</Button>}
           {a.where && a.how !== 'member_home' && <Button size="large" href={mapsLink(a.where)} target="_blank" rel="noreferrer" icon={<EnvironmentOutlined />}>{t.directions}</Button>}
           <Button size="large" type="text" aria-expanded={more} icon={more ? <UpOutlined /> : <DownOutlined />} onClick={() => { setMore(!more); setAsking(null); setCalendarName(null); }}>{more ? t.fewerOptions : t.moreOptions}</Button>
         </div>
       )}
       {!a.past && more && (
-        <div className="pt-actions">
-          {a.can_ask && <Button size="large" onClick={() => setAsking('change')}>{t.askChange}</Button>}
-          {a.can_ask && <Button size="large" onClick={() => setAsking('cancel')}>{t.askCancel}</Button>}
-          {a.can_ask && <Button size="large" icon={<PhoneOutlined />} onClick={() => setAsking('call')}>{t.askCall}</Button>}
-          {!a.waiting_for_approval && <Button size="large" icon={<CalendarOutlined />} aria-expanded={calendarName !== null} onClick={() => setCalendarName(calendarName === null ? t.calendarWord : null)}>{t.addCalendar}</Button>}
-          {a.earlier === 'can' && <Button size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/earlier`, { json: { on: true } }), t.earlierAdded)}>{t.earlierAsk}</Button>}
+        <div className="pt-menu">
+          {a.can_ask && <Button size="large" type="text" block icon={<EditOutlined />} onClick={() => setAsking('change')}>{t.askChange}</Button>}
+          {a.can_ask && <Button size="large" type="text" block icon={<CloseCircleOutlined />} onClick={() => setAsking('cancel')}>{t.askCancel}</Button>}
+          {a.can_ask && <Button size="large" type="text" block icon={<PhoneOutlined />} onClick={() => setAsking('call')}>{t.askCall}</Button>}
+          {!a.waiting_for_approval && <Button size="large" type="text" block icon={<CalendarOutlined />} aria-expanded={calendarName !== null} onClick={() => setCalendarName(calendarName === null ? t.calendarWord : null)}>{t.addCalendar}</Button>}
+          {a.earlier === 'can' && <Button size="large" type="text" block icon={<ClockCircleOutlined />} loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/earlier`, { json: { on: true } }), t.earlierAdded)}>{t.earlierAsk}</Button>}
         </div>
       )}
       {calendarName !== null && (
@@ -154,7 +163,7 @@ function OfferCard({ offer, onDone }: { offer: { id: string; start: string; time
 }
 
 export function AppointmentsPage({ me }: { me: Me }) {
-  const { t } = usePortal();
+  const { t, lang } = usePortal();
   const [all, setAll] = useState(false);
   const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[]; offers?: Array<{ id: string; start: string; time_zone: string }> }>('/api/portal/appointments') });
   const choices = useChoices();
@@ -169,8 +178,14 @@ export function AppointmentsPage({ me }: { me: Me }) {
       {q.data.available && <AskForVisit after={books} />}
       {(q.data.offers ?? []).map((o) => <OfferCard key={o.id} offer={o} onDone={() => void q.refetch()} />)}
       <h2 className="pt-section">{t.upcoming}</h2>
-      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : q.data.upcoming.slice(0, all ? undefined : 3).map((a) => <VisitCard key={a.id} a={a} me={me} onDone={() => void q.refetch()} />)}
-      {!all && q.data.upcoming.length > 3 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}
+      {/* The next visit is the one open card. Later ones are a line each that opens (PORT-128). */}
+      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} me={me} main={!q.data.offers?.length} onDone={() => void q.refetch()} />}
+      {q.data.upcoming.length > 1 && <Collapse className="pt-past pt-later" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
+        key: a.id,
+        label: [nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone), a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · '),
+        children: <VisitCard a={a} me={me} main={false} onDone={() => void q.refetch()} />,
+      }))} />}
+      {!all && q.data.upcoming.length > 4 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}
       {q.data.past.length > 0 && <Collapse className="pt-past" items={[{ key: 'past', label: t.pastVisits(q.data.past.length), children: q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>) }]} />}
     </>
   );
