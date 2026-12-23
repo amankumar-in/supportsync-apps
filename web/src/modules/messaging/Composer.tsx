@@ -247,6 +247,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
                 <div className="msg-outside-preview">{preview.outside.subject ? <strong className="msg-outside-subject">{preview.outside.subject}</strong> : null}{preview.outside.html ? <iframe className="msg-outside-page" sandbox="" srcDoc={preview.outside.html} title="Email" /> : preview.outside.body}</div>
               </div>
             )}
+            {(detail.person as { object?: string } | null)?.object === 'member_contact' && channel !== 'secure' && <Alert type="warning" showIcon title="This goes to a helper. Say nothing about the member’s care." />}
             {preview.simulated && <Alert type="warning" showIcon title="Not connected. Messages are simulated and reach no one." />}
             {preview.reasons.length > 0 && <Alert type={previewBlocked ? 'error' : 'info'} showIcon title={previewBlocked ? 'Cannot be sent' : 'Held'} description={<ul className="msg-reasons">{preview.reasons.map((r) => <li key={r}>{r}</li>)}</ul>} />}
             {others.length > 0 && <div><Typography.Text strong>Other ways</Typography.Text><ul className="msg-reasons">{others.map((o) => <li key={o.channel}><strong>{CHANNEL_LABELS[o.channel as Channel]}</strong>{': '}{o.result.outcome === 'preview' && !o.result.checks.some((c) => !c.passed && c.effect === 'block') && o.result.reasons.length === 0 ? o.result.outside?.body ?? 'The words stay in the member website.' : o.result.reasons.join(' ')}</li>)}</ul></div>}
