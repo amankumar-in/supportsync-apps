@@ -29,7 +29,7 @@ import { closeRequest, getRequest } from './requests.js';
 /** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
 const KEPT = ['audit_log', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
   'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'wf_message_template', 'doc_template_version', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
-  'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
+  'o_program', 'o_payer', 'o_care_plan_set', 'approval_process', 'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
 registerDdl(
   // Tables point at each other, so a table that cannot be emptied yet is tried again on the next pass.
   `create or replace function pc_clear_agency(target uuid, kept text[]) returns integer language plpgsql as $$
@@ -93,9 +93,12 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     await ensureStarterAppointmentTypes();
     await (await import('../../clinical/plan-start.js')).ensurePlanLibrary(id);
     const { seedWorkflowDefaults } = await import('../../workflow/seed.js');
-    await seedWorkflowDefaults(id);
+    // A test copy starts with the setup of its agency, and nothing beside it.
+    if (!input.copyOf) await seedWorkflowDefaults(id);
+    // A test copy also needs the names of the payers its workflows are tied to. No contract, rate or number of the agency comes along.
+    if (input.copyOf) await query(`insert into o_payer (agency_id, name, short_name, type, status, created_at, updated_at) select $1, name, short_name, type, status, $3, $3 from o_payer where agency_id = $2 and deleted_at is null`, [id, input.copyOf, now()]);
     let setup: Provisioned['setup'] = null;
-    if (input.setupPackId) { const { installIntoAgency } = await import('../packs/store.js'); const r = await installIntoAgency(operator, input.setupPackId, { agencyId: id, confirm: true }); if (!r.ok) throw badRequest(r.message ?? 'The setup could not be copied.'); setup = { applied: r.applied ?? 0, skipped: r.skipped ?? [] }; }
+    if (input.setupPackId) { const { installIntoAgency } = await import('../packs/store.js'); const r = await installIntoAgency(operator, input.setupPackId, { agencyId: id, confirm: true, exact: Boolean(input.copyOf) }); if (!r.ok) throw badRequest(r.message ?? 'The setup could not be copied.'); setup = { applied: r.applied ?? 0, skipped: r.skipped ?? [] }; }
     if (input.demoRecords) await seedDemo(id, made.roles);
     const refused: string[] = [];
     for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });

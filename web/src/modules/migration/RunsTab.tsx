@@ -24,7 +24,7 @@ export function RunsTab({ view, detail: d }: { view: View; detail: Detail }) {
         { title: 'Run', render: (_, r) => <strong>{MODE[r.mode]} {r.number}</strong> }, { title: 'Status', render: (_, r) => <Tag color={RUN_STATUS[r.status]?.[1]}>{RUN_STATUS[r.status]?.[0]}</Tag> }, ...seen(d.runs.flatMap((r) => Object.values(r.counts))).map((s) => ({ title: STATE[s], key: s, align: 'right' as const, render: (_: unknown, r: Run) => formatNumber(total(r, s) || null) })), { title: 'Mapping', render: (_, r) => `Version ${r.mapping_version}` }, { title: 'Started by', dataIndex: 'started_by_name' }, { title: 'Started', render: (_, r) => formatDateTime(r.started_at) },
       ]} />
       {run && <RunDrawer id={p.id} run={run} targets={d.targets} canBack={lead && run.mode !== 'dry' && ['done', 'cancelled', 'failed'].includes(run.status)} onBack={() => { setOpen(null); setBack(run); }} onClose={() => setOpen(null)} />}
-      {back && <Reason title={`Roll back run ${back.number}`} okText="Roll back" danger busy={busy !== null} problem={problem} onClose={() => setBack(null)} onSave={async (reason) => { if (await step('roll_back_migration_run', { run_id: back.id, reason })) setBack(null); }} />}
+      {back && <Reason title={`Roll back run ${back.number}`} note={<RollbackNote id={p.id} run={back.id} />} okText="Roll back" danger busy={busy !== null} problem={problem} onClose={() => setBack(null)} onSave={async (reason) => { if (await step('roll_back_migration_run', { run_id: back.id, reason })) setBack(null); }} />}
     </>
   );
 }
@@ -44,4 +44,9 @@ function RunDrawer({ id, run: r, targets, canBack, onBack, onClose }: { id: stri
       </Section>
     </Drawer>
   );
+}
+/** Said before anybody rolls back: what goes, and what stays. */
+function RollbackNote({ id, run }: { id: string; run: string }) {
+  const q = useQuery({ queryKey: ['migration', id, 'rollback', run], queryFn: () => act<{ removes: number; restores: number; stays: Array<{ label: string; n: number }> }>('preview_migration_rollback', { migration_id: id, run_id: run }) }); const d = q.data; if (q.error) return <Alert type="error" showIcon className="ss-gap-bottom" title={errorText(q.error)} />; if (!d) return null;
+  return <><p>{formatNumber(d.removes)} records are removed and {formatNumber(d.restores)} get their earlier values back. Records that people worked on since stay.</p>{d.stays.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title="These stay after the rollback" description={d.stays.map((s) => <div key={s.label}>{s.label}: {formatNumber(s.n)}</div>)} />}</>;
 }

@@ -201,6 +201,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
                 ...(can('note.delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete draft', onClick: discard }] : []),
               ] }}
             ><Button aria-label="More actions">More <DownOutlined /></Button></Dropdown>
+            {view.can.close && <CorrectionMenu note={note} onDone={() => void reload()} />}
           </>
         )}
       />
@@ -364,7 +365,7 @@ function NoteLocked({ view, reload }: { view: NoteView; reload: () => void }) {
             {view.can.amend && <Button icon={<EditOutlined />} onClick={() => setAmendOpen(true)}>Amend note</Button>}
             <Link to={`/notes/${note.id}/print`}><Button icon={<PrinterOutlined />}>Print</Button></Link>
             <Link to={`/o/note/${note.id}`}><Button>Audit trail</Button></Link>
-            {view.can.correct && <CorrectionMenu note={note} onDone={done} />}
+            {(view.can.correct || view.can.close) && <CorrectionMenu note={note} onDone={done} />}
           </>
         )}
       />

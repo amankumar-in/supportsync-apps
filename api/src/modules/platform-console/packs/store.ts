@@ -232,7 +232,7 @@ export async function previewInstall(operator: Operator, packId: string, input: 
 
 export interface InstallResult { agencyId: string; agencyName: string; ok: boolean; installId?: string; applied?: number; skipped?: Array<{ section: string; label: string; reason: string }>; message?: string }
 
-export async function installIntoAgency(operator: Operator, packId: string, input: { version?: number | null; agencyId: string; sections?: SectionKey[]; token?: string | null; confirm: boolean }): Promise<InstallResult> {
+export async function installIntoAgency(operator: Operator, packId: string, input: { version?: number | null; agencyId: string; sections?: SectionKey[]; token?: string | null; confirm: boolean; /** Only for an agency made a moment ago: starter items its source does not have are taken out. */ exact?: boolean }): Promise<InstallResult> {
   if (!input.confirm) throw badRequest('Look at the differences and confirm before installing.');
   assertAgencyScope(operator, input.agencyId);
   const pack = await getPack(packId); const version = await getVersionRow(pack.id, input.version);
@@ -243,6 +243,7 @@ export async function installIntoAgency(operator: Operator, packId: string, inpu
   if (input.token && input.token !== previewToken(diffs)) throw conflict(`${agency.name} has changed since you looked at the differences. Look at them again before installing.`);
   const snapshot: SnapshotEntry[] = []; const skipped: NonNullable<InstallResult['skipped']> = [];
   for (const diff of diffs) {
+    if (diff.section !== 'programs' && snapshot.some((s) => s.section === 'programs')) env.programs = await query(`select id, name, code, type from o_program where agency_id = $1 and deleted_at is null`, [agency.id]);
     const handler = HANDLERS[diff.section];
     for (const item of diff.items) {
       if (item.change === 'unchanged') continue;
@@ -257,6 +258,7 @@ export async function installIntoAgency(operator: Operator, packId: string, inpu
       }
     }
   }
+  if (input.exact) for (const diff of diffs) for (const extra of diff.wouldRemove) await HANDLERS[diff.section].restore(env, extra.key, null).catch((e: Error) => skipped.push({ section: diff.label, label: extra.label, reason: `It is not in the source and stays here: ${e.message}` }));
   invalidateAgencySetup(agency.id); forgetAgencyWorkflows(agency.id);
   // The fingerprint of what the install left behind, read back from the agency, is what a later rollback checks against.
   for (const section of new Set(snapshot.map((s) => s.section))) {

@@ -133,7 +133,7 @@ async function renewalState(ctx: Ctx, memberId: string, episode: RecordRow, serv
       where g.agency_id = $1 and g.deleted_at is null and p.episode_id = $2 and p.deleted_at is null and p.status in ('active', 'approved') order by g.position nulls last, g.created_at`, [ctx.agency.id, episode.id]);
   const lapsed = Boolean(latestEnd && latestEnd < today);
   const [after] = lapsed ? await query<{ notes: number; held: number }>(
-    `select (select count(*)::int from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date > $3::date and coalesce(status, 'draft') not in ('draft', 'superseded', 'entered_in_error')) as notes,
+    `select (select count(*)::int from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date > $3::date and coalesce(status, 'draft') not in ('draft', 'superseded', 'entered_in_error', 'closed_unsigned')) as notes,
             (select count(*)::int from o_service_line where agency_id = $1 and deleted_at is null and member_id = $2 and service_date > $3::date and status = 'held') as held`, [ctx.agency.id, memberId, latestEnd]) : [];
   return {
     due, ends_on: latestEnd, alert_days: settings.days, unit_percent: Number(((ctx.agency.settings as { casework?: { authorizationUnitPercent?: unknown } } | null)?.casework?.authorizationUnitPercent) ?? 80), draft_id: draft?.id ?? null,

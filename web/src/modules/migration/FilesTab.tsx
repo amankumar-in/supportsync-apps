@@ -2,7 +2,7 @@
 import { InboxOutlined, MoreOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Collapse, Dropdown, Flex, Form, Grid, Input, Modal, Progress, Select, Space, Tag, Typography, Upload } from 'antd';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
@@ -46,8 +46,8 @@ export function FilesTab({ view, detail: d }: { view: View; detail: Detail }) {
     </>
   );
 }
-export function Reason({ title, label = 'Reason', okText = 'Save', danger, busy, problem, onClose, onSave }: { title: string; label?: string; okText?: string; danger?: boolean; busy: boolean; problem: string | null; onClose: () => void; onSave: (reason: string) => Promise<void> }) {
-  const [text, setText] = useState(''); return <Modal open title={title} okText={okText} okButtonProps={{ danger, disabled: text.trim().length < 3, loading: busy }} onCancel={onClose} onOk={() => void onSave(text.trim())} width={480} destroyOnHidden>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Form layout="vertical"><Form.Item label={label} required><Input.TextArea autoFocus rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} /></Form.Item></Form></Modal>;
+export function Reason({ title, note, label = 'Reason', okText = 'Save', danger, busy, problem, onClose, onSave }: { title: string; note?: ReactNode; label?: string; okText?: string; danger?: boolean; busy: boolean; problem: string | null; onClose: () => void; onSave: (reason: string) => Promise<void> }) {
+  const [text, setText] = useState(''); return <Modal open title={title} okText={okText} okButtonProps={{ danger, disabled: text.trim().length < 3, loading: busy }} onCancel={onClose} onOk={() => void onSave(text.trim())} width={480} destroyOnHidden>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}{note}<Form layout="vertical"><Form.Item label={label} required><Input.TextArea autoFocus rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} /></Form.Item></Form></Modal>;
 }
 function ExceptionDialog({ e, busy, problem, onClose, onSave }: { e: Exception; busy: boolean; problem: string | null; onClose: () => void; onSave: (v: Record<string, unknown>) => Promise<void> }) {
   const [owner, setOwner] = useState<string | null>(e.owner_id); const [decision, setDecision] = useState(e.decision ?? '');

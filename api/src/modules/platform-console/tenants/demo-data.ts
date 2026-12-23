@@ -4,7 +4,7 @@ import { query } from '../../../db/client.js';
 import { addDays, agencyToday } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
-import { createRecord } from '../../../platform/engine.js';
+import { createRecord, updateRecord } from '../../../platform/engine.js';
 
 /** Fictional staff to give the records to. They have no password, so nobody can sign in as them. */
 const STAFF = [
@@ -34,6 +34,10 @@ export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Pr
   const yearStart = `${today.slice(0, 4)}-01-01`;
   const members: string[] = [];
   const make = (object: string, data: Record<string, unknown>) => createRecord(ctx, object, data, { system: true });
+  // An agency that has programs and payers keeps them: a second one beside each would split its workflows, and a test copy would send it back to production.
+  const own = await query<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null limit 1`, [ctx.agency.id]);
+  const program = async (data: Record<string, unknown>) => { const [had] = await query<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null and type = $2 order by created_at limit 1`, [ctx.agency.id, data.type]); return had ?? make('program', data); };
+  const payer = async (data: Record<string, unknown>) => { const [had] = await query<{ id: string }>(`select id from o_payer where agency_id = $1 and deleted_at is null and lower(name) = lower($2) limit 1`, [ctx.agency.id, data.name]); return had ? updateRecord(ctx, 'payer', had.id, { ...data, [Symbol.for('supportsync.system_write')]: true } as Record<string, unknown>, { system: true }) : make('payer', data); };
 
   const cencalOrg = await make('organization', { name: 'CenCal Health', type: 'managed_care_plan', relationships: ['payer', 'referral_source'], tier: 'a_top_partner', city: 'Santa Barbara', state: 'CA', county: 'santa_barbara', website: 'https://www.cencalhealth.org' });
   const hospital = await make('organization', { name: 'Marian Regional Medical Center (fictional contact data)', type: 'hospital', relationships: ['referral_source'], tier: 'b_active', city: 'Santa Maria', state: 'CA', county: 'santa_barbara' });
@@ -41,11 +45,11 @@ export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Pr
   const planner = await make('contact', { first_name: 'Dana', last_name: 'Discharge', job_title: 'Discharge planner', role: 'discharge_planner', organization_id: hospital.id, email: 'dana.discharge@example.test', is_primary: true });
   await make('contact', { first_name: 'Morgan', last_name: 'Relations', job_title: 'Provider relations representative', role: 'provider_relations', organization_id: cencalOrg.id, email: 'morgan.relations@example.test' });
 
-  const ecm = await make('program', { name: 'Enhanced Care Management', code: 'ECM', type: 'ecm', status: 'active', capacity: 150, caseload_target: 35, manager_id: ids.supervisor });
-  await make('program', { name: 'Community Supports: Housing Navigation', code: 'CS-HN', type: 'cs', status: 'active', capacity: 60, manager_id: ids.supervisor });
+  const ecm = await program({ name: 'Enhanced Care Management', code: 'ECM', type: 'ecm', status: 'active', capacity: 150, caseload_target: 35, manager_id: ids.supervisor });
+  if (!own.length) await program({ name: 'Community Supports: Housing Navigation', code: 'CS-HN', type: 'cs', status: 'active', capacity: 60, manager_id: ids.supervisor });
   const site = await make('site', { name: 'Santa Maria Office', city: 'Santa Maria', state: 'CA', zip: '93454', county: 'santa_barbara', place_of_service: '11', status: 'active' });
-  const cencal = await make('payer', { name: 'CenCal Health', short_name: 'CenCal', type: 'medi_cal_mcp', status: 'active', organization_id: cencalOrg.id, payer_id: '95386', eligibility_payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p', counties: ['santa_barbara', 'san_luis_obispo'], requires_auth_ecm: true, notes: 'Identifiers from CenCal’s public companion guide and the Stedi payer list. Confirm against the agency’s signed contract before real use.' });
-  await make('payer', { name: 'Medicare Part B (Noridian JE)', short_name: 'Medicare', type: 'medicare_b', status: 'active', claim_route: 'edi_837p', timely_filing_days: 365 });
+  const cencal = await payer({ name: 'CenCal Health', short_name: 'CenCal', type: 'medi_cal_mcp', status: 'active', organization_id: cencalOrg.id, payer_id: '95386', eligibility_payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p', counties: ['santa_barbara', 'san_luis_obispo'], requires_auth_ecm: true, notes: 'Identifiers from CenCal’s public companion guide and the Stedi payer list. Confirm against the agency’s signed contract before real use.' });
+  await payer({ name: 'Medicare Part B (Noridian JE)', short_name: 'Medicare', type: 'medicare_b', status: 'active', claim_route: 'edi_837p', timely_filing_days: 365 });
   const provider = await make('billing_provider', { legal_name: 'Harbor Community Care Services (fictional)', npi: '1234567893', taxonomy: '251B00000X', city: 'Santa Maria', state: 'CA', zip: '93454-0001', is_default: true });
   const contract = await make('payer_contract', { name: 'CenCal ECM (demo terms, not confirmed)', payer_id: cencal.id, program_id: ecm.id, billing_provider_id: provider.id, effective_from: yearStart, unit_rule: 'per_15_any', filing_rule: 'months_after_service_month', filing_months: 6, reduction_tiers: [{ through: 9, reduce_percent: 25 }, { through: 12, reduce_percent: 50 }], auth_required: true, claim_form: '837p', terms_confirmed: false, default_diagnosis: 'Z71.89' });
   const rates: Array<[string, string, string | null, string, string, boolean, boolean, number]> = [

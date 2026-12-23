@@ -1,6 +1,6 @@
 // One agency's setup copies and its closing. Precedents: Salesforce sandboxes (create, refresh, deploy) and Google Workspace's end of a
 // subscription, where the last export comes before the account goes.
-import { Alert, App, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Steps, Switch, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Collapse, Form, Input, Modal, Select, Space, Steps, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
@@ -12,7 +12,7 @@ import { useSave } from '../useSave';
 import { InstallDialog, InstallTable, type Install } from './PacksPage';
 
 interface Copies { copies: Array<{ id: string; name: string; status: string; refreshed_at: string; refreshed_by_name: string }>; copy_of: { id: string; name: string } | null; kind: string; nightly: boolean; staff: Array<{ value: string; label: string }> }
-interface Setup { sections: Array<{ key: string; label: string; count: number }>; installs: Install[] }
+interface Setup { sections: Array<{ key: string; label: string; count: number }>; installs: Install[]; not_copied: Array<[string, string]> }
 const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }]; const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 
 export function SetupTab({ id, name, agencies }: { id: string; name: string; agencies: Array<{ id: string; name: string; status: string }> }) {
@@ -25,7 +25,7 @@ export function SetupTab({ id, name, agencies }: { id: string; name: string; age
     <QueryState query={copies}>{(c) => <>
       {!open && <Problem error={problem} />}
       <Card size="small" className="ss-gap-bottom" title="Setup" extra={<Space wrap>{c.copy_of && <Button size="small" onClick={() => start('refresh')}>Refresh from {c.copy_of.name}</Button>}<Button size="small" type="primary" disabled={!setup.data?.sections.some((s) => s.count)} onClick={() => start('to')}>Copy to another agency</Button></Space>}>
-        {c.copy_of && <Typography.Paragraph>Test copy of <a href={`/console/agencies/${c.copy_of.id}`}>{c.copy_of.name}</a></Typography.Paragraph>}<QueryState query={setup}>{(s) => <Space wrap size="large">{s.sections.map((x) => <span key={x.key}>{x.label} <strong>{formatNumber(x.count)}</strong></span>)}</Space>}</QueryState>
+        {c.copy_of && <Typography.Paragraph>Test copy of <a href={`/console/agencies/${c.copy_of.id}`}>{c.copy_of.name}</a></Typography.Paragraph>}<QueryState query={setup}>{(s) => <Space wrap size="large">{s.sections.map((x) => <span key={x.key}>{x.label} <strong>{formatNumber(x.count)}</strong></span>)}</Space>}</QueryState>{setup.data && <Collapse size="small" className="ss-gap-top" items={[{ key: 'n', label: 'Not copied', children: setup.data.not_copied.map(([what, why]) => <div key={what}><strong>{what}</strong>: {why}</div>) }]} />}
         {['demo', 'trial', 'practice'].includes(c.kind) && <div className="ss-gap-top"><Space><Switch size="small" loading={busy} checked={c.nightly} onChange={(on) => void save(`${base}/nightly-reset`, 'PUT', { on }, on ? 'Nightly reset on' : 'Nightly reset off')} aria-label="Reset fictional records every night" />Reset fictional records every night</Space></div>}
       </Card>
       {!c.copy_of && <Card size="small" className="ss-gap-bottom" title="Test copies" extra={<Button size="small" onClick={() => start('copy')}>New test copy</Button>}><DataTable<Copies['copies'][number]> rowKey="id" size="small" pagination={false} opens={{ to: (x) => `/console/agencies/${x.id}?tab=setup` }} dataSource={c.copies} locale={{ emptyText: 'No test copies' }} columns={[{ title: 'Agency', render: (_, x) => <strong>{x.name}</strong> }, { title: 'Last refresh', render: (_, x) => `${formatDateTime(x.refreshed_at)}, ${x.refreshed_by_name}` }]} /></Card>}

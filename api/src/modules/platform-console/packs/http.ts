@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { badRequest } from '../../../lib/errors.js';
 import { assertAgencyScope, requireOperator } from '../access.js';
 import { requireConfirmed } from '../confirm.js';
-import { SECTION_KEYS } from './safety.js';
+import { NOT_IN_PACK, SECTION_KEYS } from './safety.js';
 import { agencyChoices, agencySections, exportFromAgency, installIntoMany, listInstalls, listPacks, packDetail, packFile, previewInstall, rollbackInstall, rollbackPreview, updatePack, uploadPack } from './store.js';
 
 type P = { Params: Record<string, string>; Querystring: Record<string, string | undefined> };
@@ -26,5 +26,5 @@ export async function packsRoutes(app: FastifyInstance) {
   });
   app.get<P>('/api/console/packs/installs/:id/rollback', async (request) => rollbackPreview(await op(request), request.params.id!));
   app.post<P>('/api/console/packs/installs/:id/rollback', async (request) => { const o = await op(request); await requireConfirmed(request, o); return rollbackInstall(o, request.params.id!, { confirm: true, reason: z.object({ reason: z.string().trim().min(3, 'Reason is required.').max(1000) }).parse(request.body).reason }); });
-  app.get<P>('/api/console/agencies/:id/setup', async (request) => { const o = await op(request); return { sections: await agencySections(request.params.id!, o), installs: await listInstalls(o, { agencyId: request.params.id! }) }; });
+  app.get<P>('/api/console/agencies/:id/setup', async (request) => { const o = await op(request); return { sections: await agencySections(request.params.id!, o), installs: await listInstalls(o, { agencyId: request.params.id! }), not_copied: NOT_IN_PACK }; });
 }
