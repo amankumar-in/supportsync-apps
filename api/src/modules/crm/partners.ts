@@ -17,12 +17,12 @@ import { CRM_OBJECTS } from './contact-log.js';
 const BAND = `case when n = 0 then 'none' when n < 11 then 'under_11' when n <= 25 then '11_25' when n <= 50 then '26_50' else 'over_50' end`;
 export const bandOf = (n: number) => (n === 0 ? 'none' : n < 11 ? 'under_11' : n <= 25 ? '11_25' : n <= 50 ? '26_50' : 'over_50');
 
-/** Works out the volume shown on partner lists. Only the band leaves the care side. Without an organization: all of them (daily). */
+/** Works out the volume shown on partner lists. Only the band and the month of the last referral leave the care side. Without an organization: all of them (daily). */
 export async function refreshVolume(organizationId?: string): Promise<void> {
   await query(
     `update o_organization o set referral_volume = x.band, last_referral_on = x.last from (
        select id, ${BAND} as band, last from (
-         select o.id, count(r.id) filter (where r.received_at >= $1::timestamptz - interval '12 months')::int as n, max(agency_day(o.agency_id, r.received_at)) as last
+         select o.id, count(r.id) filter (where r.received_at >= $1::timestamptz - interval '12 months')::int as n, date_trunc('month', max(agency_day(o.agency_id, r.received_at)))::date as last
            from o_organization o left join o_referral r on r.agency_id = o.agency_id and r.source_organization_id = o.id and r.deleted_at is null and coalesce(r.direction, 'in') <> 'out'
           where o.deleted_at is null ${organizationId ? 'and o.id = $2' : ''} group by o.id) c) x
       where x.id = o.id and (o.referral_volume is distinct from x.band or o.last_referral_on is distinct from x.last)`, organizationId ? [now(), organizationId] : [now()]);
@@ -142,6 +142,11 @@ export function installPartners(): void {
   if (installed) return; installed = true;
   onRecordEvent(async ({ type, ctx, object, record, previous, changes }) => {
     if (object === 'referral' && (type !== 'updated' || changes.source_organization_id || changes.received_at || changes.direction)) for (const id of new Set([record.source_organization_id, previous?.source_organization_id])) if (id) await refreshVolume(String(id));
+    // Someone who changes employer keeps the old one on file, with the day it ended.
+    if (object === 'contact' && type === 'updated' && changes.organization_id?.from && changes.organization_id.from !== changes.organization_id.to) {
+      const at = now(); const since = previous?.organization_since ? String(previous.organization_since).slice(0, 10) : null; const today = agencyToday(ctx);
+      await query(`insert into crm_relationship (agency_id, from_object, from_id, to_object, to_id, role, starts_on, ends_on, created_by, created_at, updated_at) values ($1,'contact',$2,'organization',$3,'works_at',$4,$5,$6,$7,$7)`, [ctx.agency.id, record.id, changes.organization_id.from, since && since <= today ? since : null, today, ctx.user.id, at]);
+    }
     if (object === 'crm_request' && (['answered', 'closed'].includes(String(changes.status?.to)) || type === 'deleted')) {
       const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, `crm_request:${record.id}`]);
       for (const t of open) await updateRecord(ctx, 'task', t.id, type === 'deleted' ? { status: 'cancelled', cancel_reason: 'The request was deleted.' } : { status: 'done' }, { system: true });

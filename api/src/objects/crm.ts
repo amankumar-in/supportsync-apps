@@ -7,7 +7,15 @@ import { myQueuesSql } from '../modules/crm/queues.js';
 import { crmSettings, responseHours } from '../modules/crm/settings.js';
 import { defineObject } from '../platform/registry.js';
 import { resultOf } from '../platform/stages.js';
+import type { HookContext } from '../platform/types.js';
 import { address, addressKeys, area, bool, date, datetime, email, money, multi, num, pct, phone, pick, ref, tags, text, url, user } from './helpers.js';
+
+const dayOf = async (ctx: HookContext) => { const { todayAt } = await import('../lib/agency-date.js'); return todayAt(ctx.query as Parameters<typeof todayAt>[0], ctx.agencyId); };
+/** Who recorded it, and when, goes with every yes or no. */
+async function stampConsent(ctx: HookContext, next: Record<string, unknown>, existing: Record<string, unknown> | null): Promise<void> {
+  if (!['consent_to_contact', 'sms_ok', 'ok_voicemail', 'ok_mail'].some((k) => next[k] !== undefined && next[k] !== null && next[k] !== (existing?.[k] ?? null))) return;
+  next.consent_by = ctx.system ? next.consent_by ?? null : ctx.userId; next.consent_on ??= await dayOf(ctx);
+}
 
 defineObject({
   key: 'organization', label: 'Organization', plural: 'Organizations', group: 'crm', icon: 'bank',
@@ -29,7 +37,7 @@ defineObject({
     bool('mou_on_file', 'MOU on file'), date('mou_expires', 'MOU expiration'),
     date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     num('visit_every_days', 'Visit every (days)', { min: 1, max: 730 }),
-    pick('referral_volume', 'Referrals, last 12 months', 'referral_volume', { readOnly: true }), date('last_referral_on', 'Last referral', { readOnly: true }),
+    pick('referral_volume', 'Referrals, last 12 months', 'referral_volume', { readOnly: true }), date('last_referral_on', 'Last referral, month', { readOnly: true }),
     area('notes', 'Notes'), tags('tags', 'Tags'),
   ],
   sections: [
@@ -57,26 +65,29 @@ defineObject({
   nameTemplate: '{first_name} {last_name}',
   fields: [
     text('first_name', 'First name', { required: true, searchable: true }), text('last_name', 'Last name', { required: true, searchable: true }),
-    text('job_title', 'Job title'), pick('role', 'Role', 'contact_role'),
-    ref('organization_id', 'Organization', 'organization'), text('department', 'Department'), text('npi', 'NPI', { format: 'npi' }),
+    pick('type', 'Type', 'contact_type', { default: 'professional' }), text('job_title', 'Job title'), pick('role', 'Role', 'contact_role'),
+    ref('organization_id', 'Organization', 'organization'), date('organization_since', 'With the organization since'), text('department', 'Department'), text('npi', 'NPI', { format: 'npi' }),
     phone('phone', 'Work phone'), text('extension', 'Extension', { maxLength: 10 }), phone('mobile', 'Mobile'), phone('fax', 'Fax'),
     email('email', 'Email', { searchable: true }),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), pick('language', 'Language', 'language'),
-    bool('consent_to_contact', 'Consent to contact'), bool('sms_ok', 'OK to text'), bool('email_opt_out', 'Do not email'), bool('do_not_contact', 'Do not contact'), bool('is_primary', 'Primary contact'),
+    bool('consent_to_contact', 'Consent to contact'), bool('sms_ok', 'OK to text'), bool('email_opt_out', 'Do not email'), bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_mail', 'OK to mail'),
+    pick('consent_method', 'Consent given', 'consent_method'), date('consent_on', 'Consent date'), user('consent_by', 'Consent recorded by', { readOnly: true }), text('best_time', 'Best time to contact'), area('contact_instructions', 'Contact instructions', { maxLength: 500, placeholder: 'No health details' }), bool('do_not_contact', 'Do not contact'), bool('is_primary', 'Primary contact'),
     date('birthday', 'Birthday'), url('linkedin', 'LinkedIn'),
     date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     area('notes', 'Notes'), tags('tags', 'Tags'),
     pick('status', 'Status', 'active_status', { default: 'active' }),
   ],
   sections: [
-    { key: 'main', label: 'Person', columns: 2, fields: ['first_name', 'last_name', 'job_title', 'role', 'organization_id', 'department', 'npi', 'is_primary', 'status', 'owner_id'] },
-    { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'extension', 'mobile', 'fax', 'email', 'preferred_contact', 'language', 'consent_to_contact', 'sms_ok', 'email_opt_out', 'do_not_contact'] },
+    { key: 'main', label: 'Person', columns: 2, fields: ['first_name', 'last_name', 'type', 'job_title', 'role', 'organization_id', 'organization_since', 'department', 'npi', 'is_primary', 'status', 'owner_id'] },
+    { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'extension', 'mobile', 'fax', 'email', 'preferred_contact', 'language', 'best_time', 'contact_instructions'] },
+    { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_to_contact', 'sms_ok', 'email_opt_out', 'ok_voicemail', 'ok_mail', 'consent_method', 'consent_on', 'consent_by', 'do_not_contact'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['last_contact_date', 'next_follow_up', 'birthday', 'linkedin'] },
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
   listColumns: ['first_name', 'last_name', 'job_title', 'organization_id', 'phone', 'email', 'next_follow_up', 'owner_id'],
   related: [{ object: 'referral', field: 'source_contact_id', label: 'Inbound referrals' }, { object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
   defaultSort: { field: 'last_name', dir: 'asc' },
+  hooks: { beforeSave: async (ctx, next, existing) => { await stampConsent(ctx, next, existing); if (next.organization_id && existing && next.organization_id !== existing.organization_id && next.organization_since === undefined) next.organization_since = await dayOf(ctx); } },
 });
 
 /** Someone who writes for an organization, and gives nothing that only a member has, is a partner inquiry. */
@@ -97,30 +108,30 @@ defineObject({
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), pick('language', 'Language', 'language'),
     text('best_time', 'Best time to contact'),
     pick('status', 'Status', 'lead_status', { required: true, default: 'new' }),
-    pick('source', 'Source', 'lead_source', { required: true }), text('source_detail', 'Source detail'),
+    pick('source', 'Source', 'lead_source', { required: true }), text('source_detail', 'Source detail', { placeholder: 'No health details' }),
     ref('campaign_id', 'Campaign', 'campaign'), ref('referred_by_org_id', 'Referring organization', 'organization'), ref('referred_by_contact_id', 'Referring contact', 'contact'),
     multi('interests', 'Interested in', 'lead_interest', { visibleWhen: { field: 'type', in: ['member', null] } }),
     pick('rating', 'Priority', 'priority', { default: 'normal' }), num('score', 'Score', { readOnly: true }),
-    date('date_of_birth', 'Date of birth', { visibleWhen: { field: 'type', in: ['member', null] } }), text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', visibleWhen: { field: 'type', in: ['member', null] } }), text('health_plan', 'Health plan', { visibleWhen: { field: 'type', in: ['member', null] } }),
+    date('date_of_birth', 'Date of birth', { visibleWhen: { field: 'type', in: ['member', null] } }), text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', visibleWhen: { field: 'type', in: ['member', null] } }), text('health_plan', 'Health plan', { visibleWhen: { field: 'type', in: ['member', null] } }), text('plan_member_id', 'Health plan member ID', { visibleWhen: { field: 'type', in: ['member', null] } }),
     ...address(), pick('county', 'County', 'county_ca'),
     /* Empty means nobody has asked, which is not the same as no. */
     bool('consent_to_contact', 'Consent to contact'), bool('sms_ok', 'OK to text'), bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_mail', 'OK to mail'),
     pick('consent_method', 'Consent given', 'consent_method'), date('consent_on', 'Consent date'), user('consent_by', 'Consent recorded by', { readOnly: true }),
-    bool('do_not_contact', 'Do not contact'), area('contact_instructions', 'Contact instructions', { maxLength: 500 }), pick('other_ecm', 'Other ECM provider', 'other_ecm', { visibleWhen: { field: 'type', in: ['member', null] } }),
+    bool('do_not_contact', 'Do not contact'), area('contact_instructions', 'Contact instructions', { maxLength: 500, placeholder: 'No health details' }), pick('other_ecm', 'Other ECM provider', 'other_ecm', { visibleWhen: { field: 'type', in: ['member', null] } }),
     area('need', 'Needs'),
     num('contact_attempts', 'Contact attempts', { readOnly: true, default: 0 }), date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     pick('lost_reason', 'Closed reason', 'lost_reason', { visibleWhen: { field: 'result', in: ['lost'] } }), pick('result', 'Result', 'stage_result', { readOnly: true }),
     ref('converted_member_id', 'Converted member', 'member', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }), ref('converted_referral_id', 'Converted referral', 'referral', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }),
     ref('converted_organization_id', 'Converted organization', 'organization', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }), ref('converted_opportunity_id', 'Converted opportunity', 'opportunity', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }),
     datetime('response_due_at', 'First response due', { readOnly: true }), datetime('first_response_at', 'First response', { readOnly: true }),
-    date('converted_on', 'Conversion date', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }), date('closed_on', 'Closed date', { readOnly: true, visibleWhen: { field: 'status', in: ['unqualified', 'lost'] } }), date('details_removed_on', 'Personal details removed', { readOnly: true, visibleWhen: { field: 'status', in: [] } }),
+    date('converted_on', 'Conversion date', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }), date('closed_on', 'Closed date', { readOnly: true, visibleWhen: { field: 'result', in: ['lost'] } }), date('details_removed_on', 'Personal details removed', { readOnly: true, visibleWhen: { field: 'status', in: [] } }),
     tags('tags', 'Tags'),
   ],
   sections: [
     { key: 'main', label: 'Lead', columns: 2, fields: ['number', 'type', 'first_name', 'last_name', 'company', 'job_title', 'status', 'rating', 'owner_id', 'queue_id', 'assigned_by'] },
     { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'email', 'preferred_contact', 'language', 'best_time', 'contact_instructions'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_to_contact', 'sms_ok', 'ok_voicemail', 'ok_mail', 'consent_method', 'consent_on', 'consent_by', 'do_not_contact'] },
-    { key: 'need', label: 'Needs', columns: 2, fields: ['interests', 'need', 'date_of_birth', 'cin', 'health_plan', 'other_ecm'] },
+    { key: 'need', label: 'Needs', columns: 2, fields: ['interests', 'need', 'date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm'] },
     { key: 'source', label: 'Source', columns: 2, fields: ['source', 'source_detail', 'campaign_id', 'referred_by_org_id', 'referred_by_contact_id'] },
     { key: 'address', label: 'Address', columns: 2, fields: [...addressKeys(), 'county'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['response_due_at', 'first_response_at', 'contact_attempts', 'last_contact_date', 'next_follow_up', 'lost_reason', 'converted_member_id', 'converted_referral_id', 'converted_organization_id', 'converted_opportunity_id', 'converted_on', 'closed_on', 'details_removed_on', 'tags'] },
@@ -132,7 +143,7 @@ defineObject({
     return [care ? null : `(t.type = 'partner' or ${mine})`, all ? null : `(t.queue_id is null or ${mine} or t.queue_id in ${myQueuesSql(p(ctx.agency.id), me)})`].filter(Boolean).join(' and ');
   },
   related: [{ object: 'task', field: 'lead_id' }, { object: 'crm_request', field: 'lead_id', label: 'Requests' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
-  listColumns: ['number', 'first_name', 'last_name', 'type', 'status', 'rating', 'phone', 'source', 'interests', 'next_follow_up', 'owner_id', 'created_at'],
+  listColumns: ['number', 'first_name', 'last_name', 'status', 'type', 'rating', 'phone', 'owner_id', 'source', 'created_at', 'interests'],
   hooks: {
     // Every new lead gets a time by which someone should answer it. The agency sets how many hours; 0 turns it off.
     beforeSave: async (ctx, next, existing) => {
@@ -141,14 +152,11 @@ defineObject({
       next.result = resultOf((await picklistOptions(ctx.agencyId, 'lead_status')).find((o) => o.value === status)); const closes = next.result === 'lost' && status !== existing?.status;
       // A closed lead says why, whichever screen, list or board closed it.
       if (closes && !(next.lost_reason ?? existing?.lost_reason)) throw fieldError('lost_reason', 'Closed reason is required.');
-      const { todayAt } = await import('../lib/agency-date.js'); const today = () => todayAt(ctx.query as Parameters<typeof todayAt>[0], ctx.agencyId);
-      if (next.status !== undefined && next.status !== existing?.status) next.closed_on = closes ? await today() : null;
+      if (next.status !== undefined && next.status !== existing?.status) next.closed_on = closes ? await dayOf(ctx) : null;
       if (!existing && !next.type) next.type = leadType(next);
       // In a queue it waits without an owner. Taking it out of the queue, or giving it to someone, is a choice of its own.
       if (next.queue_id !== undefined && (next.queue_id || null) !== (existing?.queue_id ?? null)) { next.queued_at = next.queue_id ? now().toISOString() : null; if (next.queue_id && (next.owner_id === undefined || !existing)) next.owner_id = null; }
-      // Who asked, and when, goes with every yes or no.
-      const consent = ['consent_to_contact', 'sms_ok', 'ok_voicemail', 'ok_mail']; const answered = consent.some((k) => next[k] !== undefined && next[k] !== null && next[k] !== (existing?.[k] ?? null));
-      if (answered) { next.consent_by = ctx.system ? next.consent_by ?? null : ctx.userId; next.consent_on ??= await today(); }
+      await stampConsent(ctx, next, existing);
       if (next.other_ecm === 'reviewed' && existing?.other_ecm !== 'reviewed' && !ctx.system) {
         const [may] = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and r.key in ('supervisor', 'agency_admin')`, [ctx.agencyId, ctx.userId]);
         if (!may) throw fieldError('other_ecm', 'A supervisor reviews this.');
@@ -188,7 +196,7 @@ defineObject({
   ],
   related: [{ object: 'task', field: 'opportunity_id' }, { object: 'crm_request', field: 'opportunity_id', label: 'Requests' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Appointments' }],
   hooks: { beforeSave: (ctx, next, existing) => checkOpportunity(ctx, next, existing) },
-  listColumns: ['name', 'organization_id', 'type', 'stage', 'amount', 'probability', 'close_date', 'next_step', 'owner_id'],
+  listColumns: ['name', 'organization_id', 'type', 'stage', 'amount', 'probability', 'close_date', 'owner_id'],
 });
 
 defineObject({

@@ -6,7 +6,7 @@ import { audit } from '../../platform/audit.js';
 import { systemCtx } from '../workflow/store.js';
 import { crmSettings } from './settings.js';
 
-const PERSONAL = ['last_name', 'company', 'job_title', 'phone', 'email', 'best_time', 'date_of_birth', 'cin', 'health_plan', 'street', 'unit', 'city', 'zip', 'need', 'contact_instructions', 'source_detail', 'custom'];
+const PERSONAL = ['last_name', 'company', 'job_title', 'phone', 'email', 'best_time', 'date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'street', 'unit', 'city', 'zip', 'need', 'contact_instructions', 'source_detail', 'custom'];
 
 export async function removeOldLeadDetails(): Promise<number> {
   let done = 0;

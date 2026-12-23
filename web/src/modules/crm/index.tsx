@@ -1,9 +1,11 @@
 import { lazy } from 'react';
-import { registerListAction, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerListAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { ScanBusinessCard } from './ScanBusinessCard';
 import '../../styles/crm.css';
 import { RecordNotice, UndoMerges } from './Duplicates';
+import { HiddenLeads } from './HiddenLeads';
 import { leadHead } from './LeadHead';
+import { useDealNext, useLeadNext } from './next-activity';
 import { LeadEligibility, LeadScore } from './LeadSide';
 import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam } from './PartnerTabs';
 import { Relationships } from './Relationships';
@@ -26,6 +28,23 @@ registerRecordExtras('contact', (record) => ({
 }));
 for (const object of ['member', 'lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <RecordNotice def={def} record={record} />, actions: <UndoMerges def={def} record={record} /> }));
 
+registerListFoot('lead', () => <HiddenLeads />);
+registerListColumn('lead', { title: 'Next activity', useValues: useLeadNext });
+registerListColumn('opportunity', { title: 'Next activity', useValues: useDealNext });
+const open = { field: 'result', op: 'in' as const, value: ['open'] }; const late = { field: 'next_follow_up', op: 'relative' as const, value: 'past' };
+registerListViews('lead', [
+  { id: 'open', name: 'Open leads', config: { filters: [open] } }, { id: 'waiting', name: 'Not accepted', config: { filters: [open, { field: 'owner_id', op: 'is_empty' }] } },
+  { id: 'late', name: 'Response overdue', config: { filters: [{ field: 'status', op: 'in', value: ['new'] }, { field: 'first_response_at', op: 'is_empty' }, { field: 'response_due_at', op: 'relative', value: 'before_now' }], sort: [{ field: 'response_due_at', dir: 'asc' }] } },
+]);
+registerListViews('organization', [
+  { id: 'partners', name: 'Referral partners', config: { filters: [{ field: 'relationships', op: 'in', value: ['referral_partner', 'referral_source'] }], columns: ['name', 'type', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'] } },
+  { id: 'visits', name: 'Visits overdue', config: { filters: [{ field: 'visit_every_days', op: 'is_not_empty' }, late], columns: ['name', 'type', 'owner_id', 'visit_every_days', 'last_contact_date', 'next_follow_up'], sort: [{ field: 'next_follow_up', dir: 'asc' }] } },
+]);
+registerListViews('contact', [{ id: 'late', name: 'Follow-ups overdue', config: { filters: [late], sort: [{ field: 'next_follow_up', dir: 'asc' }] } }]);
+registerListViews('opportunity', [
+  { id: 'open', name: 'Open opportunities', config: { filters: [open] } }, { id: 'closing', name: 'Closing this month', config: { filters: [open, { field: 'close_date', op: 'relative', value: 'this_month' }], sort: [{ field: 'close_date', dir: 'asc' }] } },
+]);
+
 registerListAction('contact', () => <ScanBusinessCard object="contact" />);
 registerListAction('lead', () => <ScanBusinessCard object="lead" />);
 
@@ -35,6 +54,7 @@ registerModule({
     { path: 'crm/lead-forms/:id', element: lazy(() => import('./LeadFormPage').then((m) => ({ default: m.LeadFormPage }))) },
     { path: 'admin/crm/pipelines', element: lazy(() => import('./PipelinesPage').then((m) => ({ default: m.PipelinesPage }))) },
     { path: 'admin/crm/scoring', element: lazy(() => import('./ScoringPage').then((m) => ({ default: m.ScoringPage }))) },
+    { path: 'admin/crm/conversion', element: lazy(() => import('./ConversionPage').then((m) => ({ default: m.ConversionPage }))) },
     { path: 'admin/crm', element: lazy(() => import('./CrmSettingsPage').then((m) => ({ default: m.CrmSettingsPage }))) },
   ],
   nav: [{ key: 'crm-lead-forms', label: 'Web-to-lead forms', path: '/crm/lead-forms', group: 'crm', permission: 'lead.view', order: 90 }],

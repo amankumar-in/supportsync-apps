@@ -22,7 +22,7 @@ function AcceptLead({ lead }: { lead: RecordRow }) {
 
 function About({ lead }: { lead: RecordRow }) {
   const { option } = useMeta(); const labels = lead._labels as Record<string, string | null> | undefined;
-  return <>{[`Lead ${String(lead.number ?? '')}`, option('lead_type', lead.type)?.label, lead.queue_id && !lead.owner_id ? `Waiting in ${labels?.queue_id ?? 'a queue'}` : null].filter(Boolean).join(' · ')}</>;
+  return <>{[`Lead ${String(lead.number ?? '')}`, option('lead_type', lead.type)?.label, lead.type === 'member' ? 'Contains health information' : null, lead.queue_id && !lead.owner_id ? `Waiting in ${labels?.queue_id ?? 'a queue'}` : null].filter(Boolean).join(' · ')}</>;
 }
 
 export const leadHead = (lead: RecordRow, can: (permission: string) => boolean): RecordHead => ({

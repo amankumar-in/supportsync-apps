@@ -34,8 +34,8 @@ registerDdl(
 
 /** Which fields identify the same real-world thing, per record type. */
 const MATCH_RULES: Record<string, { exact: string[][]; fuzzyName?: string[]; phones?: string[]; emails?: string[] }> = {
-  member: { exact: [['cin'], ['mbi'], ['ssn']], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'phone_alt'], emails: ['email'] },
-  lead: { exact: [['cin']], fuzzyName: ['first_name', 'last_name'], phones: ['phone'], emails: ['email'] },
+  member: { exact: [['cin'], ['mbi'], ['ssn'], ['plan_member_id']], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'phone_alt'], emails: ['email'] },
+  lead: { exact: [['cin'], ['plan_member_id']], fuzzyName: ['first_name', 'last_name'], phones: ['phone'], emails: ['email'] },
   contact: { exact: [], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'mobile'], emails: ['email'] },
   organization: { exact: [['npi'], ['tax_id']], fuzzyName: ['name'], phones: ['phone'], emails: ['email'] },
   payer: { exact: [['payer_id']], fuzzyName: ['name'] },
@@ -93,6 +93,10 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
       if (row.same_dob) add([row], row.sim > 0.85 ? 'Same name and date of birth' : 'Similar name and same date of birth', row.sim > 0.85 ? 85 : 70);
       else if (row.sim > 0.8) add([row], 'Same or very similar name', nameOnlyScore);
     }
+  }
+  // The ID on a plan card may stand on the coverage only.
+  if (objectKey === 'member' && values.plan_member_id) {
+    add(await query(`${base} and exists (select 1 from o_coverage c where c.agency_id = t.agency_id and c.member_id = t.id and c.deleted_at is null and upper(c.member_number_text) = upper($2)) limit 10`, [ctx.agency.id, String(values.plan_member_id)]), `Same ${label('plan_member_id')}`, 90);
   }
   // A name the person had before counts too: the same date of birth with that name in the other record's former names.
   if (objectKey === 'member' && values.last_name && values.date_of_birth) {

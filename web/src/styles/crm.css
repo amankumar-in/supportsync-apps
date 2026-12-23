@@ -37,3 +37,7 @@ button.crm-q-open:not(:disabled):hover b { color: var(--ant-color-link); }
 .crm-same b { font-weight: 500; }
 .crm-same .ant-radio-label > span { display: block; color: var(--ant-color-text-secondary); }
 @media (max-width: 600px) { .crm-same .ant-radio-wrapper { min-height: 44px; } }
+.crm-next small { display: block; color: var(--ant-color-text-secondary); }
+.crm-next small.is-late { color: var(--ant-color-error); }
+.crm-pair { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 32px; gap: var(--ss-8); align-items: center; }
+@media (max-width: 600px) { .crm-pair { grid-template-columns: minmax(0, 1fr) 44px; } .crm-pair > .ant-select { grid-column: 1; } .crm-pair > .ss-icon { display: none; } }

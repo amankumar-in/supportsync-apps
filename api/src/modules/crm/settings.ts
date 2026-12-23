@@ -44,6 +44,15 @@ defineAction({
   run: async (ctx) => ({ people: await query(`select l.owner_id as user_id, u.name, count(*) filter (where l.created_at >= $2::timestamptz - interval '30 days')::int as given, count(*) filter (where l.result = 'open')::int as open
      from o_lead l join "user" u on u.id = l.owner_id where l.agency_id = $1 and l.deleted_at is null group by 1, 2 order by 3 desc, 2`, [ctx.agency.id, now()]) }),
 });
+/** Leads about people that this person's role cannot open: how many there are, and only from 11 up, so that nobody can be told from it. */
+defineAction({
+  name: 'get_hidden_lead_count', title: 'Get number of hidden leads', effect: 'read', permission: ['lead.view'], description: 'How many open leads about people exist that the role of this person cannot open. Below 11 nothing is said.', input: z.object({}),
+  run: async (ctx) => {
+    if (ctx.can('member.view')) return { count: null };
+    const [row] = await query<{ n: number }>(`select count(*)::int as n from o_lead where agency_id = $1 and deleted_at is null and result = 'open' and type = 'member' and owner_id is distinct from $2 and created_by is distinct from $2`, [ctx.agency.id, ctx.user.id]);
+    return { count: row && row.n >= 11 ? row.n : null };
+  },
+});
 defineAction({
   name: 'save_crm_settings', title: 'Save CRM settings', effect: 'change', permission: ['setup.customize'], description: 'Saves response times for leads, agreement reminders and how long closed leads are kept.', input,
   run: async (ctx, { intake_email, ...rest }) => {

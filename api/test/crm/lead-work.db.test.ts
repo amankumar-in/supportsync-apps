@@ -91,6 +91,11 @@ describe.skipIf(!url)('working on leads', () => {
     await expect(engine.getRecord(outreach, 'lead', care.id)).rejects.toMatchObject({ statusCode: 404 });
     expect((await engine.getRecord(outreach, 'lead', partner.id)).id).toBe(partner.id);
     const seen = await engine.listRecords(outreach, 'lead', { pageSize: 200 } as never); expect(seen.records.every((r) => r.type === 'partner' || r.owner_id === outreach.user.id)).toBe(true);
+    // How many there are is said from 11 up only.
+    const { runAction } = await import('../../src/platform/actions.js'); const said = async (ctx: Ctx) => ((await runAction(ctx, 'get_hidden_lead_count', {})) as { count: number | null }).count;
+    const hidden = async () => (await db.query<{ n: number }>(`select count(*)::int as n from o_lead where agency_id = $1 and type = 'member' and result = 'open' and deleted_at is null and owner_id is distinct from $2 and created_by is distinct from $2`, [admin.agency.id, outreach.user.id]))[0]!.n;
+    let n = await hidden(); for (; n < 10; n++) await lead({ date_of_birth: '1980-01-01', last_name: `Count ${n}`, phone: null }); if (n === 10) expect(await said(outreach)).toBeNull();
+    await lead({ date_of_birth: '1980-01-01', last_name: 'Count last', phone: null }); expect(await said(outreach)).toBe(await hidden()); expect(await said(admin)).toBeNull();
   });
 
   it('sets the response time by source and priority', async () => {
