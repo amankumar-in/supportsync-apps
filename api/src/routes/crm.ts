@@ -1,7 +1,7 @@
 // Relationship management beyond plain records: finding and merging duplicates (with undo),
 // turning a lead into a member and referral or into a partner organization, keeping "last contact"
 // current from the timeline, and public lead capture forms.
-import { agencyToday, dayIn, zoneOf } from '../lib/agency-date.js';
+import { dayIn, zoneOf } from '../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -11,8 +11,10 @@ import { assertCan, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { registerDdl, tableOf } from '../platform/ddl.js';
-import { agencyPicklists, createRecord, getRecord, nameExpr, normalizePhone, updateRecord, visibleIds } from '../platform/engine.js';
+import { agencyPicklists, getRecord, nameExpr, normalizePhone, updateRecord, visibleIds } from '../platform/engine.js';
 import { allObjects, getObject } from '../platform/registry.js';
+import { convertInput, convertLead } from '../modules/crm/convert.js';
+import { takeInquiry } from '../modules/crm/inquiries.js';
 
 registerDdl(
   `create table if not exists merge_log (
@@ -218,75 +220,7 @@ export async function crmRoutes(app: FastifyInstance) {
   /** Turn a lead into a member with a referral (someone who needs services) or into an organization, contact and opportunity (a partner). */
   app.post<{ Params: { id: string } }>('/api/crm/leads/:id/convert', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({
-      mode: z.enum(['member', 'partner']),
-      existingMemberId: z.string().uuid().optional(), programId: z.string().uuid().optional(), payerId: z.string().uuid().optional(), dateOfBirth: z.string().optional(), lastName: z.string().max(255).optional(),
-      existingOrganizationId: z.string().uuid().optional(), organizationName: z.string().max(255).optional(), createOpportunity: z.boolean().optional(), opportunityName: z.string().max(255).optional(),
-    }).parse(request.body);
-    assertCan(ctx, 'lead.edit');
-    const lead = await getRecord(ctx, 'lead', request.params.id);
-    if (lead.status === 'converted') throw badRequest('This lead was already converted.');
-    const today = agencyToday(ctx);
-    const result: Record<string, string> = {};
-    const opt = (value: unknown) => (value === null || value === undefined || value === '' ? undefined : value);
-
-    if (body.mode === 'member') {
-      assertCan(ctx, 'member.create');
-      assertCan(ctx, 'referral.create');
-      if (!body.programId) throw badRequest('Choose the program the person is being referred to.');
-      let memberId = body.existingMemberId;
-      if (!memberId) {
-        const dob = body.dateOfBirth ?? (lead.date_of_birth as string | null);
-        const lastName = body.lastName?.trim() || (lead.last_name as string | null);
-        if (!dob) throw badRequest('Enter the person’s date of birth to create a member record.');
-        if (!lastName) throw badRequest('Enter the person’s last name.');
-        const member = await createRecord(ctx, 'member', {
-          first_name: lead.first_name, last_name: lastName, date_of_birth: dob, cin: opt(lead.cin), phone: opt(lead.phone), email: opt(lead.email), preferred_contact: opt(lead.preferred_contact), best_time: opt(lead.best_time),
-          ok_text: Boolean(lead.sms_ok), street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), status: 'prospect',
-        });
-        memberId = member.id;
-      }
-      const member = await getRecord(ctx, 'member', memberId);
-      // Coverage with the chosen plan, so eligibility can be checked straight away (the answer fills in the dates).
-      if (body.payerId && getObject('coverage')) {
-        const [has] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null limit 1`, [ctx.agency.id, memberId, body.payerId]);
-        if (!has) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: body.payerId, status: 'active', rank: 1 }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
-      }
-      const address = [member.street, member.unit, member.city, member.state, member.zip].filter((v) => typeof v === 'string' && v.trim()).join(', ');
-      const referral = await createRecord(ctx, 'referral', {
-        program_id: body.programId, payer_id: body.payerId, member_id: memberId, status: 'new', origin: 'self_or_family', person_first_name: member.first_name, person_last_name: member.last_name,
-        person_dob: member.date_of_birth, person_cin: opt((member._masked as string[] | undefined)?.includes('cin') ? undefined : member.cin), person_phone: opt(member.phone), person_address: address || undefined, person_language: opt(member.spoken_language), source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id),
-        reason: opt(lead.need), notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
-      });
-      await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: today }, { system: true });
-      result.memberId = memberId;
-      result.referralId = referral.id;
-    } else {
-      assertCan(ctx, 'organization.create');
-      assertCan(ctx, 'contact.create');
-      let organizationId = body.existingOrganizationId;
-      if (!organizationId) {
-        const name = body.organizationName?.trim() || (lead.company as string | null);
-        if (!name) throw badRequest('Enter the organization’s name.');
-        organizationId = (await createRecord(ctx, 'organization', { name, phone: opt(lead.phone), email: opt(lead.email), street: opt(lead.street), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), relationships: ['prospect'], owner_id: opt(lead.owner_id) })).id;
-      }
-      const contact = await createRecord(ctx, 'contact', { first_name: lead.first_name, last_name: body.lastName?.trim() || lead.last_name || 'Unknown', organization_id: organizationId, phone: opt(lead.phone), email: opt(lead.email), preferred_contact: opt(lead.preferred_contact), language: opt(lead.language), owner_id: opt(lead.owner_id) });
-      result.organizationId = organizationId;
-      result.contactId = contact.id;
-      if (body.createOpportunity && ctx.can('opportunity.create')) {
-        const opportunity = await createRecord(ctx, 'opportunity', { name: body.opportunityName?.trim() || `Partnership with ${String(lead.company ?? lead.first_name)}`, organization_id: organizationId, contact_id: contact.id, stage: 'identified', campaign_id: opt(lead.campaign_id), description: opt(lead.need), owner_id: opt(lead.owner_id) });
-        result.opportunityId = opportunity.id;
-      }
-      await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_on: today, converted_organization_id: organizationId, converted_opportunity_id: result.opportunityId ?? null }, { system: true });
-    }
-    // The lead's timeline travels with it so nothing said before conversion is lost.
-    const target = result.memberId ? { object: 'member', id: result.memberId } : { object: 'organization', id: result.organizationId! };
-    await query(
-      `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at)
-       select agency_id, $3, $4::uuid, type, subject, body, meta || '{"from_lead": true}'::jsonb, false, occurred_at, user_id, created_at, updated_at from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type <> 'stage_change'`,
-      [ctx.agency.id, lead.id, target.object, target.id],
-    );
-    return result;
+    return convertLead(ctx, request.params.id, convertInput.parse(request.body));
   });
 
   // ----- Public lead capture forms -----
@@ -325,7 +259,7 @@ export async function crmRoutes(app: FastifyInstance) {
 
   const recent = new Map<string, number[]>();
   app.post<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
-    const [form] = await query<{ id: string; agency_id: string; config: z.infer<typeof leadFormConfig>; created_by: string | null }>(`select id, agency_id, config, created_by from lead_form where token = $1 and active`, [request.params.token]);
+    const [form] = await query<{ id: string; agency_id: string; name: string; config: z.infer<typeof leadFormConfig>; created_by: string | null }>(`select id, agency_id, name, config, created_by from lead_form where token = $1 and active`, [request.params.token]);
     if (!form) throw notFound('Form');
     // Simple protection against floods: at most 5 submissions a minute from one network address.
     const key = `${form.id}:${request.ip}`;
@@ -348,8 +282,8 @@ export async function crmRoutes(app: FastifyInstance) {
       role: { id: '', key: 'system', name: 'System', record_access: 'all' }, permissions: new Set(), can: () => true, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
     };
     const { website: _website, consent, ...fields } = body;
-    const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== '' && v !== undefined));
-    await createRecord(systemCtx, 'lead', { ...clean, status: 'new', source: form.config.source ?? 'website_form', source_detail: 'Online form', campaign_id: form.config.campaignId ?? undefined, consent_to_contact: Boolean(consent), owner_id: owner }, { system: true });
+    await takeInquiry(systemCtx, { ownerId: owner, title: `Web-to-lead form: ${form.name}`, text: body.need ?? null, meta: { form_id: form.id, consent: Boolean(consent), consent_text: consent ? form.config.consentText ?? null : null },
+      facts: { ...fields, source: form.config.source ?? 'website_form', source_detail: form.name, campaign_id: form.config.campaignId ?? undefined, consent_to_contact: Boolean(consent) } });
     await query(`update lead_form set submissions = submissions + 1 where id = $1`, [form.id]);
     return { ok: true };
   });

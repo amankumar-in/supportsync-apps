@@ -3,7 +3,7 @@
 // modules it calls, never only on a screen. Precedent: Salesforce invocable actions, which flows, buttons and Agentforce share.
 import { z } from 'zod';
 import { assertCan, mayStill, type Ctx } from '../lib/context.js';
-import { HttpError, notFound } from '../lib/errors.js';
+import { notFound } from '../lib/errors.js';
 
 /** read: changes nothing. draft: makes something a person still reviews. change: saves to a record and can be changed back.
  *  final: signs, submits, sends, bills, deletes or reaches someone outside. */
@@ -20,12 +20,7 @@ export interface ActionDef<S extends z.ZodObject = z.ZodObject> {
 }
 const actions = new Map<string, ActionDef>();
 
-/** A refusal that names the field to fix, so a form can mark it and the AI can ask for it. */
-export function fieldError(path: string, message: string): HttpError {
-  const error = new HttpError(400, 'invalid_input', message);
-  (error as HttpError & { fields?: Array<{ path: string; message: string }> }).fields = [{ path, message }];
-  return error;
-}
+export { fieldError } from '../lib/errors.js';
 
 export function defineAction<S extends z.ZodObject>(def: ActionDef<S>): ActionDef<S> {
   if (!/^[a-z]+(_[a-z]+)+$/.test(def.name)) throw new Error(`Action name “${def.name}”: use a verb and a noun in snake case`);

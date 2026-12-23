@@ -52,11 +52,13 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
     };
   }
   if (object === 'contact') {
-    const [c] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, mobile, email, language, email_opt_out, owner_id from o_contact where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
+    const [c] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, mobile, email, language, email_opt_out, sms_ok, consent_to_contact, owner_id from o_contact where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!c) return null;
     return {
       object: 'contact', id, kind: 'contact', name: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), firstName: String(c.first_name ?? ''), lastName: String(c.last_name ?? ''), preferredName: null,
-      phone: ((c.mobile ?? c.phone) as string | null) ?? null, email: (c.email as string | null) ?? null, language: (c.language as string | null) ?? null, okText: Boolean(c.mobile), okEmail: c.email_opt_out !== true,
+      phone: ((c.mobile ?? c.phone) as string | null) ?? null, email: (c.email as string | null) ?? null, language: (c.language as string | null) ?? null, 
+      // Texting needs a yes. A business email address may be written to unless the person said no; someone who came as a lead without agreeing has not said yes.
+      okText: c.sms_ok === true, okEmail: c.email_opt_out !== true && c.consent_to_contact !== false,
       quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, careManagerId: (c.owner_id as string | null) ?? null, helper: null,
     };
   }

@@ -166,6 +166,7 @@ export function startSchedulingJobs(log: { error: (o: object, m: string) => void
   setInterval(guarded(81501, () => runMinuteJobs()), 60_000).unref();
   setInterval(guarded(81503, async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
   setInterval(guarded(81502, () => runOutsideCalendarJobs()), 15 * 60_000).unref();
+  setInterval(guarded(81507, async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); }), 15 * 60_000).unref();
   setInterval(guarded(81505, async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }), 60 * 60_000).unref();
   setInterval(guarded(81506, async () => { const { fileRecordCopies } = await import('../documents/record-copies.js'); for (const x of await activeAgencies()) await fileRecordCopies(typeof x === 'string' ? x : x.id); }), 60_000).unref();
   setInterval(guarded(81504, async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); }), 3 * 60_000).unref();
