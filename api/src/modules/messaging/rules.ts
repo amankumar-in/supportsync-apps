@@ -250,6 +250,8 @@ export interface SendInput {
     quietStart?: string | null;
     quietEnd?: string | null;
     appAccess?: boolean;
+    doNotContact?: boolean;
+    noBulk?: string | null;
   };
   /** The member the message is about (the recipient, or the person a helper acts for). */
   member?: { safetyHold: boolean } | null;
@@ -271,10 +273,10 @@ export interface SendDecision {
 }
 
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
-export const CHECK_ORDER = ['audience', 'helper_scope', 'safety_hold', 'address', 'permission', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
+export const CHECK_ORDER = ['do_not_contact', 'audience', 'helper_scope', 'safety_hold', 'address', 'permission', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
 const CHECK_LABELS: Record<(typeof CHECK_ORDER)[number], string> = {
-  audience: 'Right kind of message for the people receiving it', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', address: 'Phone number or email on file',
+  do_not_contact: 'May be contacted', audience: 'Right kind of message for the people receiving it', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', address: 'Phone number or email on file',
   permission: 'Permission for this channel', opt_out: 'Has not opted out', ownership: 'Phone or email confirmed as theirs', wording: 'Approved wording', details: 'No personal details outside the secure inbox',
   agency_name: 'Agency name in the message', length: 'Length', frequency: 'Not too many messages', quiet_hours: 'Quiet hours',
 };
@@ -292,8 +294,12 @@ export function evaluateSend(input: SendInput): SendDecision {
 
   // Internal notes never leave the agency: no outside rules apply.
   if (channel !== 'note') {
+    // 0. Nobody writes to someone who asked for that, on any channel.
+    if (recipient.doNotContact) fail('do_not_contact', `${who} is marked “Do not contact”.`);
     // 1. Audience: a message to several people may only be an operational notice.
     if ((input.recipients ?? 1) > 1 && purpose !== 'operational') fail('audience', 'Only operational notices may go to more than one person at a time.');
+
+    else if ((input.recipients ?? 1) > 1 && recipient.noBulk) fail('audience', recipient.noBulk);
 
     // 2. Helper scope.
     if (recipient.kind === 'helper') {

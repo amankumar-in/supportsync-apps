@@ -7,11 +7,13 @@ import { setupRoutes } from './setup.js';
 import { installCasework } from '../modules/casework/engine.js';
 import { installContactLog } from '../modules/casework/contact.js';
 import { installFollowUps } from '../modules/crm/follow-ups.js';
+import { installLeadQueues } from '../modules/crm/queues.js';
 
 onActivityLogged(touchLastContact);
 installCasework();
 installContactLog();
 installFollowUps();
+installLeadQueues();
 
 /** Routes with their own logic, beyond the generic record routes. */
 export async function moduleRoutes(app: FastifyInstance) {

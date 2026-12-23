@@ -508,7 +508,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
     agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && (!person || person.kind === 'member' || person.kind === 'helper') },
     recipient: {
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified, optedOut: state.optedOut,
-      timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false,
+      timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
     },
     member: person ? { safetyHold: person.safetyHold } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
   });

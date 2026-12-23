@@ -10,6 +10,7 @@ await runMigrations();
 const app = await buildApp({ logger: true });
 await syncObjectTables();
 await syncRolePermissions();
+await import('./modules/crm/start.js').then((m) => m.prepareCrm()).catch((error: unknown) => app.log.error(error, 'Older leads could not be prepared'));
 // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
 await import('./modules/clinical/careplans.js').then((m) => m.removePartsOfDeletedPlans()).catch((error: unknown) => app.log.error(error, 'Goals of deleted care plans could not be removed'));
 await import('./modules/compliance/role-sync.js').then(async (m) => { await m.grantModulePermissions(); await m.removeReferralsFromPartnerRole(); }).catch((error: unknown) => app.log.error(error, 'Module permissions could not be granted'));

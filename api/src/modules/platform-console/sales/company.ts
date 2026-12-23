@@ -172,7 +172,7 @@ setVisitorHandler({
     const agreed = { sms_ok: d.okText || null, consent_to_contact: true };
     const { leadId } = await takeInquiry(ctx, {
       leadId: known, business: true, ownerId: ctx.user.id, tell: false, title: `${booked ? 'Demo booked' : 'Contact request'}: ${d.pageName}`, text: [...notes, campaign].filter(Boolean).join('\n'), meta: { campaign: d.campaign },
-      facts: { ...who, ...agreed, company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n'), interests: ['partnership'] },
+      facts: { ...who, ...agreed, type: 'partner', company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n'), interests: ['partnership'] },
     });
     if (!booked) return leadId;
 

@@ -602,7 +602,9 @@ export async function workflowRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     // Message text can name a member, so the list shows who and what kind, not the wording.
-    return { messages: await query(`select id, channel, status, hold_reason, template_key, object, record_id, to_user_id, to_member_id, source, created_at, sent_at from wf_message_queue where agency_id = $1 and ($2::text is null or status = $2) order by created_at desc limit 500`, [ctx.agency.id, request.query.status ?? null]) };
+    // The outbox says what became of each one.
+    return { messages: await query(`select * from (select q.id, q.channel, case when o.id is null then q.status when o.status in ('sent','delivered') then 'sent' when o.status = 'blocked' then 'held' else o.status end as status, coalesce(o.error, q.hold_reason) as hold_reason,
+        q.template_key, q.object, q.record_id, q.to_user_id, q.to_member_id, q.source, q.created_at, coalesce(o.sent_at, q.sent_at) as sent_at from wf_message_queue q left join outbox_message o on o.id = q.outbox_id where q.agency_id = $1) m where ($2::text is null or m.status = $2) order by m.created_at desc limit 500`, [ctx.agency.id, request.query.status ?? null]) };
   });
 
   // ---------- Approvals ----------

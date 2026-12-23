@@ -14,7 +14,7 @@ import { registerDdl, tableOf } from '../platform/ddl.js';
 import { agencyPicklists, getRecord, nameExpr, normalizePhone, updateRecord, visibleIds } from '../platform/engine.js';
 import { allObjects, getObject } from '../platform/registry.js';
 import { convertInput, convertLead } from '../modules/crm/convert.js';
-import { takeInquiry } from '../modules/crm/inquiries.js';
+import { formConfig, listForms, saveForm, showForm, submitForm, tryForm } from '../modules/crm/forms.js';
 
 registerDdl(
   `create table if not exists merge_log (
@@ -100,12 +100,6 @@ async function duplicatesFor(ctx: Ctx, objectKey: string, values: Record<string,
 function referencesTo(objectKey: string): Array<{ table: string; field: string }> {
   return allObjects().flatMap((o) => o.fields.filter((f) => f.type === 'lookup' && f.ref === objectKey).map((f) => ({ table: tableOf(o), field: f.key })));
 }
-
-const leadFormConfig = z.object({
-  heading: z.string().max(120).optional(), intro: z.string().max(600).optional(), thanks: z.string().max(400).optional(),
-  fields: z.array(z.enum(['last_name', 'company', 'phone', 'email', 'preferred_contact', 'best_time', 'language', 'interests', 'need', 'date_of_birth', 'zip', 'county'])).max(12).optional(),
-  required: z.array(z.string()).optional(), source: z.string().max(60).optional(), ownerId: z.string().nullable().optional(), campaignId: z.string().uuid().nullable().optional(), consentText: z.string().max(600).optional(),
-});
 
 export async function crmRoutes(app: FastifyInstance) {
   app.post('/api/duplicates/check', async (request) => {
@@ -227,65 +221,41 @@ export async function crmRoutes(app: FastifyInstance) {
   app.get('/api/crm/lead-forms', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'lead.view');
-    return { forms: await query(`select id, name, token, config, active, submissions, created_at from lead_form where agency_id = $1 order by created_at desc`, [ctx.agency.id]) };
+    return listForms(ctx);
   });
 
   app.post('/api/crm/lead-forms', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = z.object({ name: z.string().min(1).max(80), config: leadFormConfig }).parse(request.body);
-    const [row] = await query(`insert into lead_form (agency_id, name, token, config, created_by, created_at) values ($1,$2,$3,$4,$5,$6) returning id, token`, [ctx.agency.id, body.name, randomBytes(18).toString('base64url'), JSON.stringify(body.config), ctx.user.id, now()]);
+    const saved = await saveForm(ctx, null, z.object({ name: z.string().trim().min(1, 'Form name is required.').max(80), config: formConfig, active: z.boolean().optional() }).parse(request.body));
     reply.code(201);
-    return row;
+    return saved;
   });
 
   app.patch<{ Params: { id: string } }>('/api/crm/lead-forms/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = z.object({ name: z.string().min(1).max(80).optional(), config: leadFormConfig.optional(), active: z.boolean().optional() }).parse(request.body);
-    const rows = await query(`update lead_form set name = coalesce($3, name), config = coalesce($4, config), active = coalesce($5, active) where id = $1 and agency_id = $2 returning id`, [request.params.id, ctx.agency.id, body.name ?? null, body.config ? JSON.stringify(body.config) : null, body.active ?? null]);
-    if (!rows.length) throw notFound('Form');
-    return { ok: true };
+    return saveForm(ctx, request.params.id, z.object({ name: z.string().trim().min(1).max(80).optional(), config: formConfig.optional(), active: z.boolean().optional() }).parse(request.body));
   });
 
-  app.get<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request) => {
-    const [form] = await query<{ name: string; config: Record<string, unknown>; agency: string; branding: Record<string, unknown>; agency_id: string }>(
-      `select f.name, f.config, a.name as agency, a.branding, f.agency_id from lead_form f join agency a on a.id = f.agency_id where f.token = $1 and f.active`, [request.params.token]);
-    if (!form) throw notFound('Form');
-    const lists = await agencyPicklists(form.agency_id);
-    const options = (key: string) => lists.find((l) => l.key === key)?.options.filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })) ?? [];
-    return { name: form.name, agency: form.agency, primaryColor: form.branding.primaryColor ?? null, config: form.config, options: { interests: options('lead_interest'), language: options('language'), preferred_contact: options('contact_method'), county: options('county_ca') } };
+  app.post('/api/crm/lead-forms/test', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const body = z.object({ config: formConfig, answers: z.record(z.string(), z.unknown()) }).parse(request.body);
+    return tryForm(ctx, body.config, body.answers);
   });
+
+  app.get<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request) => showForm(request.params.token));
 
   const recent = new Map<string, number[]>();
   app.post<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
-    const [form] = await query<{ id: string; agency_id: string; name: string; config: z.infer<typeof leadFormConfig>; created_by: string | null }>(`select id, agency_id, name, config, created_by from lead_form where token = $1 and active`, [request.params.token]);
-    if (!form) throw notFound('Form');
     // Simple protection against floods: at most 5 submissions a minute from one network address.
-    const key = `${form.id}:${request.ip}`;
+    const key = `${request.params.token}:${request.ip}`;
     const stamps = (recent.get(key) ?? []).filter((t) => t > Date.now() - 60_000);
     if (stamps.length >= 5) return reply.code(429).send({ code: 'too_many', message: 'Too many tries. Please wait a minute.' });
+    if (recent.size > 5000) recent.clear();
     recent.set(key, [...stamps, Date.now()]);
-    const body = z.object({
-      first_name: z.string().min(1).max(100), last_name: z.string().max(100).optional(), company: z.string().max(200).optional(), phone: z.string().max(30).optional(), email: z.string().max(200).optional(),
-      preferred_contact: z.string().optional(), best_time: z.string().max(100).optional(), language: z.string().optional(), interests: z.array(z.string()).optional(), need: z.string().max(4000).optional(),
-      date_of_birth: z.string().optional(), zip: z.string().max(10).optional(), county: z.string().optional(), consent: z.boolean().optional(), website: z.string().optional(),
-    }).parse(request.body);
-    // "website" is a hidden field people never see; anything in it means a robot filled the form.
-    if (body.website) return { ok: true };
-    if (!body.phone && !body.email) throw badRequest('Enter a phone number or an email so we can reach you.');
-    const owner = form.config.ownerId ?? form.created_by;
-    if (!owner) throw badRequest('This form is not ready yet.');
-    const [agencyRow] = await query<Ctx['agency']>(`select * from agency where id = $1`, [form.agency_id]);
-    const systemCtx: Ctx = {
-      user: { id: owner, name: 'Website form', email: '' }, agency: agencyRow!, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} },
-      role: { id: '', key: 'system', name: 'System', record_access: 'all' }, permissions: new Set(), can: () => true, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
-    };
-    const { website: _website, consent, ...fields } = body;
-    await takeInquiry(systemCtx, { ownerId: owner, title: `Web-to-lead form: ${form.name}`, text: body.need ?? null, meta: { form_id: form.id, consent: Boolean(consent), consent_text: consent ? form.config.consentText ?? null : null },
-      facts: { ...fields, source: form.config.source ?? 'website_form', source_detail: form.name, campaign_id: form.config.campaignId ?? undefined, consent_to_contact: Boolean(consent) } });
-    await query(`update lead_form set submissions = submissions + 1 where id = $1`, [form.id]);
-    return { ok: true };
+    return submitForm(request.params.token, z.record(z.string(), z.unknown()).parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) });
   });
 }
 

@@ -147,9 +147,10 @@ export type AssigneeRule =
   /** Picks the person in the pool whose languages or territory match the record; falls back when nobody matches. */
   | { type: 'match'; pool: Pool; on: 'language' | 'county' | 'territory'; recordField: string; then?: 'round_robin' | 'least_loaded'; fallback?: AssigneeRule };
 
-export interface Pool { teamId?: string; roleKey?: string; userIds?: string[] }
+/** People who are off are always left out. `openLimit`: nobody with this many open records of the type gets another. */
+export interface Pool { teamId?: string; roleKey?: string; userIds?: string[]; queueId?: string; openLimit?: number }
 
-const poolSchema = z.object({ teamId: z.string().optional(), roleKey: z.string().optional(), userIds: z.array(z.string()).max(200).optional() });
+const poolSchema = z.object({ teamId: z.string().optional(), roleKey: z.string().optional(), userIds: z.array(z.string()).max(200).optional(), queueId: z.string().uuid().optional(), openLimit: z.number().int().min(1).max(10000).optional() });
 export const assigneeRuleSchema: z.ZodType<AssigneeRule> = z.lazy(() => z.union([
   z.object({ type: z.literal('user'), userId: z.string() }), z.object({ type: z.literal('record_owner') }), z.object({ type: z.literal('record_field'), field: z.string() }),
   z.object({ type: z.literal('responsibility'), role: z.string() }), z.object({ type: z.literal('triggering_user') }), z.object({ type: z.literal('supervisor_of'), of: assigneeRuleSchema, fallback: assigneeRuleSchema.optional() }),
@@ -165,6 +166,8 @@ export type Action =
   | { type: 'update_fields'; target?: string; values: Record<string, unknown>; onlyIf?: ConditionGroup }
   | { type: 'change_stage'; stage: string; target?: string; onlyIf?: ConditionGroup }
   | { type: 'assign_owner'; field?: string; rule: AssigneeRule; onlyIf?: ConditionGroup }
+  /** The record waits in a team queue, with no owner, until someone accepts it. */
+  | { type: 'assign_queue'; queueId: string; onlyIf?: ConditionGroup }
   | { type: 'notify'; to: AssigneeRule; title: string; body?: string; onlyIf?: ConditionGroup }
   | { type: 'queue_message'; channel: 'email' | 'sms'; to: string; templateKey?: string; subject?: string; body?: string; onlyIf?: ConditionGroup }
   | { type: 'create_record'; object: string; values: Record<string, unknown>; onlyIf?: ConditionGroup }
@@ -180,6 +183,7 @@ export const actionSchema: z.ZodType<Action> = z.union([
   z.object({ type: z.literal('update_fields'), target: z.string().max(60).optional(), values: z.record(z.string(), z.unknown()), ...onlyIf }),
   z.object({ type: z.literal('change_stage'), stage: text(80), target: z.string().max(60).optional(), ...onlyIf }),
   z.object({ type: z.literal('assign_owner'), field: z.string().max(60).optional(), rule: assigneeRuleSchema, ...onlyIf }),
+  z.object({ type: z.literal('assign_queue'), queueId: z.string().uuid(), ...onlyIf }),
   z.object({ type: z.literal('notify'), to: assigneeRuleSchema, title: text(200), body: z.string().max(2000).optional(), ...onlyIf }),
   z.object({ type: z.literal('queue_message'), channel: z.enum(['email', 'sms']), to: text(200), templateKey: z.string().max(80).optional(), subject: z.string().max(300).optional(), body: z.string().max(10000).optional(), ...onlyIf }),
   z.object({ type: z.literal('create_record'), object: text(60), values: z.record(z.string(), z.unknown()), ...onlyIf }),

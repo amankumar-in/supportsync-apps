@@ -91,7 +91,7 @@ describe.skipIf(!url)('leads and follow-ups', () => {
   });
 
   it('takes a public form the same way and names nobody in the notification', async () => {
-    const token = `zztest-${Date.now()}`; await db.query(`insert into lead_form (agency_id, name, token, config, created_by, created_at) values ($1,'ZZTEST Ask us',$2,'{"consentText":"You may contact me."}',$3,now())`, [admin.agency.id, token, admin.user.id]);
+    const token = `zztest-${Date.now()}`; await db.query(`insert into lead_form (agency_id, name, token, config, created_by, created_at) values ($1,'ZZTEST Ask us',$2,'{"consentText":"You may contact me.","fields":["last_name","email"]}',$3,now())`, [admin.agency.id, token, admin.user.id]);
     const send = () => app.inject({ method: 'POST', url: `/api/public/lead-forms/${token}`, payload: { first_name: 'ZZTEST Fern', last_name: 'Formley', email: 'fern@zztest.example', consent: true } });
     expect((await send()).statusCode).toBe(200); expect((await send()).statusCode).toBe(200);
     const leads = await db.query<{ id: string }>(`select id from o_lead where agency_id = $1 and email = 'fern@zztest.example'`, [admin.agency.id]); expect(leads.length).toBe(1);

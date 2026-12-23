@@ -17,6 +17,10 @@ export interface Person {
   /** The member this is about: the member themself, or the member a helper acts for. */
   memberId: string | null; memberName: string | null; safetyHold: boolean; careManagerId: string | null;
   helper: SendInput['helper'];
+  /** Nobody may write to or call this person. */
+  doNotContact?: boolean;
+  /** Why this person is left out of lists and sequences, though one message by a person may go. */
+  noBulk?: string | null;
 }
 
 const day = (value: unknown) => (value ? (value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10)) : null);
@@ -52,23 +56,24 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
     };
   }
   if (object === 'contact') {
-    const [c] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, mobile, email, language, email_opt_out, sms_ok, consent_to_contact, owner_id from o_contact where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
+    const [c] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, mobile, email, language, email_opt_out, sms_ok, consent_to_contact, do_not_contact, owner_id from o_contact where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!c) return null;
     return {
       object: 'contact', id, kind: 'contact', name: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), firstName: String(c.first_name ?? ''), lastName: String(c.last_name ?? ''), preferredName: null,
       phone: ((c.mobile ?? c.phone) as string | null) ?? null, email: (c.email as string | null) ?? null, language: (c.language as string | null) ?? null, 
       // Texting needs a yes. A business email address may be written to unless the person said no; someone who came as a lead without agreeing has not said yes.
       okText: c.sms_ok === true, okEmail: c.email_opt_out !== true && c.consent_to_contact !== false,
-      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, careManagerId: (c.owner_id as string | null) ?? null, helper: null,
+      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, careManagerId: (c.owner_id as string | null) ?? null, helper: null, doNotContact: c.do_not_contact === true,
     };
   }
   if (object === 'lead') {
-    const [l] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, email, language, consent_to_contact, sms_ok, owner_id from o_lead where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
+    const [l] = await query<Record<string, unknown>>(`select id, first_name, last_name, phone, email, language, consent_to_contact, sms_ok, do_not_contact, other_ecm, owner_id from o_lead where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!l) return null;
     return {
       object: 'lead', id, kind: 'lead', name: `${l.first_name ?? ''} ${l.last_name ?? ''}`.trim(), firstName: String(l.first_name ?? ''), lastName: String(l.last_name ?? ''), preferredName: null,
       phone: (l.phone as string | null) ?? null, email: (l.email as string | null) ?? null, language: (l.language as string | null) ?? null, okText: l.sms_ok === true, okEmail: l.consent_to_contact === true,
-      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, careManagerId: (l.owner_id as string | null) ?? null, helper: null,
+      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, careManagerId: (l.owner_id as string | null) ?? null, helper: null, doNotContact: l.do_not_contact === true,
+      noBulk: l.other_ecm === 'reported' ? 'This person may already have another ECM provider. A supervisor reviews that first.' : null,
     };
   }
   return null;

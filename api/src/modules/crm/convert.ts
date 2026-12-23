@@ -36,8 +36,14 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   needs([...(!body.programId ? ['the program'] : []), ...(!lead.source ? ['the lead source'] : []), ...(!body.existingMemberId && !lastName ? ['the last name'] : []), ...(!body.existingMemberId && !dob ? ['the date of birth'] : [])]);
   const memberId = body.existingMemberId ?? (await createRecord(ctx, 'member', {
     first_name: lead.first_name, last_name: lastName, date_of_birth: dob, cin: opt(lead.cin), phone: opt(lead.phone), email: opt(lead.email), preferred_contact: opt(lead.preferred_contact), best_time: opt(lead.best_time),
-    ok_text: lead.sms_ok === true, ok_email: lead.consent_to_contact === true && Boolean(lead.email), street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), status: 'prospect',
+    ok_text: lead.do_not_contact === true ? false : lead.sms_ok ?? null, ok_email: lead.do_not_contact === true ? false : lead.email ? lead.consent_to_contact ?? null : null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), status: 'prospect',
   })).id;
+  // What keeps the person safe goes along, also to someone already on file: it is added, never put in place of what is there.
+  const careful = [lead.do_not_contact === true ? 'Asked not to be contacted.' : null, opt(lead.contact_instructions)].filter(Boolean).join(' ');
+  if (careful) {
+    const [on] = await query<{ safety_notes: string | null }>(`select safety_notes from o_member where id = $1`, [memberId]);
+    if (!on?.safety_notes?.includes(careful)) await updateRecord(ctx, 'member', memberId, { safety_notes: [on?.safety_notes, careful].filter(Boolean).join('\n') }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
+  }
   const member = await getRecord(ctx, 'member', memberId);
   // Coverage with the chosen plan, so eligibility can be checked straight away (the answer fills in the dates).
   if (body.payerId && getObject('coverage')) {
@@ -60,13 +66,13 @@ async function toPartner(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record
   const name = body.organizationName?.trim() || (lead.company as string | null); const lastName = body.lastName?.trim() || (lead.last_name as string | null);
   needs([...(!body.existingOrganizationId && !name ? ['the organization name'] : []), ...(!lastName ? ['the last name'] : [])]);
   const organizationId = body.existingOrganizationId ?? (await createRecord(ctx, 'organization', { name, phone: opt(lead.phone), email: opt(lead.email), street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), relationships: ['prospect'], owner_id: opt(lead.owner_id) })).id;
-  const person = { first_name: lead.first_name, last_name: lastName, phone: lead.phone, email: lead.email };
-  const known = await knownPerson(ctx, 'contact', person, { business: true }); const agreed = { sms_ok: lead.sms_ok ?? null, consent_to_contact: lead.consent_to_contact ?? null };
+  const person = { first_name: lead.first_name, last_name: lastName, job_title: opt(lead.job_title), phone: lead.phone, email: lead.email };
+  const known = await knownPerson(ctx, 'contact', person, { business: true }); const agreed = { sms_ok: lead.sms_ok ?? null, consent_to_contact: lead.consent_to_contact ?? null, do_not_contact: lead.do_not_contact === true ? true : null };
   let contactId = known;
   if (known) {
     // Only what the contact does not say yet. A refusal on file stays.
     const contact = await getRecord(ctx, 'contact', known, { system: true });
-    const fill = { phone: lead.phone, email: lead.email, preferred_contact: lead.preferred_contact, language: lead.language, organization_id: organizationId, ...agreed };
+    const fill = { job_title: lead.job_title, phone: lead.phone, email: lead.email, preferred_contact: lead.preferred_contact, language: lead.language, organization_id: organizationId, ...agreed };
     const patch = await onlyMissing(contact, fill);
     if (Object.keys(patch).length) await updateRecord(ctx, 'contact', known, patch, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
   } else contactId = (await createRecord(ctx, 'contact', { ...person, phone: opt(lead.phone), email: opt(lead.email), organization_id: organizationId, preferred_contact: opt(lead.preferred_contact), language: opt(lead.language), ...agreed, owner_id: opt(lead.owner_id) })).id;
