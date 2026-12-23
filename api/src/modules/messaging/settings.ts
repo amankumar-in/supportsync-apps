@@ -33,11 +33,13 @@ export interface MessagingSettings {
   /** When the office is open, for reply targets and the after-hours reply. A team inbox may have its own. None: always open. */
   officeHours: OfficeHours | null;
   defaultLanguage: string;
+  /** Broadcasts to members and prospective members are off until the agency turns them on. Partners can always be chosen. */
+  broadcastTo: Array<'member' | 'lead'>;
 }
 
 export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
   quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, givenTopics: ['appointments', 'care_notices', 'conversation'], freeTextSms: false, requireVerified: true, maxSmsLength: 320,
-  responseTargetMinutes: null, helpPhone: null, secureLink: null, smsNumber: null, inboundEmail: null, emailNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english',
+  responseTargetMinutes: null, helpPhone: null, secureLink: null, smsNumber: null, inboundEmail: null, emailNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [],
 };
 
 export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {

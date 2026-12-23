@@ -17,7 +17,7 @@ import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch } from '../platform/engine.js';
 import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
-import { cancelBroadcast, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
+import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
@@ -71,7 +71,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     ]);
     return {
       counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
-      mergeFields: MERGE_FIELDS, me: { signature: mine.signature, signatureDoc: mine.signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
+      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, me: { signature: mine.signature, signatureDoc: mine.signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
 
@@ -344,7 +344,7 @@ export async function messagingRoutes(app: FastifyInstance) {
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
       capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
       responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
-      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(),
+      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'),
     }).parse(request.body);
     if (body.smsNumber) { const n = normalizeAddress('sms', body.smsNumber); if (!n) throw badRequest('Enter the agency’s texting number as a 10-digit US number.'); body.smsNumber = n; }
     if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
@@ -409,7 +409,7 @@ export async function messagingRoutes(app: FastifyInstance) {
 
   // ----- Broadcasts -----
   const broadcastSchema = z.object({
-    name: z.string().max(120).optional(), audience: z.enum(['member', 'contact', 'lead']), channel: z.enum(['sms', 'email']), templateId: uuid,
+    name: z.string().max(120).optional(), audience: z.enum(AUDIENCES), channel: z.enum(['sms', 'email']), templateId: uuid,
     filters: z.array(z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() })).max(30).optional(), match: z.enum(['and', 'or']).optional(), q: z.string().max(200).optional(),
     throttlePerMinute: z.number().int().min(1).max(600).optional(), scheduledAt: z.string().nullable().optional(), campaignId: uuid.nullable().optional(),
   });
