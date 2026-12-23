@@ -23,7 +23,7 @@ import { audit } from '../platform/audit.js';
 import { tableOf } from '../platform/ddl.js';
 import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
 import { allPermissionKeys } from '../platform/permissions.js';
-import { getObject, getPicklist, slug } from '../platform/registry.js';
+import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
 
@@ -318,7 +318,9 @@ export async function setupRoutes(app: FastifyInstance) {
     const isCustom = key.startsWith('custom.');
     if (!base && !isCustom) throw notFound('Dropdown list');
     if (base?.locked) throw forbidden('This list follows an outside standard or drives the software’s own steps, so its values are fixed.');
-    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional() })).min(1).max(300) }).parse(request.body);
+    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
+      outcome: z.enum(['won', 'lost']).optional(), probability: z.number().min(0).max(100).optional(), forecast: z.enum(['pipeline', 'best_case', 'commit', 'omitted']).optional(), required: z.array(z.string().max(80)).max(20).optional(), roles: z.array(z.string().max(80)).max(20).optional(),
+      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).optional(), forward_only: z.boolean().optional(), reverse: z.string().max(120).optional() })).min(1).max(300) }).parse(request.body);
     const seen = new Set<string>();
     const options = body.options.map((o) => {
       const value = o.value || slug(o.label);
@@ -326,6 +328,9 @@ export async function setupRoutes(app: FastifyInstance) {
       seen.add(value);
       return { ...o, value };
     });
+    // A stage can only ask for fields the record has. One the server never lets a person fill would stop everybody.
+    const staged = options.some((o) => o.required?.length) ? (await Promise.all(allObjects().filter((o) => o.stageField && o.fields.some((f) => f.key === o.stageField && f.picklist === key)).map((o) => resolveObject(ctx.agency.id, o.key)))) : [];
+    for (const o of options) for (const need of o.required ?? []) if (!staged.some((s) => s.fields.some((f) => f.key === need && !f.readOnly))) throw badRequest(`${o.label}: a required field is no longer on the record. Remove it from the stage.`);
     // Values already used on records can be retired (hidden from new entries) but not removed.
     for (const original of base?.options ?? []) if (!seen.has(original.value)) options.push({ ...original, active: false });
     await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do update set options = excluded.options, updated_at = excluded.updated_at`, [ctx.agency.id, key, JSON.stringify(options), now()]);

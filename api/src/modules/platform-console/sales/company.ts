@@ -26,11 +26,11 @@ const NEW = 'new_agency'; const EXISTING = 'existing_agency';
 const SYS = { system: true } as const;
 
 export const COMPANY_STAGES: PicklistOption[] = [
-  { value: 'ag_new', label: 'New', color: 'default', pipelines: [NEW] }, { value: 'ag_qualified', label: 'Qualified', color: 'blue', pipelines: [NEW] },
-  { value: 'demo_booked', label: 'Demo booked', color: 'cyan', pipelines: [NEW] }, { value: 'demo_held', label: 'Demo held', color: 'geekblue', pipelines: [NEW] },
-  { value: 'ag_trial', label: 'Trial or demo', color: 'purple', pipelines: [NEW] },
-  { value: 'change_open', label: 'Open', color: 'default', pipelines: [EXISTING] },
-  { value: 'proposal_sent', label: 'Proposal sent', color: 'gold', pipelines: [NEW, EXISTING] }, { value: 'contract_baa', label: 'Contract and BAA', color: 'orange', pipelines: [NEW, EXISTING] },
+  { value: 'ag_new', label: 'New', color: 'default', pipelines: [NEW], probability: 5, forecast: 'pipeline' }, { value: 'ag_qualified', label: 'Qualified', color: 'blue', pipelines: [NEW], probability: 15, forecast: 'pipeline' },
+  { value: 'demo_booked', label: 'Demo booked', color: 'cyan', pipelines: [NEW], probability: 25, forecast: 'pipeline' }, { value: 'demo_held', label: 'Demo held', color: 'geekblue', pipelines: [NEW], probability: 40, forecast: 'pipeline' },
+  { value: 'ag_trial', label: 'Trial or demo', color: 'purple', pipelines: [NEW], probability: 50, forecast: 'best_case' },
+  { value: 'change_open', label: 'Open', color: 'default', pipelines: [EXISTING], probability: 50, forecast: 'pipeline' },
+  { value: 'proposal_sent', label: 'Proposal sent', color: 'gold', pipelines: [NEW, EXISTING], probability: 60, forecast: 'best_case' }, { value: 'contract_baa', label: 'Contract and BAA', color: 'orange', pipelines: [NEW, EXISTING], probability: 85, forecast: 'commit' },
 ];
 const option = (label: string) => ({ value: label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''), label, active: true });
 export const VISITOR_KINDS = ['Community care agency', 'Health plan, county or provider group', 'Consultant or technology partner', 'Member or family looking for care'];

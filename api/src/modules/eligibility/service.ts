@@ -87,6 +87,8 @@ export function transportFor(payer: Row, settings: EligibilitySettings): Transpo
 
 export interface RunInput {
   memberId: string;
+  /** Someone who is not a member yet: the answer stays with the lead until it is converted. */
+  leadId?: string | null;
   coverageId?: string | null;
   payerId?: string | null;
   /** YYYY-MM-DD; today in the agency's time zone when left out. */
@@ -137,17 +139,19 @@ interface Prepared {
 
 /** Gathers everything a check needs and stops with a plain message when something is missing. */
 async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
-  if (!isUuid(input.memberId)) throw badRequest('Choose a member.');
+  const forLead = Boolean(input.leadId); const personId = input.leadId ?? input.memberId;
+  if (!isUuid(personId)) throw badRequest('Choose a member.');
   // Goes through the record engine so a person can only check members they are allowed to see.
-  await getRecord(ctx, 'member', input.memberId, { system: input.system, audit: false });
-  const member = await rawRecord('o_member', ctx.agency.id, input.memberId);
-  if (!member) throw notFound('Member');
+  await getRecord(ctx, forLead ? 'lead' : 'member', personId, { system: input.system, audit: false });
+  const member = await rawRecord(forLead ? 'o_lead' : 'o_member', ctx.agency.id, personId);
+  if (!member) throw notFound(forLead ? 'Lead' : 'Member');
   const settings = eligibilitySettings(ctx);
   const serviceDate = input.serviceDate ? dateOnly(input.serviceDate) : todayIn(ctx.agency.timezone);
   if (!isRealDate(serviceDate)) throw badRequest('Enter a valid date of service.');
 
   let coverage: Row | null = null;
-  if (input.coverageId) {
+  if (forLead) coverage = null;
+  else if (input.coverageId) {
     coverage = isUuid(input.coverageId) ? await rawRecord('o_coverage', ctx.agency.id, input.coverageId) : null;
     if (!coverage || coverage.member_id !== input.memberId) throw badRequest('That coverage does not belong to this member.');
   } else {
@@ -162,6 +166,7 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
     coverage = rows[0] ?? null;
   }
   const payerId = str(coverage?.payer_id) || str(input.payerId);
+  if (!payerId && forLead) throw badRequest('Choose a payer.');
   if (!payerId) throw badRequest('Add this member’s coverage (the payer and their member ID) before checking eligibility.');
   if (!isUuid(payerId)) throw badRequest('Choose a payer.');
   const payer = await rawRecord('o_payer', ctx.agency.id, payerId);
@@ -290,7 +295,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const clientKey = Boolean(input.idempotencyKey);
   const key = clientKey ? `k:${String(input.idempotencyKey).slice(0, 120)}` : `a:${ctx.user.id}:${String(member.id)}:${String(payer.id)}:${serviceDate}:${typesKey}`;
   const base = {
-    member_id: member.id, payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: serviceDate, service_type: serviceTypes.join(','),
+    ...(input.leadId ? { lead_id: member.id } : { member_id: member.id }), payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: serviceDate, service_type: serviceTypes.join(','),
     status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
     idempotency_key: key, batch_id: input.batchId ?? null, run_reason: input.reason ?? 'on_demand', subscriber_id_sent: prepared.subscriberId,
   };
@@ -342,7 +347,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
       const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(built.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Compare the answer with the member before using anything in it, then check again.', parsed });
       return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
     }
-    const previous = await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
+    const previous = input.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
     const changes = compareResults(previous?.result ?? null, comparable(summary));
     const first = summary.rejections[0];
     const other = [...summary.otherPayers.map((p) => p.name || p.insuranceType), ...(summary.medicare && !str(payer.type).startsWith('medicare') ? [`Medicare ${[summary.medicare.partA ? 'Part A' : '', summary.medicare.partB ? 'Part B' : ''].filter(Boolean).join(' and ')}`.trim()] : [])];
@@ -357,7 +362,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
 
     let taskId: string | null = null;
     // A test message proves the connection, not the coverage: it verifies nothing and asks nobody for anything (ELIG-030).
-    if (!practice) try {
+    if (!practice && !input.leadId) try {
       taskId = await applyAnswer(ctx, member, coverage, payer, { check: saved, status: summary.status, summary, changes, differences, source: 'payer', serviceDate, fallbackAssigneeId: settings.fallbackAssigneeId });
       if (taskId) saved = await updateRecord(ctx, 'eligibility_check', saved.id, { task_id: taskId }, { system: true });
     } catch (error) { console.error('The eligibility answer could not be applied', (error as Error).message); }
@@ -367,6 +372,16 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
     await finish({ status: 'error', headline: 'The check could not be completed.', reject_reason: error instanceof HttpError ? error.message : 'Something went wrong while checking. Please try again.' }).catch(() => undefined);
     throw error;
   }
+}
+
+/** The checks made while the person was a lead become the member's, and the last answer fills in the coverage as if it had come today. */
+export async function carryLeadChecks(ctx: Ctx, leadId: string, memberId: string): Promise<void> {
+  const checks = await query<Row>(`update o_eligibility_check set member_id = $3 where agency_id = $1 and lead_id = $2 and member_id is null and deleted_at is null returning *`, [ctx.agency.id, leadId, memberId]);
+  const last = checks.filter((c) => DEFINITIVE.includes(str(c.status)) && c.test_check !== true).sort((a, b) => new Date(String(b.run_at)).getTime() - new Date(String(a.run_at)).getTime())[0]; if (!last) return;
+  const [member, payer] = await Promise.all([rawRecord('o_member', ctx.agency.id, memberId), rawRecord('o_payer', ctx.agency.id, String(last.payer_id))]);
+  const [coverage] = await query<Row>(`select * from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null order by created_at limit 1`, [ctx.agency.id, memberId, last.payer_id]);
+  if (!member || !payer) return;
+  await applyAnswer(ctx, member, coverage ?? null, payer, { check: last as unknown as RecordRow, status: str(last.status), summary: last.summary as never, changes: [], differences: [], source: 'payer', serviceDate: dateOnly(last.service_date), fallbackAssigneeId: eligibilitySettings(ctx).fallbackAssigneeId });
 }
 
 /** Staff looked the member up on the payer's portal (or by phone) and record what they saw. */

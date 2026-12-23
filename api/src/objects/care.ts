@@ -273,8 +273,10 @@ defineObject({
   key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
   description: 'Eligibility checks (270/271)',
   nameField: 'number',
+  // About a member, or about a lead who may become one: then it goes along when the lead is converted.
+  hooks: { beforeSave: (_ctx, next, existing) => { if (!(next.member_id ?? existing?.member_id) && !(next.lead_id ?? existing?.lead_id)) throw badRequest('Member is required.'); } },
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
+    ref('member_id', 'Member', 'member'), ref('lead_id', 'Lead', 'lead', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
     date('service_date', 'Date of service', { required: true }), text('service_type', 'Service type code', { default: '30' }),
     text('status', 'Result', { readOnly: true }), text('method', 'Check method', { readOnly: true }),
     bool('active', 'Coverage active', { readOnly: true }), text('plan_name', 'Plan', { readOnly: true }), date('coverage_start', 'Coverage start', { readOnly: true }), date('coverage_end', 'Coverage end', { readOnly: true }),

@@ -2,24 +2,30 @@
 // Nothing is typed twice, what the person agreed to goes along, and a person or organization that is already on file is used again.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
-import { createRecord, getRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { badRequest, logFailure } from '../../lib/errors.js';
+import { createRecord, getRecord, onRecordEvent, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { defineAction } from '../../platform/actions.js';
 import { getObject } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
+import { createTask } from '../clinical/common.js';
+import { carryLeadChecks, runCheck } from '../eligibility/service.js';
+import { carryAttempts } from './contact-log.js';
 import { knownPerson, onlyMissing } from './inquiries.js';
 
 export const convertInput = z.object({
   mode: z.enum(['member', 'partner']),
   existingMemberId: z.string().uuid().optional(), programId: z.string().uuid().optional(), payerId: z.string().uuid().optional(), dateOfBirth: z.string().optional(), lastName: z.string().max(255).optional(),
+  /** Possible duplicates the person could not decide on: the new record stays apart and a supervisor looks. */
+  unsureIds: z.array(z.string().uuid()).max(20).optional(),
   existingOrganizationId: z.string().uuid().optional(), organizationName: z.string().max(255).optional(), createOpportunity: z.boolean().optional(), opportunityName: z.string().max(255).optional(),
 });
 type Input = z.infer<typeof convertInput>;
 
 const opt = (value: unknown) => (value === null || value === undefined || value === '' ? undefined : value);
 /** Everything that is missing, said at once. */
-const needs = (missing: string[]) => { if (missing.length) throw badRequest(`Before this lead can be converted, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`); };
+const needs = (missing: string[], what = 'this lead can be converted') => { if (missing.length) throw badRequest(`Before ${what}, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`); };
 
 /** Who sent the person, in the words of the referral. */
 const ORIGIN: Record<string, string> = { hospital_referral: 'hospital', provider_referral: 'provider', community_partner: 'community_partner', plan_assignment_file: 'plan_assignment_file', outreach_event: 'staff_identified', street_outreach: 'staff_identified' };
@@ -46,6 +52,8 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   }
   const member = await getRecord(ctx, 'member', memberId);
   // Coverage with the chosen plan, so eligibility can be checked straight away (the answer fills in the dates).
+  const [checked] = await query<{ payer_id: string }>(`select payer_id from o_eligibility_check where agency_id = $1 and lead_id = $2 and deleted_at is null and status = 'active' and test_check is not true order by run_at desc limit 1`, [ctx.agency.id, lead.id]);
+  body = { ...body, payerId: body.payerId ?? checked?.payer_id };
   if (body.payerId && getObject('coverage')) {
     const [has] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null limit 1`, [ctx.agency.id, memberId, body.payerId]);
     if (!has) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: body.payerId, status: 'active', rank: 1 }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
@@ -58,6 +66,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
     source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id), reason: opt(lead.need), notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
   });
   await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: agencyToday(ctx) }, { system: true });
+  await carryLeadChecks(ctx, lead.id, memberId).catch(logFailure('The eligibility checks of a lead could not be carried over'));
   return { memberId, referralId: referral.id };
 }
 
@@ -84,17 +93,51 @@ async function toPartner(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record
   return result;
 }
 
+/** A possible duplicate nobody could settle at conversion. The task names the new record only; its page shows the candidates to whoever may see them. */
+export async function askSupervisor(ctx: Ctx, object: 'member' | 'organization', id: string): Promise<void> {
+  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('supervisor', 'agency_admin') order by (r.key = 'supervisor') desc, m.created_at limit 1`, [ctx.agency.id]);
+  await createTask(ctx, { subject: `Check a possible duplicate ${object}`, assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_duplicate:${object}:${id}`, ...(object === 'member' ? { member_id: id } : { links: { organization_id: id } }) });
+}
+
 export async function convertLead(ctx: Ctx, leadId: string, body: Input): Promise<Record<string, string>> {
   assertCan(ctx, 'lead.edit');
   const lead = await getRecord(ctx, 'lead', leadId);
   if (lead.status === 'converted') throw badRequest('This lead was already converted.');
+  const kind = body.mode === 'member' ? 'member' : 'organization'; const existing = body.mode === 'member' ? body.existingMemberId : body.existingOrganizationId;
+  // Looked for before the new record is there. Matches this person may not see are never named to them: a supervisor gets them.
+  const { duplicatesFor } = await import('../../routes/crm.js');
+  const found = existing ? null : await duplicatesFor(ctx, kind, kind === 'member' ? { ...lead, last_name: body.lastName ?? lead.last_name, date_of_birth: body.dateOfBirth ?? lead.date_of_birth } : { name: body.organizationName ?? lead.company, phone: lead.phone, email: lead.email });
   const result = body.mode === 'member' ? await toMember(ctx, lead, body) : await toPartner(ctx, lead, body);
+  if (found && (found.hidden || body.unsureIds?.length)) await askSupervisor(ctx, kind, String(result.memberId ?? result.organizationId));
+  const attempts = result.memberId ? await carryAttempts(ctx, lead.id, result.memberId, result.referralId!) : [];
   // The lead's timeline and files travel with it, so nothing said before conversion is lost.
   const target = result.memberId ? { object: 'member', id: result.memberId } : { object: 'organization', id: result.organizationId! };
   await query(
     `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at)
-     select agency_id, $3, $4::uuid, type, subject, body, coalesce(meta, '{}'::jsonb) || '{"from_lead": true}'::jsonb, false, occurred_at, user_id, created_at, updated_at from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type <> 'stage_change'`,
-    [ctx.agency.id, lead.id, target.object, target.id]);
+     select agency_id, $3, $4::uuid, type, subject, body, coalesce(meta, '{}'::jsonb) || '{"from_lead": true}'::jsonb, false, occurred_at, user_id, created_at, updated_at from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type <> 'stage_change' and not id = any($5::uuid[])`,
+    [ctx.agency.id, lead.id, target.object, target.id, attempts]);
   await query(`update attachment set object = $3, record_id = $4 where agency_id = $1 and object = 'lead' and record_id = $2`, [ctx.agency.id, lead.id, target.object, target.id]);
   return result;
+}
+
+defineAction({
+  name: 'check_lead_eligibility', title: 'Check eligibility of a lead', effect: 'change', permission: ['eligibility.run', 'lead.view'],
+  description: 'Asks the payer whether a prospective member is covered, before they are a member. The answer stays on the lead and becomes the coverage when the lead is converted.',
+  input: z.object({ lead_id: z.uuid().describe('The lead: it needs a name and a date of birth or a Medi-Cal ID'), payer_id: z.uuid().describe('The health plan to ask') }),
+  run: async (ctx, i) => {
+    const lead = await getRecord(ctx, 'lead', i.lead_id);
+    if (lead.type !== 'member' || lead.status === 'converted') throw badRequest('Eligibility is checked for prospective members.');
+    if (!lead.last_name || !(lead.date_of_birth || lead.cin)) needs([...(!lead.last_name ? ['the last name'] : []), ...(!(lead.date_of_birth || lead.cin) ? ['the date of birth or Medi-Cal ID'] : [])], 'eligibility can be checked');
+    const { check } = await runCheck(ctx, { memberId: '', leadId: lead.id, payerId: i.payer_id, reason: 'on_demand' });
+    return { id: check.id, status: check.status, headline: check.headline, plan: check.plan_name, coverage_start: check.coverage_start, coverage_end: check.coverage_end, fix: check.reject_fix };
+  },
+});
+
+/** Someone with limited access added a person or organization that is on file where they cannot see it. They are told nothing; a supervisor looks. */
+export function installHiddenDuplicates(): void {
+  onRecordEvent(async ({ type, ctx, object, record }) => {
+    if (type !== 'created' || (object !== 'member' && object !== 'organization') || ctx.role.record_access === 'all' || ctx.user.id.startsWith('system')) return;
+    const { duplicatesFor } = await import('../../routes/crm.js');
+    if ((await duplicatesFor(ctx, object, record, record.id)).hidden) await askSupervisor(ctx, object, record.id);
+  });
 }

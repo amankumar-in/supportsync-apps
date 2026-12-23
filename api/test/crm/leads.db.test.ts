@@ -63,7 +63,7 @@ describe.skipIf(!url)('leads and follow-ups', () => {
   });
 
   it('says everything that is missing at once, and keeps a converted lead as it was', async () => {
-    const bare = await make('lead', { first_name: 'ZZTEST Solo' });
+    const bare = await make('lead', { first_name: 'ZZTEST Solo', source: 'phone_call' }); await db.query(`update o_lead set source = null where id = $1`, [bare.id]); // as one from before the source was required
     await expect(convert.convertLead(admin, bare.id, { mode: 'member' })).rejects.toThrow('add the program, the lead source, the last name and the date of birth');
     const l = await lead({ date_of_birth: '1990-01-01' }); await convert.convertLead(admin, l.id, { mode: 'member', programId });
     await expect(engine.updateRecord(admin, 'lead', l.id, { need: 'Changed' })).rejects.toThrow('was converted'); await expect(engine.deleteRecord(admin, 'lead', l.id)).rejects.toThrow('kept as the source');

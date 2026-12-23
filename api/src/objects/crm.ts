@@ -27,17 +27,18 @@ defineObject({
     bool('baa_on_file', 'BAA on file'), date('baa_expires', 'BAA expiration'),
     bool('mou_on_file', 'MOU on file'), date('mou_expires', 'MOU expiration'),
     date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
-    num('referrals_received', 'Referrals received', { readOnly: true }),
+    num('visit_every_days', 'Visit every (days)', { min: 1, max: 730 }),
+    pick('referral_volume', 'Referrals, last 12 months', 'referral_volume', { readOnly: true }), date('last_referral_on', 'Last referral', { readOnly: true }),
     area('notes', 'Notes'), tags('tags', 'Tags'),
   ],
   sections: [
     { key: 'main', label: 'Organization', columns: 2, fields: ['name', 'type', 'relationships', 'tier', 'parent_id', 'owner_id'] },
     { key: 'contact', label: 'Contact details', columns: 2, fields: ['phone', 'fax', 'email', 'website', ...addressKeys(), 'county', 'service_area'] },
-    { key: 'partner', label: 'Partnership', columns: 2, fields: ['programs', 'baa_on_file', 'baa_expires', 'mou_on_file', 'mou_expires', 'last_contact_date', 'next_follow_up', 'referrals_received'] },
+    { key: 'partner', label: 'Partnership', columns: 2, fields: ['programs', 'baa_on_file', 'baa_expires', 'mou_on_file', 'mou_expires', 'visit_every_days', 'last_contact_date', 'next_follow_up', 'referral_volume'] },
     { key: 'ids', label: 'Identifiers', columns: 2, fields: ['npi', 'tax_id'] },
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
-  listColumns: ['name', 'type', 'relationships', 'tier', 'phone', 'city', 'next_follow_up', 'owner_id'],
+  listColumns: ['name', 'type', 'relationships', 'phone', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'],
   related: [
     { object: 'contact', field: 'organization_id', label: 'Contacts' },
     { object: 'opportunity', field: 'organization_id' },
@@ -85,7 +86,7 @@ export const leadType = (lead: Record<string, unknown>): 'member' | 'partner' =>
 defineObject({
   key: 'lead', label: 'Lead', plural: 'Leads', group: 'crm', icon: 'user-add', numberPrefix: 'LD', phi: true,
   description: 'Prospective members and partners',
-  nameTemplate: '{first_name} {last_name}', stageField: 'status',
+  nameTemplate: '{first_name} {last_name}', stageField: 'status', processField: 'type',
   fields: [
     text('first_name', 'First name', { required: true, searchable: true }), text('last_name', 'Last name', { searchable: true }),
     pick('type', 'Lead type', 'lead_type'), text('company', 'Organization', { searchable: true, visibleWhen: { field: 'type', in: ['partner'] } }), text('job_title', 'Job title', { visibleWhen: { field: 'type', in: ['partner'] } }),
@@ -94,10 +95,10 @@ defineObject({
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), pick('language', 'Language', 'language'),
     text('best_time', 'Best time to contact'),
     pick('status', 'Status', 'lead_status', { required: true, default: 'new' }),
-    pick('source', 'Source', 'lead_source'), text('source_detail', 'Source detail'),
+    pick('source', 'Source', 'lead_source', { required: true }), text('source_detail', 'Source detail'),
     ref('campaign_id', 'Campaign', 'campaign'), ref('referred_by_org_id', 'Referring organization', 'organization'), ref('referred_by_contact_id', 'Referring contact', 'contact'),
     multi('interests', 'Interested in', 'lead_interest', { visibleWhen: { field: 'type', in: ['member', null] } }),
-    pick('rating', 'Priority', 'priority', { default: 'normal' }),
+    pick('rating', 'Priority', 'priority', { default: 'normal' }), num('score', 'Score', { readOnly: true }),
     date('date_of_birth', 'Date of birth', { visibleWhen: { field: 'type', in: ['member', null] } }), text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', visibleWhen: { field: 'type', in: ['member', null] } }), text('health_plan', 'Health plan', { visibleWhen: { field: 'type', in: ['member', null] } }),
     ...address(), pick('county', 'County', 'county_ca'),
     /* Empty means nobody has asked, which is not the same as no. */
@@ -161,12 +162,12 @@ defineObject({
 defineObject({
   key: 'opportunity', label: 'Opportunity', plural: 'Opportunities', group: 'crm', icon: 'fund', numberPrefix: 'OPP',
   description: 'Contracts, partnerships and grants',
-  nameField: 'name', stageField: 'stage', dateField: 'close_date',
+  nameField: 'name', stageField: 'stage', processField: 'pipeline', dateField: 'close_date',
   fields: [
     text('name', 'Opportunity name', { required: true, searchable: true }),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Main contact', 'contact'),
     pick('pipeline', 'Pipeline', 'opportunity_pipeline', { default: 'partnerships' }), pick('type', 'Type', 'opportunity_type'), pick('stage', 'Stage', 'opportunity_stage', { required: true, default: 'identified' }),
-    money('amount', 'Annual value'), pct('probability', 'Probability', { min: 0, max: 100 }),
+    money('amount', 'Annual value'), pct('probability', 'Probability', { min: 0, max: 100 }), pick('forecast', 'Forecast category', 'forecast_category'),
     num('expected_members', 'Expected members'),
     date('close_date', 'Close date'), date('start_date', 'Start date'),
     ref('program_id', 'Program', 'program'), ref('campaign_id', 'Campaign', 'campaign'),
@@ -177,7 +178,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Opportunity', columns: 2, fields: ['number', 'name', 'organization_id', 'contact_id', 'pipeline', 'type', 'stage', 'owner_id'] },
-    { key: 'value', label: 'Value and timing', columns: 2, fields: ['amount', 'probability', 'expected_members', 'close_date', 'start_date', 'program_id', 'campaign_id'] },
+    { key: 'value', label: 'Value and timing', columns: 2, fields: ['amount', 'probability', 'forecast', 'expected_members', 'close_date', 'start_date', 'program_id', 'campaign_id'] },
     { key: 'next', label: 'Next step', columns: 2, fields: ['next_step', 'next_step_date', 'lost_reason', 'competitors'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'tags'] },
   ],

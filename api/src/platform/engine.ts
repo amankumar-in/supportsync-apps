@@ -53,7 +53,8 @@ async function loadAgencySetup(agencyId: string) {
 
   const picklists = new Map<string, PicklistOption[]>();
   for (const list of allPicklists()) picklists.set(list.key, list.options);
-  for (const o of picklistOverrides) picklists.set(o.key, o.options);
+  // An agency's own list keeps what the standard list says about a value (won or lost, its chance) until the agency says something else.
+  for (const o of picklistOverrides) { const base = picklists.get(o.key); picklists.set(o.key, base ? o.options.map((v) => ({ ...base.find((b) => b.value === v.value), ...v })) : o.options); }
 
   const objects = new Map<string, ResolvedObject>();
   for (const def of allObjects()) {
@@ -805,6 +806,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
+    if (def.stageField && !options.system) await (await import('./stages.js')).checkStageMove(ctx, object, next, existing, (list) => picklistOptions(ctx.agency.id, list));
     await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
 
     const issues: FieldIssue[] = [];

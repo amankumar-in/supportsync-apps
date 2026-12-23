@@ -1,0 +1,55 @@
+// What a stage asks for, for every record type that moves through stages. The rules stand on the stage itself in the dropdown list,
+// so the record page, the list, the board, the API and the assistant all follow the same ones.
+import type { Ctx } from '../lib/context.js';
+import { HttpError, badRequest } from '../lib/errors.js';
+import type { PicklistOption, RecordRow } from './types.js';
+
+type Row = Record<string, unknown>;
+const blank = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+/** Open, won or lost, for counting. A closed value that says nothing more was neither. */
+export const stageCategory = (o: Pick<PicklistOption, 'closed' | 'outcome'> | undefined): 'open' | 'won' | 'lost' | 'closed' => (o?.outcome ?? (o?.closed ? 'closed' : 'open'));
+/** A stage without processes of its own belongs to all of them: pipelines for opportunities, types for leads. */
+export const inProcess = (o: PicklistOption, process: unknown) => !o.pipelines?.length || !process || o.pipelines.includes(String(process));
+
+export interface StageMove {
+  stages: PicklistOption[]; from: string | null; to: string;
+  /** The pipeline or type, and whether it only moves forward. */
+  process?: string | null; forwardOnly?: boolean;
+  role: string; roleNames?: Record<string, string>;
+  value: (field: string) => unknown; label: (field: string) => string | undefined;
+}
+
+/** The fields still missing, or the rule that stops the move. Null when it may go ahead. */
+export function stageProblem(m: StageMove): { message: string; fields: Array<{ path: string; message: string }> } | null {
+  const to = m.stages.find((s) => s.value === m.to); const from = m.stages.find((s) => s.value === m.from);
+  if (!to) return null;
+  if (!inProcess(to, m.process)) return { message: `${to.label} is not part of this process.`, fields: [] };
+  if (from && m.forwardOnly && !to.closed) {
+    const order = m.stages.filter((s) => inProcess(s, m.process)); const at = (v: string) => order.findIndex((s) => s.value === v);
+    if (from.closed || at(to.value) < at(from.value)) return { message: `This pipeline only moves forward, from ${from.label} to a later stage.`, fields: [] };
+  }
+  if (to.roles?.length && !to.roles.includes(m.role)) return { message: `Only ${to.roles.map((r) => m.roleNames?.[r] ?? r).join(' or ')} can move a record to ${to.label}.`, fields: [] };
+  const missing = (to.required ?? []).filter((k) => m.label(k) && blank(m.value(k)));
+  if (!missing.length) return null;
+  const names = missing.map((k) => m.label(k)!);
+  return { message: `Before ${to.label}, add ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}.`, fields: missing.map((k) => ({ path: k, message: `${m.label(k)} is required for ${to.label}.` })) };
+}
+
+/** Called by the engine for every save a person makes that puts a record in another stage. */
+export async function checkStageMove(ctx: Ctx, object: { base: { key: string; stageField?: string; processField?: string }; fields: Array<{ key: string; label: string; custom?: boolean; picklist?: string }> }, next: Row, existing: RecordRow | null, options: (key: string) => Promise<PicklistOption[]>): Promise<void> {
+  const { stageField, processField } = object.base; const field = object.fields.find((f) => f.key === stageField);
+  const to = stageField ? next[stageField] : undefined;
+  if (!stageField || !field?.picklist || blank(to) || (existing && existing[stageField] === to)) return;
+  const stages = await options(field.picklist); const custom = (existing?.custom ?? {}) as Row;
+  const value = (k: string) => (next[k] !== undefined ? next[k] : object.fields.find((f) => f.key === k)?.custom ? custom[k] : existing?.[k]);
+  const process = processField ? (value(processField) as string | null) : null;
+  const processList = object.fields.find((f) => f.key === processField)?.picklist;
+  const samePipeline = !processField || !existing || existing[processField] === process;
+  const forwardOnly = Boolean(existing && samePipeline && processList && (await options(processList)).find((o) => o.value === process)?.forward_only);
+  const needsRoles = stages.find((s) => s.value === to)?.roles?.length;
+  const roleNames = needsRoles ? Object.fromEntries((await (await import('../db/client.js')).query<{ key: string; name: string }>(`select key, name from role where agency_id = $1`, [ctx.agency.id])).map((r) => [r.key, r.name])) : undefined;
+  const problem = stageProblem({ stages, from: (existing?.[stageField] as string | null) ?? null, to: String(to), process, forwardOnly, role: ctx.role.key, roleNames, value, label: (k) => object.fields.find((f) => f.key === k)?.label });
+  if (!problem) return;
+  if (!problem.fields.length) throw badRequest(problem.message);
+  const error = new HttpError(400, 'invalid_input', problem.message); (error as HttpError & { fields?: unknown }).fields = problem.fields; throw error;
+}

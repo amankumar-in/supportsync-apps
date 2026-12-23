@@ -10,6 +10,8 @@ import { checkRecord, createRecord, getRecord, resolveObject, updateRecord } fro
 import type { FieldDef } from '../../platform/types.js';
 
 export interface ImportOptions {
+  /** Fields the file has no column for, with the one value every row gets. */
+  same?: Record<string, unknown>;
   /** Tasks, workflows and automation rules react to the imported records, as if a person had entered them. */
   automations: boolean;
   /** Appointments only: tell members and guests about future ones. */

@@ -16,6 +16,7 @@ import { registerDdl, tableOf } from '../platform/ddl.js';
 import { agencyPicklists, getRecord, nameExpr, normalizePhone, updateRecord, visibleIds } from '../platform/engine.js';
 import { allObjects, getObject } from '../platform/registry.js';
 import { readImage } from '../modules/cards/ocr.js';
+import { refreshScore } from '../modules/crm/scoring.js';
 import { readPerson } from '../modules/crm/business-card.js';
 import { convertInput, convertLead } from '../modules/crm/convert.js';
 import { checkFileType, discard, receive } from '../modules/documents/storage.js';
@@ -100,7 +101,7 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
 }
 
 /** What the person may open, and how many matches they may not. A hidden match is counted, never named. */
-async function duplicatesFor(ctx: Ctx, objectKey: string, values: Record<string, unknown>, excludeId?: string) {
+export async function duplicatesFor(ctx: Ctx, objectKey: string, values: Record<string, unknown>, excludeId?: string) {
   const all = await findDuplicates(ctx, objectKey, values, excludeId); const seen = await visibleIds(ctx, objectKey, all.map((c) => c.id)); const candidates = all.filter((c) => seen.has(c.id));
   return { candidates, hidden: all.length - candidates.length };
 }
@@ -115,7 +116,8 @@ export async function crmRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const body = z.object({ object: z.string(), values: z.record(z.string(), z.unknown()), excludeId: z.string().uuid().optional() }).parse(request.body);
     if (!ctx.can(`${body.object}.view`)) throw forbidden();
-    return duplicatesFor(ctx, body.object, body.values, body.excludeId);
+    // How many matches stay closed to this person is not told either: that someone is on file is already an answer.
+    return { candidates: (await duplicatesFor(ctx, body.object, body.values, body.excludeId)).candidates };
   });
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/duplicates', async (request) => {
@@ -129,7 +131,7 @@ export async function crmRoutes(app: FastifyInstance) {
       `select m.id, m.duplicate_id, m.merged_at, u.name as merged_by from merge_log m left join "user" u on u.id = m.merged_by where m.agency_id = $1 and m.object = $2 and m.master_id = $3 and m.undone_at is null order by m.merged_at desc`,
       [ctx.agency.id, def.key, request.params.id],
     );
-    return { supported: true, ...(await duplicatesFor(ctx, def.key, raw, request.params.id)), merges };
+    return { supported: true, candidates: (await duplicatesFor(ctx, def.key, raw, request.params.id)).candidates, merges };
   });
 
   /**
@@ -173,6 +175,12 @@ export async function crmRoutes(app: FastifyInstance) {
         const rows = await q<{ id: string }>(`update ${side} set record_id = $1 where object = $2 and record_id = $3 and agency_id = $4 returning id`, [master.id, objectKey, duplicate.id, ctx.agency.id]);
         if (rows.length) moved.push({ table: side, field: 'record_id', ids: rows.map((r) => r.id) });
       }
+      // Links to people and organizations, and entries logged for several records, follow too.
+      for (const [side, field] of [['crm_relationship', 'from_id'], ['crm_relationship', 'to_id']] as const) {
+        const rows = await q<{ id: string }>(`update ${side} set ${field} = $1, updated_at = $4 where ${field} = $2 and agency_id = $3 returning id`, [master.id, duplicate.id, ctx.agency.id, at]);
+        if (rows.length) moved.push({ table: side, field, ids: rows.map((r) => r.id) });
+      }
+      await q(`insert into activity_link (activity_id, agency_id, object, record_id) select activity_id, agency_id, object, $1 from activity_link where record_id = $2 and agency_id = $3 on conflict do nothing`, [master.id, duplicate.id, ctx.agency.id]);
       await q(`update ${table} set deleted_at = $2, updated_at = $2, updated_by = $3 where id = $1`, [duplicate.id, at, ctx.user.id]);
       await q(`insert into merge_log (agency_id, object, master_id, duplicate_id, master_before, repointed, merged_by, merged_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [
         ctx.agency.id, objectKey, master.id, duplicate.id, JSON.stringify({ master: masterBefore, duplicate: duplicateRaw }), JSON.stringify(moved), ctx.user.id, at,
@@ -192,7 +200,7 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!ctx.can(`${log.object}.edit`) || !ctx.can(`${log.object}.delete`)) throw forbidden();
     const def = getObject(log.object)!;
     const table = tableOf(def);
-    const safeTables = new Set([...allObjects().map((o) => tableOf(o)), 'activity', 'attachment']);
+    const safeTables = new Set([...allObjects().map((o) => tableOf(o)), 'activity', 'attachment', 'crm_relationship']);
     const restore = async (q: typeof query, id: string, snapshot: Record<string, unknown>, extra = '') => {
       const sets: string[] = [];
       const params: unknown[] = [id];
@@ -290,6 +298,7 @@ export async function touchLastContact(agencyId: string, objectKey: string, reco
     await query(`update ${tableOf(def)} set last_contact_date = greatest(coalesce(last_contact_date, $3::date), $3::date) where id = $1 and agency_id = $2`, [recordId, agencyId, day]);
   }
   if (objectKey === 'lead') {
+    await refreshScore(agencyId, recordId);
     await query(`update o_lead set contact_attempts = coalesce(contact_attempts, 0) + 1, status = case when status = 'new' then 'attempting' else status end, first_response_at = coalesce(first_response_at, $3) where id = $1 and agency_id = $2`, [recordId, agencyId, new Date(occurredAt)]);
   }
   if (objectKey === 'contact') {
