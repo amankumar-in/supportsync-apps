@@ -28,7 +28,7 @@ import './tables.js';
 export type Role = 'host' | 'staff' | 'member' | 'guest';
 export type SeatState = 'waiting' | 'admitted' | 'removed' | 'left';
 export const OUTCOMES = {
-  completed: 'Completed', interrupted: 'Interrupted', cancelled: 'Cancelled', abandoned: 'Abandoned', no_show: 'No-show', technical_failure: 'Technical failure',
+  completed: 'Completed', interrupted: 'Interrupted', cancelled: 'Canceled', abandoned: 'Abandoned', no_show: 'No-show', technical_failure: 'Technical failure',
 } as const;
 export type Outcome = keyof typeof OUTCOMES;
 
@@ -118,7 +118,7 @@ export async function openForEvent(ctx: Ctx, eventRef: string): Promise<{ id: st
   const row = await loadEventRow(ctx.agency.id, id);
   if (!row || row.kind !== 'appointment' || !(await mayOpen(ctx, row))) throw notFound('Appointment');
   if (!isVideo(row)) throw badRequest('This appointment is not a video visit. Change where it happens to “Video visit” first.');
-  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This appointment was cancelled or moved, so its video visit cannot be opened.');
+  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This appointment was canceled or moved, so its video visit cannot be opened.');
   const settings = visitSettings(ctx.agency);
   const slot = await slotFor(ctx.agency, row, occurrence, now(), settings);
   if (!slot) throw notFound('Appointment');

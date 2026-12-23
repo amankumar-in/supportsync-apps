@@ -666,8 +666,8 @@ export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { ref
 
 export async function cancelOutbound(ctx: Ctx, fileId: string, reason: string): Promise<RecordRow> {
   await draftFile(ctx, fileId, ['draft', 'awaiting_approval', 'approved', 'generated'], 'cancelled');
-  if (!reason.trim()) throw badRequest('Say why this file is being cancelled.');
+  if (!reason.trim()) throw badRequest('Say why this file is being canceled.');
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'cancelled' }, { system: true });
-  await logEvent(ctx, fileId, 'cancelled', `Cancelled: ${reason.trim()}`);
+  await logEvent(ctx, fileId, 'cancelled', `Canceled: ${reason.trim()}`);
   return saved;
 }

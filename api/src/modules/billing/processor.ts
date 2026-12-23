@@ -238,7 +238,7 @@ export async function removeMethod(ctx: Ctx, id: string, reason: string): Promis
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to change cards on file.');
   if (!reason.trim()) throw badRequest('Say why (for example: the member asked).');
   const plans = await rows(ctx, 'payment_plan', `t.method_id = $2 and t.status in ('active', 'paused')`, [id]);
-  for (const p of plans) await update(ctx, 'payment_plan', p.id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: 'The card on file was removed.' }, 'Plan cancelled: card removed');
+  for (const p of plans) await update(ctx, 'payment_plan', p.id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: 'The card on file was removed.' }, 'Plan canceled: card removed');
   // The token is cleared so nothing can charge it again; the label and the consent stay as the record.
   return update(ctx, 'payment_method', id, { status: 'inactive', token: null, removed_at: now().toISOString(), removed_reason: reason.trim().slice(0, 300) }, `Card removed: ${reason.trim()}`);
 }
@@ -271,7 +271,7 @@ export async function endPlan(ctx: Ctx, id: string, reason: string): Promise<Rec
   const plan = await get(ctx, 'payment_plan', id);
   if (!['active', 'paused'].includes(String(plan.status))) throw badRequest('This plan has already ended.');
   if (!reason.trim()) throw badRequest('Say why (for example: the member asked to stop).');
-  return update(ctx, 'payment_plan', id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: reason.trim().slice(0, 300) }, `Plan cancelled: ${reason.trim()}`);
+  return update(ctx, 'payment_plan', id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: reason.trim().slice(0, 300) }, `Plan canceled: ${reason.trim()}`);
 }
 
 /** Starts a paused plan again from today (after the member fixed their card, for example). */

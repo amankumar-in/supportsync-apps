@@ -285,9 +285,9 @@ export async function resolveTask(ctx: Ctx, id: string, taskId: string, input: {
   const task = await getRecord(ctx, 'task', taskId);
   if (task.episode_id !== row.episode_id) throw badRequest('That task is not on this case.');
   if (input.action === 'reassign' && !input.to) throw badRequest('Choose who takes the task.');
-  if (input.action === 'cancel' && (input.reason ?? '').trim().length < 5) throw badRequest('Say why the task is cancelled.');
+  if (input.action === 'cancel' && (input.reason ?? '').trim().length < 5) throw badRequest('Say why the task is canceled.');
   if (input.action === 'done') await updateRecord(ctx, 'task', taskId, { status: 'done' }, { reason: 'Done while closing the case' });
-  else if (input.action === 'cancel') await updateRecord(ctx, 'task', taskId, { status: 'cancelled', cancel_reason: input.reason!.trim().slice(0, 250) }, { reason: 'Cancelled while closing the case' });
+  else if (input.action === 'cancel') await updateRecord(ctx, 'task', taskId, { status: 'cancelled', cancel_reason: input.reason!.trim().slice(0, 250) }, { reason: 'Canceled while closing the case' });
   else await updateRecord(ctx, 'task', taskId, { assignee_id: input.to, episode_id: null }, { reason: 'Moved to another person while closing the case' });
   return set(ctx, id, { task_outcomes: { ...row.task_outcomes, [taskId]: { action: input.action, reason: input.reason?.trim() || null, to: input.to ?? null, by: ctx.user.name, at: now().toISOString() } } });
 }

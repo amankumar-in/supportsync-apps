@@ -495,10 +495,10 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
     await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: at.toISOString(), confirmed_via: 'link' }, { system: true });
     await notifyUsers(agency.id, [row.staff_id], { title: `Appointment confirmed by the ${who}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else if (action === 'cancel') {
-    if (!view.can_cancel) throw conflict('This appointment can no longer be cancelled online. Please call us.');
+    if (!view.can_cancel) throw conflict('This appointment can no longer be canceled online. Please call us.');
     const late = row.start_at.getTime() - at.getTime() < schedulingSettings(agency).late_cancel_hours * 3_600_000;
-    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancelled_by_party: 'member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: `Cancelled by the ${who} through their link` });
-    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment cancelled by the ${who}${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
+    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancelled_by_party: 'member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: `Canceled by the ${who} through their link` });
+    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment canceled by the ${who}${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else {
     if (!view.can_reschedule || !page) throw conflict('This appointment can no longer be changed online. Please call us.');
     const start = new Date(String(input.start));

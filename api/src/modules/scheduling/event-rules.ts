@@ -148,7 +148,7 @@ export function normalizeEvent(next: Record<string, unknown>, existing: Record<s
     const g = (next.guest_permissions ?? {}) as Record<string, unknown>;
     next.guest_permissions = { modify: g.modify === true, invite: g.invite !== false, see_guests: g.see_guests !== false };
   }
-  if (has('color') && next.color && !/^(#[0-9a-fA-F]{6}|[a-z]{3,12})$/.test(String(next.color))) throw badRequest('Choose a colour from the list.');
+  if (has('color') && next.color && !/^(#[0-9a-fA-F]{6}|[a-z]{3,12})$/.test(String(next.color))) throw badRequest('Choose a color from the list.');
   if (has('capacity') && next.capacity !== null && Number(next.capacity) < 1) throw badRequest('Capacity must be 1 or more.');
 
   if (!existing) {

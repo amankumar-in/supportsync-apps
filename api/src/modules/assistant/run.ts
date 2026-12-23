@@ -96,7 +96,7 @@ export async function decide(base: Base, stepId: string, yes: boolean, emit: Emi
   await conversationOf(ctx, found.conversation_id); if (isRunning(found.conversation_id)) throw conflict('The assistant is still working. Wait a moment.');
   if (found.expires_at && new Date(found.expires_at) < now() && found.status === 'waiting') { await query(`update assistant_step set status = 'expired' where id = $1`, [stepId]); throw conflict('This step waited too long. Ask the assistant again.'); }
   const [step] = await query<Step>(`update assistant_step set status = $2, decided_at = $3 where id = $1 and status = 'waiting' returning *`, [stepId, yes ? 'running' : 'cancelled', now()]); if (!step) throw conflict('This step was already decided.');
-  let content = JSON.stringify({ not_done: 'The person cancelled this step.' });
+  let content = JSON.stringify({ not_done: 'The person canceled this step.' });
   if (yes) {
     const d = doables(ctx).get(step.action);
     if (!d) { await query(`update assistant_step set status = 'failed', result = $2 where id = $1`, [stepId, 'You no longer have access to this step.']); throw new HttpError(403, 'forbidden', 'You no longer have access to this step.'); }

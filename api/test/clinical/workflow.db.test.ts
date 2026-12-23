@@ -191,7 +191,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a form whose licence must be confirmed cannot be used until someone confirms it', async () => {
-      expect((await error(() => forms.startResponse(manager, { formKey: 'cssrs_screener', memberId: member.id }))).message).toMatch(/confirm its licence terms/);
+      expect((await error(() => forms.startResponse(manager, { formKey: 'cssrs_screener', memberId: member.id }))).message).toMatch(/confirm its license terms/);
       const form = await forms.getFormByKey(admin, 'cssrs_screener');
       await forms.confirmLicense(admin, form.id, 'Terms checked on the Columbia Lighthouse Project site, ZZTEST file 12');
       const started = await forms.startResponse(manager, { formKey: 'cssrs_screener', memberId: member.id });

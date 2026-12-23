@@ -191,14 +191,14 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
   // ----- Scheduling -----
   report('appointments_kept_missed', 'Appointments kept and missed', 'Scheduling', 'Finished appointments by staff member, with the share missed.', {
     object: 'calendar_event', filters: [f('kind', 'eq', 'appointment'), f('status', 'in', ['completed', 'no_show', 'cancelled_by_member', 'cancelled_by_agency']), f('start_at', 'relative', 'last_90_days')], rows: [g('staff_id')],
-    measures: [count('Appointments', undefined, 'total'), count('Kept', [f('status', 'eq', 'completed')], 'kept'), count('Missed', [f('status', 'eq', 'no_show')], 'missed'), count('Cancelled', [f('status', 'in', ['cancelled_by_member', 'cancelled_by_agency'])], 'cancelled'), rate('rate', 'Missed rate', 'missed', 'total')],
+    measures: [count('Appointments', undefined, 'total'), count('Kept', [f('status', 'eq', 'completed')], 'kept'), count('Missed', [f('status', 'eq', 'no_show')], 'missed'), count('Canceled', [f('status', 'in', ['cancelled_by_member', 'cancelled_by_agency'])], 'cancelled'), rate('rate', 'Missed rate', 'missed', 'total')],
     sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'rate'), dashboardFields: { date: 'start_at', careManager: 'staff_id' },
   }),
   report('missed_by_type', 'Missed appointments by type', 'Scheduling', 'Which kinds of appointment are missed most.', {
     object: 'calendar_event', filters: [f('kind', 'eq', 'appointment'), f('status', 'in', ['completed', 'no_show'])], rows: [g('appointment_type_id')],
     measures: [count('Appointments', undefined, 'total'), count('Missed', [f('status', 'eq', 'no_show')], 'missed'), rate('rate', 'Missed rate', 'missed', 'total')], sort: { by: 'missed', dir: 'desc' }, chart: chart('bar', 'rate'), dashboardFields: { date: 'start_at', careManager: 'staff_id' },
   }),
-  report('cancellation_reasons', 'Cancellation reasons', 'Scheduling', 'Why appointments were cancelled and who cancelled them.', {
+  report('cancellation_reasons', 'Cancellation reasons', 'Scheduling', 'Why appointments were canceled and who canceled them.', {
     object: 'calendar_event', filters: [f('kind', 'eq', 'appointment'), f('status', 'in', ['cancelled_by_member', 'cancelled_by_agency'])], rows: [g('cancel_reason')], cols: [g('status')], measures: [count('Appointments')], sort: { by: 'count', dir: 'desc' }, chart: chart('stacked_bar'), dashboardFields: { date: 'start_at', careManager: 'staff_id' },
   }),
   // ----- Clinical -----

@@ -452,7 +452,7 @@ export class Run {
     try {
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true });
       if (['done', 'cancelled'].includes(String(task.status))) return;
-      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The workflow step it stood for was cancelled or skipped' }, { system: true });
+      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The workflow step it stood for was canceled or skipped' }, { system: true });
       else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true });
       // The software itself finished the step: the task closes with no person named as having done it.
       else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true });
@@ -719,7 +719,7 @@ export class Run {
       if (isOpen(row)) {
         await this.closeTask(row, 'cancelled');
         const routine = row.routine && status === 'completed';
-        row.status = routine ? 'done' : 'skipped'; row.skip_reason = routine ? null : status === 'completed' ? 'The workflow ended' : 'The workflow was cancelled'; row.completed_at = now(); row.completed_via = 'end';
+        row.status = routine ? 'done' : 'skipped'; row.skip_reason = routine ? null : status === 'completed' ? 'The workflow ended' : 'The workflow was canceled'; row.completed_at = now(); row.completed_via = 'end';
         await this.save(row);
       }
     }
@@ -1106,8 +1106,8 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
       if (choosing) {
         row.task_id = null;
         await query(`update wf_step set task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
-        await run.log('task_cancelled', stepKey, { message: 'The task was cancelled. The decision still needs an answer.' });
-      } else await run.complete(row, def, { via: 'task', actor: event.actor, skip: `Task cancelled by ${event.actor.name}` });
+        await run.log('task_cancelled', stepKey, { message: 'The task was canceled. The decision still needs an answer.' });
+      } else await run.complete(row, def, { via: 'task', actor: event.actor, skip: `Task canceled by ${event.actor.name}` });
     }
   });
   if (als.getStore()) defer(work); else await work();

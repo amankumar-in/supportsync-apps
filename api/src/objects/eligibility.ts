@@ -14,7 +14,7 @@ definePicklist('eligibility_batch_kind', 'Batch type', [
   c('members', 'Chosen members'), c('appointments', 'Members with upcoming appointments'), c('unverified', 'Members not checked recently'), c('monthly', 'Monthly re-check of all active members'),
 ], true);
 definePicklist('eligibility_batch_status', 'Batch status', [
-  c('queued', 'Queued', 'default'), c('running', 'Running', 'blue'), c('completed', 'Finished', 'green', true), c('completed_with_problems', 'Finished with problems', 'orange', true), c('cancelled', 'Cancelled', 'default', true),
+  c('queued', 'Queued', 'default'), c('running', 'Running', 'blue'), c('completed', 'Finished', 'green', true), c('completed_with_problems', 'Finished with problems', 'orange', true), c('cancelled', 'Canceled', 'default', true),
 ], true);
 
 defineObject({

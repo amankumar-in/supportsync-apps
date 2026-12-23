@@ -134,7 +134,7 @@ export async function publishForm(ctx: Ctx, id: string, changeNote?: string | nu
   if (problems.length) throw badRequest(`Fix these before publishing: ${problems.join(' ')}`);
   if (!allFields(def).length) throw badRequest('Add at least one question before publishing.');
   const pending = pendingWording(def);
-  if (pending.length) throw badRequest('The wording of this form is not loaded. Record the licence and load the wording before publishing.');
+  if (pending.length) throw badRequest('The wording of this form is not loaded. Record the license and load the wording before publishing.');
   const latest = await query<{ checksum: string }>(`select checksum from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null order by version desc limit 1`, [ctx.agency.id, id]);
   if (latest[0]?.checksum === hashOf(def) && form.status === 'published') throw conflict('Nothing has changed since the last published version.');
   const version = await publishVersion(ctx, form, def, changeNote ?? null);
@@ -156,7 +156,7 @@ export async function confirmLicense(ctx: Ctx, id: string, reference: string) {
   if (reference.trim().length < 3) throw badRequest('Say where the licence or permission is recorded.');
   const form = await getRecord(ctx, 'form_definition', id);
   await sysUpdate(ctx, 'form_definition', id, { license_confirmed_at: now().toISOString(), license_confirmed_by: ctx.user.id, license_reference: reference.trim().slice(0, 250) });
-  await logEvent(ctx, 'form_definition', form, 'license_confirmed', `Licence confirmed: ${reference.trim().slice(0, 200)}`);
+  await logEvent(ctx, 'form_definition', form, 'license_confirmed', `License confirmed: ${reference.trim().slice(0, 200)}`);
   return getForm(ctx, id);
 }
 
@@ -168,7 +168,7 @@ export async function loadWording(ctx: Ctx, id: string, definition: FormDefiniti
   assertCan(ctx, 'setup.customize');
   const form = await getRecord(ctx, 'form_definition', id);
   if (!form.locked_content) throw badRequest('This form is not locked. Edit it in the form builder.');
-  if (form.license_confirm_needed && !form.license_confirmed_at) throw badRequest('Record the licence or permission first.');
+  if (form.license_confirm_needed && !form.license_confirmed_at) throw badRequest('Record the license or permission first.');
   const current = form.draft as FormDefinition;
   const skeleton = (d: FormDefinition) => JSON.stringify({
     fields: allFields(d).map((f) => [f.key, f.type, f.number ?? null, (f.options ?? []).map((o) => [o.value, o.score ?? null]), f.scoreMap ?? null, (f.rows ?? []).map((r) => r.key), f.showIf ?? null]),
@@ -200,7 +200,7 @@ export async function publishedForm(ctx: Ctx, formId: string, version?: number):
     `select id, version, definition from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null ${version ? 'and version = $3' : ''} order by version desc limit 1`,
     version ? [ctx.agency.id, formId, version] : [ctx.agency.id, formId],
   );
-  if (!rows[0]) throw badRequest(form.wording_pending ? 'This form cannot be used yet: its wording is not loaded. Record the licence and load the wording first.' : 'This form is not published yet.');
+  if (!rows[0]) throw badRequest(form.wording_pending ? 'This form cannot be used yet: its wording is not loaded. Record the license and load the wording first.' : 'This form is not published yet.');
   return { form, versionId: rows[0].id, version: rows[0].version, definition: rows[0].definition };
 }
 
@@ -252,7 +252,7 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
     if (where.source === 'plan') throw badRequest(`${where.planName} has its own assessment form, and that form is this member’s assessment. Open it from the member’s assessments so the questions are asked once.`);
   }
   const published = await publishedForm(ctx, formRecord.id);
-  if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its licence terms (Setup, Forms).');
+  if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its license terms (Setup, Forms).');
   const def = published.definition;
   const language = input.language ?? 'en';
   if (!(def.languages as string[]).includes(language)) throw badRequest('This form is not available in that language yet.');

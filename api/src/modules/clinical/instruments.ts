@@ -235,7 +235,7 @@ export const ahcHrsn = one({
   ],
   settings: { whoMayFill, lockedContent: true },
   source: { name: 'Accountable Health Communities Health-Related Social Needs Screening Tool, core questions', url: 'https://www.cms.gov/priorities/innovation/files/worksheets/ahcm-screeningtool.pdf' },
-  license: { status: 'public_domain', holder: 'Centers for Medicare & Medicaid Services', attribution: 'AHC HRSN Screening Tool, Centers for Medicare & Medicaid Services.', terms: 'A United States government work. Free to use. (PRAPARE was not used: it needs a licence agreement with NACHC for use inside software.)' },
+  license: { status: 'public_domain', holder: 'Centers for Medicare & Medicaid Services', attribution: 'AHC HRSN Screening Tool, Centers for Medicare & Medicaid Services.', terms: 'A United States government work. Free to use. (PRAPARE was not used: it needs a license agreement with NACHC for use inside software.)' },
 });
 
 export const cageAid = one({
@@ -259,7 +259,7 @@ export const cageAid = one({
   license: { status: 'free_with_attribution', holder: 'Brown RL, Rounds LA', confirmBeforeUse: true, attribution: 'CAGE-AID: Brown RL, Rounds LA. Conjoint screening questionnaires for alcohol and other drug abuse. Wisconsin Medical Journal 1995.', terms: 'Widely reproduced without a fee and described as free to use. Confirm before use with members.' },
 });
 
-const pendingLabel = (n: number) => `Item ${n}: wording loads when the licence is recorded`;
+const pendingLabel = (n: number) => `Item ${n}: wording loads when the license is recorded`;
 export const dast10 = one({
   schema: 1, key: 'dast10', title: 'DAST-10 (Drug Abuse Screening Test)', languages: ['en'],
   description: 'Ten yes or no questions about drug use in the past 12 months. Item 3 is scored in reverse (No = 1).',
@@ -278,7 +278,7 @@ export const dast10 = one({
     terms: 'Copyrighted. May be reproduced for non-commercial use; use inside a commercial product needs the author’s permission. The item wording is not shipped. Record the permission, then load the wording as a new version.' },
 });
 
-const epdsOptions: FormOption[] = [0, 1, 2, 3].map((n) => ({ value: n, label: `Answer ${n + 1}: wording loads when the licence is recorded`, score: n }));
+const epdsOptions: FormOption[] = [0, 1, 2, 3].map((n) => ({ value: n, label: `Answer ${n + 1}: wording loads when the license is recorded`, score: n }));
 export const epds = one({
   schema: 1, key: 'epds', title: 'Edinburgh Postnatal Depression Scale (EPDS)', languages: ['en'],
   description: 'Ten questions about the past 7 days. Each answer is worth 0 to 3 in the order printed; items 3 and 5 to 10 are scored in reverse.',

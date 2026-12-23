@@ -32,7 +32,7 @@ export const specialPermissions = [
   { key: 'setup.agency', group: 'Administration', label: 'Manage agency details and branding' },
   { key: 'setup.users', group: 'Administration', label: 'Manage users, teams and invitations' },
   { key: 'setup.roles', group: 'Administration', label: 'Manage roles and permissions' },
-  { key: 'setup.customize', group: 'Administration', label: 'Customise record types, fields, dropdown lists, layouts, workflows and automation' },
+  { key: 'setup.customize', group: 'Administration', label: 'Customize record types, fields, dropdown lists, layouts, workflows and automation' },
   { key: 'setup.integrations', group: 'Administration', label: 'Manage payers, connections, API keys and webhooks' },
   { key: 'compliance.manage', group: 'Compliance', label: 'Work incidents, grievances, records requests, agreements, policies and compliance settings' },
   { key: 'compliance.review_withheld', group: 'Compliance', label: 'Decide which records are withheld from a records request (licensed reviewer)' },

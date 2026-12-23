@@ -794,7 +794,7 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
     await query(`update portal_todo set status = 'returned', return_reason = $3, updated_at = $4 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, why, at]);
   } else if (action === 'cancel') {
     if (['verified', 'done', 'cancelled'].includes(todo.status)) throw badRequest('This to-do is already closed.');
-    if (!why) throw badRequest('Write why this to-do is cancelled.');
+    if (!why) throw badRequest('Write why this to-do is canceled.');
     await query(`update portal_todo set status = 'cancelled', cancel_reason = $3, updated_at = $4 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, why, at]);
   } else {
     if (todo.status !== 'call_requested') throw badRequest('Only a to-do waiting for a call can be reopened.');

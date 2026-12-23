@@ -18,7 +18,7 @@ definePicklist('exchange_direction', 'Direction', [c('inbound', 'Received'), c('
 definePicklist('exchange_file_status', 'File status', [
   c('received', 'Received, not checked', 'default'), c('checked', 'Checked, ready to apply', 'blue'), c('blocked', 'Cannot be read', 'red'), c('applied', 'Applied', 'green', true),
   c('draft', 'Being prepared', 'default'), c('awaiting_approval', 'Pending approval', 'gold'), c('approved', 'Approved', 'blue'), c('generated', 'File made, not sent', 'cyan'),
-  c('sent', 'Sent', 'green'), c('acknowledged', 'Plan confirmed receipt', 'green', true), c('accepted', 'Accepted by the plan', 'green', true), c('rejected', 'Rejected by the plan', 'red'), c('replaced', 'Replaced by a corrected file', 'default', true), c('cancelled', 'Cancelled', 'default', true),
+  c('sent', 'Sent', 'green'), c('acknowledged', 'Plan confirmed receipt', 'green', true), c('accepted', 'Accepted by the plan', 'green', true), c('rejected', 'Rejected by the plan', 'red'), c('replaced', 'Replaced by a corrected file', 'default', true), c('cancelled', 'Canceled', 'default', true),
 ], true);
 definePicklist('exchange_profile_status', 'Plan confirmation', [
   c('reference', 'DHCS statewide layout (reference)', 'blue'), c('not_confirmed', 'Not confirmed by the plan', 'orange'), c('confirmed', 'Confirmed by the plan', 'green'),

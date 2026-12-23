@@ -23,7 +23,7 @@ list('schedule_resource_type', 'Resource type', [c('room', 'Room'), c('waiting_a
 list('event_kind', 'Entry type', [c('appointment', 'Appointment', 'blue'), c('event', 'Event or meeting', 'cyan'), c('out_of_office', 'Out of office', 'default'), c('focus_time', 'Focus time', 'purple'), c('blocked', 'Blocked time', 'default')], true);
 list('appointment_status', 'Appointment status', [
   c('requested', 'Requested', 'gold'), c('scheduled', 'Scheduled', 'blue'), c('confirmed', 'Confirmed', 'cyan'), c('checked_in', 'Checked in', 'geekblue'), c('in_session', 'In session', 'purple'),
-  c('completed', 'Completed', 'green', true), c('no_show', 'No-show', 'red', true), c('cancelled_by_member', 'Cancelled by member', 'default', true), c('cancelled_by_agency', 'Cancelled by agency', 'default', true), c('rescheduled', 'Rescheduled', 'orange', true),
+  c('completed', 'Completed', 'green', true), c('no_show', 'No-show', 'red', true), c('cancelled_by_member', 'Canceled by member', 'default', true), c('cancelled_by_agency', 'Canceled by agency', 'default', true), c('rescheduled', 'Rescheduled', 'orange', true),
 ], true);
 list('appointment_cancel_reason', 'Cancellation reason', ['Member request', 'Member is sick', 'No transportation', 'Member could not be reached', 'Staff is out', 'Weather or emergency', 'Scheduling mistake', 'Member no longer in the program', 'Booking request declined', 'Other']);
 list('appointment_no_show_reason', 'No-show reason', ['Did not arrive', 'Not home at visit time', 'Did not answer the call', 'Did not join the video visit', 'Arrived too late to be seen', 'Other']);
@@ -36,7 +36,7 @@ list('appointment_modality', 'Modality', [c('in_person', 'In person'), c('video'
 list('event_visibility', 'Visibility', [c('default', 'Calendar default'), c('public', 'Public (anyone who can see the calendar sees details)'), c('private', 'Private (others see only "Busy")')], true);
 list('event_show_as', 'Show as', [c('busy', 'Busy'), c('free', 'Free')], true);
 list('schedule_weekday', 'Day of the week', [c('mon', 'Monday'), c('tue', 'Tuesday'), c('wed', 'Wednesday'), c('thu', 'Thursday'), c('fri', 'Friday'), c('sat', 'Saturday'), c('sun', 'Sunday')], true);
-list('appointment_cancelled_party', 'Cancelled by', [c('member', 'Member'), c('staff', 'Staff'), c('agency', 'Agency')], true);
+list('appointment_cancelled_party', 'Canceled by', [c('member', 'Member'), c('staff', 'Staff'), c('agency', 'Agency')], true);
 list('appointment_request_status', 'Request status', [c('open', 'New', 'gold'), c('proposed', 'Time proposed', 'blue'), c('booked', 'Booked', 'green', true), c('declined', 'Declined', 'default', true)], true);
 list('appointment_request_decline', 'Request decline reason', ['No open time', 'Not eligible for this service', 'Duplicate request', 'Handled by phone', 'Could not reach the person', 'Other']);
 list('participation_evidence', 'Participation evidence', [c('signature', 'Signed in'), c('remote_identity', 'Identity checked by video or phone'), c('staff_verified', 'Identity checked in person')], true);
@@ -101,7 +101,7 @@ defineObject({
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
-      if (next.color && !/^(#[0-9a-fA-F]{6}|[a-z]{3,12})$/.test(String(next.color))) throw badRequest('Choose a colour from the list.');
+      if (next.color && !/^(#[0-9a-fA-F]{6}|[a-z]{3,12})$/.test(String(next.color))) throw badRequest('Choose a color from the list.');
       for (const key of ['default_reminders', 'default_all_day_reminders']) if (next[key] !== undefined) next[key] = normalizeReminders(next[key]);
       if (next.shares !== undefined) {
         const levels = ['free_busy', 'details', 'edit', 'manage'];
@@ -151,7 +151,7 @@ defineObject({
   hooks: {
     beforeSave: (_ctx, next) => {
       if (next.default_reminders !== undefined) next.default_reminders = normalizeReminders(next.default_reminders);
-      if (next.color && !/^(#[0-9a-fA-F]{6}|[a-z]{3,12})$/.test(String(next.color))) throw badRequest('Choose a colour from the list.');
+      if (next.color && !/^(#[0-9a-fA-F]{6}|[a-z]{3,12})$/.test(String(next.color))) throw badRequest('Choose a color from the list.');
       for (const key of ['allowed_staff', 'allowed_programs', 'allowed_sites', 'allowed_rooms']) {
         if (next[key] !== undefined && next[key] !== null && (!Array.isArray(next[key]) || (next[key] as unknown[]).some((v) => typeof v !== 'string'))) throw badRequest('Choose records from the list.');
       }
@@ -251,7 +251,7 @@ defineObject({
     json('attachments', 'Attachments'), json('reminders', 'Reminders', { help: remindersHelp }), bool('use_default_reminders', 'Use default reminders', { default: true }),
     text('rrule', 'Recurrence', { maxLength: 1000 }), json('exdates', 'Excluded dates'), ref('series_id', 'Series', 'calendar_event'), datetime('original_start', 'Original start'),
     datetime('series_until', 'Series end date', { readOnly: true }), ref('split_from_id', 'Split from', 'calendar_event', { readOnly: true }), bool('skip_holidays', 'Skip holidays', { default: false }),
-    pick('cancel_reason', 'Cancellation reason', 'appointment_cancel_reason'), text('cancel_note', 'Cancellation note', { maxLength: 1000 }), pick('cancelled_by_party', 'Cancelled by', 'appointment_cancelled_party', { readOnly: true }), user('cancelled_by', 'Cancellation recorded by', { readOnly: true }), datetime('cancelled_at', 'Cancellation date', { readOnly: true }), bool('late_cancel', 'Late cancellation', { readOnly: true }),
+    pick('cancel_reason', 'Cancellation reason', 'appointment_cancel_reason'), text('cancel_note', 'Cancellation note', { maxLength: 1000 }), pick('cancelled_by_party', 'Canceled by', 'appointment_cancelled_party', { readOnly: true }), user('cancelled_by', 'Cancellation recorded by', { readOnly: true }), datetime('cancelled_at', 'Cancellation date', { readOnly: true }), bool('late_cancel', 'Late cancellation', { readOnly: true }),
     pick('no_show_reason', 'No-show reason', 'appointment_no_show_reason'),
     ref('rescheduled_from_id', 'Rescheduled from', 'calendar_event', { readOnly: true }), ref('rescheduled_to_id', 'Rescheduled to', 'calendar_event', { readOnly: true }), pick('reschedule_reason', 'Reschedule reason', 'appointment_reschedule_reason'), pick('rescheduled_by', 'Rescheduled by', 'appointment_rescheduled_by'),
     datetime('checked_in_at', 'Check-in time', { readOnly: true }), user('checked_in_by', 'Checked in by', { readOnly: true }),

@@ -254,7 +254,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (body.hiddenFields?.some((k) => baseRequired.has(k))) throw badRequest('Required fields cannot be hidden.');
     await query(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [ctx.agency.id, base.key, JSON.stringify(body), now()]);
     invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: base.key, summary: `Customised ${base.plural}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: base.key, summary: `Customized ${base.plural}`, ip: ctx.ip });
     return { ok: true };
   });
 

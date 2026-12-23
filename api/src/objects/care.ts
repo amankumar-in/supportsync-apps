@@ -665,7 +665,7 @@ defineObject({
       const memberId = next.member_id !== undefined ? next.member_id : existing?.member_id;
       if ((todo.memberRequired ?? []).includes(type) && !memberId) throw badRequest('Tasks in this category must be linked to a member.');
       // Cancelling needs a reason (TASK-005); reopening clears it.
-      if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is cancelled.');
+      if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is canceled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
       if (!existing && next.source_key) plainWords('A task', next.subject as string, next.description as string);
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.

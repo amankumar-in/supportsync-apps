@@ -94,7 +94,7 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     await expect(closing.saveDiscussion(admin, row.id, { discussed: true, on: '2027-02-27', note: 'ok' })).rejects.toThrow(/what was discussed/);
     await closing.saveDiscussion(admin, row.id, { discussed: true, on: '2027-02-27', note: 'ZZTEST: talked through what ends and that the clinic visits continue.' });
     await closing.saveHandoff(admin, row.id, { receivingService: 'ZZTEST primary care clinic', levelOfCare: 'Basic population health management', endDate: '2027-03-20' });
-    await expect(closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel' })).rejects.toThrow(/why the task is cancelled/);
+    await expect(closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel' })).rejects.toThrow(/why the task is canceled/);
     await closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel', reason: 'ZZTEST the pharmacy called back' });
     expect((await engine.getRecord(admin, 'task', String(task.id), { system: true })).status).toBe('cancelled');
     // A second person approves; the preparer cannot.

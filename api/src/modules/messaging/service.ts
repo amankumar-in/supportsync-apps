@@ -597,7 +597,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (locked || !body) body = rendered.body;
     if (!subject) subject = rendered.subject;
     fromApprovedTemplate = rendered.template.approved === true && (locked || body === rendered.body);
-    if (rendered.template.approved !== true) wordingNote = `The ${rendered.template.language && rendered.template.language !== 'english' ? `${rendered.template.language.replace(/_/g, ' ')} version of the ` : ''}template “${rendered.template.name}” is not approved for texts yet. Someone who can customise the product approves it under Message templates.`;
+    if (rendered.template.approved !== true) wordingNote = `The ${rendered.template.language && rendered.template.language !== 'english' ? `${rendered.template.language.replace(/_/g, ' ')} version of the ` : ''}template “${rendered.template.name}” is not approved for texts yet. Someone who can customize the product approves it under Message templates.`;
     else if (!fromApprovedTemplate) wordingNote = 'The template’s wording was changed, so it no longer counts as approved. Send the template as written, or send a secure message.';
     if (!input.purpose) purpose = rendered.template.purpose;
     if (missing.length && !input.dryRun && (locked || body === rendered.body)) throw badRequest(missingText(missing));
