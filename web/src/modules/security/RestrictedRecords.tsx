@@ -19,8 +19,8 @@ interface Present { present: boolean; idle_minutes?: number; opening?: { id: str
 interface Row { object: string; kind: string; id: string; name: string; on: string; tags: string[] }
 const text = (e: unknown, other: string) => (e instanceof ApiError ? e.message : other);
 /** Where the opened records are, and where the person stands once they are closed. */
-const pathOf = (a: About) => ('member_id' in a ? `/restricted/${a.member_id}` : a.object === 'referral' ? `/referrals/${a.record_id}` : recordPath(a.object, a.record_id));
-const homeOf = (a: About) => ('member_id' in a ? `/o/member/${a.member_id}` : a.object === 'referral' ? '/referrals' : `/o/${a.object}`);
+const pathOf = (a: About) => ('member_id' in a ? `/restricted/${a.member_id}` : a.object === 'referral' ? `/referrals/${a.record_id}` : a.object === 'calendar_event' ? '/calendar' : recordPath(a.object, a.record_id));
+const homeOf = (a: About) => ('member_id' in a ? `/o/member/${a.member_id}` : a.object === 'referral' ? '/referrals' : a.object === 'calendar_event' ? '/calendar' : `/o/${a.object}`);
 const usePresent = (about: About, often = false) => useQuery({ queryKey: ['restricted-present', about], queryFn: () => act<Present>('get_restricted_records', about), retry: false, refetchInterval: often ? 60_000 : false });
 
 /** Nothing at all for somebody without an approval: not even that there could be something. */
@@ -48,11 +48,17 @@ export function RestrictedRecord({ object, id, title, back, other }: { object: s
   );
 }
 
-function OpenDialog({ about, idle, onClose }: { about: About; idle: number; onClose: () => void }) {
+/** The step for a place that shows a restricted entry without its words (the calendar). The person stays where they are, and the entry fills in. */
+export function OpenHere({ about, onOpened }: { about: About; onOpened: () => void }) {
+  const q = usePresent(about); const [asking, setAsking] = useState(false); if (!q.data?.present) return null;
+  return <><Button icon={<Icon name="lock" />} onClick={() => setAsking(true)}>Open restricted records</Button>{asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} onOpened={onOpened} />}</>;
+}
+
+function OpenDialog({ about, idle, onClose, onOpened }: { about: About; idle: number; onClose: () => void; onOpened?: () => void }) {
   const { picklist } = useMeta(); const go = useNavigate(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const open = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
-    try { const o = await act<{ id: string; ends_at: string }>('open_restricted_records', { ...about, ...v }); setRestrictedOpening({ id: o.id, about, endsAt: o.ends_at }); void client.invalidateQueries(); onClose(); go(pathOf(about)); }
+    try { const o = await act<{ id: string; ends_at: string }>('open_restricted_records', { ...about, ...v }); setRestrictedOpening({ id: o.id, about, endsAt: o.ends_at }); void client.invalidateQueries(); onClose(); if (onOpened) onOpened(); else go(pathOf(about)); }
     catch (e) { setError(text(e, 'Not opened. Try again.')); } finally { setBusy(false); }
   };
   return (

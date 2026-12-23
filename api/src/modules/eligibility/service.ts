@@ -13,7 +13,7 @@ import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { openCoverage } from '../billing/lines.js';
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -309,8 +309,8 @@ async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, 
 
 /** A real payer is asked only about somebody the agency serves: a referral, a case, an appointment or a charge is on file (ELIG-035). */
 async function served(agencyId: string, memberId: string): Promise<boolean> {
-  return (await query(`select 1 where exists (select 1 from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, '') not in ('declined', 'duplicate')) or exists (select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null)
-      or exists (select 1 from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null) or exists (select 1 from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null)`, [agencyId, memberId])).length > 0;
+  return (await openTags('billing', () => query(`select 1 where exists (select 1 from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, '') not in ('declined', 'duplicate')) or exists (select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null)
+      or exists (select 1 from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null) or exists (select 1 from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null)`, [agencyId, memberId]))).length > 0;
 }
 /** Checks per minute for one agency and payer. Each call waits for its turn. */
 const turns = new Map<string, number>();

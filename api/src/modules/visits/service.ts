@@ -9,7 +9,7 @@
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { enterAgency, inAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy, inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -369,7 +369,7 @@ async function personalRoom(room: string): Promise<{ agency: AgencyRow; staff: s
   const settings = visitSettings(agency); if (!settings.personalRooms) return null;
   const at = now(); const from = new Date(at.getTime() - 3 * 3600_000); const to = new Date(at.getTime() + settings.opensMinutesBefore * 60_000 + 60_000);
   const { loadRows } = await import('../scheduling/events.js');
-  const rows = (await loadRows(agency.id, from, to, { staffIds: [mine.user_id] })).filter((r) => r.kind === 'appointment' && r.staff_id === mine.user_id && isVideo(r) && r.telehealth_room && !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'completed', 'no_show'].includes(r.status));
+  const rows = (await loadRows(agency.id, from, to, { staffIds: [mine.user_id], tagged: true })).filter((r) => r.kind === 'appointment' && r.staff_id === mine.user_id && isVideo(r) && r.telehealth_room && !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'completed', 'no_show'].includes(r.status));
   // Open here means now or about to begin: until an hour after its end, not for the whole day the appointment's own link stays good.
   const { instances } = await expandRows(agency.id, rows, from, to, agency.timezone);
   const open = instances.filter((i) => at.getTime() >= i.start.getTime() - settings.opensMinutesBefore * 60_000 && at.getTime() <= i.end.getTime() + 3600_000).sort((a, b) => a.start.getTime() - b.start.getTime());
@@ -386,6 +386,7 @@ export async function myRoom(ctx: Ctx, fresh = false) {
 
 async function byRoom(room: string): Promise<{ agency: AgencyRow; slot: Slot; settings: VisitSettings } | null> {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(room)) return null;
+  enterTagsBy('own link');
   const [hit] = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_calendar_event where telehealth_room = $1 and deleted_at is null order by (rrule is null), start_at desc limit 1`, [room]);
   if (!hit) return null;
   enterAgency(hit.agency_id);

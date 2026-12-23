@@ -22,6 +22,9 @@ const TAGGED = `array(select tp.id from o_program tp where tp.record_tag is not 
 export const programIdSql = (id: string, member: string, row?: string): string => `(case when ${id} = any(${TAGGED})${row ? ` and ${row}.sensitive_tags is null` : ''} then ss_program(${id}, ${member}) else ${id} end)`;
 /** How a case is called where a person chooses one: its number and its program. A tagged case that was not opened is not in the answer at all. */
 export const caseNameSql = (episode: string, program: string): string => `concat_ws(' · ', ${episode}.number, ${programNameSql(program, `${episode}.member_id`, episode)})`;
+/** What says as much as the name (`withProgram`), read only where the program may be named. Billing reads it always: a claim cannot be made or answered without its codes. */
+export const besideProgramSql = (column: string, id: string, member: string, row?: string): string => `(case when ${id} is null or ${programIdSql(id, member, row)} is not null then ${column} end)`;
+export const seesCodes = (ctx: { can(permission: string): boolean }): boolean => ctx.can('service_line.view');
 /** For words that others read as well, such as a task, a notice or an email: a tagged program is never named there, whoever is at work. */
 export const programWordSql = (program: string, instead = 'a restricted program'): string => `(case when ${program}.record_tag is null then ${program}.name when ${program}.id is not null then '${instead.replace(/'/g, "''")}' end)`;
 
@@ -42,6 +45,8 @@ export async function programName(agencyId: string, programId: string | null | u
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** What says that a row is about a member, also when it does not carry the member's ID. A row without any of it is setup, where a program stands for itself. */
 const ABOUT = ['member_id', 'member_ids', 'member_name', 'episode_id', 'authorization_id', 'claim_id', 'service_line_id', 'charge_id', 'cin', 'roster'];
+/** What a code is called in the answers of the product. */
+const CODES = new Set(['service_code', 'service_codes', 'procedure_code', 'modifiers', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'revenue_code', 'diagnosis_code', 'diagnosis_codes']);
 type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row => Boolean(v) && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date) && !Buffer.isBuffer(v);
 interface Beside { members: string[]; /** The row itself carries tags: it is only at hand when it was opened. */ opened: boolean }
@@ -57,22 +62,26 @@ function mayHold(v: unknown, beside: Beside | null, depth = 0): boolean {
   if (!isRow(v)) return false; const here = besideOf(v, beside); return Object.values(v).some((x) => mayHold(x, here, depth + 1));
 }
 /** An answer without the IDs of programs that this person may not see named beside the member. A record says so in `_masked`, as for every hidden field. */
-export async function hideProgramIds<T>(payload: T): Promise<T> {
+export async function hideProgramIds<T>(payload: T, billing: () => Promise<boolean> = async () => false): Promise<T> {
   const at = scopeNow(); if (!at?.agency || tagsOf(at) === '*' || !mayHold(payload, null)) return payload;
-  const tagged = new Map((await query<{ id: string; tag: string }>(`select id, record_tag as tag from o_program where agency_id = $1 and record_tag is not null`, [at.agency])).map((p) => [p.id, p.tag])); if (!tagged.size) return payload;
+  const tagged = await taggedPrograms(at.agency); if (!tagged.size) return payload;
+  const codes = !(await billing());
   const closed = (v: unknown, b: Beside | null): boolean => { const tag = typeof v === 'string' ? tagged.get(v.toLowerCase()) : undefined; return Boolean(tag && b && !b.opened && !(b.members.length ? mayNameProgram(tag, b.members) : openedTags().includes(tag))); };
-  const walk = (v: unknown, outer: Beside | null, depth: number): unknown => {
-    if (depth > 12) return v; if (Array.isArray(v)) return v.filter((x) => !closed(x, outer)).map((x) => walk(x, outer, depth + 1));
+  const walk = (v: unknown, outer: Beside | null, depth: number, quiet = false): unknown => {
+    if (depth > 12) return v; if (Array.isArray(v)) return v.filter((x) => !closed(x, outer)).map((x) => walk(x, outer, depth + 1, quiet));
     if (!isRow(v)) return v; const b = besideOf(v, outer); const hidden: string[] = [];
     // A program in a list to choose from names itself; it belongs to nobody.
     const itself = typeof v.name === 'string' && v.name !== RESTRICTED;
-    const out = Object.fromEntries(Object.entries(v).map(([k, x]) => { if (closed(x, b) && !(k === 'id' && itself)) { hidden.push(k); return [k, null]; } return [k, walk(x, b, depth + 1)]; }));
+    const told = codes && b !== null && (quiet || Object.entries(v).some(([k, x]) => (k !== 'id' && closed(x, b)) || (x === RESTRICTED && /^program/.test(k))) || (isRow(v._labels) && v._labels.program_id === RESTRICTED));
+    const out = Object.fromEntries(Object.entries(v).map(([k, x]) => { if ((closed(x, b) && !(k === 'id' && itself)) || (told && CODES.has(k) && x != null && x !== '')) { hidden.push(k); return [k, null]; } return [k, walk(x, b, depth + 1, told)]; }));
     return hidden.length && ('_masked' in v || '_labels' in v) ? { ...out, _masked: [...new Set([...((v._masked as string[] | undefined) ?? []), ...hidden])] } : out;
   };
   return walk(payload, null, 0) as T;
 }
+/** The programs with a tag, by ID. */
+export const taggedPrograms = async (agencyId: string): Promise<Map<string, string>> => new Map((await query<{ id: string; tag: string }>(`select id, record_tag as tag from o_program where agency_id = $1 and record_tag is not null`, [agencyId])).map((p) => [p.id, p.tag]));
 /** The programs with a tag that this request did not open. For lines of history, which name one member's record at a time. */
-export const closedPrograms = async (agencyId: string): Promise<Set<string>> => { const open = openedTags(); return new Set((await query<{ id: string; tag: string }>(`select id, record_tag as tag from o_program where agency_id = $1 and record_tag is not null`, [agencyId])).filter((p) => !open.includes(p.tag)).map((p) => p.id)); };
+export const closedPrograms = async (agencyId: string): Promise<Set<string>> => { const open = openedTags(); return new Set([...await taggedPrograms(agencyId)].filter(([, tag]) => !open.includes(tag)).map(([id]) => id)); };
 /** What a person sends back of a hidden program is no change: their form never had it. Another program is refused in words, because the one on file would be lost unseen. */
 export async function keptProgram(agencyId: string, existing: Row, sent: unknown): Promise<'open' | 'same' | 'refuse'> {
   const [p] = existing.program_id ? await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [agencyId, existing.program_id]) : [];

@@ -1,7 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
-import { keptProgram, mayNameProgram, programIdSql, RESTRICTED } from './program-name.js';
+import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
@@ -198,14 +198,14 @@ function fieldFor(object: ResolvedObject, key: string): FieldDef {
 export const seesField = (ctx: Pick<Ctx, 'can'>, field: FieldDef, alone = false): boolean => (field.sensitive ? ctx.can(field.seenWith ?? 'phi.sensitive') && (alone || !field.seenWith) : !field.seenWith || ctx.can(field.seenWith));
 
 /** The column with a program, which beside a member is empty for whoever may not read its name (platform/program-name.ts). */
-export const programColumn = (object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
+export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
   if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
-  const col = system ? columnExpr(field, alias) : programColumn(object, field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
+  const col = system ? columnExpr(field, alias) : programColumn(ctx, object, field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
 }
@@ -510,7 +510,7 @@ function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], l
     const direction = dir === 'asc' ? 'asc nulls last' : 'desc nulls last';
     if (field.type === 'lookup' && field.ref) {
       const ref = getObject(field.ref);
-      if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(object, field)}) ${direction}`;
+      if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(ctx, object, field)}) ${direction}`;
     }
     const values = field.type === 'picklist' ? lists.get(field.picklist!) : undefined;
     if (values?.length) { const col = askable(ctx, object, field, system); return `case when ${col} is null then null else coalesce(array_position(array[${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')}]::text[], ${col}::text), ${values.length + 1}) end ${direction}, ${col} ${direction}`; }
@@ -548,7 +548,9 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   const lookupIds = new Map<string, Set<string>>();
   const userIds = new Set<string>();
   const out: RecordRow[] = [];
+  const coded = !system && !seesCodes(ctx) && object.fields.some((f) => f.withProgram) && rows.some((r) => r.program_id) ? await taggedPrograms(ctx.agency.id) : null;
   for (const row of rows) {
+    const told = coded ? !mayNameProgram(coded.get(String(row.program_id)), [row.member_id as string | null]) : false;
     const custom = (row.custom ?? {}) as Record<string, unknown>;
     const record: Record<string, unknown> = Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'custom' && !k.startsWith('=')));
     const masked: string[] = [];
@@ -559,6 +561,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
         record[field.key] = !field.sensitive ? null : field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
         masked.push(field.key);
       }
+      if (told && field.withProgram && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
       if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
       if (field.type === 'lookup' && field.ref && isUuid(value)) {
@@ -970,6 +973,10 @@ export async function outsideMembers(ctx: Ctx, object: string, ids: string[], q:
   const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))
       or exists (select 1 from o_task k where k.agency_id = ${agency} and k.deleted_at is null and k.member_id = t.id and k.assignee_id = ${me} and k.created_by is distinct from ${me} and k.completed_at is null)`;
   const near = new Set((await q<{ id: string }>(`select t.id from o_member t where t.agency_id = ${agency} and t.id = any(${list}::uuid[]) and (${open} or ${given})`, sql.params)).map((r) => r.id));
+  // An appointment of a restricted case is work with the member as well. The answer names nothing of it.
+  const left = me ? [...new Set(ids)].filter((id) => !near.has(id)) : [];
+  if (left.length) for (const r of await openTags('calendar', () => q<{ id: string }>(`select t.id from o_member t where t.agency_id = $1 and t.id = any($2::uuid[]) and exists (select 1 from o_calendar_event e where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $3 and e.sensitive_tags is not null
+      and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))`, [ctx.agency.id, left, ctx.user.id]))) near.add(r.id);
   return [...new Set(ids)].filter((id) => !near.has(id));
 }
 /** The same check for a step that saves by itself as the system, such as the calendar. Refuses, or answers which members were chosen from outside the caseload, for `logChosen` after the save. */
@@ -988,7 +995,7 @@ async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<stri
 /** What is added inside a tagged case, conversation or record gets its tags by itself. */
 async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<string, unknown>): Promise<string[]> {
   if (!object.fieldMap.has('sensitive_tags')) return [];
-  const from = object.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && isUuid(input[f.key]) && getObject(f.ref)?.fields.some((x) => x.key === 'sensitive_tags')); if (!from.length) return [];
+  const from = object.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && isUuid(input[f.key]) && !object.base.noTagsFrom?.includes(f.key) && getObject(f.ref)?.fields.some((x) => x.key === 'sensitive_tags')); if (!from.length) return [];
   const sql = new Sql(); const parts = from.map((f) => `select sensitive_tags as t from ${tableOf(f.ref!)} where agency_id = ${sql.p(ctx.agency.id)}::uuid and id = ${sql.p(input[f.key])}::uuid`);
   return openTags('inherit', async () => (await query<{ tag: string }>(`select distinct unnest(t) as tag from (${parts.join(' union all ')}) x order by 1`, sql.params)).map((r) => r.tag));
 }
@@ -1052,6 +1059,10 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     }
     if (existing?.program_id && next.program_id !== undefined && !options.system && def.fields.some((f) => f.key === 'member_id')) {
       const said = await keptProgram(ctx.agency.id, existing, next.program_id); if (said === 'same') delete next.program_id; else if (said === 'refuse') throw fieldError('program_id', 'This record belongs to a restricted program. Only someone who opened the restricted records can change it.');
+    }
+    // The same for what says as much as its name: a form that never had it sends it back empty.
+    if (existing?.program_id && !options.system && !seesCodes(ctx)) for (const field of object.fields.filter((f) => f.withProgram && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
+      if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only someone who opened the restricted records, or billing, can change it.`); delete next[field.key];
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);

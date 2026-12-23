@@ -230,7 +230,9 @@ defineObject({
 });
 
 defineObject({
-  key: 'calendar_event', label: 'Calendar entry', plural: 'Calendar', group: 'scheduling', icon: 'schedule', phi: true, route: '/calendar', stageField: 'status', dateField: 'start_at',
+  // Who is busy when, which link or outside entry belongs to it and how it repeats are asked by the calendar itself, so they stay readable. Titles, notes, places and answers do not.
+  key: 'calendar_event', taggable: true, noTagsFrom: ['note_id'], unsealed: ['rrule', 'exdates', 'attendees', 'member_ids', 'roster', 'resource_ids', 'reminders', 'guest_permissions', 'telehealth_room', 'confirm_token', 'ics_uid', 'external_source', 'external_etag', 'time_zone', 'end_time_zone', 'color', 'agency_status', 'confirmed_via'],
+  label: 'Calendar entry', plural: 'Calendar', group: 'scheduling', icon: 'schedule', phi: true, route: '/calendar', stageField: 'status', dateField: 'start_at',
   description: 'Appointments, meetings, time off and blocked time',
   nameField: 'title',
   fields: [

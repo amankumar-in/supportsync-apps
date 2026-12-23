@@ -392,7 +392,7 @@ function Calendar() {
     const rest = all.filter((a) => !statusKeys.includes(a.key));
     const item = (a: (typeof all)[number]) => ({ key: a.key, label: a.label, icon: a.icon, danger: a.danger, onClick: a.onClick });
     return [
-      { key: 'title', type: 'group' as const, label: menuFor.access === 'busy' ? 'Busy' : menuFor.title || '(No title)' },
+      { key: 'title', type: 'group' as const, label: menuFor.access === 'busy' ? menuFor.title || 'Busy' : menuFor.title || '(No title)' },
       ...(status.length ? [{ key: 'status', label: 'Change status', children: status.map(item) }] : []),
       ...rest.filter((a) => a.key !== 'edit').map(item),
       ...(rest.some((a) => a.key === 'edit') ? [{ key: 'move', label: 'Move to another staff member or room', onClick: () => host.editEvent(menuFor.instance_id) }, item(rest.find((a) => a.key === 'edit')!)] : []),

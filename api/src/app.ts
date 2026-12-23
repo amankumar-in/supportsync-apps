@@ -2,7 +2,7 @@ import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
 import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
 import { hideRestricted, mayHoldCodes } from './modules/billing/restricted.js';
-import { hideProgramIds } from './platform/program-name.js';
+import { hideProgramIds, seesCodes } from './platform/program-name.js';
 import { CARRIES_AMOUNTS, hideRates, mayHoldRates } from './modules/billing/rates-hidden.js';
 import { registerPens } from './modules/clinical/pen.js';
 import { errorIn as sentenceIn, spanishFor, wantsSpanish } from './lib/spanish.js';
@@ -95,7 +95,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     return hideRestricted(() => requireMember(request), request.url, payload);
   });
   // Where a program reads "Restricted" beside a member, its ID does not leave either. Members read their own records on the member website, and Operators see no members.
-  app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !/^\/api\/(?!portal\b|public\b|console\b)/.test(request.url) ? payload : hideProgramIds(payload)));
+  app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !/^\/api\/(?!portal\b|public\b|console\b)/.test(request.url) ? payload : hideProgramIds(payload, async () => seesCodes(await requireMember(request)))));
   // Rates, expected and paid amounts leave billing's answers for people without "Rates: view".
   app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !mayHoldRates(request.url) ? payload : hideRates(() => requireMember(request), payload)));
   app.addHook('preHandler', async (request) => { if (CARRIES_AMOUNTS.test(request.url) && !(await requireMember(request)).can('rate.view')) throw forbidden('This shows billed amounts, and your role does not show rates and amounts.'); });

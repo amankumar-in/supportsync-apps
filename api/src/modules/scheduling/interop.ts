@@ -6,11 +6,12 @@ import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { query } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.js';
+import { rowOpened } from '../../platform/sensitive.js';
 import { audit } from '../../platform/audit.js';
 import { calendarLevel, loadCalendars, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar, type CalendarRow } from './access.js';
 import { asInstance, findOccurrence, loadEventRow, overrideKey, presentAll, TABLE, type EventRow } from './events.js';
@@ -70,9 +71,9 @@ export async function feedIcs(token: string, ip?: string): Promise<string | null
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [calendar.agency_id]);
   if (!agency || agency.status === 'suspended' || !outsideRules(agency).ics.on) return null;
   const from = new Date(now().getTime() - 90 * 86_400_000);
-  const rows = await query<EventRow>(
+  const rows = await openTags('calendar', () => query<EventRow>(
     `select t.* from ${TABLE} t where t.agency_id = $1 and t.calendar_id = $2 and t.deleted_at is null and t.status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled')
-       and (t.end_at > $3 or (t.rrule is not null and (t.series_until is null or t.series_until > $3))) order by t.start_at limit 5000`, [agency.id, calendar.id, from]);
+       and (t.end_at > $3 or (t.rrule is not null and (t.series_until is null or t.series_until > $3))) order by t.start_at limit 5000`, [agency.id, calendar.id, from]));
   // Names and details go into a published link only when the calendar's owner asked for them and the agency allows it.
   const details = calendar.feed_include_details === true && outsideDetailAllowed(agency);
   if (ip) await audit({ agencyId: agency.id, action: 'calendar.feed_read', object: 'calendar', recordId: calendar.id, recordLabel: calendar.name, summary: 'A published calendar link was read', ip });
@@ -81,7 +82,7 @@ export async function feedIcs(token: string, ip?: string): Promise<string | null
   for (const row of rows) {
     const isPrivate = row.visibility === 'private';
     // A published link needs no sign-in, so a member's appointment is only ever "Appointment" in it, whatever is switched on.
-    const withMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0 || isDvService(row.group_service);
+    const withMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0 || isDvService(row.group_service) || Boolean((row.sensitive_tags as string[] | null)?.length);
     const open = details && !isPrivate && !withMember;
     const title = open ? row.title : neutralTitle(row);
     const master = row.series_id ? byId.get(row.series_id) : undefined;
@@ -104,7 +105,7 @@ interface ImportOptions { source?: string; removeMissing?: boolean; kind?: strin
 export async function importParsed(ctx: Ctx, calendar: CalendarRow, parsed: ParsedIcsEvent[], options: ImportOptions = {}): Promise<ImportResult> {
   if (parsed.length > 5000) throw badRequest('This file has more than 5,000 events. Split it into smaller files.');
   const result: ImportResult = { created: 0, updated: 0, skipped: 0, removed: 0, problems: [] };
-  const existing = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null and ics_uid is not null`, [ctx.agency.id, calendar.id]);
+  const existing = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null and ics_uid is not null`, [ctx.agency.id, calendar.id]));
   const masters = new Map(existing.filter((e) => !e.original_start).map((e) => [e.ics_uid!, e]));
   const seen = new Set<string>();
   // Whole events first, then the changed occurrences that point at them.
@@ -126,14 +127,17 @@ export async function importParsed(ctx: Ctx, calendar: CalendarRow, parsed: Pars
         const original = fromLocal(parseLocalKey(item.recurrenceId), tz);
         const before = existing.find((e) => e.series_id === master.id && e.original_start?.getTime() === original.getTime());
         seen.add(`${uid}|${item.recurrenceId}`);
-        if (before) { await updateRecord(ctx, 'calendar_event', before.id, fields, { system: true }); result.updated++; }
+        if (before && !rowOpened(before)) result.skipped++;
+        else if (before) { await updateRecord(ctx, 'calendar_event', before.id, fields, { system: true }); result.updated++; }
         else { await createRecord(ctx, 'calendar_event', { ...fields, kind: master.kind, calendar_id: calendar.id, series_id: master.id, original_start: original.toISOString(), ics_uid: uid, staff_id: master.staff_id, external_source: options.source ?? null }, { system: true }); result.created++; }
         continue;
       }
       Object.assign(fields, { rrule: item.rrule, exdates: item.rrule ? item.exdates : [] });
       seen.add(uid);
       const before = masters.get(uid);
-      if (before) { await updateRecord(ctx, 'calendar_event', before.id, fields, { system: true }); result.updated++; }
+      // An entry of a restricted case is neither changed nor doubled by a file.
+      if (before && !rowOpened(before)) result.skipped++;
+      else if (before) { await updateRecord(ctx, 'calendar_event', before.id, fields, { system: true }); result.updated++; }
       else {
         const created = await createRecord(ctx, 'calendar_event', {
           ...fields, kind: options.kind ?? 'event', calendar_id: calendar.id, ics_uid: uid, status: 'scheduled', staff_id: calendar.type === 'personal' ? calendar.staff_id : null,

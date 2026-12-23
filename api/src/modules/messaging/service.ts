@@ -1245,7 +1245,7 @@ async function received(agencyId: string, input: Inbound): Promise<InboundResult
   let reply: string | null = null;
   if (input.channel === 'sms' && (meaning.kind === 'confirm' || meaning.kind === 'change')) {
     const { memberTextReply } = await import('../scheduling/booking.js');
-    reply = (await memberTextReply(agency, address!, meaning.kind).catch(logFailure('Answer to an appointment reminder')))?.text ?? null;
+    reply = (await openTags('own link', () => memberTextReply(agency, address!, meaning.kind as 'confirm' | 'change')).catch(logFailure('Answer to an appointment reminder')))?.text ?? null;
     if (reply) await addEvent(agencyId, thread.id, meaning.kind === 'confirm' ? `Replied 1 to an appointment reminder. Sent back: “${reply}”` : `Replied 2 to an appointment reminder: asked to change it. A task was made for staff. Sent back: “${reply}”`, null);
     else await addEvent(agencyId, thread.id, `Replied ${meaning.keyword}, but no single reminder is waiting on this number. Nothing was changed. Read it and answer.`, null);
   }

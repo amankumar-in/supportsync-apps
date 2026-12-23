@@ -5,8 +5,10 @@ import { ifMissing } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleNames } from '../../platform/engine.js';
+import { approvedTags, rowOpened } from '../../platform/sensitive.js';
 import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
@@ -59,10 +61,13 @@ export interface RowFilter {
   ids?: string[];
   where?: string; params?: unknown[];
   includeDeleted?: boolean;
+  /** Also the entries of restricted cases. Only for what counts taken time, or shows them through `presentAll`, which says no more than time, staff and room. */
+  tagged?: boolean;
 }
 
 /** Stored rows that could show up between two instants: one-off entries that overlap, and every series that has started and not ended. */
 export async function loadRows(agencyId: string, from: Date, to: Date, filter: RowFilter = {}): Promise<EventRow[]> {
+  if (filter.tagged) return openTags('calendar', () => loadRows(agencyId, from, to, { ...filter, tagged: false }));
   const params: unknown[] = [agencyId, from, to];
   const p = (value: unknown) => { params.push(value); return `$${params.length}`; };
   const where = ['t.agency_id = $1', `t.start_at < $3`, `((t.rrule is null and t.end_at > $2) or (t.rrule is not null and (t.series_until is null or t.series_until > $2)))`];
@@ -99,6 +104,8 @@ export async function loadEventRow(agencyId: string, id: string, includeDeleted 
   const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and id = $2 ${includeDeleted ? '' : 'and deleted_at is null'}`, [agencyId, id]);
   return rows[0] ?? null;
 }
+/** The same, also when it belongs to a restricted case that this person did not open: after a step they were allowed to take, or to show it through `presentAll`. Never to decide what they may do. */
+export const freshRow = (agencyId: string, id: string, includeDeleted = false): Promise<EventRow | null> => openTags('calendar', () => loadEventRow(agencyId, id, includeDeleted));
 
 export interface Holiday { id: string; name: string; date: string; closed: boolean; site_id: string | null }
 
@@ -141,8 +148,9 @@ export async function expandRows(agencyId: string, rows: EventRow[], from: Date,
   const replaced = new Map<string, Set<string>>();
   if (masters.length) {
     const masterTz = new Map(masters.map((m) => [m.id, tzOf(m, agencyTz)]));
-    const overrides = await query<{ series_id: string; original_start: Date }>(
-      `select series_id, original_start from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = any($2::uuid[]) and original_start is not null`, [agencyId, masters.map((m) => m.id)]);
+    // A date that was changed on its own never stands twice, whoever asks.
+    const overrides = await openTags('calendar', () => query<{ series_id: string; original_start: Date }>(
+      `select series_id, original_start from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = any($2::uuid[]) and original_start is not null`, [agencyId, masters.map((m) => m.id)]));
     for (const o of overrides) {
       const key = localKey(toLocal(o.original_start, masterTz.get(o.series_id)!));
       if (!replaced.has(o.series_id)) replaced.set(o.series_id, new Set());
@@ -225,7 +233,7 @@ export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers:
 const HIDDEN_FIELDS = ['agency_id', 'custom', 'deleted_at', 'external_etag', 'series_until'];
 
 /** The JSON for one event as one viewer may see it. Returns null when they may not see it at all. */
-export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labels: Labels, calendar?: CalendarRow, hiddenMembers?: Set<string>, supervised?: Set<string>): Record<string, unknown> | null {
+export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labels: Labels, calendar?: CalendarRow, hiddenMembers?: Set<string>, supervised?: Set<string>, approved: readonly string[] = []): Record<string, unknown> | null {
   const { row } = instance;
   let access = eventAccess(ctx, level, row);
   if (access.see === 'none') return null;
@@ -241,6 +249,14 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
     end_date: row.all_day ? localDate(instance.end.getTime() - 1, row.time_zone ?? ctx.agency.timezone) : null,
     time_zone: row.time_zone, show_as: row.show_as ?? 'busy', staff_id: row.staff_id,
   };
+  // An entry of a restricted case or program: its time, staff and room, so that the day is right and nothing is booked twice. Who it is with and what for stays closed until it is
+  // opened with a reason. Somebody approved who is on it learns which record to open.
+  if (!rowOpened(row)) {
+    const mine = access.involved && ((row.sensitive_tags as string[] | null) ?? []).every((t) => approved.includes(t)); const visit = row.kind === 'appointment';
+    return { ...base, kind: 'busy', title: access.see === 'busy' ? 'Busy' : visit ? 'Restricted appointment' : 'Restricted entry', status: INACTIVE_STATUSES.includes(row.status) ? 'cancelled' : 'scheduled', access: 'busy', can_edit: false, restricted: true,
+      ...(access.see === 'details' ? { room_id: row.room_id, resource_ids: row.resource_ids ?? [] } : {}), ...(mine ? { open_with: row.member_id ? { member_id: row.member_id } : { object: 'calendar_event', record_id: row.id } } : {}),
+      _labels: { staff_id: row.staff_id ? labels.users.get(row.staff_id) ?? null : null, ...(access.see === 'details' ? { room_id: row.room_id ? labels.resources.get(row.room_id) ?? null : null } : {}), ...(mine && row.member_id ? { member_id: labels.members.get(row.member_id) ?? null } : {}) } };
+  }
   if (access.see === 'busy') {
     return { ...base, kind: row.kind === 'out_of_office' ? 'out_of_office' : 'busy', title: row.kind === 'out_of_office' ? 'Out of office' : row.external_source ? 'Busy (outside calendar)' : 'Busy', status: INACTIVE_STATUSES.includes(row.status) ? 'cancelled' : 'scheduled', access: 'busy', can_edit: false,
       _labels: { staff_id: row.staff_id ? labels.users.get(row.staff_id) ?? null : null } };
@@ -290,10 +306,11 @@ export async function presentAll(ctx: Ctx, instances: Instance[]): Promise<Array
   const labels = await loadLabels(ctx.agency.id, rows);
   const hidden = await hiddenMembersFor(ctx, rows); const off = rows.filter((r) => r.time_off_type).map((r) => r.staff_id);
   const supervised = new Set(off.length ? (await query<{ user_id: string }>(`select user_id from staff_account where agency_id = $1 and supervisor_user_id = $2 and user_id = any($3::text[])`, [ctx.agency.id, ctx.user.id, off])).map((r) => r.user_id) : []);
+  const approved = rows.some((r) => !rowOpened(r)) ? await approvedTags(ctx) : [];
   const out: Array<Record<string, unknown>> = [];
   for (const instance of instances) {
     const calendar = calendars.get(instance.row.calendar_id);
-    const presented = presentInstance(ctx, instance, calendar ? calendarLevel(ctx, calendar) : 'none', labels, calendar, hidden, supervised);
+    const presented = presentInstance(ctx, instance, calendar ? calendarLevel(ctx, calendar) : 'none', labels, calendar, hidden, supervised, approved);
     if (presented) out.push(presented);
   }
   return out;
@@ -317,7 +334,7 @@ export interface Parties { staffIds?: string[]; resourceIds?: string[]; memberId
 /** Everything that takes up the time of the given people, rooms or members between two instants. */
 export async function busyFor(agencyId: string, agencyTz: string, parties: Parties, from: Date, to: Date, options: { excludeIds?: string[]; excludeSeriesId?: string | null } = {}): Promise<BusyEvent[]> {
   if (!parties.staffIds?.length && !parties.resourceIds?.length && !parties.memberIds?.length) return [];
-  const rows = (await loadRows(agencyId, from, to, parties)).filter((r) => takesTime(r) && !options.excludeIds?.includes(r.id) && !(options.excludeSeriesId && (r.id === options.excludeSeriesId || r.series_id === options.excludeSeriesId)));
+  const rows = (await loadRows(agencyId, from, to, { ...parties, tagged: true })).filter((r) => takesTime(r) && !options.excludeIds?.includes(r.id) && !(options.excludeSeriesId && (r.id === options.excludeSeriesId || r.series_id === options.excludeSeriesId)));
   const personal = await personalCalendarIds(agencyId, parties.staffIds ?? []);
   const typeIds = [...new Set(rows.map((r) => r.appointment_type_id).filter((x): x is string => Boolean(x)))];
   const buffers = new Map((typeIds.length ? await query<{ id: string; buffer_before: number | null; buffer_after: number | null }>(`select id, buffer_before, buffer_after from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, typeIds]) : []).map((t) => [t.id, t]));
@@ -329,7 +346,7 @@ export async function busyFor(agencyId: string, agencyTz: string, parties: Parti
     for (const a of r.attendees ?? []) if (a.user_id && a.rsvp !== 'no') staff.add(a.user_id);
     const buffer = r.appointment_type_id ? buffers.get(r.appointment_type_id) : undefined;
     return {
-      id: i.exception || !i.key ? r.id : `${r.id}_${i.key}`, title: r.title, start: i.start.getTime() - Number(r.travel_minutes_before ?? 0) * 60000, end: i.end.getTime() + Number(r.travel_minutes_after ?? 0) * 60000,
+      id: i.exception || !i.key ? r.id : `${r.id}_${i.key}`, title: rowOpened(r) ? r.title : r.kind === 'appointment' ? 'Appointment' : 'Busy', start: i.start.getTime() - Number(r.travel_minutes_before ?? 0) * 60000, end: i.end.getTime() + Number(r.travel_minutes_after ?? 0) * 60000,
       staff_ids: [...staff], resource_ids: [...new Set([...(r.room_id ? [r.room_id] : []), ...(r.resource_ids ?? [])])],
       member_ids: [...new Set([...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
       kind: r.kind, buffer_before_min: Number(buffer?.buffer_before ?? 0), buffer_after_min: Number(buffer?.buffer_after ?? 0),
@@ -570,7 +587,7 @@ async function unitsBooked(agencyId: string, authorizationId: string, auth: Auth
   const rule: UnitRule = isUnitRule(codeRow?.unit_rule) ? codeRow!.unit_rule as UnitRule : 'encounter';
   const from = auth.start_date ? new Date(`${auth.start_date}T00:00:00Z`) : new Date(now().getTime() - 400 * 86_400_000);
   const to = auth.end_date ? new Date(new Date(`${auth.end_date}T00:00:00Z`).getTime() + 2 * 86_400_000) : new Date(now().getTime() + 400 * 86_400_000);
-  const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and kind = 'appointment' and authorization_id = $2 and not (id = any($3::uuid[]))`, [agencyId, authorizationId, excludeIds]);
+  const rows = await openTags('billing', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and kind = 'appointment' and authorization_id = $2 and not (id = any($3::uuid[]))`, [agencyId, authorizationId, excludeIds]));
   const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
   const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status))); const byDay = new Map<string, number>(); let booked = 0;
   for (const i of open) { const units = computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units; booked += units; const d = localDate(new Date(i.start), tz); byDay.set(d, (byDay.get(d) ?? 0) + units); }

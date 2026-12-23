@@ -1,6 +1,7 @@
 // My day: one person's appointments, video visits and tasks for a day in one list, in time order. Follows Epic's
 // "My Schedule" beside the In Basket and Salesforce's Today's Events and Today's Tasks: the day is read in one place,
 // and each line opens the record it comes from.
+import { rowOpened } from '../../platform/sensitive.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -19,10 +20,11 @@ export async function myDay(ctx: Ctx, date?: string | null) {
   const me = ctx.user.id;
   const appointments: Array<Record<string, unknown>> = [];
   if (ctx.can('calendar_event.view')) {
-    const rows = (await loadRows(ctx.agency.id, from, to, { staffIds: [me] })).filter((r) => !CANCELLED.includes(r.status) && (r.staff_id === me || r.organizer_id === me || (r.attendees ?? []).some((a) => (a as { user_id?: string }).user_id === me)));
+    const rows = (await loadRows(ctx.agency.id, from, to, { staffIds: [me], tagged: true })).filter((r) => !CANCELLED.includes(r.status) && (r.staff_id === me || r.organizer_id === me || (r.attendees ?? []).some((a) => (a as { user_id?: string }).user_id === me)));
     const { instances } = await expandRows(ctx.agency.id, rows, from, to, tz);
     const mine = instances.filter((i) => dayOf(i.start, tz) === day);
-    const memberIds = [...new Set(mine.map((i) => i.row.member_id).filter(Boolean))] as string[];
+    // An entry of a restricted case stands there with its time, so that the day is right; whose it is and what for is not said.
+    const memberIds = [...new Set(mine.filter((i) => rowOpened(i.row)).map((i) => i.row.member_id).filter(Boolean))] as string[];
     const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
     const names = seen.size ? await query<{ id: string; name: string }>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
     const visits = mine.length ? await query<{ id: string; event_id: string; occurrence: string; status: string; outcome: string | null; note_id: string | null; waiting: number }>(
@@ -32,10 +34,10 @@ export async function myDay(ctx: Ctx, date?: string | null) {
       const video = i.row.location_type === 'telehealth' || i.row.location_type === 'video';
       const visit = visits.find((v) => v.event_id === i.row.id && v.occurrence === occurrence) ?? null;
       appointments.push({
-        kind: video ? 'video_visit' : i.row.kind === 'appointment' ? 'appointment' : 'event', id: occurrence ? `${i.row.id}_${occurrence}` : i.row.id, event_id: i.row.id, title: i.row.title, start: i.start, end: i.end, all_day: i.row.all_day === true,
-        status: i.row.status, member: i.row.member_id && seen.has(i.row.member_id) ? { id: i.row.member_id, name: names.find((n) => n.id === i.row.member_id)?.name ?? '' } : null,
+        kind: video ? 'video_visit' : i.row.kind === 'appointment' ? 'appointment' : 'event', id: occurrence ? `${i.row.id}_${occurrence}` : i.row.id, event_id: i.row.id, title: rowOpened(i.row) ? i.row.title : i.row.kind === 'appointment' ? 'Restricted appointment' : 'Restricted entry', restricted: !rowOpened(i.row), start: i.start, end: i.end, all_day: i.row.all_day === true,
+        status: i.row.status, member: rowOpened(i.row) && i.row.member_id && seen.has(i.row.member_id) ? { id: i.row.member_id, name: names.find((n) => n.id === i.row.member_id)?.name ?? '' } : null,
         visit: video ? { id: visit?.id ?? null, status: visit?.status ?? 'not_started', outcome: visit?.outcome ?? null, waiting: visit?.waiting ?? 0, note_id: visit?.note_id ?? null } : null,
-        note_id: i.row.note_id ?? visit?.note_id ?? null,
+        note_id: rowOpened(i.row) ? i.row.note_id ?? visit?.note_id ?? null : null,
       });
     }
     appointments.sort((a, b) => new Date(String(a.start)).getTime() - new Date(String(b.start)).getTime());

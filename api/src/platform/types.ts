@@ -29,6 +29,8 @@ export interface FieldDef {
   seenWith?: string;
   /** The field of the same record that lists which values are restricted. Reports show dots for them to people without the same permission. */
   restrictedBy?: string;
+  /** Says as much as the name of the program (a procedure code, a diagnosis, a reason). Beside a restricted program it is empty for everyone but billing and whoever opened the member's restricted records. */
+  withProgram?: boolean;
   /** Left off forms and pages until an admin switches it on. Imports and the record still keep it. */
   offByDefault?: boolean;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */
@@ -168,6 +170,8 @@ export interface ObjectDef {
   aboutMemberOnly?: (row: Record<string, unknown>) => boolean;
   /** Fields of a tagged record that stay readable in the database, because work looks inside them: who is busy, which link belongs to it. Never what somebody wrote about the member. */
   unsealed?: string[];
+  /** Links over which a tag does not come to this record. The note of a visit can be sensitive by itself, and the visit is still an ordinary one. */
+  noTagsFrom?: string[];
   /**
    * Extra visibility rule for rows of this type, applied everywhere rows are read (lists, search, totals, reports,
    * exports, direct links). Return a SQL condition on alias `t` (use param(value) for values) or null for no limit.

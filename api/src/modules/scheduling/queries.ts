@@ -8,10 +8,11 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isDvService } from '../programs/services-list.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { rowOpened } from '../../platform/sensitive.js';
 import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
 import { blockAllows, findTimes, merge, type Interval, type Party, type SuggestedTime } from './availability.js';
-import { busyByParty, busyFor, expandRows, findOccurrence, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
+import { busyByParty, busyFor, expandRows, findOccurrence, freshRow, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
 import { describeRRule } from './rrule.js';
 import { fromLocal, localDate, localKey, parseDate, parseTime, startOfDay, toLocal, WEEKDAYS, weekdayOf } from './tz.js';
 
@@ -63,7 +64,9 @@ export async function listEvents(ctx: Ctx, q: EventQuery) {
   if (q.statuses?.length) filters.push(`t.status = any(${p(q.statuses)}::text[])`);
   if (q.kinds?.length) filters.push(`t.kind = any(${p(q.kinds)}::text[])`);
   if (q.typeIds?.length) filters.push(`t.appointment_type_id = any(${p(q.typeIds)}::uuid[])`);
-  const rows = wanted.length ? await loadRows(ctx.agency.id, q.from, q.to, { calendarIds: wanted, staffIds: q.staffIds, resourceIds: q.resourceIds, memberIds: q.memberIds, where: filters.length ? filters.join(' and ') : undefined, params }) : [];
+  const rows = wanted.length ? await loadRows(ctx.agency.id, q.from, q.to, { calendarIds: wanted, staffIds: q.staffIds, resourceIds: q.resourceIds, memberIds: q.memberIds, where: filters.length ? filters.join(' and ') : undefined, params,
+    // Asked for one member or one type, a neutral entry would tell whose or what it is.
+    tagged: !q.memberIds?.length && !q.typeIds?.length }) : [];
   const expanded = await expandRows(ctx.agency.id, rows, q.from, q.to, ctx.agency.timezone);
   let instances = expanded.instances;
   if (q.hideDeclined) instances = instances.filter((i) => !(i.row.attendees ?? []).some((a) => a.user_id === ctx.user.id && a.rsvp === 'no'));
@@ -73,7 +76,7 @@ export async function listEvents(ctx: Ctx, q: EventQuery) {
   const include = new Set(q.include ?? ['holidays']);
   const fromDate = localDate(q.from, tz); const toDate = localDate(q.to.getTime() - 1, tz);
   if (include.has('holidays')) out.holidays = (await holidaysBetween(ctx.agency.id, fromDate, toDate)).map((h) => ({ id: `holiday_${h.id}_${h.date}`, holiday_id: h.id, kind: 'holiday', title: h.name, all_day: true, start_date: h.date, end_date: h.date, closed: h.closed, site_id: h.site_id }));
-  if (include.has('reminders')) { const states = await reminderStates(ctx, instances); out.events = events.map((e) => ({ ...e, ...(states.has(String(e.instance_id)) ? { reminder_state: states.get(String(e.instance_id)) } : {}) })); }
+  if (include.has('reminders')) { const states = await reminderStates(ctx, instances.filter((i) => rowOpened(i.row))); out.events = events.map((e) => ({ ...e, ...(states.has(String(e.instance_id)) ? { reminder_state: states.get(String(e.instance_id)) } : {}) })); }
   if (include.has('tasks')) out.tasks = await tasksInRange(ctx, fromDate, toDate, q.staffIds);
   if (include.has('working_hours') && q.staffIds?.length) {
     const working = await workingFor(ctx.agency.id, q.staffIds, q.from, q.to, tz);
@@ -84,7 +87,7 @@ export async function listEvents(ctx: Ctx, q: EventQuery) {
 
 /** One event with everything the editor needs: the series it belongs to and a plain description of how it repeats. */
 export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null) {
-  const row = await loadEventRow(ctx.agency.id, id);
+  const row = await freshRow(ctx.agency.id, id);
   if (!row) throw notFound('Calendar entry');
   let instance: Instance = { row, start: row.start_at, end: row.end_at, key: null, seriesId: row.rrule ? row.id : row.series_id && row.original_start ? row.series_id : null, exception: Boolean(row.series_id && row.original_start) };
   if (row.rrule && occurrence) {
@@ -94,6 +97,7 @@ export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null)
   }
   const [event] = await presentAll(ctx, [instance]);
   if (!event) throw notFound('Calendar entry');
+  if (event.restricted) return { event, series: null, care: null };
   const master = row.rrule ? row : row.series_id ? await loadEventRow(ctx.agency.id, row.series_id) : null;
   const series = master?.rrule ? { id: master.id, rrule: master.rrule, description: describeRRule(master.rrule, toLocal(master.start_at, master.time_zone || ctx.agency.timezone)), start_at: master.start_at.toISOString(), end_at: master.end_at.toISOString(), exdates: master.exdates ?? [], version: master.updated_at.toISOString(), exceptions: await seriesExceptions(ctx, master) } : null;
   if (event.access === 'details') Object.assign(event._labels as object, await moreLabels(ctx, row));

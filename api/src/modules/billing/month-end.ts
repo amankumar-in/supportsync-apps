@@ -50,7 +50,7 @@ defineAction({
 
 const cell = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) || /^[=+@]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export interface LedgerTotal { payer: string; program: string; billed: number; paid: number; contractual: number; other: number; written_off: number; outstanding: number }
-/** Totals of one month by payer and program: charges by date of service, money by posting date, balance as of the last day. */
+/** Totals of one month by payer and program: charges by date of service, money by posting date, balance as of the last day. A restricted program keeps its name in a total, unless the total is one member's. */
 export async function monthTotals(ctx: Ctx, period: string): Promise<LedgerTotal[]> {
   const from = `${period}-01`; const to = `${next(period)}-01`;
   const list = await query<LedgerTotal>(`
@@ -59,9 +59,13 @@ export async function monthTotals(ctx: Ctx, period: string): Promise<LedgerTotal
              sum(t.amount) filter (where t.type = 'other_adjustment' and t.posted_on >= $2::date) as other, sum(t.amount) filter (where t.type = 'write_off' and t.posted_on >= $2::date) as written_off, -sum(t.amount) filter (where t.type in ('payment', 'recoupment', 'patient_payment', 'refund', 'adjustment', 'other_adjustment', 'write_off')) as outstanding
         from o_billing_transaction t join o_service_line l on l.id = t.service_line_id where t.agency_id = $1 and t.deleted_at is null and t.status = 'posted' and t.posted_on < $3::date group by 1, 2
       union all
-      select payer_id, program_id, sum(charge) filter (where service_date >= $2::date), 0, 0, 0, 0, sum(charge) from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and status in ('on_claim', 'paid', 'denied', 'member_bill', 'written_off') and service_date < $3::date group by 1, 2)
-    select coalesce(p.name, 'Member') as payer, coalesce(g.name, 'No program') as program, coalesce(sum(billed), 0)::float as billed, coalesce(sum(paid), 0)::float as paid, coalesce(sum(contractual), 0)::float as contractual, coalesce(sum(other), 0)::float as other, coalesce(sum(written_off), 0)::float as written_off, coalesce(sum(outstanding), 0)::float as outstanding
-      from money x left join o_payer p on p.id = x.payer_id left join o_program g on g.id = x.program_id group by 1, 2 order by 1, 2`, [ctx.agency.id, from, to]);
+      select payer_id, program_id, sum(charge) filter (where service_date >= $2::date), 0, 0, 0, 0, sum(charge) from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and status in ('on_claim', 'paid', 'denied', 'member_bill', 'written_off') and service_date < $3::date group by 1, 2),
+    people as (
+      select payer_id, program_id, count(distinct member_id) as ever, count(distinct member_id) filter (where here) as here from (
+        select l.payer_id, l.program_id, l.member_id, t.posted_on >= $2::date as here from o_billing_transaction t join o_service_line l on l.id = t.service_line_id where t.agency_id = $1 and t.deleted_at is null and t.status = 'posted' and t.posted_on < $3::date
+        union all select payer_id, program_id, member_id, service_date >= $2::date from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and status in ('on_claim', 'paid', 'denied', 'member_bill', 'written_off') and service_date < $3::date) one group by 1, 2)
+    select coalesce(p.name, 'Member') as payer, case when g.record_tag is not null and (w.ever = 1 or w.here = 1) then 'Restricted' else coalesce(g.name, 'No program') end as program, coalesce(sum(billed), 0)::float as billed, coalesce(sum(paid), 0)::float as paid, coalesce(sum(contractual), 0)::float as contractual, coalesce(sum(other), 0)::float as other, coalesce(sum(written_off), 0)::float as written_off, coalesce(sum(outstanding), 0)::float as outstanding
+      from money x left join o_payer p on p.id = x.payer_id left join o_program g on g.id = x.program_id left join people w on w.payer_id is not distinct from x.payer_id and w.program_id = x.program_id group by 1, 2 order by 1, 2`, [ctx.agency.id, from, to]);
   return list.map((r) => ({ ...r, billed: round2(r.billed), paid: round2(r.paid), contractual: round2(r.contractual), other: round2(r.other), written_off: round2(r.written_off), outstanding: round2(r.outstanding) })).filter((r) => r.billed || r.paid || r.contractual || r.other || r.written_off || r.outstanding);
 }
 defineAction({

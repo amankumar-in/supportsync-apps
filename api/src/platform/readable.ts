@@ -3,8 +3,9 @@ import type { Ctx } from '../lib/context.js';
 import { isUuid } from '../lib/context.js';
 import { count, phoneText, usDay } from '../lib/words.js';
 import { query } from '../db/client.js';
+import { tableOf } from './ddl.js';
 import { agencyPicklists, objectsFor, visibleNames } from './engine.js';
-import { closedPrograms, RESTRICTED } from './program-name.js';
+import { closedPrograms, programIdSql, RESTRICTED, seesCodes } from './program-name.js';
 import type { FieldDef } from './types.js';
 
 export type Changes = Record<string, { from: unknown; to: unknown }> | null;
@@ -58,7 +59,7 @@ export function insideChanges(from: unknown, to: unknown, zone: string, most = 8
 }
 
 /** The changed fields of these entries in words, with the names of people and of records this person may open. A field whose content only the record's own screen shows is named and no more. */
-export async function changeLines(ctx: Ctx, entries: Array<{ object: string | null; changes: Changes | Record<string, unknown> }>): Promise<ChangeLine[][]> {
+export async function changeLines(ctx: Ctx, entries: Array<{ object: string | null; record_id?: string | null; changes: Changes | Record<string, unknown> }>): Promise<ChangeLine[][]> {
   const types = new Map((await objectsFor(ctx)).map((o) => [o.key, o])); const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
   const wanted = new Map<string, Set<string>>(); const want = (kind: string, v: unknown) => { for (const x of [v].flat(2)) if (typeof x === 'string' && x) wanted.set(kind, (wanted.get(kind) ?? new Set()).add(x)); };
   const fieldOf = (object: string | null, key: string): FieldDef | undefined => types.get(object ?? '')?.fieldMap.get(key) ?? SYSTEM[key];
@@ -71,6 +72,9 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   await Promise.all([...wanted].map(async ([kind, ids]) => names.set(kind, kind === 'user' ? new Map((await query<{ id: string; name: string }>(`select u.id, u.name from "user" u where u.id = any($1::text[])`, [[...ids]])).map((u) => [u.id, u.name])) : types.has(kind) ? await visibleNames(ctx, kind, [...ids].filter(isUuid)) : new Map())));
   // The history of an authorization or a charge names its program no more than the record itself does.
   const kept = wanted.has('program') ? await closedPrograms(ctx.agency.id) : new Set<string>();
+  // Nor its codes and reasons, for whoever does not bill. Without the record at hand the line says only that they changed.
+  const coded = seesCodes(ctx) ? [] : entries.filter((e) => Object.keys(e.changes ?? {}).some((k) => types.get(e.object ?? '')?.fieldMap.get(k)?.withProgram)); const told = new Set<string>();
+  if (coded.length) for (const kind of new Set(coded.map((e) => e.object!))) for (const r of await query<{ id: string }>(`select t.id from ${tableOf(types.get(kind)!)} t where t.agency_id = $1 and t.id::text = any($2::text[]) and (t.program_id is null or ${programIdSql('t.program_id', 't.member_id')} is not null)`, [ctx.agency.id, coded.flatMap((e) => (e.object === kind && e.record_id ? [e.record_id] : []))])) told.add(r.id);
   const zone = ctx.agency.timezone;
   const say = (f: FieldDef | undefined, ref: string | null, v: unknown, aboutMember = false): string | null => {
     if (empty(v)) return null; if (v === '(hidden)') return 'Hidden'; const option = (x: unknown) => lists.get(f?.picklist ?? '')?.find((o) => o.value === x)?.label ?? code(String(x));
@@ -86,7 +90,7 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   };
   return rows.map((list, i) => list.map(({ key, f, from, to, ref }): ChangeLine => {
     const aboutMember = types.get(entries[i]!.object ?? '')?.fieldMap.has('member_id') === true;
-    const label = f?.label ?? wordsOf(key); if (f?.ownScreen) return { field: key, label, from: null, to: null, inside: ['Changed'] };
+    const label = f?.label ?? wordsOf(key); if (f?.ownScreen || (f?.withProgram && !seesCodes(ctx) && !told.has(String(entries[i]!.record_id)))) return { field: key, label, from: null, to: null, inside: ['Changed'] };
     const structured = !ref && [from, to].some((v) => isRow(v) || (Array.isArray(v) && v.some(isRow)));
     if (structured && !empty(from) && !empty(to)) return { field: key, label, from: null, to: null, inside: insideChanges(from, to, zone) };
     return { field: key, label, from: say(f, ref, from, aboutMember), to: say(f, ref, to, aboutMember) };

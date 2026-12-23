@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { conflict, notFound } from '../../lib/errors.js';
@@ -48,6 +48,8 @@ export async function checkInHere(token: string, input: { last_name: string; dat
   };
   const members = await query<{ id: string }>(`select id from o_member where agency_id = $1 and deleted_at is null and lower(last_name) = lower($2) and date_of_birth = $3::date`, [agency.id, input.last_name.trim(), input.date_of_birth]);
   if (members.length !== 1) return none();
+  // The member checks in for their own visit. The page answers with a time and nothing else.
+  enterTagsBy('own link');
   const memberId = members[0]!.id; const tz = agency.timezone;
   const from = startOfDay(localDate(at, tz), tz); const to = new Date(from.getTime() + 26 * 3_600_000);
   const rows = await loadRows(agency.id, from, to, { memberIds: [memberId], where: `t.kind = 'appointment'` });

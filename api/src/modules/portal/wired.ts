@@ -52,6 +52,8 @@ export interface PortalAppointment {
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
 
+/** The member's own appointments, a group of a restricted program too: the entry itself names no member, so it is not opened with the member's records. Never for a helper. */
+const own = <T>(view: View, run: () => Promise<T>): Promise<T> => (view.self ? openTags('own records', run) : run());
 const consentFor = (how: unknown): VisitConsent | null => (how === 'video' || how === 'telehealth' ? 'telehealth_video' : how === 'phone' ? 'telehealth_audio' : null);
 
 export async function listAppointments(view: View): Promise<{ available: boolean; upcoming: PortalAppointment[]; past: PortalAppointment[] }> {
@@ -61,7 +63,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const at = now();
     const from = new Date(at.getTime() - 60 * 86_400_000);
     const to = new Date(at.getTime() + 180 * 86_400_000);
-    const rows = (await loadRows(view.agency.id, from, to, { memberIds: [view.member.id] })).filter((r) => r.kind === 'appointment'
+    const rows = (await own(view, () => loadRows(view.agency.id, from, to, { memberIds: [view.member.id] }))).filter((r) => r.kind === 'appointment'
       // A domestic violence group is never shown to a helper, and the member sees only its time.
       && (view.self || !isDvService(r.group_service)));
     const { instances } = await expandRows(view.agency.id, rows, from, to, view.agency.timezone, { perSeriesLimit: 60 });
@@ -121,7 +123,7 @@ export async function appointmentFor(view: View, id: string): Promise<{ row: Eve
   if (!has(view, 'scheduling')) throw neutral();
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { id: rowId, occurrence } = parseInstanceId(id);
-  const row = isUuid(rowId) ? await loadEventRow(view.agency.id, rowId) : null;
+  const row = isUuid(rowId) ? await own(view, () => loadEventRow(view.agency.id, rowId)) : null;
   const memberIds = Array.isArray(row?.member_ids) ? (row!.member_ids as string[]) : [];
   if (!row || row.kind !== 'appointment' || (row.member_id !== view.member.id && !memberIds.includes(view.member.id) && !onRoster(row, view.member.id))) throw neutral();
   if (!view.self && isDvService(row.group_service)) throw neutral();
@@ -136,7 +138,7 @@ export async function joinVisit(view: View, id: string, userAgent?: string | nul
   const name = view.self ? `${String(view.member.preferred_name || view.member.first_name)} ${String(view.member.last_name)}` : view.actorName;
   const unsigned = await visitConsentForm(view, 'telehealth_video', view.lang === 'es' ? 'spanish' : 'english');
   if (unsigned && !askStaff) throw conflict('Read and sign the consent before you join, or choose to talk to staff first.');
-  const seat = await portalJoin(view.agency, { eventRef: id, memberId: view.member.id, accountId: view.account!.id, name, guestRole: view.self ? null : 'Helper', language: view.lang, askedForStaff: Boolean(unsigned) }, userAgent);
+  const seat = await own(view, () => portalJoin(view.agency, { eventRef: id, memberId: view.member.id, accountId: view.account!.id, name, guestRole: view.self ? null : 'Helper', language: view.lang, askedForStaff: Boolean(unsigned) }, userAgent));
   return { ...seat, room: row.telehealth_room as string };
 }
 const whenText = (view: View, at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: view.agency.timezone, dateStyle: 'full', timeStyle: 'short' }).format(at);
