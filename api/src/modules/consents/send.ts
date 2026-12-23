@@ -176,8 +176,8 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
       explanation: form.state ? undefined : { summary: t.summary, what_it_means: t.what_it_means, question: words.answer ? t.check_question : undefined, options: words.answer ? words.options : undefined, answer: words.answer ?? undefined, verbal_script: t.verbal_script ? renderTemplate(t.verbal_script, { agency: { name: ctx.agency.name } }, today).text : undefined },
     },
   });
-  // The child and the parent each get their own to-do at once, not one after the other (PORT-116).
-  if (needsBoth(made, member, today)) await query(`update o_signature_request set order_mode = 'parallel' where id = $1 and agency_id = $2`, [made.id, ctx.agency.id]);
+  // The child marks the answers and signs first, so that the parent sees them before signing (PORT-116). Each has their own to-do.
+  if (needsBoth(made, member, today)) await query(`update sig_signer set position = case when kind = 'member' then 1 else 2 end where request_id = $1 and agency_id = $2`, [made.id, ctx.agency.id]);
   return made;
 }
 

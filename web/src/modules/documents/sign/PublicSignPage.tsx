@@ -31,7 +31,7 @@ interface SignField {
 export interface Words { body: string; closing: string | null; questions: Array<{ text: string; answers: string[] }> }
 interface PublicState {
   agency: { name: string; phone: string | null; color: string | null; logo: string | null };
-  /** A helper is told whom they sign for. */ signing_for?: string | null; /** The type size the form was made at, in points. */ font_size?: number | null;
+  /** What earlier signers marked or wrote. */ marked?: Array<{ type: SignField['type']; page: number; x: number; y: number; w: number; h: number; value: string }>; /** A helper is told whom they sign for. */ signing_for?: string | null; /** The type size the form was made at, in points. */ font_size?: number | null;
   signer: { name: string; kind: string; language: string };
   in_person: boolean;
   role?: 'signer' | 'in_person' | 'approver' | 'copy' | 'viewer' | 'witness'; questions?: Array<{ id: string; question: string; answer: string | null; answered_name: string | null }>;
@@ -428,7 +428,14 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
     } catch (e) { setProblem(say(e, t)); setAsked(null); } finally { setBusy(false); }
   };
 
-  const overlay = (page: PageInfo) => fields.filter((f) => f.page === page.number && shown(f)).map((f) => {
+  /** What was marked before this signer: read, not changed. */
+  const before = (page: PageInfo) => (state.marked ?? []).filter((f) => f.page === page.number).map((f, i) => {
+    const x = f.x * page.width, y = f.y * page.height, w = f.w * page.width, h = f.h * page.height;
+    return f.type === 'checkbox'
+      ? f.value === 'true' && <path key={`before-${i}`} className="ss-sign-field-tick" d={`M ${x + w * 0.15} ${y + h * 0.5} L ${x + w * 0.4} ${y + h * 0.8} L ${x + w * 0.85} ${y + h * 0.15}`} />
+      : <text key={`before-${i}`} className="ss-sign-field-value" x={x + 2} y={y + h * 0.7} fontSize={Math.max(5, Math.min(h * 0.55, 11))}>{f.value}</text>;
+  });
+  const own = (page: PageInfo) => fields.filter((f) => f.page === page.number && shown(f)).map((f) => {
     const x = f.x * page.width, y = f.y * page.height, w = f.w * page.width, h = f.h * page.height;
     const interactive = answers(f);
     const done = interactive && isDone(f);
@@ -451,6 +458,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
       </g>
     );
   });
+  const overlay = (page: PageInfo) => <>{before(page)}{own(page)}</>;
 
   if (pdfError) return <Card className="ss-sign-card"><Result status="warning" title={say(pdfError, t)} extra={<Button size="large" type="primary" onClick={() => void refetch()}>{t.tryAgain}</Button>} /></Card>;
   const otherLanguage = Boolean(state.document_language && written !== t.lang && !called);
@@ -462,7 +470,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
   return (
     <>
       <div className="ss-sign-doc-head">
-        <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<h1>{state.title}</h1><Typography.Text type="secondary">{role === 'approver' ? t.approveHelp : role === 'viewer' ? t.seenHelp : t.readAndSign}</Typography.Text></div>
+        <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<h1>{state.title}</h1>{state.signing_for && <Typography.Text strong>{t.signingFor(state.signing_for)}</Typography.Text>}<Typography.Text type="secondary">{role === 'approver' ? t.approveHelp : role === 'viewer' ? t.seenHelp : t.readAndSign}</Typography.Text></div>
         {!words && <div className="ss-sign-zoom">
           <Button aria-label={t.zoomOut} disabled={zoom <= 1} onClick={() => setZoom((z) => (z === 2 ? 1.5 : 1))}>−</Button>
           <Button aria-label={t.zoomIn} disabled={zoom >= 2} onClick={() => setZoom((z) => (z === 1 ? 1.5 : 2))}>+</Button>
