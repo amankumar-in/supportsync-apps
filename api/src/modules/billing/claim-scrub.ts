@@ -5,8 +5,8 @@ import type { ClaimDoc } from './edi837.js';
 import { PLACE_OF_SERVICE } from './data/pos.js';
 import { isStay, needsAdmissionDate, typeOfBill, type FacilityDoc } from './facility.js';
 
-export interface ScrubIssue { code: string; message: string; field?: string; line?: number; /** The staff member a warning is about, so the screen can open their credentials. */ staff_user_id?: string }
-export interface ScrubResult { passed: boolean; errors: ScrubIssue[]; warnings: ScrubIssue[]; checked_at?: string }
+export interface ScrubIssue { code: string; message: string; field?: string; line?: number; /** The staff member a warning is about, so the screen can open their credentials. */ staff_user_id?: string; /** The county referral a finding is about. */ county_id?: string }
+export interface ScrubResult { passed: boolean; errors: ScrubIssue[]; warnings: ScrubIssue[]; checked_at?: string; /** The edition of the checks that gave this answer. */ version?: string }
 
 export interface ScrubFacts {
   route: 'edi_837p' | 'portal' | 'invoice' | 'paper';
@@ -163,8 +163,9 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
     seen.add(key);
   }
 
-  for (const number of f.heldLines) err('line_held', `Charge ${number} is on hold. Resolve the hold or take it off the claim.`);
-  for (const w of f.lineWarnings) warnings.push({ code: 'line_warning', message: `Charge ${w.line}: ${w.message}`, ...(w.staff_user_id ? { staff_user_id: w.staff_user_id } : {}) });
+  const lineOf = (number: string) => { const i = doc.lines.findIndex((l) => l.controlNumber === number); return i < 0 ? undefined : i + 1; };
+  for (const number of f.heldLines) err('line_held', `Charge ${number} is on hold. Resolve the hold or take it off the claim.`, undefined, lineOf(number));
+  for (const w of f.lineWarnings) warnings.push({ code: 'line_warning', message: `Charge ${w.line}: ${w.message}`, line: lineOf(w.line), ...(w.staff_user_id ? { staff_user_id: w.staff_user_id } : {}) });
   if (f.duplicateOf) err('duplicate_claim', `Claim ${f.duplicateOf} already bills one of these charges.`);
   if (!f.termsConfirmed) err('terms_not_confirmed', 'The contract terms have not been confirmed against the signed contract. Confirm them in Billing setup before this claim can be approved.', 'contract');
   if (f.filing.state === 'past' && !doc.delayReason) err('past_timely_filing', `${f.filing.message} Add a delay reason code if the payer accepts one.`, 'delay_reason');
