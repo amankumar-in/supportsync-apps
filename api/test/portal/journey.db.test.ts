@@ -441,6 +441,16 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await ready()).toBe(false);
     await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"prepare_days": 3}') where id = (select agency_id from o_member where id = $1)`, [memberId]);
     expect(await ready()).toBe(true);
+    // Checking in shows what it asks about; what the member says is wrong reaches staff, and nothing on the chart changes.
+    type Check = { done: boolean; steps: Array<{ key: string; phone?: string | null; answer: { ok: boolean; note: string | null } | null }> };
+    const checkAt = `/api/portal/appointments/${later}/check-in`;
+    const start = (await call('GET', checkAt, member)).json() as Check;
+    expect(start.steps.map((s) => s.key)).toEqual(expect.arrayContaining(['details', 'coverage', 'medicines', 'papers']));
+    expect((await call('POST', checkAt, member, { step: 'details', ok: false })).statusCode).toBe(400);
+    await call('POST', checkAt, member, { step: 'details', ok: true });
+    const after = (await call('POST', checkAt, member, { step: 'medicines', ok: false, note: 'ZZTEST I stopped the water pill' })).json() as Check;
+    expect(after.steps.find((s) => s.key === 'medicines')!.answer).toEqual({ ok: false, note: 'ZZTEST I stopped the water pill' });
+    expect((await db.query<{ description: string }>(`select description from o_task where source_key like $1`, [`checkin:${later}:%`]))[0]!.description).toContain('water pill');
     // Soonest first, and staff are named by what they are to the member, never by a job title or role.
     const listed = (await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ start: string; with_role: string | null }>;
     expect(listed.length).toBeGreaterThan(1);

@@ -2,6 +2,7 @@
 // large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
+import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -160,7 +161,8 @@ function SignedIn() {
         <Route path="sign-item/:id" element={<SignItemPage me={data} />} />
         <Route path="form/:id" element={<FormItemPage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
-        <Route path="appointments" element={<AppointmentsPage me={data} />} />
+        <Route path="appointments" element={<AppointmentsPage />} />
+        <Route path="appointments/:id/check-in" element={<CheckInPage />} />
         <Route path="appointments/book" element={<BookPage />} />
         <Route path="documents" element={<DocumentsPage self={Boolean(data.acting?.self)} />} />
         <Route path="documents/send" element={<SendFilePage />} />

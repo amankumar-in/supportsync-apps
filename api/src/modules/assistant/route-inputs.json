@@ -1088,6 +1088,8 @@
 {"method":"POST","path":"/api/portal/appointments/:id/again"},
 {"method":"POST","path":"/api/portal/appointments/:id/arrive"},
 {"method":"POST","path":"/api/portal/appointments/:id/ask","body":{"type":"object","properties":{"ask":{"type":"string","enum":["cancel","change","call","ride","interpreter"]},"note":{"anyOf":[{"type":"string","maxLength":1000},{"type":"null"}]}},"required":["ask"]}},
+{"method":"GET","path":"/api/portal/appointments/:id/check-in"},
+{"method":"POST","path":"/api/portal/appointments/:id/check-in"},
 {"method":"POST","path":"/api/portal/appointments/:id/confirm"},
 {"method":"POST","path":"/api/portal/appointments/:id/consent"},
 {"method":"POST","path":"/api/portal/appointments/:id/earlier"},

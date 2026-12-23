@@ -33,6 +33,7 @@ import { UPLOAD_CATEGORIES } from '../modules/portal/access.js';
 import { memberCoverage, sendCard } from '../modules/portal/coverage.js';
 import { receiveCard } from '../modules/cards/receive.js';
 import { decideChange } from '../modules/portal/changes.js';
+import { answerCheckIn, checkIn } from '../modules/portal/checkin.js';
 import { addPiece, finishUpload, startUpload, UPLOAD_PIECE } from '../modules/portal/uploads.js';
 import { staffQueue } from '../modules/portal/queue.js';
 import { askRelease, myReleases, RELEASE_CATEGORIES, sendReleaseForm } from '../modules/portal/releases.js';
@@ -188,6 +189,9 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/appointments/offers/:id/accept', async (request) => takeOffer(await portal.requireView(request), z.string().uuid().parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/earlier', async (request) => earlierTime(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
+  app.get<{ Params: { id: string } }>('/api/portal/appointments/:id/check-in', async (request) => checkIn(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/check-in', async (request) => answerCheckIn(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id),
+    z.object({ step: z.enum(['details', 'coverage', 'medicines']), ok: z.boolean(), note: z.string().max(1000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/arrive', async (request) => wired.arriveAtAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post('/api/portal/appointment-requests', async (request) => { const body = z.object({ reason: z.string().max(500).nullable().optional(), when: z.string().max(300).nullable().optional() }).parse(request.body ?? {}); return wired.requestAppointment(await portal.requireView(request), { reason: body.reason ?? null, when: body.when ?? null }); });
   app.get('/api/portal/booking', async (request) => { const view = await portal.requireView(request); return { time_zone: view.agency.timezone, ...(await bookingChoices(view)) }; });

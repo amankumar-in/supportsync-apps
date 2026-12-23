@@ -38,6 +38,12 @@ export async function newResults(view: View): Promise<number> {
   return seen(view, await results(view)).filter((r) => new Date(r.released_at).getTime() > since).length;
 }
 
+/** What the member is asked to look over before a visit: the medicine and allergy lists, without marking anything as read. */
+export async function currentLists(view: View) {
+  const allergies = await query<{ allergen: string; no_known_allergies: boolean | null }>(`select allergen, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by lower(allergen)`, [view.agency.id, view.member.id]);
+  return { medications: seen(view, await meds(view)).map((m) => [m.name, m.dose].filter(Boolean).join(' ')), allergies: allergies.filter((a) => !a.no_known_allergies).map((a) => a.allergen) };
+}
+
 export async function health(view: View) {
   if (!agencyHas(view.agency, 'clinical')) return { available: false as const };
   await assertAllowed(view, { scope }, 'health');

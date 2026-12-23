@@ -71,7 +71,7 @@ function saveToCalendar(a: Appointment, title: string) {
 }
 
 
-function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
+function VisitCard({ a, main, onDone }: { a: Appointment; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | 'ride' | 'interpreter' | null>(null);
@@ -81,11 +81,6 @@ function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This c
   // What a person does most stays on the card; changing, cancelling and the rest open below it.
   const [more, setMore] = useState(false);
   // Getting ready is done on the pages that already hold each thing: nothing is kept twice.
-  const self = Boolean(me.acting?.self); const sees = (scope: string) => Boolean(me.acting?.scopes.includes(scope));
-  const ready = ([
-    [self, '/my/profile', t.readyDetails], [sees('coverage'), '/my/insurance', t.readyCard], [sees('health'), '/my/health', t.readyMeds],
-    [sees('todos'), '/my', t.readyPapers], [sees('billing') && Boolean(me.billing), '/my/bills', t.readyBill],
-  ] as Array<[boolean, string, string]>).filter(([show]) => show).map(([, to, label]) => [to, label] as const);
   // The seat is taken here, signed in, and handed to the visit page on this device, so the member is not asked who they are again.
   const joinVisit = async (askStaff = false) => {
     setBusy(true);
@@ -107,7 +102,7 @@ function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This c
       {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
       {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon}</p>}
       {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type={main ? 'primary' : 'default'} size="large" block icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
-      {ready.length > 0 && a.prepare && <Collapse className="pt-past" items={[{ key: 'ready', label: t.getReady, children: <>{ready.map(([to, label]) => <div key={to} className="pt-actions"><Link to={to}><Button size="large" block>{label}</Button></Link></div>)}</> }]} />}
+      {a.prepare && <Link to={`/my/appointments/${encodeURIComponent(a.id)}/check-in`}><Button size="large" block>{t.checkIn}</Button></Link>}
       {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
       {a.can_check_in && !a.arrived && <Button type={main ? 'primary' : 'default'} size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
       {!a.past && (
@@ -166,7 +161,7 @@ function OfferCard({ offer, onDone }: { offer: { id: string; start: string; time
   );
 }
 
-export function AppointmentsPage({ me }: { me: Me }) {
+export function AppointmentsPage() {
   const { t, lang } = usePortal();
   const [all, setAll] = useState(false);
   const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[]; offers?: Array<{ id: string; start: string; time_zone: string }> }>('/api/portal/appointments') });
@@ -183,11 +178,11 @@ export function AppointmentsPage({ me }: { me: Me }) {
       {(q.data.offers ?? []).map((o) => <OfferCard key={o.id} offer={o} onDone={() => void q.refetch()} />)}
       <h2 className="pt-section">{t.upcoming}</h2>
       {/* The next visit is the one open card. Later ones are a line each that opens (PORT-128). */}
-      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} me={me} main={!q.data.offers?.length} onDone={() => void q.refetch()} />}
+      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} main={!q.data.offers?.length} onDone={() => void q.refetch()} />}
       {q.data.upcoming.length > 1 && <Collapse className="pt-past pt-later" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
         key: a.id,
         label: [nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone), a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · '),
-        children: <VisitCard a={a} me={me} main={false} onDone={() => void q.refetch()} />,
+        children: <VisitCard a={a} main={false} onDone={() => void q.refetch()} />,
       }))} />}
       {!all && q.data.upcoming.length > 4 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}
       {q.data.past.length > 0 && <Collapse className="pt-past" items={[{ key: 'past', label: t.pastVisits(q.data.past.length), children: q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>) }]} />}
