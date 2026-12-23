@@ -17,7 +17,7 @@ import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
-import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
+import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
 import { ConsentsPage } from './consents';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
@@ -85,6 +85,12 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
             <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>
           </div>
         </div>
+        {(me.places?.length ?? 0) > 1 && (
+          <div className="pt-head-in pt-people">
+            <label htmlFor="pt-place">{t.whichPlace}</label>
+            <Select id="pt-place" value={me.place} onChange={(id: string) => { atPlace(id); acting.set(null); queries.clear(); void queries.invalidateQueries(); navigate('/my'); }} options={me.places!.map((p) => ({ value: p.id, label: p.name }))} className="pt-person" />
+          </div>
+        )}
         {me.people.length > 1 && (
           <div className="pt-head-in pt-people">
             <label htmlFor="pt-person">{t.switchPerson}</label>

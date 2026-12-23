@@ -198,6 +198,8 @@ export interface View {
   self: boolean;
   scopes: Scope[];
   people: Person[];
+  /** The person's accounts at other organizations, kept apart; each is opened by its own name (PORT-231). */
+  places?: Array<{ id: string; name: string }>;
   today: string;
   actorName: string;
   ip: string;
@@ -256,7 +258,8 @@ async function viewOf(request: FastifyRequest): Promise<View> {
   const wantedMember = request.headers['x-portal-member'];
   const screen = request.headers['x-language'];
   const lang = screen === 'es' || screen === 'en' ? screen : account.lang === 'es' ? 'es' as const : 'en' as const;
-  const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: request.ip, preview: false, people, lang };
+  const places = accounts.map((a) => ({ id: a.id, name: a.agency.name }));
+  const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: request.ip, preview: false, people, lang, places };
   if (isUuid(wantedMember) && wantedMember !== own?.id) {
     const found = usable.get(wantedMember);
     // The same answer whether the grant ended, was taken back, is on hold or never existed.
@@ -314,6 +317,7 @@ export async function describeMe(request: FastifyRequest) {
   return {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
     agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
+    places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     // A newer version of the terms than the one this person accepted is shown again (PORT-022).

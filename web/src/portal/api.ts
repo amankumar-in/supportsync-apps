@@ -11,8 +11,11 @@ export class PortalError extends Error {
 /** The language the screen is set to. Every request says so, and the server answers in it. */
 let screenLanguage: 'en' | 'es' = 'en';
 export const setScreenLanguage = (lang: 'en' | 'es') => { screenLanguage = lang; };
-const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
+const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}), ...(place ? { 'x-portal-account': place } : {}) });
 
+/** Which organization's pages are open, for a person with an account at more than one. */
+let place: string | null = sessionStorage.getItem('ss-portal-place');
+export const atPlace = (id: string) => { place = id; sessionStorage.setItem('ss-portal-place', id); };
 let actingMember: string | null = sessionStorage.getItem('ss-portal-member');
 export const acting = { get: () => actingMember, set: (id: string | null) => { actingMember = id; if (id) sessionStorage.setItem('ss-portal-member', id); else sessionStorage.removeItem('ss-portal-member'); } };
 
@@ -72,6 +75,8 @@ export const leaveQuickly = (to?: string | null) => { void papi('/api/auth/sign-
 
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
+  places?: Array<{ id: string; name: string }>;
+  place?: string;
   confirm_contact?: boolean;
   welcome_text?: string | null;
   terms_due?: boolean;
