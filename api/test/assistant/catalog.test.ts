@@ -19,7 +19,7 @@ describe('assistant catalog', () => {
     // Inputs are read from the code for every route that changes something; run npm run assistant:inputs after adding one.
     expect(routeActions.filter((r) => !inputOf(r.method, r.path)).map((r) => `${r.method} ${r.path}`)).toEqual([]); await app.close();
   }, 60_000);
-  it('talks to an AI provider in one place only', () => { expect(files.filter((f) => /deepseek|openai\.com|anthropic\.com|chat\/completions/i.test(readFileSync(f, 'utf8'))).map((f) => path.relative(src, f)).sort()).toEqual(['env.ts', 'modules/assistant/provider.ts']); });
+  it('talks to an AI provider in one place only', () => { expect(files.filter((f) => /deepseek|openai\.com|anthropic\.com|chat\/completions/i.test(readFileSync(f, 'utf8'))).map((f) => path.relative(src, f).replaceAll('\\', '/')).sort()).toEqual(['env.ts', 'modules/assistant/provider.ts']); });
   it('opens pages of the app only, and finds actions by plain words', async () => {
     const { safePath, findDoables, forModel } = await import('../../src/modules/assistant/tools.js'); for (const bad of ['//evil.test', 'https://evil.test', '/api/o/member', '/a/../b', 'javascript:alert(1)', '/x"onload']) expect(safePath(bad)).toBeNull(); expect(safePath('/billing/claims?tab=draft')).toBe('/billing/claims?tab=draft');
     const d = (name: string, title: string, description = '') => ({ name, title, description, effect: 'change' as const, contacts: false, input: {}, request: () => ({ method: 'POST', url: '/' }) }); expect(findDoables([d('approve_claim', 'Approve a claim'), d('submit_batch', 'Submit a claim batch'), d('book_appointment', 'Book an appointment')], 'send the claims batch')[0]!.name).toBe('submit_batch');
