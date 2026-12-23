@@ -1,45 +1,19 @@
-// The compliance registers end to end with fictional people: a grievance and its appeal, an incident report, a breach, and
+// The compliance registers end to end with fictional people: a grievance and its appeal, an incident report, and
 // records requests for a member, a representative and a third party.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
-import type { Step, Register } from '../../src/modules/compliance/flow.js';
+import { fixture, type Fixture } from './fixture.js';
 
 const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)('compliance registers', () => {
-  let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let clock: typeof import('../../src/lib/clock.js');
-  let flow: typeof import('../../src/modules/compliance/flow.js'); let settings: typeof import('../../src/modules/compliance/settings.js');
-  let requests: typeof import('../../src/modules/compliance/requests.js'); let incidents: typeof import('../../src/modules/compliance/incidents.js'); let affected: typeof import('../../src/modules/compliance/affected.js'); let work: typeof import('../../src/modules/compliance/work.js');
-  let STEPS: Record<Register, Step[]>;
-  let officer: Ctx; let backup: Ctx; let worker: Ctx; let reviewer: Ctx; let member: string; let agencyId: string;
-  const steps = async (ctx: Ctx, object: Register, id: string, key: string, input: Record<string, unknown> = {}) => (await flow.runStep(ctx, object, STEPS[object], id, key, input)).record;
-  const get = (object: string, id: string) => engine.getRecord(officer, object, id, { system: true });
+  let f: Fixture; let work: typeof import('../../src/modules/compliance/work.js'); let db: Fixture['db']; let engine: Fixture['engine']; let flow: Fixture['flow']; let requests: typeof import('../../src/modules/compliance/requests.js');
+  let STEPS: Fixture['STEPS']; let officer: Ctx; let backup: Ctx; let worker: Ctx; let reviewer: Ctx; let member: string; let agencyId: string; let get: Fixture['get']; let steps: Fixture['steps'];
 
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
-    await import('../../src/objects/index.js');
-    db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js');
-    await import('../../src/modules/compliance/store.js'); await import('../../src/modules/portal/tables.js');
-    flow = await import('../../src/modules/compliance/flow.js'); settings = await import('../../src/modules/compliance/settings.js'); requests = await import('../../src/modules/compliance/requests.js'); incidents = await import('../../src/modules/compliance/incidents.js'); affected = await import('../../src/modules/compliance/affected.js'); work = await import('../../src/modules/compliance/work.js');
-    const { grievanceSteps } = await import('../../src/modules/compliance/grievances.js'); const { actionSteps } = await import('../../src/modules/compliance/program.js');
-    STEPS = { grievance: grievanceSteps, incident_report: incidents.incidentSteps, privacy_incident: incidents.privacySteps, records_request: requests.requestSteps, corrective_action: actionSteps };
-    await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
-    const { buildApp } = await import('../../src/app.js'); await buildApp({ logger: false });
-    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
-    const slug = `zztest-comp-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Compliance Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
-    const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
-    const person = async (name: string, role: string): Promise<Ctx> => {
-      const email = `${name.toLowerCase()}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: `Zztest ${name}`, email, password: 'violet-Harbor-lamp-1!' });
-      const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agencyId, id]);
-      const [r] = await db.query<{ id: string; key: string; name: string; record_access: 'all' | 'team' | 'own'; permissions: string[] }>(`select * from role where id = $1`, [agency.roles[role]]);
-      const permissions = new Set(r!.permissions);
-      return { user: { id, name: `Zztest ${name}`, email }, agency: row!, membership: { id: m!.id, role_id: r!.id, team_id: null, title: null, credentials: null, preferences: {} }, role: r!, permissions, can: (p: string) => permissions.has('*') || permissions.has(p), ip: 'test', userAgent: 'test' } as unknown as Ctx;
-    };
-    officer = await person('Officer', 'privacy_officer'); backup = await person('Backup', 'agency_admin'); worker = await person('Worker', 'care_manager'); reviewer = await person('Clinician', 'clinician');
-    clock.setClockOffset(new Date('2026-12-22T18:00:00Z').getTime() - Date.now());
-    await settings.saveSettings(officer, { privacy_officer_id: officer.user.id, backup_officer_id: backup.user.id });
-    member = (await engine.createRecord(officer, 'member', { first_name: 'Zztest', last_name: 'Hale', date_of_birth: '1970-01-01' }, { system: true })).id;
+    f = await fixture(url!); ({ db, engine, flow, STEPS, officer, backup, worker, reviewer, member, agencyId, get, steps } = f);
+    requests = await import('../../src/modules/compliance/requests.js'); work = await import('../../src/modules/compliance/work.js');
   }, 180_000);
-  afterAll(async () => { clock?.setClockOffset(0); if (agencyId) await db.query(`delete from agency where id = $1`, [agencyId]).catch(() => undefined); await db?.pool.end(); });
+  afterAll(async () => { await f?.end(); });
 
   it('gives a grievance to someone it is not about, and walks it to an appeal decided by another person', async () => {
     const g = await engine.createRecord(worker, 'grievance', { kind: 'grievance', member_id: member, received_on: '2026-12-22', method: 'phone_call', category: 'staff_conduct', own_words: 'Two visits were missed.', subject_user_id: officer.user.id });
@@ -77,31 +51,6 @@ describe.skipIf(!url)('compliance registers', () => {
     await expect(steps(officer, 'incident_report', r.id, 'close', { compliance_note: 'x' })).rejects.toThrow(/not open/);
     await steps(officer, 'incident_report', r.id, 'outside_done', { outside_agency: 'ZZTEST Plan', outside_reported_at: '2026-12-22T17:30:00Z', outside_reference: 'ZZ-1' });
     expect((await steps(officer, 'incident_report', r.id, 'close', { compliance_note: 'Reviewed.' })).status).toBe('closed');
-  });
-
-  it('takes a report from anyone, and closes a breach only when every notice is sent', async () => {
-    await expect(incidents.reportConcern(worker, { category: 'sent_to_the_wrong_person', what_happened: 'Letter for 12345678A' })).rejects.toThrow(/Medi-Cal number/);
-    const { number } = await incidents.reportConcern(worker, { category: 'sent_to_the_wrong_person', what_happened: 'A letter went to the wrong address.' });
-    const [row] = await db.query<{ id: string }>(`select id from o_privacy_incident where agency_id = $1 and number = $2`, [agencyId, number]); const id = row!.id;
-    await expect.poll(async () => (await get('privacy_incident', id)).triage_due).toBeTruthy();
-    // Reported 10 am; four working hours later is 2 pm the same day.
-    expect(new Date(String((await get('privacy_incident', id)).triage_due)).toISOString()).toBe('2026-12-22T22:00:00.000Z');
-    await expect(steps(officer, 'privacy_incident', id, 'triage', { severity: '2', category: 'sent_to_the_wrong_person', phi_involved: 'yes' })).rejects.toThrow(/Discovery date/);
-    expect((await steps(officer, 'privacy_incident', id, 'triage', { severity: '2', category: 'sent_to_the_wrong_person', phi_involved: 'yes', discovered_on: '2026-12-21' })).notice_due).toBe('2027-02-19');
-    await steps(officer, 'privacy_incident', id, 'contain', { containment: 'Letter returned.', contained_on: '2026-12-22' });
-    const risk = Object.fromEntries(['information', 'recipient', 'acquired', 'mitigation'].flatMap((k) => [[`risk_${k}`, 'x'], [`risk_${k}_level`, 'medium']]));
-    await steps(officer, 'privacy_incident', id, 'assess', risk);
-    await expect(steps(officer, 'privacy_incident', id, 'decide', { decision: 'breach', decision_reason: 'x' })).rejects.toThrow(/members affected/);
-    await affected.addAffected(officer, id, [member], 'chosen');
-    await steps(officer, 'privacy_incident', id, 'decide', { decision: 'breach', decision_reason: 'Opened by the recipient.' });
-    await expect(steps(officer, 'privacy_incident', id, 'close')).rejects.toThrow(/member notices \(1\), notice to Federal regulator \(HHS\), post-incident review/);
-    const [a] = await affected.affectedOf(officer, id);
-    await expect(incidents.sendMemberNotice(officer, id, a!.id, { method: 'mail', sent_on: '2026-12-22', letter: incidents.noticeDraft(officer, await get('privacy_incident', id), a!.name) })).rejects.toThrow(/square brackets/);
-    await incidents.sendMemberNotice(officer, id, a!.id, { method: 'mail', sent_on: '2026-12-22', letter: 'Dear Zztest, what happened.' });
-    await steps(officer, 'privacy_incident', id, 'outside', { to: 'hhs', sent_on: '2026-12-22' });
-    await steps(officer, 'privacy_incident', id, 'review', { root_cause: 'x', lessons: 'y' });
-    expect((await steps(officer, 'privacy_incident', id, 'close')).stage).toBe('closed');
-    expect(await work.breachLog(officer, 2026)).toHaveLength(1);
   });
 
   it('gathers, withholds through a licensed reviewer, builds one packet and releases it with a disclosure', async () => {
@@ -143,6 +92,7 @@ describe.skipIf(!url)('compliance registers', () => {
 
   it('counts in a report only the rows the reader could open in a list', async () => {
     const { runReport } = await import('../../src/modules/reports/run.js'); const { normalizeDefinition } = await import('../../src/modules/reports/library.js');
+    const { reportConcern } = await import('../../src/modules/compliance/privacy.js'); await reportConcern(worker, { category: 'other', what_happened: 'A door was left open.' });
     const total = async (ctx: Ctx, object: string) => { const r = await runReport({ ...ctx, can: (p: string) => ctx.can(p) || p.endsWith('.view') } as Ctx, normalizeDefinition({ object, rows: [], measures: [{ id: 'count', fn: 'count' }] } as never), { details: false }); return r.rows.find((x) => x.total)!.cells.total!.v[0]; };
     const [all] = await db.query<{ n: number; mine: number }>(`select count(*)::int as n, count(*) filter (where subject_user_id is distinct from $2)::int as mine from o_grievance where agency_id = $1 and deleted_at is null`, [agencyId, officer.user.id]);
     expect(all!.n).toBeGreaterThan(all!.mine);
@@ -158,7 +108,7 @@ describe.skipIf(!url)('compliance registers', () => {
     await expect(engine.deleteRecord(backup, 'member', other)).rejects.toThrow(/legal hold/);
     await releaseHold(officer, hold.id, 'Settled'); await engine.deleteRecord(officer, 'member', other, { system: true });
     await db.query(`update o_staff_profile set supervisor_id = $3 where agency_id = $1 and user_id = $2`, [agencyId, officer.user.id, backup.user.id]);
-    clock.setClockOffset(new Date('2027-01-20T18:00:00Z').getTime() - Date.now());
+    f.setNow('2027-01-20T18:00:00Z');
     const first = await work.complianceUpkeep(agencyId); expect(first.escalated).toBeGreaterThan(0);
     expect((await work.complianceUpkeep(agencyId)).escalated).toBe(0);
     const open = await work.openItems(officer, false); expect(open.length).toBeGreaterThan(0); expect(open[0]!.days_left).toBeLessThan(0);

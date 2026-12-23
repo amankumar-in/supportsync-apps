@@ -1,5 +1,6 @@
 // Consents and disclosures on the member chart: the ASCMI panel, the agency's checklist, the consent ledger,
 // recording, revoking and ending a consent, the "Can we share this?" check and the disclosure log.
+import { Section } from '../../../ui/Page';
 import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, MinusCircleOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Modal, Radio, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -14,8 +15,8 @@ import { SendConsents } from '../../consents/SendConsents';
 import { WithdrawElectronic } from '../../consents/WithdrawElectronic';
 import { WaitingConsents } from '../../consents/WaitingConsents';
 import { ConsentWizard } from './ConsentWizard';
-import { AB133_QUESTIONS, day, daysUntil, isAscmiType, PERMISSION_LABEL, useConsentPanel, type ConsentPanel, type ConsentRow } from './data';
-import { DisclosureLog, NewDisclosureDrawer, type DisclosurePreset } from './DisclosureLog';
+import { AB133_QUESTIONS, day, daysUntil, isAscmiType, PERMISSION_LABEL, useConsentPanel, useDisclosures, type ConsentPanel, type ConsentRow } from './data';
+import { DisclosureLog, DisclosureTable, NewDisclosureDrawer, type DisclosurePreset } from './DisclosureLog';
 import { ShareCheckTool } from './ShareCheck';
 import { DataTable } from '../../../platform/DataTable';
 
@@ -206,9 +207,16 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit }: { consent: 
           { label: 'Recipient', value: consent.recipient_name }, { label: 'Purpose', value: consent.purpose },
         ]} />
       )}
+      <SharedUnder consent={consent} />
       {consent.notes && <div><Typography.Text type="secondary">Notes</Typography.Text><div className="cl-pre">{consent.notes}</div></div>}
     </div>
   );
+}
+
+/** What left the agency because of this consent. */
+function SharedUnder({ consent }: { consent: ConsentRow }) {
+  const { can } = useMeta(); const query = useDisclosures(can('disclosure.view') ? consent.member_id : undefined); const rows = (query.data?.disclosures ?? []).filter((d) => d.consent_id === consent.id);
+  return rows.length ? <Section title="Disclosures under this consent" count={rows.length}><DisclosureTable rows={rows} empty="No disclosures" /></Section> : null;
 }
 
 export function MemberConsentsTab({ member }: { member?: RecordRow }) {

@@ -118,6 +118,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Every format (C-CDA, CCR, FHIR, HL7) is read into and written from one shape, `Summary` in `api/src/modules/health-exchange/model.ts`.
   A new format adds a reader or writer there, never a second import path.
 - Nothing from outside enters the chart until staff choose it on the review page. What leaves goes through `canDisclose` and is logged.
+- The disclosure log has one writer, `writeDisclosure` (`modules/compliance/disclosures.ts`; `logDisclosure` checks consent first and then calls it). A refused try is kept with `keepRefusal`. Substance use treatment records
+  sent under a consent carry the federal notice and the consent’s scope (`part2Page`, `part2Statement`); a send recorded by hand asks for it with `Part2Notice`. Entries are never edited: `correctDisclosure`.
+- A record type that only the product's own steps write is `addOnly: true, kept: true`: the general screens then offer no new, edit, copy, import or delete.
 - `modules/exchange` is health plan data files; `modules/health-exchange` is members' health records.
 - Apps read records at `/fhir/<agency>`. A member's app gets what the member app shows, a staff app what that person's role shows,
   a partner's system what consents allow. New clinical record types are added to `fhir.ts` and `collect.ts` together.
