@@ -213,7 +213,13 @@ export async function resendInvitation(agencyId: string, userId: string, operato
   return url;
 }
 
-/** Once a day: warns the owner a week before a demo ends, and pauses access on the day after its end date. */
+/** How many days before the end the owner asked to be told: seven unless the demo request says otherwise (SCRM-228). */
+async function warnDaysOf(agencyId: string): Promise<number> {
+  const [r] = await query<{ days: number | null }>(`select (details->>'warnDays')::int as days from pc_request where tenant_id = $1 and kind = 'demo' order by requested_at desc limit 1`, [agencyId]);
+  return r?.days ?? 7;
+}
+
+/** Once a day: warns the owner some days before a demo ends, and pauses access on the day after its end date. */
 export async function runTenantEndDates(at: Date = now()): Promise<{ warned: number; paused: number }> {
   const today = dayIn(DEFAULT_ZONE, at);
   const rows = await query<{ id: string; name: string; settings: Record<string, unknown> }>(`select id, name, settings from agency where status = 'active' and settings->'platform'->>'trialEndsOn' is not null and settings->'platform'->>'kind' in ('demo', 'trial', 'practice')`);
@@ -225,11 +231,11 @@ export async function runTenantEndDates(at: Date = now()): Promise<{ warned: num
       await query(`update agency set status = 'suspended', updated_at = $2 where id = $1`, [agency.id, at]);
       await consoleAudit(null, { action: 'tenant.ended', area: 'tenants', agencyId: agency.id, summary: `Access to "${agency.name}" was paused because its end date passed.`, agencySummary: 'Access was paused because the end date passed.' });
       paused++;
-    } else if (info.trialEndsOn === addDays(today, 7) && info.prospectId) {
+    } else if (info.prospectId && info.trialEndsOn === addDays(today, await warnDaysOf(agency.id))) {
       const [opp] = await query<{ agency_id: string; owner_id: string | null }>(`select agency_id, owner_id from o_opportunity where id = $1 and deleted_at is null`, [info.prospectId]);
       if (!opp) continue;
       const { createTask } = await import('../../clinical/common.js');
-      const task = await createTask(await systemCtx(opp.agency_id), { subject: `Demo tenant ends in a week: ${agency.name}`, assignee_id: opp.owner_id, due_date: addDays(today, 2), source: 'sales', source_key: `tenant_end:${agency.id}:${info.trialEndsOn}` });
+      const task = await createTask(await systemCtx(opp.agency_id), { subject: `Demo tenant ends on ${usDay(info.trialEndsOn!)}: ${agency.name}`, assignee_id: opp.owner_id, due_date: addDays(today, 2), source: 'sales', source_key: `tenant_end:${agency.id}:${info.trialEndsOn}` });
       await query(`update o_task set opportunity_id = $2 where id = $1`, [task.id, info.prospectId]);
       warned++;
     }
