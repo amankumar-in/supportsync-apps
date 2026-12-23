@@ -1,4 +1,5 @@
 // What was deleted, by whom and when, and the way back.
+import { useAskAdmin } from './denied';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Result, Select } from 'antd';
 import { useEffect, useState } from 'react';
@@ -16,11 +17,12 @@ interface Answer { total: number; restore_days: number | null; types: Array<{ ke
 const PERIODS = [{ value: 30, label: '30 days' }, { value: 90, label: '90 days' }, { value: 180, label: '180 days' }, { value: 365, label: '1 year' }, { value: 0, label: 'No time limit' }];
 
 export function DeletedRecordsPage() {
+  const askAdmin = useAskAdmin();
   const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const may = can('data.restore');
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [object, setObject] = useState<string>(); const [page, setPage] = useState(1); const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [text]);
   const { data, isLoading, isFetching, refetch } = useQuery({ queryKey: ['deleted-records', object, q, page], enabled: may, placeholderData: keepPreviousData, queryFn: () => act<Answer>('list_deleted_records', { object, q: q || undefined, page }) });
-  if (!may) return <Result status="403" title="You do not have access to deleted records" />;
+  if (!may) return <Result status="403" title="You do not have access to deleted records" subTitle={askAdmin} />;
   const restore = async (r: Row) => {
     setBusy(r.id);
     try { await api(`/api/o/${r.object}/${r.id}/restore`, { method: 'POST', json: {} }); message.success({ content: <>{r.name} restored <Button type="link" size="small" onClick={() => navigate(`/o/${r.object}/${r.id}`)}>Open</Button></>, duration: 6 }); await refetch(); }

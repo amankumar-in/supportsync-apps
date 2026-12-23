@@ -91,7 +91,7 @@ export function Deadlines() {
       <DataTable<ClockDef> opens={{ run: setOpen }} rowKey="key" dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['rule', 'status']}
         locale={{ emptyText: <Nothing title={term || only === 'open' ? 'No deadlines found' : 'No deadlines'} /> }}
         columns={[
-          { title: 'Deadline', key: 'name', render: (_, r) => <><b>{r.name}</b>{r.label === 'LAW' && r.confirmed && <> <Status tone="none">Locked by law</Status></>}</> },
+          { title: 'Deadline', key: 'name', render: (_, r) => <><b>{r.name}</b>{editor.lockedClocks.includes(r.key) && <> <Status tone="none">{r.label === 'PLAN' ? 'Locked by the plan' : 'Locked by law'}</Status></>}</> },
           { title: 'When', key: 'rule', render: (_, r) => ruleWords(r, editor) },
           { title: 'Source', key: 'source', render: (_, r) => (!r.confirmed || r.label === 'TV' ? 'Not confirmed' : r.label === 'LAW' ? 'Law or DHCS policy' : r.label === 'PLAN' ? 'Plan document' : 'Agency setting') },
           { title: 'Kept by', key: 'party', render: (_, r) => PARTIES.find((p) => p.value === (r.party ?? 'agency'))!.label },

@@ -3,11 +3,13 @@
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
 import { ifMissing } from '../../lib/errors.js';
-import { agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
+import { count } from '../../lib/words.js';
+import { authSettings } from './auth-use.js';
 import { query } from '../../db/client.js';
 import { caseDocuments } from './case-documents.js';
 import type { Ctx } from '../../lib/context.js';
-import { getRecord, listRecords } from '../../platform/engine.js';
+import { getRecord, listRecords, RESTRICTED } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { enrollmentGaps } from './gates.js';
 import { assessmentWork, lastContact, nextStep, planWork, type NextStep } from './next-step.js';
@@ -32,6 +34,8 @@ async function lateTask(ctx: Ctx, tasks: RecordRow[], today: string): Promise<Ne
   const t = tasks.find((x) => x.due_date && String(day(x.due_date)) < today); if (!t) return null; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
   return { key: 'late_task', tone: 'bad', title: String(t.subject), detail: `Due ${day(t.due_date)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.`, link: `/tasks?task=${t.id}`, action: 'Open task' };
 }
+/** Without what belongs to a case this person may not open: a warning about it would tell that there is one. */
+const withoutClosed = (rows: RecordRow[]) => rows.filter((r) => (r._labels as Record<string, string> | undefined)?.episode_id !== RESTRICTED && (r._labels as Record<string, string> | undefined)?.program_id !== RESTRICTED);
 export async function caseOverview(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);
   const today = agencyToday(ctx);
@@ -56,14 +60,23 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
 
   const tasks = await safe(async () => (await listRecords(ctx, 'task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 })), { records: [] as RecordRow[], total: 0 } as { records: RecordRow[]; total: number });
 
-  const consents = await safe(async () => (await listRecords(ctx, 'consent', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
+  const consents = await safe(async () => withoutClosed((await listRecords(ctx, 'consent', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records), [] as RecordRow[]);
   const ascmi = consents.find((c) => String(c.type ?? '').startsWith('ascmi')) ?? null;
+  // What the member's head warns about, each with the page that settles it (MEMB-220). The lead time is the agency's own (authorization warnings).
+  const alerts: Array<{ text: string; path: string; on?: string }> = [];
+  const lead = authSettings(ctx.agency).alertDays[0]!;
+  const missed = ctx.can('calendar_event.view') ? await safe(async () => withoutClosed((await listRecords(ctx, 'calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'eq', value: 'no_show' }, { field: 'start_at', op: 'gte', value: addDays(today, -30) }], pageSize: 20 })).records), []) : [];
+  if (missed.length) alerts.push({ text: `${count(missed.length, 'missed appointment')} in 30 days`, path: `/o/member/${memberId}?tab=timeline` });
+  const ending = consents.filter((c) => c.status === 'expiring');
+  if (ending.length) alerts.push({ text: `${count(ending.length, 'consent')} expiring`, path: `/o/member/${memberId}?tab=chart-consents` });
   const releases = consents.filter((c) => c.type === 'release_of_information' && ['active', 'expiring'].includes(String(c.status)));
 
-  const auths = await safe(async () => (await listRecords(ctx, 'authorization', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'start_date', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
+  const auths = await safe(async () => withoutClosed((await listRecords(ctx, 'authorization', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'start_date', dir: 'desc' }], pageSize: 20 })).records), [] as RecordRow[]);
   const current = (type: (a: RecordRow) => boolean) => auths.find((a) => type(a) && ['approved', 'partial'].includes(String(a.status)) && (!a.end_date || String(day(a.end_date)) >= today))
     ?? auths.find((a) => type(a) && ['draft', 'submitted', 'pended'].includes(String(a.status))) ?? null;
   const service = current((a) => String(a.type ?? 'initial') !== 'outreach');
+  const approvalEnds = day(service?.end_date);
+  if (approvalEnds && ['approved', 'partial'].includes(String(service!.status)) && approvalEnds >= today && approvalEnds <= addDays(today, lead)) alerts.push({ text: 'Approval ends', on: approvalEnds, path: `/o/authorization/${String(service!.id)}` });
   const outreach = current((a) => String(a.type) === 'outreach');
 
   const coverage = await safe(async () => (await query<{ active: boolean | null; run_at: string; payer: string | null }>(
@@ -113,7 +126,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       service: service ? { id: String(service.id), number: service.number, status: service.status, start_date: day(service.start_date), end_date: day(service.end_date), units_authorized: service.units_authorized ?? null, units_used: service.units_used ?? null, plan_reference: service.plan_reference ?? null } : null,
       outreach: outreach ? { id: String(outreach.id), number: outreach.number, status: outreach.status, start_date: day(outreach.start_date), end_date: day(outreach.end_date), plan_reference: outreach.plan_reference ?? null } : null,
     },
-    coverage, contacts,
+    coverage, contacts, alerts,
     team: team.map((t) => ({ id: String(t.id), name: t.user_id ? null : t.name, user_id: t.user_id ?? null, role: t.role ?? null, organization: t.organization_name ?? null, phone: t.phone ?? null })),
     holds, today, program: episode ? await caseProgram(ctx, episode) : null, amendments: episode && stage === 'closed' ? await amendmentsOf(ctx.agency.id, String(episode.id)) : [],
   };

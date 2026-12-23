@@ -2,7 +2,7 @@
 // tasks, in sections), the team queues I belong to with their counts (Salesforce queues; counts beside names as in
 // Epic In Basket folders), Unassigned for supervisors, and Workload for supervisors (Asana Workload). Recently deleted
 // sits apart at the bottom (TASK-023). Completing a workflow task moves its workflow on.
-import { AppstoreOutlined, CalendarOutlined, PlusOutlined, PrinterOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
+import { BarChartOutlined, AppstoreOutlined, CalendarOutlined, PlusOutlined, PrinterOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography, Dropdown } from 'antd';
 import dayjs from 'dayjs';
@@ -42,7 +42,7 @@ export function TasksPage() {
   const queueId = params.get('queue');
   const personId = params.get('person');
   const openId = params.get('task');
-  const layout = (['board', 'calendar'].includes(params.get('layout') ?? '') ? params.get('layout') : 'list') as MyLayout;
+  const layout = (['board', 'calendar', 'timeline'].includes(params.get('layout') ?? '') ? params.get('layout') : 'list') as MyLayout;
   const show = (['completed', 'all'].includes(params.get('show') ?? '') ? params.get('show') : 'incomplete') as MyShow;
   const sort = (['due', 'priority', 'alpha', 'created', 'updated'].includes(params.get('sort') ?? '') ? params.get('sort') : 'manual') as MySort;
   const group = isGroupField(params.get('group')) ? (params.get('group') as GroupField) : null;
@@ -73,7 +73,7 @@ export function TasksPage() {
     <Select value={show} onChange={(v) => set({ show: v === 'incomplete' ? null : v })} aria-label="Status" className="tk-filter-sm"
       options={[{ value: 'incomplete', label: 'Open' }, { value: 'completed', label: 'Completed (30 days)' }, { value: 'all', label: 'All' }]} />
   );
-  const sortSelect = layout !== 'calendar' && (
+  const sortSelect = layout !== 'calendar' && layout !== 'timeline' && (
     <Select value={sort} onChange={(v) => set({ sort: v === 'manual' ? null : v })} aria-label="Sort" className="tk-filter-sm"
       options={[{ value: 'manual', label: 'My order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }, { value: 'created', label: 'Sort: newest' }, { value: 'updated', label: 'Sort: last updated' }]} />
   );
@@ -89,7 +89,7 @@ export function TasksPage() {
         actions={(
           <>
             {view === 'my' && <Segmented value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="View"
-              options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar', className: 'tk-cal-option' }]} />}
+              options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar', className: 'tk-cal-option' }, { value: 'timeline', icon: <BarChartOutlined />, label: 'Timeline', className: 'tk-cal-option' }]} />}
             {view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({dueNow.length})</Button>}
             {!['workload', 'deleted'].includes(view) && <Button icon={<PrinterOutlined />} aria-label="Print" onClick={() => window.print()} />}
             {can('task.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New task</Button>}
@@ -106,7 +106,7 @@ export function TasksPage() {
           <Popover trigger="click" placement="bottomLeft" content={(
             <div className="tk-filter-pop">
               {phone && <label className="tk-filter-field"><span>Status</span>{showSelect}</label>}
-              {phone && layout !== 'calendar' && <label className="tk-filter-field"><span>Sort</span>{sortSelect}</label>}
+              {phone && layout !== 'calendar' && layout !== 'timeline' && <label className="tk-filter-field"><span>Sort</span>{sortSelect}</label>}
               {phone && layout === 'list' && <label className="tk-filter-field"><span>Group by</span>{groupSelect}</label>}
               {layout === 'list' && group && <label className="tk-filter-field"><span>Then by</span><Select value={then ?? 'none'} onChange={(v) => set({ then: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Nothing' }, ...GROUP_FIELDS.filter((f) => f.value !== group).map((f) => ({ value: f.value, label: f.label }))]} /></label>}
               <label className="tk-filter-field"><span>Type</span><Select allowClear placeholder="Any" value={params.get('type') ?? undefined} onChange={(v) => set({ type: v ?? null })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} aria-label="Type" /></label>

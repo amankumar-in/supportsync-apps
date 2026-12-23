@@ -96,4 +96,12 @@ describe.skipIf(!url)('where cases stand', () => {
     const e = await kase(); await note(e, '2026-06-03', { status: 'pending_cosign' }); await note(e, '2026-06-03', { status: 'pending_cosign', sensitive: true }); expect((await dashboard(supervisor, 'all')).counts.cosign).toBe(2);
     const without = { ...supervisor, user: { ...supervisor.user, id: other.user.id }, can: (p: string) => p !== 'phi.sensitive' && supervisor.can(p) } as Ctx; expect((await dashboard(without, 'all')).counts.cosign).toBe(1);
   });
+  it('limits the dashboard to a program or a site (TASK-239)', async () => {
+    const site = await make('site', { name: 'ZZTEST North' });
+    await kase({ site_id: site.id });
+    const all = await dashboard(supervisor, 'all'); const north = await dashboard(supervisor, 'all', null, site.id); const supportsOnly = await dashboard(supervisor, 'all', supports.id);
+    expect(north.sites.map((x) => x.name)).toContain('ZZTEST North');
+    expect(north.workload.reduce((n, w) => n + w.caseload, 0)).toBe(1);
+    expect(supportsOnly.workload.reduce((n, w) => n + w.caseload, 0)).toBeLessThan(all.workload.reduce((n, w) => n + (w.caseload ?? 0), 0));
+  });
 });

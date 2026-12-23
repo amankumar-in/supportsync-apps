@@ -98,6 +98,17 @@ async function withhold(ctx: Ctx, data: Record<string, unknown>, memberId: strin
 }
 
 
+/** What a program with a sensitive tag is called never stands on a letter (MEMB-225): paper is read by whoever opens the envelope. Every field that names a program is left out and told as not printed. */
+async function withholdProgram(ctx: Ctx, data: Record<string, unknown>, object: string | null | undefined): Promise<void> {
+  const why = (data._held ?? {}) as Record<string, string>; const places: Array<[string, string]> = [['episode', 'episode'], ...(object ? [[object, object], ['record', object]] as Array<[string, string]> : [])];
+  for (const [place, kind] of places) {
+    const at = data[place] as Record<string, unknown> | undefined; if (!at?.sensitive_tags || !(at.sensitive_tags as unknown[]).length) continue;
+    for (const f of (await resolveObject(ctx.agency.id, kind)).fields.filter((x) => x.type === 'lookup' && x.ref === 'program')) for (const key of [f.key, f.key.replace(/_id$/, '')]) { at[key] = ''; why[`${place}.${key}`] = 'This program is sensitive, so its name is not printed.'; }
+    at.sensitive_tags = '';
+  }
+  if (Object.keys(why).length) data._held = why;
+}
+
 /** An address on one line, without the commas of the parts that are missing. */
 const oneLine = (a: Record<string, unknown>): string => { const t = (k: string) => String(a[k] ?? '').trim(); return [[t('street'), t('unit')].filter(Boolean).join(' '), t('city'), [t('state'), t('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', '); };
 
@@ -133,6 +144,7 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
       if (typeof episode.member_id === 'string') memberId ??= episode.member_id;
     }
   }
+  await withholdProgram(ctx, data, subject.object);
   if (memberId) {
     const member = await load(ctx, 'member', memberId, lists);
     if (member) {

@@ -32,7 +32,7 @@ export const roleTemplates: RoleTemplate[] = [
   { key: 'care_manager', name: 'Care Manager', description: 'Owns cases: outreach, assessment, care plan, notes, tasks, referrals out and closure requests.', recordAccess: 'team',
     groups: clinicalGroups, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit' }, special: ['portal.content', 'plan_form.attest', 'plan_form.finalize', 'forms.assign', 'phi.break_glass', 'scheduling.reschedule', 'scheduling.cancel', 'notes.sign', 'notes.amend_signed', 'eligibility.run', 'reports.view'] },
   { key: 'intake_coordinator', name: 'Intake Coordinator', description: 'Receives referrals, checks for duplicates and eligibility, opens cases and collects first consents.', recordAccess: 'all',
-    groups: { ...clinicalGroups, clinical: 'view', exchange: 'edit' }, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', outside_record: 'edit', exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' }, special: ['portal.content', 'plan_form.attest', 'plan_form.finalize', 'forms.assign', 'scheduling.reschedule', 'scheduling.cancel', 'eligibility.run', 'notes.sign', 'reports.view', 'data.import', 'scheduling.override_conflicts', 'scheduling.override_authorization', 'scheduling.manage_others'] },
+    groups: { ...clinicalGroups, clinical: 'view', exchange: 'edit' }, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', outside_record: 'edit', exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' }, special: ['intake.mailbox', 'portal.content', 'plan_form.attest', 'plan_form.finalize', 'forms.assign', 'scheduling.reschedule', 'scheduling.cancel', 'eligibility.run', 'notes.sign', 'reports.view', 'data.import', 'scheduling.override_conflicts', 'scheduling.override_authorization', 'scheduling.manage_others'] },
   { key: 'clinician', name: 'Clinician', description: 'Clinical parts of assessments, screening tools, care plan review. Holds access to sensitive records by default.', recordAccess: 'team',
     groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['portal.content', 'plan_form.attest', 'plan_form.finalize', 'forms.assign', 'phi.break_glass', 'scheduling.reschedule', 'scheduling.cancel', 'phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.approve_funds', 'notes.amend_signed', 'notes.psychotherapy', 'reports.view', 'compliance.review_withheld', 'rx.prepare'] },
   { key: 'nurse', name: 'Nurse', description: 'Gives and records medications, checks orders, counts stored medications, collects specimens and enters results.', recordAccess: 'all',
@@ -53,6 +53,9 @@ export const roleTemplates: RoleTemplate[] = [
     groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
     objects: { program: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'data.import', 'data.export', 'reports.view', 'reports.build'] },
 ];
+// Every standard role that writes messages reads what is said about members, except billing: it has the billing facts it needs.
+for (const role of roleTemplates) if (role.key !== 'billing_specialist' && role.groups.messaging !== 'none' && !role.special.includes('messaging.members')) role.special.push('messaging.members');
+
 
 /** What every staff member does for themselves, whatever their role: log their own hours, ask for time off, keep
  *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of

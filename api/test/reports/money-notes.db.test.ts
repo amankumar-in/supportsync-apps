@@ -23,7 +23,9 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
   const lines = (r: ReportResult): Record<string, Record<string, number | null>> => Object.fromEntries(r.rows.filter((x) => !x.total).map((x) => [x.labels.join(' / '), Object.fromEntries(r.measures.map((m, i) => [m.id, num(x.cells.total?.v[i])]))]));
 
   beforeAll(async () => {
-    b = await billingAgency(url!); await (await (await import('../../src/app.js')).buildApp()).close();
+    // The whole server first, so that the agency's tables include the views the reports read, whichever file runs first.
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await (await (await import('../../src/app.js')).buildApp()).close(); b = await billingAgency(url!);
     run = await import('../../src/modules/reports/run.js'); library = await import('../../src/modules/reports/library.js'); metrics = await import('../../src/modules/reports/metrics.js'); billing = await import('../../src/modules/billing/figures.js');
     // Every claim bills one service of 75.00.
     await answer((await sent()).claim.id, 75); // paid in full

@@ -77,7 +77,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   });
   await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: agencyToday(ctx) }, { system: true });
   await carryLeadChecks(ctx, lead.id, memberId).catch(logFailure('The eligibility checks of a lead could not be carried over'));
-  return { memberId, referralId: referral.id };
+  return { memberId, referralId: referral.id, ...(referral.sensitive_tags ? { restricted: 'yes' } : {}) };
 }
 
 async function toPartner(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<string, string>> {

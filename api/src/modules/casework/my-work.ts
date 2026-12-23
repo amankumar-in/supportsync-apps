@@ -10,6 +10,7 @@ import { now } from '../../lib/clock.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
+import { restrictedReferrals } from '../intake/restricted.js';
 import { overdueDaysSql } from './caseload-fields.js';
 import { todoSettingsOf } from '../tasks/my.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
@@ -49,7 +50,9 @@ export async function myWork(ctx: Ctx) {
       `select r.id, r.number, r.person_first_name as first_name, r.person_last_name as last_name, to_char(r.acknowledge_by, 'YYYY-MM-DD') as acknowledge_by, r.origin, to_char(agency_day(r.agency_id, r.received_at), 'YYYY-MM-DD') as received_on, r.member_id, r.owner_id
          from o_referral r
         where r.agency_id = $1 and r.deleted_at is null and r.direction = 'in' and r.status in ('new','in_review') and (r.owner_id = $2 or ($3::boolean and r.owner_id is null))
-        order by r.acknowledge_by nulls last, r.received_at limit 50`, [A, me, intake]),
+        order by r.acknowledge_by nulls last, r.received_at limit 50`, [A, me, intake]).then(async (rows) => [...rows,
+        // Restricted ones without a word of theirs; the page asks for a reason.
+        ...(await restrictedReferrals(ctx)).filter((r) => ['new', 'in_review'].includes(String(r.status)) && r.owner_id === me).map((r) => ({ id: r.id, number: r.number, first_name: null, last_name: 'Restricted referral', acknowledge_by: r.acknowledge_by ? String(r.acknowledge_by).slice(0, 10) : null, origin: null, received_on: dayIn(ctx.agency.timezone, new Date(String(r.received_at))), member_id: null, owner_id: r.owner_id }))]),
     query<Record<string, unknown>>(
       `select p.id, p.title, p.kind, to_char(agency_day(p.agency_id, p.responded_at), 'YYYY-MM-DD') as responded_on, p.responded_name, p.member_id, m.first_name, m.last_name
          from portal_todo p join o_member m on m.id = p.member_id

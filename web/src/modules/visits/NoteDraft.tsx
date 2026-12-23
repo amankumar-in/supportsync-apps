@@ -85,7 +85,7 @@ export function RateDraft({ draft, reasons, onDone }: { draft: Draft; reasons: s
   if (draft.rating) return <p className="vv-quiet">Your feedback: {draft.rating === 'good' ? 'good' : 'not good'}.</p>;
   return (
     <div className="vv-row"><span>Was this draft helpful?</span><Button size="small" icon={<Icon name="good" />} onClick={() => void send({ good: true }).catch((e) => message.error(errorText(e)))}>Yes</Button><Button size="small" icon={<Icon name="notGood" />} onClick={() => setAsk(true)}>No</Button>
-      {ask && <Ask title="Draft feedback" ok="Send" onClose={() => setAsk(false)} onOk={(x: { reasons?: string[]; text?: string }) => send({ good: false, reasons: x.reasons ?? [], text: x.text?.trim() || null })}><Form.Item name="reasons"><Checkbox.Group className="vv-column" options={reasons} /></Form.Item><Form.Item name="text" label="Comments (optional)" extra="Without a member’s name"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item></Ask>}</div>
+      {ask && <Ask title="Draft feedback" ok="Send" onClose={() => setAsk(false)} onOk={(x: { reasons?: string[]; text?: string }) => send({ good: false, reasons: x.reasons ?? [], text: x.text?.trim() || null })}><Form.Item name="reasons"><Checkbox.Group className="vv-column" options={reasons} /></Form.Item><Form.Item name="text" label="Comments" extra="Without a member’s name"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item></Ask>}</div>
   );
 }
 

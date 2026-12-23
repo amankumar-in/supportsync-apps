@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { MAY_BE_DELETED, useAskAdmin } from './denied';
 import { App, Badge, Button, Result, Select, Skeleton, Tabs } from 'antd';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
@@ -77,6 +78,7 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
 const CASE_PAGES: Record<string, string> = { transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };
 
 function RecordPageInner({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
+  const askAdmin = useAskAdmin();
   const params = useParams();
   const object = objectProp ?? params.object!;
   const id = params.id!;
@@ -110,7 +112,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       <Result
         status={status === 403 ? '403' : status === 404 ? '404' : 'warning'}
         title={status === 403 ? `No access to this ${def.label.toLowerCase()}` : status === 404 ? `${def.label} not found` : 'Could not load record'}
-        subTitle={status === 404 ? undefined : error instanceof Error ? error.message : undefined}
+        subTitle={status === 404 ? MAY_BE_DELETED : status === 403 ? askAdmin : error instanceof Error ? error.message : undefined}
         extra={<>{status !== 403 && status !== 404 && <Button type="primary" onClick={() => void refetch()}>Try again</Button>}<Link to={listPath(def)}><Button type={status === 403 || status === 404 ? 'primary' : 'default'}>Back to {def.plural.toLowerCase()}</Button></Link></>}
       />
     );

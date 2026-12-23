@@ -134,6 +134,7 @@ export interface Editor {
   body: WorkflowBody;
   /** Draft version being edited, or null while looking at a published version. */
   readOnly: boolean;
+  lockedClocks: string[];
   saving: boolean;
   options: BuilderOptions | undefined;
   subject: string;

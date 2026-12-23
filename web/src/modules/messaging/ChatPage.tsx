@@ -19,7 +19,7 @@ interface ChatMessage { id: string; channel_id: string; parent_id: string | null
 const EMOJI = ['👍', '✅', '🙏', '❤️', '😂', '👀', '🎉', '❓'];
 
 function useChannels() {
-  return useQuery({ queryKey: ['chat', 'channels'], queryFn: () => api<{ channels: Channel[]; me: string }>('/api/chat/channels'), refetchInterval: 10_000 });
+  return useQuery({ queryKey: ['chat', 'channels'], queryFn: () => api<{ channels: Channel[]; me: string; present: string[] }>('/api/chat/channels'), refetchInterval: 10_000 });
 }
 
 function Writer({ channelId, parentId, placeholder, onPosted }: { channelId: string; parentId?: string | null; placeholder: string; onPosted: () => void }) {
@@ -134,6 +134,9 @@ export function ChatPage() {
   const totalUnread = all.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
   useEffect(() => { setPageTitle(`${totalUnread ? `(${totalUnread}) ` : ''}Staff chat`); }, [totalUnread]);
 
+  const present = new Set(channels.data?.present ?? []);
+  // The other person of a direct message, when there is just one.
+  const other = (c: Channel) => (c.kind === 'dm' && c.members.filter((u) => u !== me).length === 1 ? c.members.find((u) => u !== me)! : null);
   const createChannel = async (v: Record<string, unknown>) => {
     try { const c = await api<Channel>('/api/chat/channels', { json: v }); setDialog(null); await reload(); open(c.id); }
     catch (e) { message.error(errorText(e)); }
@@ -150,7 +153,7 @@ export function ChatPage() {
 
   const row = (c: Channel) => (
     <li key={c.id}><button type="button" className={`msg-view ${c.id === openId ? 'msg-view-active' : ''} ${c.unread && !c.muted ? 'chat-unread' : ''}`} onClick={() => open(c.id)} aria-current={c.id === openId ? 'page' : undefined}>
-      <span className="chat-channel-name">{c.kind === 'dm' ? <Avatar size={18} className="msg-avatar">{initials(titleOf(c))}</Avatar> : c.is_private ? <LockOutlined /> : <NumberOutlined />} {titleOf(c)}{!c.joined ? <span className="msg-quiet"> (not joined)</span> : null}</span>
+      <span className="chat-channel-name">{c.kind === 'dm' ? <Badge dot={Boolean(other(c) && present.has(other(c)!))} color="var(--ant-color-success)"><Avatar size={18} className="msg-avatar">{initials(titleOf(c))}</Avatar></Badge> : c.is_private ? <LockOutlined /> : <NumberOutlined />} {titleOf(c)}{!c.joined ? <span className="msg-quiet"> (not joined)</span> : null}</span>
       {c.mentions > 0 ? <Badge count={c.mentions} size="small" /> : c.unread > 0 && !c.muted ? <Badge count={c.unread} size="small" color="var(--ant-color-text-quaternary)" /> : null}
     </button></li>
   );
@@ -175,7 +178,7 @@ export function ChatPage() {
         <section className="chat-main" aria-label={titleOf(current)}>
           <header className="chat-head">
             {phone && <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => open(null)} aria-label="Back to channels" />}
-            <div className="chat-head-title"><Typography.Title level={5} className="msg-conv-subject">{current.kind === 'dm' ? titleOf(current) : `#${current.name}`}</Typography.Title>{current.topic ? <Typography.Text type="secondary" ellipsis>{current.topic}</Typography.Text> : null}</div>
+            <div className="chat-head-title"><Typography.Title level={5} className="msg-conv-subject">{current.kind === 'dm' ? titleOf(current) : `#${current.name}`}</Typography.Title>{other(current) ? <Typography.Text type="secondary">{present.has(other(current)!) ? 'Active now' : 'Not active'}</Typography.Text> : null}{current.topic ? <Typography.Text type="secondary" ellipsis>{current.topic}</Typography.Text> : null}</div>
             <Space size={4}>
               <Tooltip title="People"><Button icon={<TeamOutlined />} onClick={() => { setAddUser(undefined); setDialog('members'); }}>{current.members.length}</Button></Tooltip>
               <Tooltip title={current.muted ? 'Notifications off' : 'Notifications on'}><Button icon={<BellOutlined />} type={current.muted ? 'dashed' : 'default'} onClick={() => void patchChannel({ muted: !current.muted }, current.muted ? 'Notifications on' : 'Notifications off')} aria-label={current.muted ? 'Turn notifications on' : 'Turn notifications off'} /></Tooltip>

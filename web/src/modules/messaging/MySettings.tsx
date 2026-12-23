@@ -39,7 +39,7 @@ export function MySettings() {
     <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
       <Space orientation="vertical" size="middle" className="ss-full">
         <Card title="Email" loading={isLoading}>
-          <Form.Item name="signatureDoc" label="Signature (optional)" extra="Added to emails only, not texts or secure messages."><SignatureField /></Form.Item>
+          <Form.Item name="signatureDoc" label="Signature" extra="Added to emails only, not texts or secure messages."><SignatureField /></Form.Item>
           <Form.Item name="undoSeconds" label="Time to undo sending" extra="Texts and emails wait this long before they leave."><Segmented options={[{ value: 0, label: 'Off' }, ...[5, 10, 20, 30].map((n) => ({ value: n, label: `${n} sec` }))]} /></Form.Item>
         </Card>
         <Card title="Time away" loading={isLoading}>

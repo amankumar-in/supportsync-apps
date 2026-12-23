@@ -1,5 +1,6 @@
 // Records with a sensitive tag, kept apart by the database itself (Civil Code 56.101(c), 42 CFR Part 2). Two rules stand on every table that can hold one:
-//  1. A tagged row is shown, changed and accepted only while the work that asks has opened its tags for its member (`Scope.tags` in scope.ts). A request
+//  1. A tagged row is shown, changed and accepted only while the work that asks has opened its tags, for its member or for that one record (`Scope.tags` in
+//     scope.ts): a referral can be tagged before anybody made a member of the person. A request
 //     starts with nothing open, so a list written by hand cannot show one, and cannot count one either.
 //  2. What is written in a tagged row is sealed by the database with a second key before it is stored, whoever writes it. A dump, a backup or a search
 //     index holds no words of it. The words are opened here, as the answer of a question arrives.
@@ -27,16 +28,17 @@ create or replace function ss_seal_json(val jsonb, agency uuid) returns jsonb la
 create or replace function ss_seal_list(val text[], agency uuid) returns text[] language sql as $f$
   select case when coalesce(cardinality(val), 0) = 0 or val[1] ~ '^\\{\\{sealed1:' then val else array[ss_seal('j', to_jsonb(val)::text, agency)] end $f$;
 create or replace function tags_from_parent() returns trigger language plpgsql as $f$ declare found_tags text[]; found_member uuid; hit int; begin
+    new.record_of_tags := (to_jsonb(new)->>tg_argv[1])::uuid; if new.record_of_tags is null then new.sensitive_tags := null; new.member_of_tags := null; return new; end if;
     execute format('select sensitive_tags, member_id from public.%I where id = ($1).%I', tg_argv[0], tg_argv[1]) into found_tags, found_member using new; get diagnostics hit = row_count;
     if hit = 0 then raise exception 'The record this belongs to is not open' using errcode = 'SS002'; end if;
     new.sensitive_tags := found_tags; new.member_of_tags := found_member; return new; end $f$;
 create or replace function tags_to_children() returns trigger language plpgsql as $f$ begin
-    execute format('update public.%I set sensitive_tags = $1, member_of_tags = $2 where %I = $3', tg_argv[0], tg_argv[1]) using new.sensitive_tags, new.member_id, new.id; return null; end $f$;
+    execute format('update public.%I set sensitive_tags = $1, member_of_tags = $2, record_of_tags = $3 where %I = $3', tg_argv[0], tg_argv[1]) using new.sensitive_tags, new.member_id, new.id; return null; end $f$;
 create or replace function ss_tags_of(kind text, record text, out tags text[], out member uuid) language plpgsql as $f$ declare was text := coalesce(current_setting('app.tags', true), ''); begin
     if not exists (select 1 from pg_attribute where attrelid = to_regclass('public.o_' || kind) and attname = 'sensitive_tags') then return; end if;
     perform set_config('app.tags', '*', true); execute format('select sensitive_tags, member_id from public.%I where id::text = $1', 'o_' || kind) into tags, member using record; perform set_config('app.tags', was, true); end $f$;
 create or replace function tags_from_record() returns trigger language plpgsql as $f$ declare found record; begin
-    select * into found from ss_tags_of(to_jsonb(new)->>tg_argv[0], to_jsonb(new)->>tg_argv[1]); new.sensitive_tags := found.tags; new.member_of_tags := found.member; return new; end $f$;
+    select * into found from ss_tags_of(to_jsonb(new)->>tg_argv[0], to_jsonb(new)->>tg_argv[1]); new.sensitive_tags := found.tags; new.member_of_tags := found.member; new.record_of_tags := case when found.tags is null then null else (to_jsonb(new)->>tg_argv[1])::uuid end; return new; end $f$;
 create or replace function tags_to_records() returns trigger language plpgsql as $f$ declare was text := coalesce(current_setting('app.tags', true), ''); i int; begin
     perform set_config('app.tags', '*', true);
     for i in 1 .. tg_nargs - 1 by 3 loop execute format('update public.%I set member_of_tags = $1 where agency_id = $2 and %I = $3 and %I::text = $4', tg_argv[i], tg_argv[i + 1], tg_argv[i + 2]) using new.member_id, new.agency_id, tg_argv[0], new.id::text; end loop;
@@ -45,6 +47,10 @@ create or replace function seal_audit() returns trigger language plpgsql as $f$ 
     if new.object is null or new.record_id is null then return new; end if; select t.tags into tags from ss_tags_of(new.object, new.record_id) t;
     if tags is null then return new; end if;
     new.record_label := 'Restricted record'; new.restricted := true;
+    -- What a person typed as the reason of a change goes with the words of the change, and out of the line that the audit trail shows.
+    if new.action in ('create', 'update', 'delete') then
+      if new.reason is not null and new.sealed_changes is null then new.changes := coalesce(new.changes, '{}'::jsonb) || jsonb_build_object('_reason', jsonb_build_object('from', null, 'to', new.reason)); new.reason := null; end if;
+      new.summary := regexp_replace(new.summary, ':.*$', ''); end if;
     if new.changes is not null and new.sealed_changes is null then
       -- Work that opened no tag has no key: the line stays, without the words.
       if coalesce(current_setting('app.tag_key', true), '') <> '' then new.sealed_changes := ss_seal_json(new.changes, new.agency_id); end if;
@@ -72,6 +78,10 @@ export const TAG_CHILDREN: Record<string, { parent: string; by: string } & Seale
   doc_version: { parent: 'o_document', by: 'document_id', text: ['name', 'note'], json: [], lists: [] },
   case_closing: { parent: 'o_episode', by: 'episode_id', text: ['decision_reason', 'dhcs_detail', 'loop_reason', 'discussion_note', 'no_discussion_reason', 'handoff_note', 'short_notice_reason', 'review_comment', 'plan_response_note', 'no_response_reason'], json: ['task_outcomes', 'referral_outcomes'], lists: [] },
   case_amendment: { parent: 'o_episode', by: 'episode_id', text: ['text', 'reason'], json: [], lists: [] },
+  // An email in the intake mailbox belongs to nobody's program until a person keyed the referral; from then on it is as closed as the referral.
+  // What a plan was told about a referral, with the notes of staff.
+  referral_status_entry: { parent: 'o_referral', by: 'referral_id', text: ['note', 'correction_reason'], json: [], lists: [] },
+  intake_message: { parent: 'o_referral', by: 'referral_id', text: ['from_name', 'from_address', 'subject', 'body', 'raw'], json: ['attachments'], lists: [] },
 };
 
 /** The same for tables that name any kind of record in two columns. */
