@@ -23,6 +23,7 @@ import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectR
 import { filingStatus, filingTerms } from './deadlines.js';
 import { applyVisit, evidenceMissing } from './visit-link.js';
 import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
+import { cinWarning } from '../../lib/cin.js';
 import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type Row } from './store.js';
@@ -441,7 +442,13 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const badDiagnoses = (await Promise.all(diagnoses.map((d) => codeProblem(d, date)))).filter((x): x is string => Boolean(x));
   const edits = await codingFacts({ id: line.id, agencyId: ctx.agency.id, memberId: String(line.member_id), staffId: (line.rendering_user_id as string) ?? null, date: String(line.service_date).slice(0, 10), code: (line.service_code as string) ?? null, modifiers: modifiersOf(line), units: n(line.units) }, ((await find(ctx, 'payer', line.payer_id))?.coding_edits as CodingUse) ?? 'not_confirmed');
   const place = await addressFor(line); if (place) { patch.service_address = place; await query(`update o_service_line set service_address = $2 where id = $1`, [line.id, place]); }
-  const facts: LineFacts = { coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
+  // The claim carries the coverage's member ID, or the member's CIN (claims.ts). Only the CIN has a form to check.
+  let cinProblem: string | null = null;
+  if (String(payer?.type ?? '').startsWith('medi_cal')) {
+    const cin = String((await find(ctx, 'member', line.member_id))?.cin ?? '');
+    if (cin && String(coverage?.member_number_text ?? cin) === cin) cinProblem = cinWarning(cin);
+  }
+  const facts: LineFacts = { cinProblem, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
     badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
     notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),

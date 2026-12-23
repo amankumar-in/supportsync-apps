@@ -1,3 +1,5 @@
+import { cinNote } from '../lib/cin';
+import { formatPhone } from '../lib/format';
 import { Button, Input, InputNumber, Radio, Select, Switch } from 'antd';
 import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
@@ -124,6 +126,7 @@ function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
 export function FieldInput({ field, initialLabel, pipeline, ...props }: InputProps & { field: FieldDef; initialLabel?: string; pipeline?: string | null }) {
   const p = props as InputProps<never>;
   if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
+  if (field.format === 'cin') return <><Input {...(p as object)} maxLength={20} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{cinNote(props.value) ? <div className="ss-field-note" role="status">{cinNote(props.value)}</div> : null}</>;
   switch (field.type) {
     case 'textarea':
     case 'richtext':
@@ -146,7 +149,7 @@ export function FieldInput({ field, initialLabel, pipeline, ...props }: InputPro
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
     case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
-    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder="https://" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:
       return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format)} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;

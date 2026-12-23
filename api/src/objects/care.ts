@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { fieldError } from '../platform/actions.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -99,10 +100,10 @@ defineObject({
   description: 'Members',
   nameTemplate: '{last_name}, {first_name}',
   fields: [
-    text('first_name', 'First name', { required: true, searchable: true }), text('middle_name', 'Middle name'), text('last_name', 'Last name', { required: true, searchable: true }),
+    pick('prefix', 'Prefix', 'name_prefix'), text('first_name', 'First name', { required: true, searchable: true }), text('middle_name', 'Middle name'), text('last_name', 'Last name', { required: true, searchable: true }),
     text('suffix', 'Suffix', { maxLength: 10 }), text('preferred_name', 'Preferred name', { searchable: true }), text('former_names', 'Former names', { searchable: true }),
     date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death'), pick('death_source', 'How the death was learned', 'death_source'),
-    pick('sex_at_birth', 'Sex assigned at birth', 'sex_at_birth'), pick('gender_identity', 'Gender identity', 'gender'), pick('pronouns', 'Pronouns', 'pronouns'),
+    pick('sex_at_birth', 'Sex assigned at birth', 'sex_at_birth'), pick('gender_identity', 'Gender identity', 'gender'), pick('pronouns', 'Pronouns', 'pronouns'), pick('sexual_orientation', 'Sexual orientation', 'sexual_orientation'), pick('marital_status', 'Marital status', 'marital_status'),
     multi('race', 'Race', 'race'), pick('ethnicity', 'Ethnicity', 'ethnicity'), text('plan_race_code', 'Plan race and ethnicity code', { readOnly: true }),
     pick('status', 'Status', 'member_status', { default: 'prospect', required: true }),
     pick('inactive_reason', 'Reason inactive', 'member_inactive_reason', { visibleWhen: { field: 'status', in: ['inactive'] } }), date('inactive_on', 'Inactive since', { visibleWhen: { field: 'status', in: ['inactive'] } }),
@@ -110,8 +111,8 @@ defineObject({
     text('ssn', 'Social Security number', { format: 'ssn', sensitive: true, offByDefault: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
     phone('phone', 'Main phone', { searchable: true }), pick('phone_type', 'Main phone type', 'phone_type'), bool('phone_no_calls', 'Do not call the main phone'),
     phone('phone_alt', 'Alternate phone'), pick('phone_alt_type', 'Alternate phone type', 'phone_type'), bool('phone_alt_no_calls', 'Do not call the alternate phone'), bool('phone_alt_ok_voicemail', 'OK to leave voicemail on the alternate phone'), bool('phone_alt_ok_text', 'OK to text the alternate phone'),
-    bool('confidential_phone', 'Confidential phone numbers'), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'),
-    email('email', 'Email', { searchable: true }), bool('email_declined', 'Declined to give an email address'),
+    bool('confidential_phone', 'Confidential phone numbers'), text('confidential_reason', 'Why it is confidential', { maxLength: 300 }), user('confidential_by', 'Marked confidential by', { readOnly: true }), date('confidential_on', 'Marked confidential on', { readOnly: true }), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'),
+    email('email', 'Email', { searchable: true, visibleWhen: { field: 'email_declined', in: [false, null] } }), bool('email_declined', 'Declined to give an email address'),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), text('best_time', 'Best time to contact'),
     /* No default: empty means nobody has asked, which is not the same as no. Sending needs a yes either way. */
     bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_text', 'OK to text'), bool('ok_email', 'OK to email'), bool('ok_mail', 'OK to mail'),
@@ -130,9 +131,9 @@ defineObject({
     area('about', 'What matters to the member'), tags('tags', 'Tags'),
   ],
   sections: [
-    { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
+    { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'safe_phone', 'unsafe_to_text', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
@@ -170,15 +171,24 @@ defineObject({
       }
       // Lifting a safety hold opens the member's address and messages again: it takes its own permission.
       if (existing?.safety_hold === true && next.safety_hold === false && !(next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')]) { const [may] = await ctx.query<{ ok: boolean }>(`select 'safety.lift_hold' = any(r.permissions) as ok from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId]); if (!may?.ok) throw badRequest('Your role does not allow you to lift a safety hold. Ask a supervisor or the privacy officer.'); }
+      // A confidential address or number says why, and keeps who marked it and when.
+      const marks = (['confidential_address', 'confidential_phone'] as const).filter((k) => next[k] === true && existing?.[k] !== true);
+      if (marks.length) {
+        if (!ctx.system && !String(next.confidential_reason ?? existing?.confidential_reason ?? '').trim()) throw fieldError('confidential_reason', 'Say why it is confidential.');
+        next.confidential_by = ctx.system ? null : ctx.userId;
+        next.confidential_on = await todayAt(ctx.query, ctx.agencyId);
+      } else if ((next.confidential_address ?? existing?.confidential_address) !== true && (next.confidential_phone ?? existing?.confidential_phone) !== true && (existing?.confidential_address === true || existing?.confidential_phone === true)) {
+        next.confidential_reason = null; next.confidential_by = null; next.confidential_on = null;
+      }
       // Declining an email is an answer: the address is cleared and nothing is sent by email.
       if (next.email_declined === true) { next.email = null; next.ok_email = false; }
       else if (typeof next.email === 'string' && next.email && existing?.email_declined === true && next.email_declined === undefined) next.email_declined = false;
       // A person who makes a member inactive or records a death says why or how it is known.
       if (next.status === 'inactive' && existing?.status !== 'inactive') {
-        if (!ctx.system && !next.inactive_reason) throw badRequest('Choose why the member is inactive.');
+        if (!ctx.system && !next.inactive_reason) throw fieldError('inactive_reason', 'Choose why the member is inactive.');
         next.inactive_on ??= await todayAt(ctx.query, ctx.agencyId);
       } else if (next.status !== undefined && next.status !== 'inactive' && existing?.status === 'inactive') { next.inactive_reason = null; next.inactive_on = null; }
-      if (!ctx.system && next.date_of_death && !existing?.date_of_death && !(next.death_source ?? existing?.death_source)) throw badRequest('Say how the death was learned.');
+      if (!ctx.system && next.date_of_death && !existing?.date_of_death && !(next.death_source ?? existing?.death_source)) throw fieldError('death_source', 'Say how the death was learned.');
       if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
     },
@@ -192,13 +202,13 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('first_name', 'First name', { required: true }), text('last_name', 'Last name', { required: true }),
     pick('relationship', 'Relationship', 'relationship'), phone('phone', 'Phone'), email('email', 'Email'), pick('language', 'Language', 'language'),
-    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
+    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
     bool('may_discuss', 'May discuss care', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
     text('authority_basis', 'Authority basis', { }), date('authority_verified_on', 'Authority verified date'), user('authority_verified_by', 'Verified by'),
     date('valid_from', 'Valid from'), date('valid_until', 'Valid until'), date('revoked_on', 'Revoked date'), area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'email', 'language', 'is_emergency', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'linked_member_id'] },
+    { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'email', 'language', 'is_emergency', 'is_primary_contact', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'linked_member_id'] },
     { key: 'address', label: 'Address', columns: 3, collapsed: true, fields: addressKeys() },
     { key: 'authority', label: 'Authority', columns: 2, fields: ['is_guardian', 'may_discuss', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_verified_on', 'authority_verified_by', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
   ],
@@ -212,14 +222,16 @@ defineObject({
   nameTemplate: '{contact_name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('contact_id', 'Family or helper', 'member_contact'), text('contact_name', 'Name of the person or place there', { maxLength: 160 }), pick('relationship', 'Relationship', 'relationship'),
-    ...address(), phone('phone', 'Phone'), bool('ok_call', 'OK to call'), bool('ok_text', 'OK to text'), bool('confidential', 'Confidential'), area('notes', 'Notes'),
+    ...address(), phone('phone', 'Phone'), bool('ok_call', 'OK to call'), bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_text', 'OK to text'), bool('confidential', 'Confidential'), date('used_from', 'Used from'), date('used_until', 'Used until'), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Other address', columns: 2, fields: ['member_id', 'contact_id', 'contact_name', 'relationship', 'phone', 'ok_call', 'ok_text', 'confidential', 'notes'] }, { key: 'address', label: 'Address', columns: 3, fields: addressKeys() }],
-  listColumns: ['contact_name', 'relationship', 'phone', 'city', 'ok_call', 'confidential'],
+  sections: [{ key: 'main', label: 'Other address', columns: 2, fields: ['member_id', 'contact_id', 'contact_name', 'relationship', 'phone', 'ok_call', 'ok_voicemail', 'ok_text', 'confidential', 'used_from', 'used_until', 'notes'] }, { key: 'address', label: 'Address', columns: 3, fields: addressKeys() }],
+  listColumns: ['contact_name', 'confidential', 'phone', 'ok_call', 'used_until', 'relationship', 'city'],
   // A person the member stays with is already in Family and helpers: the name, relationship and phone come from there.
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       const contact = (next.contact_id === undefined ? existing?.contact_id : next.contact_id) as string | null | undefined;
+      const from_ = (next.used_from === undefined ? existing?.used_from : next.used_from) as string | null | undefined; const until = (next.used_until === undefined ? existing?.used_until : next.used_until) as string | null | undefined;
+      if (from_ && until && String(until) < String(from_)) throw fieldError('used_until', 'Used until cannot be before Used from.');
       if (!contact) { if (!String(next.contact_name ?? existing?.contact_name ?? '').trim()) throw badRequest('Name the person or place, or choose a family member or helper.'); return; }
       const [from] = await ctx.query<{ first_name: string; last_name: string; relationship: string | null; phone: string | null }>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agencyId, contact]);
       if (from) Object.assign(next, { contact_name: `${from.first_name} ${from.last_name}`, relationship: from.relationship, phone: from.phone });
