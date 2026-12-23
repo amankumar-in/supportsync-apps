@@ -25,6 +25,8 @@ export interface FieldDef {
   placeholder?: string;
   /** Hidden from people without the "See sensitive information" permission; every view is audited. */
   sensitive?: boolean;
+  /** The field of the same record that lists which values are restricted. Reports show dots for them to people without the same permission. */
+  restrictedBy?: string;
   /** Left off forms and pages until an admin switches it on. Imports and the record still keep it. */
   offByDefault?: boolean;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */

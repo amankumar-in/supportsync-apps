@@ -33,12 +33,12 @@ export function GoalSteps({ episodeId, goal, objectives, interventions, madeFor,
   const lines = (f: { objectives: StepObjective[]; interventions: StepAction[] }, ticked: string[], set: (v: string[]) => void) => (
     <>
       {f.objectives.length > 0 && <><Typography.Text type="secondary">Objectives</Typography.Text><ul className="ai-changes">{f.objectives.map((o, i) => <li key={`o${i}`}><Checkbox checked={ticked.includes(`o${i}`)} onChange={(e) => set(flip(ticked, `o${i}`, e.target.checked))}>{o.text}</Checkbox></li>)}</ul></>}
-      {f.interventions.length > 0 && <><Typography.Paragraph type="secondary" className="ss-gap-top">Interventions</Typography.Paragraph><ul className="ai-changes">{f.interventions.map((a, i) => <li key={`i${i}`}><Checkbox checked={ticked.includes(`i${i}`)} onChange={(e) => set(flip(ticked, `i${i}`, e.target.checked))}>{a.description} <Typography.Text type="secondary">{[label('responsible_type', a.responsible_type ?? 'staff'), a.frequency].filter(Boolean).join(', ')}</Typography.Text></Checkbox></li>)}</ul></>}
+      {f.interventions.length > 0 && <><Typography.Paragraph type="secondary" className="ss-gap-top">Actions</Typography.Paragraph><ul className="ai-changes">{f.interventions.map((a, i) => <li key={`i${i}`}><Checkbox checked={ticked.includes(`i${i}`)} onChange={(e) => set(flip(ticked, `i${i}`, e.target.checked))}>{a.description} <Typography.Text type="secondary">{[label('responsible_type', a.responsible_type ?? 'staff'), a.frequency].filter(Boolean).join(', ')}</Typography.Text></Checkbox></li>)}</ul></>}
     </>
   );
   const total = keep.length + (shown ? add.length : 0);
   return (
-    <Drawer open onClose={onClose} size={640} title="Objectives and interventions" footer={<div className="clp-drawer-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy === 'save'} disabled={total === 0} onClick={() => void save()}>Save {total} {total === 1 ? 'step' : 'steps'}</Button></div>}>
+    <Drawer open onClose={onClose} size={640} title="Objectives and actions" footer={<div className="clp-drawer-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy === 'save'} disabled={total === 0} onClick={() => void save()}>Save {total} {total === 1 ? 'step' : 'steps'}</Button></div>}>
       <Typography.Paragraph strong>{goal.text}</Typography.Paragraph>
       {keep.length + objectives.length + interventions.length > 0 && <>
         <div className="cl-row"><Typography.Title level={5} className="clp-form-title">Current</Typography.Title>{keep.length > 0 && <Button type="link" size="small" onClick={() => setKeep([])}>Clear all</Button>}</div>

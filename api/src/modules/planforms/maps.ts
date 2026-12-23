@@ -11,6 +11,10 @@ export interface Control {
   fill: Fill; source?: string; transform?: string; attests?: string;
   /** Why this control is left for a pen on the printed form. */
   byHand?: string;
+  /** A list: what may be chosen. */
+  options?: string[];
+  /** What the plan's blank already holds in this box. It is cleared where nothing says that it is true. */
+  preset?: string;
 }
 
 export interface FormDef {
@@ -24,35 +28,48 @@ export interface FormDef {
   /** Answers the file cannot hold (two questions tied into one control): taken when the consent is recorded. */
   tied?: { control: string; permissions: string[] };
   controls: Control[];
+  /** The program it belongs to, when the set holds forms of several. */
+  program?: string;
+  /** From the form library (library/store.ts): the version of its map. Without one, the map is the one shipped with the product. */
+  mapId?: string; mapVersion?: number; flatten?: boolean;
+  requirement?: 'required' | 'optional' | 'conditional'; requirementSource?: string;
 }
 
-export interface FormSet { key: string; plan: string; payerIds: string[]; program: string; retrieved: string; accepted: boolean; acceptanceNote: string; forms: FormDef[]; /** A state form set: for any payer of these types. */ statewide?: boolean; payerTypes?: string[] }
+export interface FormSet { key: string; plan: string; payerIds: string[]; program: string; retrieved: string; accepted: boolean; acceptanceNote: string; forms: FormDef[]; /** A state form set: for any payer of these types. */ statewide?: boolean; payerTypes?: string[]; /** The health plan in the console's list. */ planId?: string }
 
-const SETS: FormSet[] = [{ key: 'cencal_ecm', ...(cencalEcm as unknown as Omit<FormSet, 'key'>) }, { key: 'dhcs_ascmi', ...(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
+const BUILT_IN: FormSet[] = [{ key: 'cencal_ecm', planId: 'P06', ...(cencalEcm as unknown as Omit<FormSet, 'key'>) }, { key: 'dhcs_ascmi', ...(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
+export const builtInSets = () => BUILT_IN;
+
+let SETS: FormSet[] = BUILT_IN;
+/** Lays the active forms of the library over the shipped ones: a newer edition takes the place of its form, a new form joins its plan, a new plan gets its own set. */
+export function setLibrary(library: FormSet[], retired: Array<{ set_key: string; form_key: string }> = []): void {
+  const off = new Set(retired.map((x) => `${x.set_key}/${x.form_key}`)); const of = (key: string) => library.find((s) => s.key === key)?.forms ?? [];
+  SETS = [...BUILT_IN.map((s) => ({ ...s, forms: [...s.forms.filter((f) => !off.has(`${s.key}/${f.id}`) && !of(s.key).some((x) => x.id === f.id)), ...of(s.key)] })), ...library.filter((s) => !BUILT_IN.some((b) => b.key === s.key))];
+}
 
 export const formSets = () => SETS;
 export const formSet = (key: string) => SETS.find((s) => s.key === key) ?? null;
 
-/** The form set for a payer: the one chosen in its setup, else the one made for its payer ID. */
-export function formSetFor(payer: Record<string, unknown> | null | undefined): FormSet | null {
+/** The form set for a payer: the one chosen in its setup, else the one of its health plan (`planOfPayer`) or payer ID. */
+export function formSetFor(payer: Record<string, unknown> | null | undefined, planId?: string | null): FormSet | null {
   if (!payer) return null;
   if (payer.form_set === 'none') return null;
   if (typeof payer.form_set === 'string' && payer.form_set) return formSet(payer.form_set);
-  return SETS.find((s) => !s.statewide && typeof payer.payer_id === 'string' && s.payerIds.includes(payer.payer_id)) ?? null;
+  return SETS.find((s) => !s.statewide && typeof payer.payer_id === 'string' && s.payerIds.includes(payer.payer_id)) ?? (planId ? SETS.find((s) => s.planId === planId) : null) ?? null;
 }
 
 /** Every form set that applies to a payer: the plan's own, then the state's for that kind of payer. */
-export function formSetsFor(payer: Record<string, unknown> | null | undefined): FormSet[] {
+export function formSetsFor(payer: Record<string, unknown> | null | undefined, planId?: string | null): FormSet[] {
   if (!payer) return [];
-  const plan = formSetFor(payer);
-  return [...(plan ? [plan] : []), ...SETS.filter((s) => s.statewide && (s.payerTypes ?? []).includes(String(payer.type ?? '')))];
+  const plan = formSetFor(payer, planId);
+  return [...(plan ? [plan] : []), ...SETS.filter((s) => s.key === 'state' || (s.statewide && (s.payerTypes ?? []).includes(String(payer.type ?? ''))))];
 }
 
 /** True when the final copy must be one a person signed. */
 export const needsSignedCopy = (form: FormDef) => form.signed === true || form.controls.some((c) => c.type === 'signature');
 
 export function formDef(setKey: string, formId: string): FormDef | null {
-  return formSet(setKey)?.forms.find((f) => f.id === formId) ?? null;
+  return formSet(setKey)?.forms.find((f) => f.id === formId) ?? BUILT_IN.find((s) => s.key === setKey)?.forms.find((f) => f.id === formId) ?? null;
 }
 
 /** True when several controls share this name: together they are one choice (a radio group). */

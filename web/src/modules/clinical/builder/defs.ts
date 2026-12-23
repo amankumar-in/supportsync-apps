@@ -2,7 +2,7 @@
 // and turning rules into plain sentences.
 import { allFields, conditionFields, tr, type Condition, type ConditionOp, type FormDefinition, type FormField, type FormFieldType, type FormPage, type FormSection, type LText } from '../forms-eval';
 
-export interface TypeInfo { type: FormFieldType; label: string; hint: string; group: 'Text and numbers' | 'Choices' | 'Dates' | 'Special' | 'Layout and results' }
+export interface TypeInfo { type: FormFieldType; label: string; hint: string; group: 'Text and numbers' | 'Choices' | 'Dates' | 'Files and signatures' | 'Special' | 'Layout and results' }
 export const FIELD_TYPES: TypeInfo[] = [
   { type: 'short_text', label: 'Short answer', hint: 'Single line', group: 'Text and numbers' },
   { type: 'long_text', label: 'Long answer', hint: 'Multiple lines', group: 'Text and numbers' },
@@ -10,25 +10,44 @@ export const FIELD_TYPES: TypeInfo[] = [
   { type: 'phone', label: 'Phone', hint: 'US phone', group: 'Text and numbers' },
   { type: 'email', label: 'Email', hint: 'Email', group: 'Text and numbers' },
   { type: 'address', label: 'Address', hint: 'Address', group: 'Text and numbers' },
+  { type: 'person_name', label: 'Full name', hint: 'First, middle, last', group: 'Text and numbers' },
+  { type: 'currency', label: 'Money', hint: 'Dollars and cents', group: 'Text and numbers' },
+  { type: 'url', label: 'Web address', hint: 'Link', group: 'Text and numbers' },
   { type: 'single_choice', label: 'Choose one', hint: 'Single choice', group: 'Choices' },
   { type: 'multi_choice', label: 'Choose any', hint: 'Multiple choice', group: 'Choices' },
   { type: 'dropdown', label: 'Dropdown', hint: 'Dropdown', group: 'Choices' },
   { type: 'yes_no', label: 'Yes or no', hint: 'Yes or No', group: 'Choices' },
   { type: 'scale', label: 'Scale', hint: 'Numeric scale', group: 'Choices' },
   { type: 'matrix', label: 'Statement grid', hint: 'Rows with shared choices', group: 'Choices' },
+  { type: 'grid', label: 'Grid', hint: 'Ticks, text, or lists', group: 'Choices' },
+  { type: 'rating', label: 'Rating', hint: 'Stars or faces', group: 'Choices' },
+  { type: 'slider', label: 'Slider', hint: 'Drag to a number', group: 'Choices' },
+  { type: 'ranking', label: 'Ranking', hint: 'Put in order', group: 'Choices' },
   { type: 'date', label: 'Date', hint: 'Date', group: 'Dates' },
   { type: 'time', label: 'Time', hint: 'A time of day', group: 'Dates' },
+  { type: 'datetime', label: 'Date and time', hint: 'Both together', group: 'Dates' },
+  { type: 'date_range', label: 'Date range', hint: 'From and to', group: 'Dates' },
   { type: 'table', label: 'Repeating group', hint: 'Multiple entries', group: 'Special' },
-  { type: 'signature', label: 'Signature', hint: 'Signature', group: 'Special' },
-  { type: 'file', label: 'File upload', hint: 'File upload', group: 'Special' },
+  { type: 'file', label: 'File upload', hint: 'File, photo, or recording', group: 'Files and signatures' },
+  { type: 'signature', label: 'Signature', hint: 'Signed after sending', group: 'Files and signatures' },
+  { type: 'initials', label: 'Initials', hint: 'Signed after sending', group: 'Files and signatures' },
+  { type: 'terms', label: 'Terms', hint: 'Text with “I accept”', group: 'Files and signatures' },
+  { type: 'body_map', label: 'Body diagram', hint: 'Mark places', group: 'Special' },
+  { type: 'barcode', label: 'Barcode or QR', hint: 'Type or scan', group: 'Special' },
+  { type: 'unique_id', label: 'Unique ID', hint: 'Given by the system', group: 'Special' },
+  { type: 'sequence', label: 'Number in order', hint: '1, 2, 3', group: 'Special' },
+  { type: 'timestamp', label: 'Sent time', hint: 'When it was sent in', group: 'Special' },
+  { type: 'hidden', label: 'Hidden value', hint: 'Filled from the record', group: 'Special' },
   { type: 'lookup', label: 'Record lookup', hint: 'Record search', group: 'Special' },
   { type: 'heading', label: 'Heading', hint: 'Section title', group: 'Layout and results' },
   { type: 'instructions', label: 'Instructions', hint: 'Instructions text', group: 'Layout and results' },
+  { type: 'image', label: 'Picture', hint: 'Shown, not answered', group: 'Layout and results' },
+  { type: 'divider', label: 'Divider', hint: 'A line', group: 'Layout and results' },
   { type: 'calculated', label: 'Calculation', hint: 'Calculated value', group: 'Layout and results' },
   { type: 'score', label: 'Score display', hint: 'Score display', group: 'Layout and results' },
 ];
 export const typeLabel = (type: string) => FIELD_TYPES.find((t) => t.type === type)?.label ?? type;
-export const TYPE_GROUPS = ['Text and numbers', 'Choices', 'Dates', 'Special', 'Layout and results'] as const;
+export const TYPE_GROUPS = ['Text and numbers', 'Choices', 'Dates', 'Files and signatures', 'Special', 'Layout and results'] as const;
 
 export const CATEGORY_LABELS: Record<string, string> = { note_template: 'Note templates', instrument: 'Screening tools', assessment: 'Assessments', consent: 'Consents', intake: 'Intake', other: 'Other' };
 
@@ -85,6 +104,7 @@ export function blankDefinition(key: string, title: string): FormDefinition {
   return { schema: 1, key, title, languages: ['en'], pages: [{ key: 'p1', sections: [{ key: 's1', fields: [] }] }], settings: { whoMayFill: ['staff'] }, license: { status: 'agency_owned' } };
 }
 
+const BLANK_PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 export function newField(type: FormFieldType, def: FormDefinition): FormField {
   const keys = allFields(def).map((f) => f.key);
   const info = FIELD_TYPES.find((t) => t.type === type)!;
@@ -97,6 +117,16 @@ export function newField(type: FormFieldType, def: FormDefinition): FormField {
   if (type === 'calculated') { field.formula = '0'; field.label = 'Calculation'; }
   if (type === 'score') { field.score = def.scoring?.[0]?.key; field.label = 'Score'; }
   if (type === 'lookup') field.lookup = { object: 'organization' };
+  if (type === 'ranking') field.options = [{ value: 'option_1', label: 'First choice' }, { value: 'option_2', label: 'Second choice' }];
+  if (type === 'rating') field.scale = { min: 1, max: 5 };
+  if (type === 'slider') field.scale = { min: 0, max: 100 };
+  if (type === 'grid') { field.grid = { cell: 'checkbox' }; field.options = [{ value: 'option_1', label: 'First column' }, { value: 'option_2', label: 'Second column' }]; field.rows = [{ key: 'line_1', label: 'First line' }]; }
+  if (type === 'terms') { field.label = 'Terms'; field.help = 'Write the terms here.'; }
+  if (type === 'signature') field.label = 'Signature';
+  if (type === 'initials') field.label = 'Initials';
+  if (type === 'divider') field.label = 'Divider';
+  if (type === 'image') { field.label = 'Picture'; field.image = BLANK_PICTURE; }
+  if (type === 'body_map') field.label = 'Mark where it hurts';
   return field;
 }
 

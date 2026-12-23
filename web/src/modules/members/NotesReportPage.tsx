@@ -1,5 +1,5 @@
 // The member's notes as a report (MEMB-031): narrowed by date of service, author and note type, then printed or exported.
-// Precedent: the chart's "print notes" in Epic and TheraNest: one document, oldest first, with each note's words.
+// Precedent: the chart's "print notes" in Epic: one document, oldest first, with each note's words.
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Form } from 'antd';
 import { useState } from 'react';

@@ -1,74 +1,28 @@
-// The drug on a charge, a hold a person puts on it, and expected charges for booked visits.
-import { MedicineBoxOutlined, PauseCircleOutlined, PlayCircleOutlined } from '@ant-design/icons';
+// Moving a member's credit, and expected charges for booked visits.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Modal, Segmented, Tag } from 'antd';
+import { App, Button, Form, Input, InputNumber, Segmented } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ApiError } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { LookupInput, PicklistInput } from '../../platform/FieldInput';
+import { LookupInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
 import { useBillingRefresh } from './data';
 import { csvName, ReportCard } from './reportShared';
-import { count, errorText, LoadError, Money, paths, saveCsv } from './shared';
-import type { Charge } from './types';
-
-export function ChargeHoldButton({ charge, show }: { charge: Charge; show: boolean }) {
-  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ reason: string; note?: string }>();
-  if (!show) return null;
-  const run = async (name: string, input: Record<string, unknown>, done: string) => { setBusy(true); try { await act(name, { charge_id: charge.id, ...input }); message.success(done); setOpen(false); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
-  if (charge.manual_hold) return <Button icon={<PlayCircleOutlined />} loading={busy} onClick={() => void run('release_charge', {}, 'Charge released')}>Release hold</Button>;
-  return (
-    <>
-      <Button icon={<PauseCircleOutlined />} onClick={() => setOpen(true)}>Hold</Button>
-      <Modal open={open} title="Put charge on hold" okText="Hold" confirmLoading={busy} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnHidden>
-        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void run('hold_charge', { reason: v.reason, note: v.note || null }, 'Charge on hold')}>
-          <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><PicklistInput picklist="hold_reason" /></Form.Item>
-          <Form.Item name="note" label="Waiting for"><Input maxLength={200} /></Form.Item>
-        </Form>
-      </Modal>
-    </>
-  );
-}
-
-interface Drug { ndc: string | null; quantity?: number | null; unit?: string | null }
-export function ChargeDrugButton({ charge, show }: { charge: Charge; show: boolean }) {
-  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [form] = Form.useForm<Drug>();
-  // Drug codes start with J or Q; others show the button once a drug is on file.
-  if (!show || !(charge.ndc || /^[JQ]/.test(String(charge.service_code ?? '')))) return null;
-  const save = async (v: Drug) => { setBusy(true); try { await act('set_charge_drug', { charge_id: charge.id, ...v }); message.success(v.ndc ? 'Drug saved' : 'Drug removed'); setOpen(false); refresh(); } catch (e) { const f = e instanceof ApiError ? e.fields[0]?.path : undefined; if (f) form.setFields([{ name: f as keyof Drug, errors: [errorText(e)] }]); else message.error(errorText(e)); } finally { setBusy(false); } };
-  return (
-    <>
-      <Button icon={<MedicineBoxOutlined />} onClick={() => setOpen(true)}>{charge.ndc ? 'Edit drug' : 'Add drug'}</Button>
-      <Modal open={open} title="Drug" confirmLoading={busy} onCancel={() => setOpen(false)} destroyOnHidden
-        footer={[charge.ndc && <Button key="r" danger loading={busy} onClick={() => void save({ ndc: null })}>Remove</Button>, <Button key="c" onClick={() => setOpen(false)}>Cancel</Button>, <Button key="s" type="primary" loading={busy} onClick={() => form.submit()}>Save</Button>]}>
-        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void save(v)} initialValues={{ ndc: charge.ndc ?? '', quantity: charge.ndc_quantity ?? null, unit: charge.ndc_unit ?? null }}>
-          <Form.Item name="ndc" label="NDC" extra="11 digits, 5-4-2" rules={[{ required: true, message: 'NDC is required.' }]}><Input maxLength={14} inputMode="numeric" /></Form.Item>
-          <div className="bl-drug-row">
-            <Form.Item name="quantity" label="Quantity" rules={[{ required: true, message: 'Quantity is required.' }]}><InputNumber min={0} className="ss-full" /></Form.Item>
-            <Form.Item name="unit" label="Unit" rules={[{ required: true, message: 'Unit is required.' }]}><PicklistInput picklist="drug_unit" /></Form.Item>
-          </div>
-        </Form>
-      </Modal>
-    </>
-  );
-}
+import { count, FormDialog, LoadError, Money, paths, required, saveCsv } from './shared';
+import { Status } from '../../ui/Page';
 
 /** Moves a member's unapplied credit to another member, for example when one person paid for both. */
 export function TransferCreditButton({ memberId, credit }: { memberId: string; credit: number }) {
-  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ to_member_id: string; amount: number; reason: string }>();
-  const save = async (v: { to_member_id: string; amount: number; reason: string }) => { setBusy(true); try { await act('transfer_member_credit', { from_member_id: memberId, ...v }); message.success('Credit transferred'); setOpen(false); refresh(); } catch (e) { const f = e instanceof ApiError ? e.fields[0]?.path : undefined; if (f) form.setFields([{ name: f as 'amount', errors: [errorText(e)] }]); else message.error(errorText(e)); } finally { setBusy(false); } };
+  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [open, setOpen] = useState(false);
   return (
     <>
       <Button size="small" onClick={() => setOpen(true)}>Transfer credit</Button>
-      <Modal open={open} title="Transfer credit" okText="Transfer" confirmLoading={busy} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnHidden>
-        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void save(v)} initialValues={{ amount: credit }}>
-          <Form.Item name="to_member_id" label="To member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" /></Form.Item>
-          <Form.Item name="amount" label="Amount" rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber min={0.01} max={credit} precision={2} prefix="$" className="ss-full" /></Form.Item>
-          <Form.Item name="reason" label="Reason" extra="Shown on both accounts. Do not name the other member." rules={[{ required: true, message: 'Reason is required.' }]}><Input maxLength={150} /></Form.Item>
-        </Form>
-      </Modal>
+      {open && <FormDialog<{ to_member_id: string; amount: number; reason: string }> title="Transfer credit" ok="Transfer credit" initial={{ amount: credit }} onClose={() => setOpen(false)} onSave={async (v) => { await act('transfer_member_credit', { from_member_id: memberId, ...v }); message.success('Credit transferred'); refresh(); }}>
+        <Form.Item name="to_member_id" label="To member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" /></Form.Item>
+        <Form.Item name="amount" label="Amount" rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber min={0.01} max={credit} precision={2} prefix="$" className="ss-full" /></Form.Item>
+        <Form.Item name="reason" label="Reason" extra="Shown on both accounts. Do not name the other member." rules={[required('Reason')]}><Input maxLength={150} /></Form.Item>
+      </FormDialog>}
     </>
   );
 }
@@ -93,7 +47,7 @@ export function ExpectedChargesTab() {
           columns={[
             { title: 'Member', render: (_, v) => <Link to={paths.record('member', v.member_id)}><strong>{v.member}</strong></Link> }, { title: 'Visit', render: (_, v) => formatDateTime(v.start) }, { title: 'Code', render: (_, v) => <span className="bl-code">{[v.code, ...v.modifiers].filter(Boolean).join(' ')}</span> }, { title: 'Units', align: 'right', dataIndex: 'units' },
             { title: 'Payer', dataIndex: 'payer' }, { title: 'Charge', align: 'right', render: (_, v) => (v.charge === null ? '' : <Money value={v.charge} />) }, { title: 'Expected payment', align: 'right', render: (_, v) => (v.expected === null ? '' : <Money value={v.expected} />) },
-            { title: 'Missing', render: (_, v) => (v.missing ? <Tag color={v.missing === 'Self-pay' ? 'default' : 'orange'} variant="filled">{v.missing}</Tag> : '') },
+            { title: 'Missing', render: (_, v) => (v.missing ? <Status tone={v.missing === 'Self-pay' ? 'none' : 'warn'}>{v.missing}</Status> : '') },
           ]} />
         {Boolean(r?.hidden) && <p className="bl-hint">{count(r!.hidden, 'visit')} not shown: you do not have access to the member.</p>}
       </div>

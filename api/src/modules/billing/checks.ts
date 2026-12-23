@@ -2,10 +2,11 @@
 // Everything here is plain calculation on facts handed in, so each rule can be tested on its own.
 // A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
 import { REVIEWED, type Limit } from '../benefits/rules.js';
-import { count } from '../../lib/words.js';
+import { count, usMonth } from '../../lib/words.js';
 import { readableDay } from '../workforce/logic.js';
 import type { CodingFacts as EditFacts } from './coding-edits.js';
 import type { FilingStatus } from './deadlines.js';
+import type { ExtraFinding, OverlapKind } from './check-extras.js';
 
 export type Verdict = 'accepted' | 'warn' | 'review' | 'refused';
 export type FindingLevel = 'refuse' | 'hold' | 'warning' | 'info';
@@ -35,6 +36,8 @@ export interface CodeRow {
   code: string; modifiers: string[]; staff_classification: string | null; telehealth: boolean; outreach: boolean; auto_select: boolean; unit_rule: string | null; program_type: string | null; active: boolean;
   /** The service the row belongs to, how the table states its unit, and (for a plan's own variation) which plan and whether its written confirmation is on file. */
   name?: string | null; unit_basis?: string | null; amount_required?: boolean; standard?: boolean; variation_payer_id?: string | null; variation_confirmed?: boolean;
+  /** The dates the stored guidance edition covers, and its name. */
+  effective_from?: string | null; effective_to?: string | null; source?: string | null;
 }
 
 /** Facts for the Community Supports rules (DHCS coding guidance; BILL-068 to BILL-071). */
@@ -141,7 +144,14 @@ export interface LineFacts {
   authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; /** The plan's limits per day, week, month or amount that this charge would pass. */ limits?: Array<{ per: 'day' | 'week' | 'month' | 'amount'; max: number; used: number; needs: number }>; /** The plan approved another provider. */ provider?: { approved: string; certain: boolean } | null; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean ; /** Approved later than the flag on this service: a person links it. */ toLink?: boolean };
   duplicates: string[];
   coding?: EditFacts | null;
-  overlaps: string[];
+  /** Other services of the member that day whose time touches this one. */
+  overlaps: Array<{ number: string; kind: OverlapKind; otherProgram: boolean }>;
+  /** What the agency's own rules, its holds on groups of charges, and the privacy and member checks say. */
+  extra?: ExtraFinding[];
+  /** The code library's row for this code does not cover the date of service. */
+  edition?: { from: string | null; to: string | null; source: string | null } | null;
+  /** A grant or the agency pays for part of the service, yet the charge is still open for the plan. */
+  fundedElsewhere?: string | null;
   otherUnitsSameDay: number;
   otherUnitsSameMonth: number;
   filing: FilingStatus;
@@ -180,18 +190,22 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
+export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review'];
+/** Findings a person clears through a step of their own, never by accepting the check. */
+const CLEARED_ELSEWHERE = ['sensitive_disclosure'];
 
 export function checkLine(f: LineFacts): LineCheckResult {
   const out: Finding[] = [];
   const add = (code: string, level: FindingLevel, reason: string, message: string, owner: string) => {
     const overridable = overridableCodes.includes(code) || level === 'warning';
-    const overridden = overridable && level !== 'warning' && f.line.overrides.includes(code);
+    const overridden = (overridable || CLEARED_ELSEWHERE.includes(code)) && level !== 'warning' && f.line.overrides.includes(code);
     out.push({ code, level: overridden ? 'info' : level, reason, message, owner, overridable, overridden });
   };
   const L = f.line;
   let authCounted = false;
   if (f.manualHold) add('manual_hold', 'hold', f.manualHold.reason, `${f.manualHold.label}${f.manualHold.note ? `: ${f.manualHold.note}` : ''}. Put on hold by ${f.manualHold.by_name}.`, 'Billing specialist');
+  for (const x of f.extra ?? []) add(x.code, x.level, x.reason, x.message, x.owner);
+  if (f.fundedElsewhere) add('funding_conflict', 'hold', 'funding_source_conflict', `${f.fundedElsewhere} pays for this service, so it is not billed to the plan as well. Correct what pays for it.`, 'Billing specialist');
   // HCPCS J codes are drugs given by a clinician; Medi-Cal and most payers want the NDC with them.
   if (/^J\d/.test(String(L.service_code ?? '')) && !f.hasDrug) add('ndc_missing', 'warning', 'other', `${L.service_code} is a drug code and the charge has no NDC. Add the drug from its package.`, 'Billing specialist');
   // Workforce: an expired credential the agency chose to block on stops the charge; any other expired essential
@@ -204,9 +218,11 @@ export function checkLine(f: LineFacts): LineCheckResult {
 
   const cs = f.cs ?? null;
   if (!L.service_code && cs?.noPublishedCode) add('no_published_code', 'hold', 'no_published_code', `DHCS has published no procedure code for ${cs.service ?? 'this service'}, so the charge waits and nothing is sent. Ask the plan how it wants the service reported; when a code is published or the plan confirms one in writing, add it under Service codes and this charge picks it up.`, 'Billing specialist');
-  else if (!L.service_code) add('no_code', 'hold', 'other', 'No procedure code could be chosen for this service. Put the code on the charge or add a matching rate to the contract.', 'Billing specialist');
+  else if (!L.service_code) add('no_code', 'hold', 'no_mapping', 'No procedure code could be chosen for this service. Put the code on the charge or add a matching rate to the contract.', 'Billing specialist');
   else if (f.code === 'unknown_code') add('unknown_code', 'refuse', 'other', `Procedure code ${L.service_code} is not in the agency’s code library. Add it under Service codes if it is a real code for this program.`, 'Billing specialist');
   else if (f.code === 'unlisted_modifiers') add('unlisted_modifiers', 'refuse', 'other', `${L.service_code} with ${L.modifiers.length ? `modifiers ${L.modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`, 'Billing specialist');
+
+  else if (f.edition) add('edition_review', 'hold', 'edition_review', `${f.edition.source ?? 'The code library'} covers ${L.service_code} ${f.edition.from ? `from ${readableDay(f.edition.from)}` : ''}${f.edition.to ? ` to ${readableDay(f.edition.to)}` : ''}, and the date of service is outside it. Check the guidance in force on that date.`.replace('  ', ' '), 'Billing specialist');
 
   if (cs && L.service_code) {
     if (cs.amountRequired && !cs.amountEntered) add('amount_missing', 'refuse', 'other', `${L.service_code} is billed for what was actually spent. Enter the amount on the charge, with the receipt or invoice in the member’s documents.`, 'Billing specialist');
@@ -259,21 +275,21 @@ export function checkLine(f: LineFacts): LineCheckResult {
 
   // A member with a Medi-Cal share of cost must meet it for the month before Medi-Cal pays. Billing holds until a person
   // records (accepts with a reason) that the share of cost was met or certified for that month.
-  if ((f.shareOfCost ?? 0) > 0) add('share_of_cost_unmet', 'hold', 'share_of_cost_unmet', `The member has a Medi-Cal share of cost of $${(f.shareOfCost ?? 0).toFixed(2)} for ${L.service_date.slice(0, 7)}. Medi-Cal pays only after it is met. When it is met or certified for the month, accept this check with the date and how you know.`, 'Billing specialist');
+  if ((f.shareOfCost ?? 0) > 0) add('share_of_cost_unmet', 'hold', 'share_of_cost_unmet', `The member has a Medi-Cal share of cost of $${(f.shareOfCost ?? 0).toFixed(2)} for ${usMonth(L.service_date)}. Medi-Cal pays only after it is met. When it is met or certified for the month, accept this check with the date and how you know.`, 'Billing specialist');
   if (!f.payerFound) add('no_payer', 'hold', 'coverage_not_verified', 'No payer was found for this member on the date of service. Add their coverage.', 'Intake coordinator');
   else {
     if (!f.coverage.found || !f.coverage.activeOnDate) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The member has no active coverage with this payer on ${L.service_date}.`, 'Intake coordinator');
     else if (f.coverage.verified && f.coverage.verifiedActive === false) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The latest eligibility check says coverage was not active on ${L.service_date}.`, 'Intake coordinator');
     else if (!f.coverage.verified) add('coverage_not_verified', 'hold', 'coverage_not_verified', f.coverage.detail || `Coverage has not been verified for ${L.service_date}. Run an eligibility check.`, 'Intake coordinator');
-    if (f.coverage.doubt) add('coverage_conflict', 'hold', 'coverage_not_verified', `Coverage change ${f.coverage.doubt.number} is open: ${f.coverage.doubt.summary}`, 'Lead care manager');
+    if (f.coverage.doubt) add('coverage_conflict', 'hold', 'eligibility_conflict', `Coverage change ${f.coverage.doubt.number} is open: ${f.coverage.doubt.summary}`, 'Lead care manager');
     if (f.coverage.otherCoverage) add('other_coverage', 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
   }
 
   if (f.notEnrolled) add('member_not_enrolled', 'hold', 'member_not_enrolled', 'The member is not enrolled yet. This charge waits until the case moves to Enrolled.', 'Lead care manager');
-  if (!f.contract.found) add('no_contract', 'hold', 'rate_not_set', 'No contract with this payer covers this program on the date of service.', 'Agency administrator');
+  if (!f.contract.found) add('no_contract', 'hold', 'setup_incomplete', 'No contract with this payer covers this program on the date of service.', 'Agency administrator');
   else {
     if (!f.rate.found || !f.rate.amountSet) add('rate_not_set', 'hold', 'rate_not_set', f.rate.found ? 'The contract rate for this service is empty or zero. Enter the rate from the signed contract.' : 'The contract has no rate for this code and modifiers on the date of service.', 'Agency administrator');
-    if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'other', 'The contract does not say how minutes become units. Set the unit rule on the contract.', 'Agency administrator');
+    if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'setup_incomplete', 'The contract does not say how minutes become units. Set the unit rule on the contract.', 'Agency administrator');
     // Research default (BILL-048, BILL-052): no unit, modifier or rate rule is used for billing until someone confirms it against the signed contract.
     if (!f.contract.terms_confirmed) add('terms_not_confirmed', 'hold', 'unit_rule_unconfirmed', 'The contract’s terms (unit rule, rates and filing rule) have not been confirmed against the signed contract, so the charge waits. An administrator confirms them in Billing setup, under Payer contracts.', 'Agency administrator');
 
@@ -298,14 +314,17 @@ export function checkLine(f: LineFacts): LineCheckResult {
 
   for (const b of f.benefit ?? []) add(b.code, b.level, 'benefit_limit', b.message, REVIEWED.includes(b.code) || b.code.endsWith('_minutes') ? 'Billing specialist' : 'Lead care manager');
   if (f.evidenceMissing) add('participation_evidence', 'hold', 'participation_evidence', f.evidenceMissing, 'Staff member who wrote the note');
-  if (f.units.needsMinutes) add('minutes_missing', 'hold', 'other', 'This contract counts units from minutes, and the note has no minutes.', 'Staff member who wrote the note');
+  if (f.units.needsMinutes) add('minutes_missing', 'hold', 'duration_missing', 'This contract counts units from minutes, and the note has no minutes.', 'Staff member who wrote the note');
   if (f.duplicates.length) add('possible_duplicate', 'hold', 'possible_duplicate', `Same member, date, code and modifiers as ${f.duplicates.join(', ')}. If these were separate contacts, confirm and release.`, 'Billing specialist');
   if (f.coding?.loaded) {
     const level = f.coding.use === 'applies' ? 'hold' as const : 'warning' as const;
     for (const p of f.coding.pairs) add('coding_pair', level, 'coding_edit', `${L.service_code} and ${p.with} (charge ${p.charge}) are not billed together on one day${p.modifier_ok ? ' unless a modifier such as 59 says they were separate services' : ''}. (National coding edits)`, 'Billing specialist');
     if (f.coding.limit !== null && f.coding.dayUnits > f.coding.limit) add('coding_units', level, 'coding_edit', `${count(f.coding.dayUnits, 'unit')} of ${L.service_code} on ${L.service_date}; the national limit for a day is ${f.coding.limit}.`, 'Billing specialist');
   }
-  if (f.overlaps.length) add('possible_overlap', 'hold', 'possible_overlap_with_another_program', `The time overlaps a service in another program (${f.overlaps.join(', ')}).`, 'Supervisor');
+  // Back to back is a normal day; only shared time goes to a person. An overlap is never taken for a billable team conference.
+  const shared = f.overlaps.filter((o) => o.kind !== 'back_to_back' && !f.duplicates.includes(o.number)); const next = f.overlaps.filter((o) => o.kind === 'back_to_back');
+  if (shared.length) add('possible_overlap', 'hold', 'possible_overlap_with_another_program', `${shared.map((o) => `${o.kind === 'full' ? 'All of the time is shared' : 'Part of the time is shared'} with ${o.number}${o.otherProgram ? ' in another program' : ''}`).join('. ')}. Say which services count.`, 'Supervisor');
+  if (next.length) add('back_to_back', 'info', 'other', `This service touches ${next.map((o) => o.number).join(', ')}: one ends when the other starts.`, 'Supervisor');
   if (f.rate.max_units_per_day !== null && f.otherUnitsSameDay + L.units > f.rate.max_units_per_day) add('daily_maximum', 'hold', 'other', `This brings the day to ${count(f.otherUnitsSameDay + L.units, 'unit')}; the contract allows ${f.rate.max_units_per_day} a day for this code.`, 'Billing specialist');
   if (f.rate.max_units_per_month !== null && f.otherUnitsSameMonth + L.units > f.rate.max_units_per_month) add('monthly_maximum', 'hold', 'other', `This brings the month to ${count(f.otherUnitsSameMonth + L.units, 'unit')}; the contract allows ${f.rate.max_units_per_month} a month for this code.`, 'Billing specialist');
 

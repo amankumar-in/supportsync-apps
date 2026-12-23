@@ -1,13 +1,15 @@
 // Drawers and dialogs that add or change parts of a care plan: goals, actions, care team members, progress and the member's signature.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, Checkbox, Collapse, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Slider, Switch, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Slider, Switch, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
-import { DateInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
+import { DateInput, ListWords, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText } from '../api';
-import { FREQUENCIES, OBJECTIVE_STATUS, queryRows, saveRow, type ActionRow, type GoalRow, type PlanRow, type PlanView, type TeamRow } from './data';
+import { searchBox } from '../../../ui/Choose';
+import { act } from '../../cards/data';
+import { OBJECTIVE_STATUS, queryRows, saveRow, type ActionRow, type Finding, type GoalRow, type PlanRow, type PlanView, type TeamRow } from './data';
 
 interface DrawerProps { open: boolean; onClose: () => void; onSaved: () => void }
 
@@ -43,10 +45,11 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }
     queryKey: ['records', 'diagnosis', 'for-plan', plan.member_id], enabled: open,
     queryFn: () => queryRows<RecordRow>('diagnosis', { filters: [{ field: 'member_id', op: 'eq', value: plan.member_id }, { field: 'status', op: 'eq', value: 'active' }], pageSize: 100 }),
   });
+  const findings = useQuery({ queryKey: ['assessment-findings', plan.episode_id], enabled: open, queryFn: async () => (await act<{ findings: Finding[] }>('assessment_findings', { episode_id: plan.episode_id })).findings });
   useEffect(() => {
     if (!open) return;
     form.resetFields();
-    form.setFieldsValue(goal ? { ...goal, objectives: goal.objectives ?? [] } : { status: 'not_started', priority: 'normal', progress_pct: 0, objectives: [], core_services: [], ...defaults });
+    form.setFieldsValue(goal ? { ...goal, objectives: goal.objectives ?? [] } : { status: 'not_started', need_status: 'open', priority: 'normal', progress_pct: 0, objectives: [], core_services: [], ...defaults });
   }, [open, goal, defaults, form]);
   const save = () => run(async () => {
     const values = await form.validateFields();
@@ -70,6 +73,8 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }
           <Form.Item name="progress_pct" label="Progress (%)"><InputNumber min={0} max={100} className="ss-full" /></Form.Item>
         </div>
         {(ecm || (goal?.core_services ?? []).length > 0) && <Form.Item name="core_services" label="ECM core services"><PicklistInput picklist="ecm_core_service" multiple /></Form.Item>}
+        <div className="clp-form-grid"><Form.Item name="owner_id" label="Responsible for the goal"><UserInput /></Form.Item><Form.Item name="need_status" label="Need status"><PicklistInput picklist="need_status" /></Form.Item></div>
+        {findings.data && findings.data.length > 0 && <Form.Item name="found_in" label="Found in the assessment" getValueProps={(v: Finding[] | null) => ({ value: (v ?? []).map((f) => f.label) })} getValueFromEvent={(v: string[]) => v.map((l) => findings.data!.find((f) => f.label === l) ?? (goal?.found_in ?? []).find((f) => f.label === l)).filter(Boolean)}><Select mode="multiple" allowClear placeholder="Select" showSearch={searchBox(findings.data.length)} options={findings.data.map((f) => ({ value: f.label, label: f.label }))} /></Form.Item>}
         <Form.Item name="diagnosis_id" label="Diagnosis">
           <Select allowClear loading={diagnoses.isLoading} placeholder="Select diagnosis" showSearch={{ optionFilterProp: 'label' }} options={(diagnoses.data ?? []).map((d) => ({ value: d.id, label: String(d._name ?? d.description ?? '') }))} />
         </Form.Item>
@@ -117,6 +122,10 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }
                 <>
                   <Form.Item name="strengths" label="Strengths"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
                   <Form.Item name="barriers" label="Barriers"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+                  <Form.List name="barrier_plans">{(rows, { add, remove }) => <div className="clp-list-edit">{rows.map((r) => (
+                    <div key={r.key} className="clp-list-card"><div className="clp-list-card-head"><Typography.Text strong>Barrier {r.name + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(r.name)}>Remove</Button></div>
+                      <Form.Item name={[r.name, 'barrier']} label="Barrier" rules={[{ required: true, whitespace: true, message: 'Barrier is required.' }]}><Input maxLength={300} /></Form.Item><Form.Item name={[r.name, 'plan']} label="What is done about it"><Input.TextArea maxLength={1000} autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item></div>))}
+                    <Button icon={<PlusOutlined />} onClick={() => add({})}>Add barrier with a plan</Button></div>}</Form.List>
                 </>
               ),
             },
@@ -141,30 +150,34 @@ export function ActionDrawer({ open, onClose, onSaved, plan, goals, team, action
     const values = await form.validateFields();
     const body = progressOnly ? { status: values.status, completed_on: values.completed_on ?? null, notes: values.notes ?? null } : { ...values, ...(values.responsible_type === 'staff' ? { responsible_name: null } : { responsible_user_id: null }) };
     await saveRow('care_plan_intervention', action?.id, { ...body, ...(action ? {} : { care_plan_id: plan.id, member_id: plan.member_id }) });
-  }, action ? 'Intervention saved' : 'Intervention added');
+  }, action ? 'Action saved' : 'Action added');
   const outside = team.filter((t) => t.active !== false);
   return (
-    <EditDrawer open={open} onClose={onClose} title={progressOnly ? 'Update intervention' : action ? 'Edit intervention' : 'Add intervention'} saving={saving} onSave={() => void save()} saveText={action ? 'Save intervention' : 'Add intervention'}>
+    <EditDrawer open={open} onClose={onClose} title={progressOnly ? 'Update action' : action ? 'Edit action' : 'Add action'} saving={saving} onSave={() => void save()} saveText={action ? 'Save action' : 'Add action'}>
       <Form form={form} layout="vertical" requiredMark="optional">
-        {progressOnly && <Alert className="ss-gap-bottom" type="info" showIcon title="Plan approved: only status, completion date, and notes can change." />}
+        {progressOnly ? <p className="pl-about-it"><b>{action?.description}</b><span>The plan is approved, so only its progress can change.</span></p> : <>
         <Form.Item name="goal_id" label="Goal" rules={[{ required: true, message: 'Goal is required.' }]}>
-          <Select disabled={progressOnly || Boolean(action)} options={goals.map((g) => ({ value: g.id, label: g.goal }))} />
+          <Select disabled={Boolean(action)} options={goals.map((g) => ({ value: g.id, label: g.goal }))} />
         </Form.Item>
-        <Form.Item name="description" label="Intervention" rules={[{ required: true, whitespace: true, message: 'Intervention is required.' }]}><Input.TextArea disabled={progressOnly} autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
-        <Form.Item name="responsible_type" label="Responsible party" rules={[{ required: true }]}><PicklistInput picklist="responsible_type" disabled={progressOnly} /></Form.Item>
+        <Form.Item name="description" label="Action" rules={[{ required: true, whitespace: true, message: 'Action is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
+        <Form.Item name="responsible_type" label="Responsible party" rules={[{ required: true }]}><PicklistInput picklist="responsible_type" /></Form.Item>
         {type === 'staff'
-          ? <Form.Item name="responsible_user_id" label="Staff member"><UserInput disabled={progressOnly} /></Form.Item>
+          ? <Form.Item name="responsible_user_id" label="Staff member"><UserInput /></Form.Item>
           : (
             <>
-              <Form.Item name="responsible_name" label={type === 'member' ? 'Name (optional)' : 'Name'}><Input disabled={progressOnly} autoComplete="off" /></Form.Item>
-              {type !== 'member' && outside.length > 0 && <Form.Item name="care_team_member_id" label="Care team member"><Select allowClear disabled={progressOnly} options={outside.map((t) => ({ value: t.id, label: `${t.name} (${t.role})` }))} onChange={(id) => { const found = outside.find((t) => t.id === id); if (found && !form.getFieldValue('responsible_name')) form.setFieldValue('responsible_name', found.name); }} /></Form.Item>}
+              <Form.Item name="responsible_name" label={type === 'member' ? 'Name' : 'Name'}><Input autoComplete="off" /></Form.Item>
+              {type !== 'member' && outside.length > 0 && <Form.Item name="care_team_member_id" label="Care team member"><Select allowClear options={outside.map((t) => ({ value: t.id, label: `${t.name} (${t.role})` }))} onChange={(id) => { const found = outside.find((t) => t.id === id); if (found && !form.getFieldValue('responsible_name')) form.setFieldValue('responsible_name', found.name); }} /></Form.Item>}
             </>
           )}
         <div className="clp-form-grid">
-          <Form.Item name="frequency" label="Frequency"><AutoComplete disabled={progressOnly} options={FREQUENCIES.map((value) => ({ value }))}  /></Form.Item>
+          <Form.Item name="service_type" label="Service type"><PicklistInput picklist="action_service_type" /></Form.Item>
+          <Form.Item name="frequency" label="Frequency"><ListWords picklist="action_frequency" /></Form.Item>
+          <Form.Item name="duration" label="Duration"><ListWords picklist="action_duration" /></Form.Item>
+          <Form.Item name="start_date" label="Start"><DateInput /></Form.Item>
+          <Form.Item name="due_date" label="Due"><DateInput /></Form.Item>
+        </div></>}
+        <div className="clp-form-grid">
           <Form.Item name="status" label="Status" rules={[{ required: true }]}><PicklistInput picklist="intervention_status" /></Form.Item>
-          <Form.Item name="start_date" label="Start"><DateInput disabled={progressOnly} /></Form.Item>
-          <Form.Item name="due_date" label="Due"><DateInput disabled={progressOnly} /></Form.Item>
           <Form.Item name="completed_on" label="Completed on"><DateInput /></Form.Item>
         </div>
         <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
@@ -194,7 +207,7 @@ export function TeamDrawer({ open, onClose, onSaved, plan, person }: DrawerProps
     await saveRow('care_team_member', person?.id, { ...values, ...(person ? {} : { member_id: plan.member_id, episode_id: plan.episode_id }) });
   }, person ? 'Care team member saved' : 'Care team member added');
   return (
-    <EditDrawer open={open} onClose={onClose} title={person ? 'Edit care team member' : 'Add care team member'} saving={saving} onSave={() => void save()}>
+    <EditDrawer open={open} onClose={onClose} title={person ? 'Edit care team member' : 'Add care team member'} saving={saving} onSave={() => void save()} saveText={person ? 'Save member' : 'Add to care team'}>
       <Form form={form} layout="vertical" requiredMark="optional">
         <Form.Item name="kind" label="Type" rules={[{ required: true }]}>
           <Radio.Group optionType="button" options={[{ value: 'internal', label: 'Agency staff' }, { value: 'outside', label: 'External provider or support' }]} onChange={(e) => { if (e.target.value === 'internal' && form.getFieldValue('sharing_basis') === 'none') form.setFieldValue('sharing_basis', 'treatment'); }} />
@@ -254,7 +267,7 @@ export function ProgressModal({ goal, onClose, onSaved }: { goal: GoalRow | null
     <Modal open={Boolean(goal)} onCancel={onClose} title="Record progress" okText="Record progress" confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
       <Typography.Paragraph strong>{goal?.goal}</Typography.Paragraph>
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="progress_pct" label="Progress (%)"><Slider min={0} max={100} step={5} marks={{ 0: '0', 25: '25', 50: '50', 75: '75', 100: '100' }} /></Form.Item>
+        <Form.Item name="progress_pct" label="Progress (%)" className="pl-slide"><Slider min={0} max={100} step={5} marks={{ 0: '0', 25: '25', 50: '50', 75: '75', 100: '100' }} /></Form.Item>
         <Form.Item name="status" label="Status"><PicklistInput picklist="goal_status" /></Form.Item>
         <Form.Item name="note" label="Progress note" rules={[{ required: true, whitespace: true, message: 'Progress note is required.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item>
       </Form>
@@ -270,12 +283,13 @@ export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps &
   useEffect(() => { if (open) form.resetFields(); }, [open, form]);
   const save = () => run(async () => {
     const values = await form.validateFields();
-    await cPost<PlanView>(`/care-plans/${planId}/member-signature`, values.declined ? { declined: true, note: values.note?.trim() || null } : { signerName: values.signerName.trim(), relationship: values.relationship ?? null, method: values.method, note: values.note?.trim() || null });
+    await cPost<PlanView>(`/care-plans/${planId}/member-signature`, values.declined ? { declined: true, reason: values.reason, note: values.note?.trim() || null } : { signerName: values.signerName.trim(), relationship: values.relationship ?? null, method: values.method, note: values.note?.trim() || null });
   }, 'Recorded');
   return (
-    <Modal open={open} onCancel={onClose} title="Member signature" okText={declined ? 'Record declined' : 'Record signature'} confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
+    <Modal open={open} onCancel={onClose} title="Record signature" okText={declined ? 'Save reason' : 'Record signature'} confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ declined: false }}>
-        <Form.Item name="declined" valuePropName="checked"><Checkbox>Member declined to sign</Checkbox></Form.Item>
+        <Form.Item name="declined" valuePropName="checked"><Checkbox>The member does not sign</Checkbox></Form.Item>
+        {declined && <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><PicklistInput picklist="signature_decline_reason" /></Form.Item>}
         {!declined && (
           <>
             <Form.Item name="signerName" label="Signer name" rules={[{ required: true, whitespace: true, message: 'Signer name is required.' }]}><Input autoComplete="off" /></Form.Item>
@@ -283,7 +297,20 @@ export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps &
             <Form.Item name="method" label="Signature method" rules={[{ required: true, message: 'Signature method is required.' }]}><PicklistInput picklist="consent_method" /></Form.Item>
           </>
         )}
-        <Form.Item name="note" label={declined ? 'Reason' : 'Note'}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+        <Form.Item name="note" label="Note"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
+// ----- Plan dates -----
+export function DatesModal({ open, onClose, plan, run }: { open: boolean; onClose: () => void; plan: PlanRow; run: (work: () => Promise<unknown>, done?: string) => Promise<boolean> }) {
+  const [form] = Form.useForm(); const save = async () => { const v = await form.validateFields(); if (await run(() => saveRow('care_plan', plan.id, v), 'Saved')) onClose(); };
+  return (
+    <Modal open={open} onCancel={onClose} title="Plan start and review cycle" okText="Save" onOk={() => void save()} destroyOnHidden>
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ start_date: plan.start_date, review_cycle_months: plan.review_cycle_months }}>
+        <Form.Item name="start_date" label="Plan start"><DateInput /></Form.Item>
+        <Form.Item name="review_cycle_months" label="Review every (months)" rules={[{ type: 'number', min: 1, max: 36, message: 'Enter a number from 1 to 36.' }]}><InputNumber min={1} max={36} className="ss-full" /></Form.Item>
       </Form>
     </Modal>
   );

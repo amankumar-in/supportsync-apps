@@ -313,6 +313,7 @@ export function FormItemPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const home = useHome(me);
   const [busy, setBusy] = useState(false);
   const [called, setCalled] = useState(false);
@@ -328,8 +329,8 @@ export function FormItemPage({ me }: { me: Me }) {
       <h1 className="pt-hello">{item.title}</h1>
       <div className="pt-one">
         {item.due_on && <p className="pt-quiet">{t.due(longDate(item.due_on, lang))}</p>}
-        <p>{t.formByPhone}</p>
-        <Button type="primary" size="large" block icon={<Icon name="phone" />} loading={busy} onClick={call}>{t.callMe}</Button>
+        <Button type="primary" size="large" block onClick={() => void navigate(`/my/forms/${item.id}`)}>{t.openForm}</Button>
+        <Button size="large" block icon={<Icon name="phone" />} loading={busy} onClick={call}>{t.callMe}</Button>
       </div>
     </>
   );

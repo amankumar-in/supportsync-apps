@@ -14,7 +14,7 @@ import { badRequest, forbidden, notFound, ifMissing } from '../../lib/errors.js'
 import type { RecordRow } from '../../platform/types.js';
 import { ctxForUser } from '../reports/store.js';
 import { publicBaseUrl } from '../scheduling/access.js';
-import { queueOutbox } from '../scheduling/tables.js';
+import { notSent, sendToPerson } from '../messaging/send.js';
 import { createReceipt, memberAccount, memberBillingSettings, whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, recomputeLine } from './posting.js';
 import { recomputeClaim } from './claims.js';
@@ -82,15 +82,17 @@ export async function startPayment(ctx: Ctx, input: { memberId: string; amount: 
 }
 
 /** Texts the member a link to pay. The text says nothing about health: the agency, an amount and the link. */
-export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | null): Promise<{ transaction: RecordRow; url: string }> {
-  const member = await get(ctx, 'member', memberId);
-  if (!member.ok_text || !member.phone) throw badRequest('The member has not agreed to texts, or has no phone number on file.');
+export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | null): Promise<{ transaction: RecordRow; url: string; /** Why it goes later, for example quiet hours. */ waits: string | null }> {
   const account = await memberAccount(ctx, memberId);
   const pay = amount ?? account.balance;
   if (!(pay > 0)) throw badRequest('The member owes nothing.');
+  const text = (link: string, ask: boolean, about?: string) => sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'sms', use: 'pay_link', ask, ...(about ? { about: { object: 'processor_transaction', id: about } } : {}),
+    words: { en: `You can pay $${pay.toFixed(2)} securely here: ${link} The link works for ${LINK_DAYS} days. Questions? Call us.`, es: `Puede pagar $${pay.toFixed(2)} de forma segura aquí: ${link} El enlace funciona por ${LINK_DAYS} días. ¿Preguntas? Llámenos.` } });
+  // Asked first, so that no payment page is opened for a text that may not go.
+  const may = await text('https://example.com/pay', true); if (!may.sent) throw badRequest(notSent(may));
   const { transaction, url } = await startPayment(ctx, { memberId, amount: pay, source: 'text_link' });
-  await queueOutbox({ agencyId: ctx.agency.id, channel: 'sms', to: String(member.phone), body: `${ctx.agency.name}: you can pay $${pay.toFixed(2)} securely here: ${url} The link works for ${LINK_DAYS} days. Questions? Call us.`, memberId, userId: ctx.user.id, kind: 'pay_link', at: now() });
-  return { transaction, url };
+  const answer = await text(url, false, transaction.id); if (!answer.sent) { await update(ctx, 'processor_transaction', transaction.id, { status: 'failed', failure_reason: notSent(answer).slice(0, 250) }); throw badRequest(notSent(answer)); }
+  return { transaction, url, waits: answer.waits };
 }
 
 /** What the payment page may show: the agency, the amount and whether it is still payable. Never a name or a service. */
@@ -309,12 +311,10 @@ export async function runDuePlans(ctx: Ctx): Promise<{ taken: number; failed: nu
     await update(ctx, 'payment_plan', plan.id, { failed_tries: tries, retry_on: retryOn, status: retryOn ? 'active' : 'paused' }, `Automatic payment failed${problem || result?.failure_reason ? `: ${problem || result?.failure_reason}` : ''}`);
     out.failed += 1;
     // The member is told, with no amount owed for what and no health detail; staff get a notice with the plan.
-    const member = await find(ctx, 'member', memberId);
-    const words = `${ctx.agency.name}: your automatic payment did not go through. ${retryOn ? 'We will try again in a few days.' : 'Your payment plan is paused.'} Please call us if your card has changed.`;
-    if (member?.ok_text && member.phone) await queueOutbox({ agencyId: ctx.agency.id, channel: 'sms', to: String(member.phone), body: words, memberId, userId: ctx.user.id, kind: 'autopay_failed', at: now() });
-    else if (member?.ok_email && member.email) await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: String(member.email), subject: `A payment did not go through`, body: words, memberId, userId: ctx.user.id, kind: 'autopay_failed', at: now() });
+    const told = await sendToPerson({ agencyId: ctx.agency.id, userId: null, to: { memberId }, channel: 'either', use: 'autopay_failed', about: { object: 'payment_plan', id: String(plan.id) }, key: `${plan.id}:${plan.next_due}:${tries}`, subject: { en: 'A payment did not go through', es: 'Un pago no se realizó' },
+      words: { en: `Your automatic payment did not go through. ${retryOn ? 'We will try again in a few days.' : 'Your payment plan is paused.'} Please call us if your card has changed.`, es: `Su pago automático no se realizó. ${retryOn ? 'Lo intentaremos de nuevo en unos días.' : 'Su plan de pagos está en pausa.'} Llámenos si su tarjeta cambió.` } });
     const { notify } = await import('../messaging/notify.js');
-    if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: retryOn ? `It will be tried again on ${retryOn}.` : 'The retries are used up and the plan is paused. Call the member.', link: `/billing/member-accounts?tab=accounts&member=${memberId}` }).catch(() => undefined);
+    if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: `${retryOn ? `It will be tried again on ${retryOn}.` : 'The retries are used up and the plan is paused. Call the member.'}${told.sent ? '' : ` The member was not told. ${told.reasons.join(' ')}`}`, link: `/billing/member-accounts?tab=accounts&member=${memberId}` }).catch(() => undefined);
   }
   return out;
 }

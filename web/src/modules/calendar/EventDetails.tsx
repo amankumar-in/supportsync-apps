@@ -29,7 +29,7 @@ import { StartFormModal } from '../clinical/forms/StartForm';
 import { RecordForm } from '../../platform/RecordForm';
 import type { ActionResult } from './types';
 import { act } from '../cards/data';
-import { NewChargeDrawer } from '../billing/chargeShared';
+import { NewChargeDrawer } from '../billing/ChargeForm';
 import { PaymentModal } from '../billing/MemberPayment';
 import { usePrintRecord } from './print';
 import type { Attendee, CalEvent } from './types';
@@ -277,6 +277,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           <Row icon={<TeamOutlined />}>
             <Space wrap>
               <span>Group · {(event.roster ?? []).filter((r) => r.status === 'enrolled').length}{event.capacity ? ` of ${event.capacity}` : ''} enrolled{(event.roster ?? []).some((r) => r.status === 'waitlisted') ? ` · ${(event.roster ?? []).filter((r) => r.status === 'waitlisted').length} waitlisted` : ''}</span>
+              {event.group_service && <Typography.Text type="secondary">{option('plan_service', event.group_service)?.label}</Typography.Text>}
               <Button size="small" onClick={() => setRosterOpen(true)}>{event.can_edit ? 'Roster and roll call' : 'View roster'}</Button>
             </Space>
           </Row>

@@ -12,7 +12,7 @@ import { sendUpload } from '../modules/messaging/files.js';
 import { now } from '../lib/clock.js';
 import { requireMember, type Ctx } from '../lib/context.js';
 import { query } from '../db/client.js';
-import { badRequest, forbidden, notFound, ifMissing } from '../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, ifMissing } from '../lib/errors.js';
 import { discard, receive } from '../modules/documents/storage.js';
 import * as rights from '../modules/compliance/member-app.js';
 import { askRefill, health, newResults } from '../modules/portal/health.js';
@@ -30,6 +30,8 @@ import { shareDocument, staffDocuments, unshareDocument } from '../modules/porta
 import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
+import { safeContactProblem } from '../modules/programs/groups.js';
+import { agencyToday } from '../lib/agency-date.js';
 
 let overdueTimer: NodeJS.Timeout | null = null;
 const uuid = z.string().uuid();
@@ -101,7 +103,7 @@ export async function portalRoutes(app: FastifyInstance) {
     const category = z.enum(UPLOAD_CATEGORIES).catch('other').parse((part.fields.category as { value?: unknown } | undefined)?.value);
     const received = await receive(part.file);
     try {
-      const file = await wired.storeUpload(view, part.filename || 'Upload', received, { episodeId: await portal.todoEpisode(view, todo) });
+      const file = await wired.storeUpload(view, part.filename || 'Upload', received, await portal.uploadAbout(view, todo));
       return await portal.respondTodo(view, todo, { file, category });
     } finally { await discard(received); }
   });
@@ -160,6 +162,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/again', async (request) => bookAgain(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.put<{ Params: { id: string } }>('/api/portal/groups/:id', async (request) => registerForGroup(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/visit', async (request) => wired.joinVisit(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), request.headers['user-agent'], z.object({ ask_staff: z.boolean().optional() }).parse(request.body ?? {}).ask_staff === true));
+  app.post('/api/portal/prefs/texts', async (request) => wired.signTextAgreement(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/consent', async (request) => wired.signVisitConsent(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/ask', async (request) => {
     const body = z.object({ ask: z.enum(['cancel', 'change', 'call']), note: z.string().max(1000).nullable().optional() }).parse(request.body);
@@ -205,6 +208,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.put('/api/portal/prefs', async (request) => portal.savePrefs(await portal.requireView(request), z.object({
     calls_voicemail: z.boolean().optional(), texts: z.boolean().optional(), email: z.boolean().optional(), mail: z.boolean().optional(), quiet_start: z.string().max(8).nullable().optional(), quiet_end: z.string().max(8).nullable().optional(),
     reading_language: z.string().max(40).optional(), spoken_language: z.string().max(40).optional(), lang: z.enum(['en', 'es']).optional(), best_time: z.string().max(200).nullable().optional(),
+    unsafe_to_text: z.boolean().optional(), safe_number: z.string().max(30).nullable().optional(), discreet: z.boolean().optional(), app_language: z.string().max(5).optional(),
   }).passthrough().parse(request.body) as portal.PrefsInput));
 
   app.get('/api/portal/records-requests', async (request) => rights.listRecordsRequests(await portal.requireView(request)));
@@ -227,6 +231,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/invites', async (request, reply) => {
     const body = z.object({ kind: z.enum(['link', 'assisted']), email: z.string().max(200).nullable().optional(), contact_id: uuid.nullable().optional(), identity_method: z.enum(portal.IDENTITY_METHODS).nullable().optional(), send: z.boolean().optional() }).parse(request.body);
     const ctx = await staff(request, member(request), 'edit');
+    if (body.kind === 'link' && body.send === true) { const unsafe = await safeContactProblem(ctx.agency.id, member(request), agencyToday(ctx)); if (unsafe) throw conflict(unsafe); }
     const made = await portal.createInvite(ctx, member(request), body);
     const url = `${env.WEB_ORIGINS[0] ?? ''}${made.path}`;
     // A link invitation can be emailed from here. The email says nothing about care: only that an account is ready to set up.

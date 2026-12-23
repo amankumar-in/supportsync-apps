@@ -1,0 +1,51 @@
+// Letters and the member's contact details: what a safety hold, a confidential address and email consent keep out, and which coverage is written. Fictional people.
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+vi.hoisted(() => { Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/none', BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' }); });
+
+const url = process.env.TEST_DATABASE_URL;
+/* eslint-disable @typescript-eslint/no-explicit-any */
+describe.skipIf(!url)('letters from templates', () => {
+  let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let templates: typeof import('../../src/modules/documents/templates.js'); let ctx: import('../../src/lib/context.js').Ctx; let payerA: any; let payerB: any; let letter: any;
+  const make = (object: string, data: Record<string, unknown>) => engine.createRecord(ctx, object, data, { system: true });
+  const BODY = 'To {{member.full_name}}\n{{member.street}}, {{member.city}}\nPhone {{member.phone}}\nEmail {{member.email}}\nPlan {{member.coverage.member_number_text}}';
+  const person = (name: string, more: Record<string, unknown>) => make('member', { first_name: 'ZZTEST', last_name: name, date_of_birth: '1980-01-01', status: 'active', street: '12 Zzstreet', city: 'Zzville', phone: '805-555-0101', email: `${name.toLowerCase()}@example.test`, ok_email: true, ...more });
+  beforeAll(async () => {
+    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); templates = await import('../../src/modules/documents/templates.js'); await import('../../src/routes/index.js'); await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-letters-${Date.now()}`; const a = await createAgency({ name: 'ZZTEST Letters Agency', slug, timezone: 'America/Los_Angeles' });
+    const { ctxForUser } = await import('../../src/modules/reports/store.js'); ctx = (await ctxForUser(a.id, await addUserToAgency({ agencyId: a.id, roleId: a.roles.supervisor!, name: 'Ana Ortiz', email: `a@${slug}.test`, password: 'violet-Harbor-lamp-42' })))!;
+    payerA = await make('payer', { name: 'ZZTEST Plan A', type: 'commercial' }); payerB = await make('payer', { name: 'ZZTEST Plan B', type: 'commercial' });
+    letter = await make('document_template', { name: 'ZZTEST letter', kind: 'letter', status: 'active', category: 'correspondence', body: BODY });
+  }, 120_000);
+  afterAll(async () => { await db?.pool.end().catch(() => undefined); });
+
+  it('writes the coverage in force on the letter date, not the first in billing order', async () => {
+    const m = await person('Cover', {});
+    await make('coverage', { member_id: m.id, payer_id: payerA.id, rank: 1, member_number_text: 'ENDED1', effective_date: '2020-01-01', end_date: '2020-12-31', status: 'active' });
+    await make('coverage', { member_id: m.id, payer_id: payerB.id, rank: 2, member_number_text: 'CURRENT2', effective_date: '2021-01-01', status: 'active' });
+    const shown = await templates.previewText(ctx, BODY, { memberId: m.id });
+    expect(shown.text).toContain('CURRENT2'); expect(shown.text).not.toContain('ENDED1'); expect(shown.held).toEqual([]);
+    expect((await templates.previewText(ctx, BODY, { memberId: m.id, date: '2020-06-01' })).text).toContain('ENDED1');
+    expect(shown.text).toContain('12 Zzstreet');
+  });
+
+  it('says what is held before the letter is made, never prints it, and makes it only when the person agrees', async () => {
+    for (const [name, flags, gone, kept] of [['Hold', { safety_hold: true }, ['12 Zzstreet', 'Zzville', '555', 'example.test'], []], ['Secret', { confidential_address: true }, ['12 Zzstreet', 'Zzville'], ['555', 'example.test']], ['Noemail', { ok_email: false }, ['example.test'], ['12 Zzstreet', '555']]] as const) {
+      const m = await person(name, flags as Record<string, unknown>);
+      const shown = await templates.previewText(ctx, BODY, { memberId: m.id });
+      for (const x of gone) expect(shown.text, name).not.toContain(x);
+      for (const x of kept) expect(shown.text, name).toContain(x);
+      expect(shown.held.length, name).toBeGreaterThan(0);
+      for (const h of shown.held) { expect(shown.missing).toContain(h.field); expect(h.reason).toMatch(/not printed/); }
+      await expect(templates.generateLetter(ctx, letter.id, { memberId: m.id }), name).rejects.toThrow(/not printed/);
+      const made = await templates.generateLetter(ctx, letter.id, { memberId: m.id, withoutHeld: true });
+      const [kept_] = await db.query<any>(`select content from doc_text where document_id = $1`, [made.document.id]); expect(kept_.content).toContain(name);
+      for (const x of gone) expect(kept_.content).not.toContain(x);
+    }
+  });
+
+  it('holds the record the letter is made from too', async () => {
+    const m = await person('Record', { safety_hold: true });
+    const shown = await templates.previewText(ctx, '{{record.phone}}|{{member.phone_alt}}', { object: 'member', recordId: m.id });
+    expect(shown.text).toBe('|'); expect(shown.held.map((h) => h.field)).toEqual(['record.phone', 'member.phone_alt']);
+  });
+});

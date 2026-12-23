@@ -2,6 +2,8 @@
 // the sending rules at the moment each message leaves, wakes snoozed conversations, warns about
 // replies that are nearly due, advances broadcasts and sends notification summaries.
 // Turned off with DISABLE_JOBS (tests and one-off scripts).
+import { callInstead } from './call-instead.js';
+import { logFailure } from '../../lib/errors.js';
 import { isSendUse } from './uses.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -15,10 +17,11 @@ import { loadPerson } from './people.js';
 import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
 import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
 import { loadAgency, messagingSettings } from './settings.js';
+import { unsafeAddress } from '../programs/reach.js';
 
 interface OutboxRow {
   id: string; agency_id: string; channel: string; to: string | null; to_address: string | null; subject: string | null; body: string; status: string; kind: string | null; attempts: number;
-  meta: Record<string, unknown>; attachments: Array<{ filename: string; content_type?: string; content: string }> | null; member_id: string | null; user_id: string | null; created_by: string | null;
+  meta: Record<string, unknown>; attachments: Array<{ filename: string; content_type?: string; content: string }> | null; member_id: string | null; user_id: string | null; created_by: string | null; related_id?: string | null;
 }
 
 async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 'blocked', fields: { error?: string | null; providerId?: string | null; simulated?: boolean; body?: string; subject?: string | null }): Promise<void> {
@@ -64,6 +67,9 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (!channel || !address) return finish(row, 'failed', { error: 'This message has no address to go to.' });
   // Nothing goes to, or about, a member who is recorded as deceased, whichever part of the product queued it.
   if (row.member_id && (await query(`select 1 from o_member where agency_id = $1 and id = $2 and date_of_death is not null`, [row.agency_id, row.member_id])).length) return finish(row, 'blocked', { error: 'The member is recorded as deceased. No message is sent.' });
+  // The same for contact details whose safety check ran out while the message waited, for example for the end of quiet hours. The answer to STOP or HELP still goes.
+  // A code or password email that the person asked for this minute also goes. Mail to staff names no member.
+  if ((row.member_id || row.meta.staff !== true) && !['optout_confirmation', 'help_reply', 'password_reset', 'booking_code'].includes(row.kind ?? '')) { const unsafe = await unsafeAddress(row.agency_id, row.member_id, address); if (unsafe) return finish(row, 'blocked', { error: unsafe }); }
   // An off switch holds what is waiting; it goes out when the switch is turned back. Emails that let people sign in, and the answer to STOP or HELP, always go.
   const urgent = row.meta.staff === true || ['optout_confirmation', 'help_reply', 'password_reset', 'invitation', 'staff_invitation', 'portal_invite', 'safety'].includes(row.kind ?? '');
   const off = urgent ? null : await switchedOff(channel === 'sms' ? 'texting' : 'email', row.agency_id) ?? await switchedOff('read_only', row.agency_id);
@@ -88,11 +94,12 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const built = await decide(agency, {
       person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
       fromApprovedTemplate: row.meta.from_template === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
-      excludeOutboxId: row.id, signature: (row.meta.signature as string | null) ?? null, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null } : {}),
+      excludeOutboxId: row.id, answer: row.meta.answer === true ? true : undefined, signature: (row.meta.signature as string | null) ?? null, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null } : typeof row.meta.broadcast_id === 'string' ? { topic: 'notices' as const } : {}),
     });
     const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
     if (built.decision.outcome === 'block' || built.connectionReason) {
       await logBlocked({ agencyId: row.agency_id, channel, address: built.address, person, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, broadcastId: (row.meta.broadcast_id as string) ?? null, purpose: String(row.meta.purpose ?? ''), outcome: 'blocked', reasons, checks: built.decision.checks, userId: row.created_by });
+      if (!built.connectionReason) await callInstead(row.agency_id, person, row.meta.use, built.decision.checks, reasons, row.related_id ? { object: 'calendar_event', id: row.related_id } : null).catch(logFailure('Task to call the member'));
       return finish(row, 'blocked', { error: reasons.join(' ') });
     }
     if (built.decision.outcome === 'hold' && built.decision.sendAt) {
@@ -128,7 +135,7 @@ export async function deliverDue(limit = 25, fetchImpl?: typeof fetch): Promise<
   const rows = await query<OutboxRow>(
     `update outbox_message set attempts = attempts + 1, next_attempt_at = $2
       where id in (select id from outbox_message where status = 'queued' and coalesce(next_attempt_at, scheduled_at, send_after, created_at) <= $1 order by created_at limit ${Math.floor(limit)} for update skip locked)
-      returning id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by`,
+      returning id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by, related_id`,
     [at, new Date(at.getTime() + 5 * 60_000)]);
   for (const row of rows) {
     try { await deliverOne({ ...row, meta: row.meta ?? {} }, fetchImpl); }

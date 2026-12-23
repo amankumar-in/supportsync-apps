@@ -1,5 +1,5 @@
 // Inputs used all over the builder: text with a Spanish variant, the visual rule builder, labelled rows.
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { Icon } from '../../../ui/Icon';
 import { Button, Checkbox, Input, InputNumber, Select, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, type ReactNode } from 'react';
 import type { Condition, ConditionOp, FormDefinition, LText } from '../forms-eval';
@@ -68,7 +68,7 @@ function GroupEditor({ group, onChange, targets, depth, disabled, avoid }: { gro
         const negated = 'not' in raw;
         const item = negated ? raw.not : raw;
         const put = (next: Condition) => setItem(index, negated ? { not: next } : next);
-        const remove = <Tooltip title="Remove condition"><Button type="text" size="small" danger disabled={disabled} icon={<DeleteOutlined />} aria-label="Remove condition" onClick={() => setItem(index, null)} /></Tooltip>;
+        const remove = <Tooltip title="Remove condition"><Button type="text" size="small" danger disabled={disabled} icon={<Icon name="trash" />} aria-label="Remove condition" onClick={() => setItem(index, null)} /></Tooltip>;
         const not = <Checkbox disabled={disabled} checked={negated} onChange={(e) => setItem(index, e.target.checked ? { not: item } : item)}>Not</Checkbox>;
         if (isGroup(item)) {
           return (
@@ -92,7 +92,7 @@ function GroupEditor({ group, onChange, targets, depth, disabled, avoid }: { gro
       })}
       {!disabled && (
         <div className="clb-rule-add">
-          <Button size="small" icon={<PlusOutlined />} disabled={!targets.length} onClick={() => onChange({ ...group, items: [...group.items, blankLeaf(targets, avoid)] })}>Add condition</Button>
+          <Button size="small" icon={<Icon name="plus" />} disabled={!targets.length} onClick={() => onChange({ ...group, items: [...group.items, blankLeaf(targets, avoid)] })}>Add condition</Button>
           {depth < 2 && group.items.length > 0 && <Button size="small" type="text" onClick={() => onChange({ ...group, items: [...group.items, { any: [blankLeaf(targets, avoid)] }] })}>Add group</Button>}
         </div>
       )}

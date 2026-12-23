@@ -7,7 +7,7 @@ import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { discard, receive } from '../documents/storage.js';
 import type { UploadCategory } from './access.js';
-import { assertCanMessage, assertCanRespond, assertCanSendFile, respondTodo, sentFileTodo, todayIn, todoEpisode, type View } from './service.js';
+import { assertCanMessage, assertCanRespond, assertCanSendFile, respondTodo, sentFileTodo, todayIn, uploadAbout, type View } from './service.js';
 import { storeUpload } from './wired.js';
 
 export const UPLOAD_PIECE = 256 * 1024;
@@ -61,7 +61,7 @@ export async function finishUpload(view: View, id: string, category: UploadCateg
   if (row.for_message) throw badRequest('This file goes with a message.');
   const received = await receive(Readable.from([bytes]));
   try {
-    const file = await storeUpload(view, fileName(view, category, row.name), received, { episodeId: row.todo_id ? await todoEpisode(view, row.todo_id) : null });
+    const file = await storeUpload(view, fileName(view, category, row.name), received, row.todo_id ? await uploadAbout(view, row.todo_id) : {});
     const result = await respondTodo(view, row.todo_id ?? await sentFileTodo(view, category), { file, category });
     await forget(row.id);
     return result;

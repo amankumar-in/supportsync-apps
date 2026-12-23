@@ -17,11 +17,11 @@ registerDdl(`create table if not exists writing_pen (agency_id uuid not null ref
 
 /** Quiet for this long, the pen is free. The screen says it is still there every 15 seconds. */
 export const PEN_SECONDS = 45;
-const OBJECTS = ['note', 'care_plan', 'form_response', 'plan_form', 'case_closing'] as const;
+const OBJECTS = ['note', 'care_plan', 'form_response', 'plan_form', 'case_closing', 'form_definition'] as const;
 export interface Pen { mine: boolean; holder: { id: string; name: string; since: string } | null }
 
 const input = {
-  object: z.enum(OBJECTS).describe('Kind of draft: a note, a care plan, a form or assessment, a plan’s own form or a case closing.'), record_id: z.uuid().describe('The draft.'),
+  object: z.enum(OBJECTS).describe('Kind of draft: a note, a care plan, a form or assessment, a plan’s own form, a case closing or a form being built.'), record_id: z.uuid().describe('The draft.'),
   tab: z.string().min(8).max(64).describe('Names this open window, so that the same person in two windows does not overwrite their own words.'),
 };
 const free = () => new Date(now().getTime() - PEN_SECONDS * 1000);
@@ -80,7 +80,8 @@ const uuids = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).filter(isUu
 export function documentsNamed(method: string, route: string, params: Record<string, unknown>, body: unknown): string[] {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return []; const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   if (route === '/api/actions/:name') {
-    const name = String(params.name); if (['hold_pen', 'release_pen'].includes(name)) return []; if (actionEffect(name) === 'read' && !WRITES_FOR_IT.has(name)) return []; return NAMES.flatMap((k) => uuids(b[k]));
+    const name = String(params.name); if (['hold_pen', 'release_pen'].includes(name)) return []; // The words of a page answer with their own sentence; a reply or a resolved comment changes no word of the document.
+    if (name === 'save_document_words' || name === 'resolve_comment' || (name === 'comment_on_document' && b.reply_to)) return []; if (actionEffect(name) === 'read' && !WRITES_FOR_IT.has(name)) return []; return NAMES.flatMap((k) => uuids(b[k]));
   }
   if (route.startsWith('/api/o/:object')) return RECORDS.has(String(params.object)) ? [...uuids(params.id), ...uuids(b.ids), ...uuids(b.care_plan_id), ...uuids(b.goal_id)] : [];
   // The note's own save answers with its own sentence (requirePen).

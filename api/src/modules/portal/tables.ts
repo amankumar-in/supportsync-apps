@@ -66,6 +66,8 @@ registerDdl(
      saved boolean not null default false, hidden_at timestamptz, primary key (account_id, thread_id))`,
   // A member asks us to send their records to someone else (PORT-157). Nothing goes until a signed release is on file.
   `create table if not exists portal_upload_part (upload_id uuid not null references portal_upload(id) on delete cascade, at integer not null, bytes bytea not null, primary key (upload_id, at))`,
+  // The work a to-do stands for, so that both are finished together (clinical/plan-work.ts).
+  `alter table portal_todo add column if not exists source_key text`,
   `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,
   // Messages from before the Inbox and the member app had one store. Each one is moved to a conversation at start-up (messaging/member-app.ts); nothing writes here now.
   `create table if not exists portal_message (

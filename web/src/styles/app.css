@@ -511,41 +511,11 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-picker-dropdown .ant-picker-now-btn, .ant-picker-dropdown .ant-picker-today-btn { font-weight: 600; }
 .ant-picker .ant-picker-suffix { color: var(--ant-color-text-tertiary); }
 
-/* Phones: each row of a list becomes a card with its name on top and labelled facts beneath, instead of a table that scrolls sideways. */
-@media (max-width: 600px) {
-  .ss-list .ant-table-wrapper { overflow: hidden; }
-  .ss-list .ant-table-wrapper .ant-table-content { overflow: visible !important; }
-  .ss-list .ant-table-wrapper .ant-table-container::after { display: none !important; }
-  .ss-list .ant-table-wrapper table { display: block; width: 100% !important; min-width: 0 !important; table-layout: auto !important; }
-  .ss-list .ant-table-wrapper colgroup, .ss-list .ant-table-wrapper .ant-table-thead { display: none; }
-  .ss-list .ant-table-wrapper .ant-table-tbody { display: flex; flex-direction: column; gap: 0; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { display: flex; gap: 12px; justify-content: space-between; padding: 2px 0 !important; border: 0 !important; background: transparent !important; position: static !important; text-align: start !important; width: auto !important; min-width: 0; height: auto !important; grid-column: 2; align-items: baseline; }
-  /* A cell that brings no label holds its own layout. */
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td:not([data-label], .ant-table-selection-column, .ss-cell-actions) { display: block; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]::before { content: attr(data-label); flex: none; max-width: 45%; font-size: var(--ss-text-tag); font-weight: 600; color: var(--ant-color-text-secondary); }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary { order: -1; padding-bottom: 6px !important; font-size: 15px; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary::before { display: none; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ant-table-selection-column { grid-column: 1; grid-row: 1 / span 20; align-items: flex-start; padding-top: 2px !important; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-actions { grid-column: 3; grid-row: 1; justify-content: flex-end; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td :is(.ant-typography, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row.ant-table-row-selected { background: var(--ant-color-primary-bg); }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary, .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary * { white-space: normal; overflow: visible; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:has(> .ss-empty, > .ss-keep > .ss-empty) { display: none; }
-  /* A card shows the name and the first five facts; the full record is one tap away. */
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:not(.ss-cell-primary):nth-child(n+8) { display: none; }
-}
-
-/* A cell with several lines keeps them under each other. */
-.ss-list .ss-card-cell { min-width: 0; }
-.ss-list td[data-label]:not(.ss-cell-primary) > .ss-card-cell { text-align: end; }
 .ss-card-title { display: none; }
-@media (max-width: 600px) {
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title { flex-wrap: wrap; font-size: 13px; padding-bottom: 2px !important; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title::before { display: block; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title .ss-row-link { font-weight: 500; font-size: 13px; }
-  .ss-card-title { display: block; order: -1; flex-basis: 100%; margin-bottom: 4px; font-size: 16px; font-weight: 600; color: var(--ant-color-text); }
-}
+.ss-stack .ss-card-title { display: block; margin-bottom: 2px; font-size: var(--ss-text-section); font-weight: 600; color: var(--ant-color-text); }
+.ss-stack .ss-has-card-title .ss-row-link { font-weight: 500; font-size: var(--ss-text-small); }
+/* A row of a record list shows the name and the first facts; the full record is one tap away. */
+.ss-list .ss-stack tbody > tr > td[data-place='value']:nth-child(n+9) { display: none; }
 
 /* Date picker, our layout: the month as a heading on the left, all navigation grouped on the right,
    single-letter weekday row, generous day squares, today marked with a coral dot, and a full-width Today button. */
@@ -632,4 +602,61 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-switch:not(.ant-switch-small) .ant-switch-inner { padding-inline: var(--ss-32) var(--ss-8); }
   .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-inner { padding-inline: var(--ss-8) var(--ss-32); }
   .ant-switch .ant-switch-inner :is(.ant-switch-inner-checked, .ant-switch-inner-unchecked) { line-height: var(--ss-32); }
+  /* A long menu scrolls inside itself; opened from the middle of the page it was cut off at the top. */
+  .ant-dropdown > .ant-dropdown-menu { max-height: 42dvh; overflow-y: auto; }
+}
+/* A table on a phone (platform/DataTable.tsx): each row a short block, the name on its own line, then the values with their column names. */
+.ss-stack :is(table, tbody, thead, tfoot) { display: block; width: auto !important; min-width: 0 !important; }
+.ss-stack :is(colgroup, .ant-table-measure-row) { display: none !important; }
+.ss-stack thead > tr { display: flex; flex-wrap: wrap; gap: 0 var(--ss-16); }
+.ss-stack thead > tr > th { display: none; padding: var(--ss-4) 0 !important; border: 0 !important; background: none !important; }
+.ss-stack thead > tr > th:has(.ant-table-filter-trigger) { display: block; }
+.ss-stack tfoot { border-top: 1px solid var(--ss-ink); }
+.ss-stack tfoot > tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.ss-stack tfoot > tr > td { display: block; height: auto !important; padding: 0 !important; border: 0 !important; background: none !important; text-align: start !important; font-weight: 600; }
+.ss-stack tfoot > tr > td:first-child { flex: 1 0 100%; }
+.ss-stack tfoot > tr > td:empty { display: none; }
+.ss-stack tfoot > tr > td[data-label]::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); font-weight: 400; }
+.ss-sort { display: flex; justify-content: flex-end; }
+.ss-stack thead > tr > th::before { display: none; }
+.ss-stack tbody > tr.ant-table-row { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; height: auto; gap: 2px var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.ss-stack tbody > tr > td { display: block; height: auto !important; min-width: 0; max-width: 100%; padding: 0 !important; border: 0 !important; background: none !important; text-align: start !important; overflow-wrap: anywhere; }
+.ss-stack tbody > tr > td[data-place='first'] { flex: 1 0 100%; }
+.ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
+.ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
+.ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child { display: inline; }
+.ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span) { margin-inline-start: var(--ss-4); }
+.ss-stack tbody > tr > td :is(div, span, a, strong):not(.ant-btn *, .ant-tag, .pg-tag) { white-space: normal; text-overflow: clip; }
+.ss-stack tbody > tr > td[data-place='act'] { margin-inline-start: auto; }
+/* A lone menu stands level with the name. */
+.ss-stack tbody > tr > td[data-place='act']:is(.ss-cell-actions:not(:has(.ant-btn:not(.ant-btn-icon-only))), :has(> .ant-btn-icon-only:only-child)) { position: absolute; inset: var(--ss-8) 0 auto auto; }
+.ss-stack tbody > tr:has(> td[data-place='act']:is(.ss-cell-actions:not(:has(.ant-btn:not(.ant-btn-icon-only))), :has(> .ant-btn-icon-only:only-child))) > td[data-place='first'] { padding-inline-end: 40px !important; }
+.ss-stack tbody > tr > td:is(:empty, :has(> .ss-empty:only-child)) { display: none; }
+.ss-stack tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 36px; }
+.ss-stack tbody > tr > .ant-table-selection-column { position: absolute; inset: var(--ss-12) auto auto 0; }
+.ss-stack tbody > tr:has(> .ant-table-row-expand-icon-cell) { padding-inline-end: 36px; }
+.ss-stack tbody > tr > .ant-table-row-expand-icon-cell { position: absolute; inset: var(--ss-12) 0 auto auto; }
+.ss-stack tbody > tr:is(.ant-table-expanded-row, .ant-table-placeholder) { display: block; }
+.ss-stack tbody > tr.ant-table-expanded-row > td { padding: var(--ss-8) 0 var(--ss-12) !important; }
+
+/* An iPhone zooms the page into a field whose text is smaller than 16 px, and stays there. Only Safari on a phone or tablet knows this property. */
+@supports (-webkit-touch-callout: none) {
+  :is(input:not([type='checkbox'], [type='radio']), textarea, select) { font-size: max(16px, 1em) !important; }
+}
+
+/* A long answer in a drop-down wraps, and a long menu scrolls inside the screen. */
+.ant-select-dropdown .ant-select-item-option-content { white-space: normal; overflow-wrap: anywhere; }
+.ant-dropdown .ant-dropdown-menu { max-height: min(480px, calc(100dvh - 96px)); overflow-y: auto; }
+
+/* A switch, a tick box and a row of buttons always hold an answer: there is nothing optional to say. A long label keeps the word beside it. */
+.ant-form-item:has(.ant-switch, .ant-radio-group, .ant-checkbox-wrapper) > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
+.ant-form-item .ant-form-item-label > label { display: inline-block; height: auto; }
+/* A finger needs more than the drawing of a switch. */
+@media (pointer: coarse) { .ant-switch::after { content: ''; position: absolute; inset: -11px -6px; } }
+/* On a phone a row of steps shows the numbers and the name of the one you are on. */
+@media (max-width: 600px) {
+  .ant-steps.ant-steps-horizontal .ant-steps-item:not(.ant-steps-item-active) :is(.ant-steps-item-title, .ant-steps-item-content, .ant-steps-item-description, .ant-steps-item-subtitle) { display: none; }
+  .ant-steps.ant-steps-horizontal .ant-steps-item { flex: none; }
+  .ant-steps.ant-steps-horizontal .ant-steps-item-active { flex: 1; min-width: 0; }
+  .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
 }

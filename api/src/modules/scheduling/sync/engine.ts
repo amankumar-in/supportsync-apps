@@ -11,6 +11,7 @@ import type { AgencyRow, Ctx } from '../../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../../lib/errors.js';
 import { createRecord, deleteRecord, updateRecord } from '../../../platform/engine.js';
 import { ensurePersonalCalendar, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar } from '../access.js';
+import { isDvService } from '../../programs/services-list.js';
 import { decryptSecret, encryptSecret, tokenKeyConfigured } from '../crypto.js';
 import { findOccurrence, TABLE, type EventRow } from '../events.js';
 import { ensureSchedulingTables } from '../tables.js';
@@ -267,7 +268,7 @@ export function localToExternal(row: EventRow, agencyTz: string, details: boolea
   const tz = row.time_zone || agencyTz;
   const appointment = row.kind === 'appointment';
   const isPrivate = row.visibility === 'private';
-  if (isPrivate) details = false;
+  if (isPrivate || isDvService(row.group_service)) details = false;
   const title = details ? row.title : isPrivate && !appointment ? 'Busy' : neutralTitle(row);
   const out: ExternalEventInput = {
     status: row.status === 'requested' ? 'tentative' : 'confirmed', title, description: details ? String(row.description ?? '').replace(/<[^>]+>/g, '') || null : link ? `Open in SupportSync (sign-in needed): ${link}` : null,

@@ -191,6 +191,22 @@ export function CarePlanPage() {
 
 const HALF_HOURS = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 
+/** What the agency may text about, the form where the member chooses it, a number that is safe to call, and "never text me". */
+function TextChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: Partial<Prefs>) => Promise<unknown> }) {
+  const { t, lang } = usePortal(); const { message } = App.useApp(); const navigate = useNavigate(); const [safe, setSafe] = useState(p.safe_number ?? ''); const [busy, setBusy] = useState(false);
+  const choose = async () => { setBusy(true); try { const r = await papi<{ path: string }>('/api/portal/prefs/texts', { json: {} }); void navigate(r.path, { state: { lang, back: '/my/settings' } }); } catch (e) { void message.error(say(e, t)); setBusy(false); } };
+  return (
+    <>
+      {p.texts && p.text_topics.length > 0 && <p className="pt-quiet">{t.textTopics}: {p.text_topics.join(', ')}</p>}
+      {p.texts && p.text_form && <Button size="large" loading={busy} onClick={() => void choose()}>{t.chooseTexts}</Button>}
+      <ul className="pt-switches"><li><span id="pt-unsafe">{t.unsafeToText}</span><Switch aria-labelledby="pt-unsafe" checked={p.unsafe_to_text} onChange={(unsafe_to_text) => void save({ unsafe_to_text })} /></li></ul>
+      <label className="pt-label" htmlFor="pt-safe">{t.safePhone}</label>
+      <Input id="pt-safe" size="large" type="tel" autoComplete="off" maxLength={30} value={safe} onChange={(e) => setSafe(e.target.value)} />
+      {safe.trim() !== (p.safe_number ?? '') && <Button size="large" onClick={() => void save({ safe_number: safe.trim() || null })}>{t.save}</Button>}
+    </>
+  );
+}
+
 export function SettingsPage({ me }: { me: Me }) {
   const { t, lang, setLang } = usePortal();
   const { message, modal } = App.useApp();
@@ -213,6 +229,7 @@ export function SettingsPage({ me }: { me: Me }) {
               <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>
             ))}
           </ul>
+          <TextChoices prefs={p} save={save} />
           <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
           <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} />
           <span className="pt-label" id="pt-quiet-label">{t.quiet}</span>
