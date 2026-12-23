@@ -771,7 +771,7 @@ async function spanishOfTodo(ctx: Ctx, templateId: string, said: { kind: string;
   return same ? { title: es.subject.trim(), question: asks ? es.body.trim() : null, detail: asks ? null : es.body.trim() } : null;
 }
 
-export async function createTodo(ctx: Ctx, memberId: string, input: { kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean; template_id?: string | null }) {
+export async function createTodo(ctx: Ctx, memberId: string, input: { kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean; template_id?: string | null; /** The words are Spanish: staff wrote or checked them in Spanish. */ in_spanish?: { title: string }; /** The work it stands for (clinical/plan-work.ts). */ source_key?: string | null }) {
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) throw notFound('Member');
   if (!['answer', 'upload', 'confirm', 'review'].includes(input.kind)) throw badRequest('Choose what kind of to-do this is.');
@@ -781,14 +781,18 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   if ((input.kind === 'answer' || input.kind === 'confirm') && !question) throw badRequest(input.kind === 'answer' ? 'Write the question you want answered.' : 'Write what the member should confirm.');
   const detail = clip(input.detail, 2000) || null;
   if (input.kind === 'review' && !detail) throw badRequest('Write what the member should read.');
-  const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : null;
+  const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : input.in_spanish ? { title: input.in_spanish.title, question, detail } : null;
   const at = now();
-  const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) returning id`,
-    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), input.only_member === true || member.is_minor_consent, ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish)]);
+  const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish, source_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13) returning id`,
+    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), input.only_member === true || member.is_minor_consent, ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.source_key ?? null]);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   return { ok: true, id: row!.id };
 }
 
+type Verified = (ctx: Ctx, todoId: string) => Promise<void>;
+const verified: Verified[] = [];
+/** What a to-do stands for is finished when staff have checked the member's answer. */
+export const onTodoVerified = (listener: Verified) => { verified.push(listener); };
 export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify' | 'return' | 'cancel' | 'reopen', reason?: string | null) {
   const [todo] = await query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and id = $2`, [ctx.agency.id, todoId]);
   if (!todo) throw notFound('To-do');
@@ -797,6 +801,7 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
   if (action === 'verify') {
     if (todo.status !== 'reported' || !todo.response) throw badRequest('There is nothing reported to verify yet.');
     await query(`update portal_todo set status = 'verified', verified_by = $3, verified_by_name = $4, verified_at = $5, updated_at = $5 where id = $1 and agency_id = $2`, [todo.id, ctx.agency.id, ctx.user.id, ctx.user.name, at]);
+    for (const done of verified) await done(ctx, todo.id);
   } else if (action === 'return') {
     if (todo.status !== 'reported') throw badRequest('Only a response that was sent can be returned.');
     if (!why) throw badRequest('Write the reason. The member will see it on the to-do.');

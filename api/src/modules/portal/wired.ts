@@ -339,7 +339,7 @@ export async function carePlan(view: View) {
         where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and summary_shared_at is not null order by version desc nulls last, created_at desc limit 1`, [view.agency.id, view.member.id]);
     if (!plan) return { available: true, shared: false };
     const goals = await query<{ id: string; goal: string; member_words: string | null; status: string | null; target_date: string | null; progress_pct: number | null }>(
-      `select id, goal, member_words, status, target_date::text as target_date, progress_pct::int as progress_pct from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [view.agency.id, plan.id]);
+      `select id, goal, member_words, status, target_date::text as target_date, progress_pct::int as progress_pct from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null and coalesce(withheld, false) = false order by position nulls last, created_at`, [view.agency.id, plan.id]);
     const actions = await query<{ goal_id: string; description: string; responsible_type: string | null; responsible_name: string | null; responsible_user_id: string | null; frequency: string | null; due_date: string | null; status: string | null }>(
       `select goal_id, description, responsible_type, responsible_name, responsible_user_id, frequency, due_date::text as due_date, status from o_care_plan_intervention where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [view.agency.id, plan.id]);
     const staff = await staffNames(view.agency.id, actions.map((a) => a.responsible_user_id));

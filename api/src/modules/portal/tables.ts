@@ -34,6 +34,8 @@ registerDdl(
      task_id uuid, created_by text not null, created_by_name text not null, created_at timestamptz not null, updated_at timestamptz not null)`,
   `alter table portal_todo add column if not exists overdue_task_id uuid`,
   `alter table portal_todo add column if not exists spanish jsonb`,
+  // The work a to-do stands for, so that both are finished together (clinical/plan-work.ts).
+  `alter table portal_todo add column if not exists source_key text`,
   `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,
   // Messages from before the Inbox and the member app had one store. Each one is moved to a conversation at start-up (messaging/member-app.ts); nothing writes here now.
   `create table if not exists portal_message (
