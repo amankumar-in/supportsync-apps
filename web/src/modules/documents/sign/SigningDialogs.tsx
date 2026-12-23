@@ -1,7 +1,7 @@
 // The signing settings and sending one template to many people, both opened from the inbox.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, InputNumber, Select, Switch } from 'antd';
-import { useState } from 'react';
+import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select } from 'antd';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import type { ListResult } from '../../../lib/types';
@@ -26,7 +26,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
     try { await api('/api/esign/settings', { method: 'PUT', json: await form.validateFields() }); await client.invalidateQueries({ queryKey: ['signing-settings'] }); message.success('Settings saved'); onClose(); }
     catch (e) { if (e instanceof ApiError && e.fields.length) form.setFields(e.fields.map((f) => ({ name: f.path as keyof SigningSettings, errors: [f.message] }))); else if (e instanceof Error) setProblem(e.message); } finally { setBusy(false); }
   };
-  const days = (label: string, name: keyof SigningSettings, min: number, max: number) => <Form.Item label={label} name={name}><InputNumber className="ss-full" min={min} max={max} precision={0} /></Form.Item>;
+  const days = (label: string, name: keyof SigningSettings, min: number, max: number) => <Form.Item label={label} name={name} rules={[{ required: true, message: `${label} is required.` }]}><InputNumber className="ss-full" min={min} max={max} precision={0} /></Form.Item>;
   return (
     <Drawer open title="Signing settings" size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!data} onClick={() => void save()}>Save settings</Button></div>}>
       {error ? <Nothing title="Settings could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing> : data && (
@@ -38,9 +38,9 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             {days('Days before the first reminder', 'first_reminder_days', 0, 60)}
             {days('Days between reminders', 'reminder_days', 0, 30)}
           </div>
-          <Form.Item label="Verbal consent" name="verbal_consent_allowed" valuePropName="checked"><Switch aria-label="Verbal consent" /></Form.Item>
-          <Form.Item label="Plan’s written acceptance" name="verbal_consent_reference" required={verbal} extra="The email or letter, with its date."><Input maxLength={300} /></Form.Item>
-          <Form.Item label="Staff state the meaning of their signature" name="require_meaning" valuePropName="checked"><Switch aria-label="Staff state the meaning of their signature" /></Form.Item>
+          <Form.Item name="verbal_consent_allowed" valuePropName="checked"><Checkbox>Allow verbal consent</Checkbox></Form.Item>
+          <Form.Item label="Plan’s written acceptance" name="verbal_consent_reference" rules={verbal ? [{ required: true, whitespace: true, message: 'Plan’s written acceptance is required.' }] : []} extra="The email or letter, with its date."><Input maxLength={300} /></Form.Item>
+          <Form.Item name="require_meaning" valuePropName="checked"><Checkbox>Staff state the meaning of their signature</Checkbox></Form.Item>
           <Form.Item label="Lawyer approval of the electronic records notice" name="disclosure_approval" extra={data.disclosure_approval ? undefined : 'Until this is filled in, the shipped wording is a template for your lawyer.'}><Input maxLength={300} placeholder="Name and date" /></Form.Item>
         </Form>
       )}
@@ -61,21 +61,24 @@ export function SendManyDrawer({ templateId, onClose }: { templateId?: string; o
   const [template, setTemplate] = useState<string | null>(templateId ?? null);
   const [group, setGroup] = useState<string | null>(null);
   const [members, setMembers] = useState<Array<{ id: string; name: string }>>([]);
+  // The lookup says the name just before it says who was chosen.
+  const picked = useRef('');
   const [list, setList] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
   const [done, setDone] = useState<Sent | null>(null);
   const templates = useQuery({ queryKey: ['sign-templates'], queryFn: () => api<ListResult>('/api/o/document_template/query', { json: { filters: [{ field: 'status', op: 'eq', value: 'active' }], pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] } }) });
   const signable = (templates.data?.records ?? []).filter((t) => t.kind === 'signable' || t.kind === 'letter');
   const count = members.length + people(list).length;
   const send = async () => {
-    if (!template) { setProblem('Template is required.'); return; }
+    if (!template || (!count && !group)) { setTried(true); return; }
     setBusy(true); setProblem(null);
     try { setDone(await api<Sent>('/api/esign/bulk', { json: { template_id: template, group_id: group, member_ids: members.map((m) => m.id), people: people(list) } })); await client.invalidateQueries({ queryKey: ['esign-inbox'] }); }
     catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Drawer open title="Send to many" size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot">{done ? <Button type="primary" onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!template || (!count && !group)} onClick={() => void send()}>Send requests</Button></>}</div>}>
+    <Drawer open title="Send to many" size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot">{done ? <Button type="primary" onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void send()}>Send requests</Button></>}</div>}>
       {done ? (
         <>
           <p><b>{done.sent} of {done.total} sent</b></p>
@@ -84,10 +87,10 @@ export function SendManyDrawer({ templateId, onClose }: { templateId?: string; o
       ) : (
         <Form layout="vertical">
           <Notice of={[problem && { tone: 'bad', title: problem }]} />
-          <Form.Item label="Template" required><Select showSearch={searchBox(signable.length)} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template" notFoundContent="No templates" options={signable.map((t) => ({ value: t.id, label: String(t.name) }))} /></Form.Item>
-          <Form.Item label="Group of members"><LookupInput object="member_group" filters={[{ field: 'of_object', op: 'in', value: ['member'] }]} value={group ?? undefined} onChange={setGroup} /></Form.Item>
+          <Form.Item label="Template" required {...(tried && !template ? { validateStatus: 'error' as const, help: 'Template is required.' } : {})}><Select showSearch={searchBox(signable.length)} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template" notFoundContent="No templates" options={signable.map((t) => ({ value: t.id, label: String(t.name) }))} /></Form.Item>
+          <Form.Item label="Member group" {...(tried && !count && !group ? { validateStatus: 'error' as const, help: 'Choose a group, members, or other people.' } : {})}><LookupInput object="member_group" filters={[{ field: 'of_object', op: 'in', value: ['member'] }]} value={group ?? undefined} onChange={setGroup} /></Form.Item>
           <Form.Item label="Members">
-            <LookupInput key={members.length} object="member" placeholder="Add a member" onPick={(name) => { if (name) setMembers((m) => m.map((x) => (x.name ? x : { ...x, name }))); }} onChange={(id) => { if (id) setMembers((m) => (m.some((x) => x.id === id) ? m : [...m, { id, name: '' }])); }} />
+            <LookupInput key={members.length} object="member" placeholder="Add a member" onPick={(name) => { picked.current = name ?? ''; }} onChange={(id) => { const name = picked.current; if (id) setMembers((m) => (m.some((x) => x.id === id) ? m : [...m, { id, name }])); }} />
             {members.length > 0 && <ul className="sg-results">{members.map((m) => <li key={m.id}><span>{m.name || 'Member'}</span><Button size="small" type="text" onClick={() => setMembers((all) => all.filter((x) => x.id !== m.id))}>Remove</Button></li>)}</ul>}
           </Form.Item>
           <Form.Item label="Other people"><Input.TextArea value={list} onChange={(e) => setList(e.target.value)} autoSize={{ minRows: 3, maxRows: 10 }} placeholder="Name, email, phone" /></Form.Item>

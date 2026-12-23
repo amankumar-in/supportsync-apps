@@ -12,7 +12,7 @@ import { getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import {
-  checkFields, createRequest, DEFAULT_SETTINGS, documentSettings, getRequest, issueToken, loadFields, loadSigners, notifySigner, pngFrom, presetFields, publicContext, record, sendRequest, signs,
+  canPassOn, checkFields, createRequest, DEFAULT_SETTINGS, documentSettings, getRequest, issueToken, loadFields, loadSigners, notifySigner, PAPER_ONLY, paperOnly, pngFrom, presetFields, publicContext, record, sendRequest, signs,
   suggestSigners, systemCtx, tellSender, turns, type DocumentSettings, type FieldInput, type RequestRow,
 } from './esign.js';
 import { createDocumentFromBuffer, todayIn } from './files.js';
@@ -105,7 +105,7 @@ export async function transferRequest(ctx: Ctx, id: string, userId: string): Pro
 /** A signer who is not the member or a helper may name another person to sign instead, when the sender allows it. Never on a consent or release. */
 export async function publicPassOn(token: string, input: { name: string; email: string }, ip: string) {
   const { signer, request, agency } = await publicContext(token);
-  if (!request.may_pass_on || signer.kind !== 'outside' || ['consent', 'release'].includes(String(request.category))) throw forbidden('This document cannot be passed to another person. Call the person who sent it.');
+  if (!canPassOn(request, signer)) throw forbidden('This document cannot be passed to another person. Call the person who sent it.');
   const name = input.name.trim(); const email = input.email.trim().toLowerCase();
   if (name.length < 2) throw fieldError('name', 'Name is required.');
   if (!EMAIL.test(email)) throw fieldError('email', 'Enter a valid email address.');
@@ -234,6 +234,7 @@ export async function sendMany(ctx: Ctx, input: BulkInput) {
     const member = signers.find((s) => s.kind === 'member');
     if (!member) { results.push({ name: 'A member', request_id: null, number: null, problem: 'This member could not be opened.' }); continue; }
     if (member.blocked) { results.push({ name: String(member.name), request_id: null, number: null, problem: String(member.blocked) }); continue; }
+    if (await paperOnly(ctx.agency, { kind: 'member', member_id: id })) { results.push({ name: String(member.name), request_id: null, number: null, problem: PAPER_ONLY }); continue; }
     await one(String(member.name), () => createRequest(ctx, { templateId: input.template_id, memberId: id, title: input.title ?? undefined, signers: [{ kind: 'member', name: String(member.name), email: member.email as string | null, phone: member.phone as string | null, member_id: id, language: String(member.language) }] }));
   }
   for (const p of people) await one(p.name.trim(), () => createRequest(ctx, { templateId: input.template_id, title: input.title ?? undefined, signers: [{ kind: 'outside', name: p.name.trim(), email: p.email?.trim() || null, phone: p.phone?.trim() || null }] }));

@@ -13,6 +13,7 @@ import './county';
 import './programs';
 import './foster';
 import './meds';
+import './rx';
 import './health-exchange';
 import './clinical';
 import './calendar';

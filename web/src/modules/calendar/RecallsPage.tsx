@@ -88,7 +88,7 @@ function CloseRecall({ recall, onClose }: { recall: Recall; onClose: () => void 
   return (
     <Modal open title="Close recall" okText="Close recall" cancelText="Cancel" okButtonProps={{ loading: busy }} onCancel={onClose} onOk={() => void save()} width={480} destroyOnHidden>
       <Typography.Paragraph type="secondary">{recall.member_name} · {recall.reason}</Typography.Paragraph>
-      <Form form={form} layout="vertical" requiredMark={false}>
+      <Form form={form} layout="vertical">
         <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select placeholder="Select reason" options={(picklist('recall_close_reason')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item name="note" label="Comments"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
       </Form>

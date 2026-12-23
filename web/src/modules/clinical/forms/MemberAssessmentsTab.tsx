@@ -14,6 +14,11 @@ import { LoadError, SeverityTag } from '../shared';
 import { getAssessmentSource } from '../../planforms/api';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
+import { TransitionCard } from '../screening/TransitionCard';
+import { ReassessmentCard } from '../screening/ReassessmentCard';
+import { NeedsCard } from '../screening/NeedsCard';
+import { RiskCard } from '../screening/RiskCard';
+import { MeasuresCard } from '../screening/MeasuresCard';
 import { MemberForms } from './MemberForms';
 import { Icon } from '../../../ui/Icon';
 import { Facts, Notice, Section, Status, type Tone } from '../../../ui/Page';
@@ -71,6 +76,11 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           />
         </Section>
       ))}
+      <NeedsCard memberId={memberId} />
+      <ReassessmentCard memberId={memberId} />
+      <MeasuresCard memberId={memberId} />
+      <TransitionCard memberId={memberId} />
+      <RiskCard memberId={memberId} />
       {start && <StartFormModal open hideKeys={planIsAssessment ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={() => setStart(false)} />}
     </div>
   );

@@ -56,7 +56,8 @@ export function ImportModal({ open, onClose, formId, def, mutate, onSaved }: { o
       if (pages) {
         const names = new Set(fresh.map((f) => f.key)); let i = 0;
         for (const page of pages) draft.pages.push({ ...page, key: uniqueKey(page.key, draft.pages.map((p) => p.key)), sections: page.sections.map((s) => ({ ...s, fields: s.fields.map(() => fresh[i++]!).filter((f) => f && names.has(f.key)) })) });
-        draft.pages = draft.pages.filter((p, at) => at === 0 || p.sections.some((s) => s.fields.length));
+        // A blank form keeps no empty first page in front of what was brought in.
+        draft.pages = draft.pages.filter((p) => p.sections.some((s) => s.fields.length) || !fresh.length);
       } else draft.pages.at(-1)!.sections.at(-1)!.fields.push(...fresh);
     });
     // The PDF is remembered, so that completed forms can be written back into it.

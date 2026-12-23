@@ -9,7 +9,9 @@ import type { RecordRow } from '../../../lib/types';
 import { DateInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useRefreshClinical, useToday } from '../api';
 import { Blank, Facts, Loadable, PickTag, usePickLabel } from '../shared';
+import { MoreActions } from '../../../ui/Page';
 import { SendConsents } from '../../consents/SendConsents';
+import { WithdrawElectronic } from '../../consents/WithdrawElectronic';
 import { WaitingConsents } from '../../consents/WaitingConsents';
 import { ConsentWizard } from './ConsentWizard';
 import { AB133_QUESTIONS, day, daysUntil, isAscmiType, PERMISSION_LABEL, useConsentPanel, type ConsentPanel, type ConsentRow } from './data';
@@ -127,9 +129,9 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
   return (
     <Card className={`cl-card clc-ascmi clc-ascmi-${live ? 'live' : onFile ? 'ended' : 'none'}`}
       title={<span className="cl-row">ASCMI consent <PickTag list="consent_status" value={ascmi.status} /></span>}
-      extra={<div className="cl-row">{onFile && <Button onClick={() => onOpen(ascmi.id!)}>Open</Button>}{canCreate && <Button type={live ? 'default' : 'primary'} icon={<PlusOutlined />} onClick={onRecord}>{canSend ? 'Send for signature' : onFile ? 'Record new consent' : 'Record consent'}</Button>}</div>}>
+      extra={<div className="cl-row">{onFile && <Button onClick={() => onOpen(ascmi.id!)}>Open</Button>}{canCreate && <Button icon={<PlusOutlined />} onClick={onRecord}>{canSend ? 'Send for signature' : onFile ? 'Record new consent' : 'Record consent'}</Button>}</div>}>
       {!onFile ? (
-        <Alert type="warning" showIcon title="Not on file" description={ascmi.message ?? undefined} />
+        <Alert type="warning" showIcon title={ascmi.message ?? 'Not on file'} />
       ) : (
         <div className="cl-stack">
           {ascmi.status === 'expiring' && <Alert type="warning" showIcon title={`Expires ${formatDate(ascmi.expiresOn)}`} />}
@@ -216,6 +218,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
   const query = useConsentPanel(member?.id);
   const [wizard, setWizard] = useState<{ type: string | null } | null>(null);
   const [sending, setSending] = useState<{ type: string | null } | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<ConsentRow | null>(null);
   const [ending, setEnding] = useState<ConsentRow | null>(null);
@@ -244,7 +247,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
           <div className="cl-stack clc-tab">
             <div className="cl-row-between cl-no-print">
               <span />
-              <span className="cl-row">{canCreate && <Button type={canSend ? 'default' : 'primary'} onClick={() => setWizard({ type: null })}>Record paper consent</Button>}{canSend && <Button type="primary" icon={<SendOutlined />} onClick={() => setSending({ type: null })}>Send consents</Button>}</span>
+              <span className="cl-row">{canEdit && panel.consents.some((c) => c.type === 'electronic_records' && c.signed_on && (c.status === 'active' || c.status === 'expiring')) && <MoreActions items={[{ key: 'withdraw', label: 'Record electronic consent withdrawal', onClick: () => setWithdrawing(true) }]} />}{canCreate && <Button type={canSend ? 'default' : 'primary'} onClick={() => setWizard({ type: null })}>Record paper consent</Button>}{canSend && <Button type="primary" icon={<SendOutlined />} onClick={() => setSending({ type: null })}>Send consents</Button>}</span>
             </div>
             <WaitingConsents memberId={panel.member.id} />
             <div className="cl-no-print"><AscmiCard panel={panel} today={today} canCreate={canCreate} canSend={canSend} onRecord={() => (canSend ? setSending({ type: 'ascmi_ab133' }) : setWizard({ type: 'ascmi_ab133' }))} onOpen={setOpenId} /></div>
@@ -256,10 +259,10 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                     <li key={item.type} className="clc-check-row">
                       <span className="clc-check-name">{label('consent_type', item.type)}</span>
                       <PickTag list="consent_status" value={item.status} />
-                      <span className="clc-check-dates cl-muted">{item.signedOn ? `Signed ${formatDate(item.signedOn)}` : 'Not on file'}{item.expiresOn ? ` · expires ${formatDate(item.expiresOn)}` : ''}</span>
+                      <span className="clc-check-dates cl-muted">{item.signedOn ? `Signed ${formatDate(item.signedOn)}` : ''}{item.expiresOn ? ` · expires ${formatDate(item.expiresOn)}` : ''}</span>
                       <span className="clc-check-actions">
                         {item.consentId && <Button size="small" onClick={() => setOpenId(item.consentId)}>Open</Button>}
-                        {canCreate && !['active'].includes(item.status) && <Button size="small" type={item.consentId ? 'default' : 'primary'} ghost={!item.consentId} onClick={() => (canSend && item.type !== 'electronic_records' ? setSending({ type: item.type }) : setWizard({ type: item.type }))}>{canSend && item.type !== 'electronic_records' ? 'Send' : 'Record'}</Button>}
+                        {canCreate && !['active'].includes(item.status) && <Button size="small" onClick={() => (canSend && item.type !== 'electronic_records' ? setSending({ type: item.type }) : setWizard({ type: item.type }))}>{canSend && item.type !== 'electronic_records' ? 'Send' : 'Record'}</Button>}
                       </span>
                     </li>
                   ))}
@@ -271,7 +274,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
               <div className="cl-table cl-table-plain">
                 <DataTable<ConsentRow> opens={{ run: (row) => setOpenId(row.id) }}
                   rowKey="id" size="small" dataSource={panel.consents} pagination={panel.consents.length > 15 ? { pageSize: 15 } : false} scroll={{ x: 980 }}
-                  locale={{ emptyText: <Blank action={canCreate ? <Button type="primary" onClick={() => setWizard({ type: null })}>Record consent</Button> : undefined}>No consents</Blank> }}
+                  locale={{ emptyText: <Blank action={canCreate ? <Button onClick={() => setWizard({ type: null })}>Record consent</Button> : undefined}>No consents</Blank> }}
                   columns={[
                     { title: 'Consent', key: 'type', render: (_, c) => <span><strong>{label('consent_type', c.type)}</strong>{c.title ? <div className="cl-muted cl-small">{c.title}</div> : null}</span> },
                     { title: 'Form', key: 'form', render: (_, c) => (c.form_number ? <span>{c.form_number}<div className="cl-muted cl-small">{c.form_edition}</div></span> : <span className="ss-empty">—</span>) },
@@ -292,6 +295,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
             <Drawer title={open ? `${open.number ?? 'Consent'}: ${label('consent_type', open.type)}` : ''} open={Boolean(open)} onClose={() => setOpenId(null)} size="large" rootClassName="clc-drawer">
               {open && <ConsentDetail consent={open} today={today} canEdit={canEdit} onRevoke={() => setRevoking(open)} onEnd={() => setEnding(open)} />}
             </Drawer>
+            {withdrawing && <WithdrawElectronic memberId={panel.member.id} name={panel.member.name} onClose={() => setWithdrawing(false)} />}
             {sending && <SendConsents memberId={panel.member.id} preset={sending.type} onClose={() => setSending(null)} />}
             <ConsentWizard open={Boolean(wizard)} onClose={() => setWizard(null)} panel={panel} presetType={wizard?.type} />
             <RevokeDialog consent={revoking} onClose={() => setRevoking(null)} />

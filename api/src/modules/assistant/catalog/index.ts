@@ -36,6 +36,7 @@ import './intake.js';
 import './invitations.js';
 import './me.js';
 import './meds.js';
+import './rx.js';
 import './members.js';
 import './merges.js';
 import './messaging.js';

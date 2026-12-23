@@ -8,11 +8,11 @@ import { ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
-import { FormText } from '../../platform/FormText';
+import { MergeEditor } from '../documents/merge/MergeEditor';
 import { act } from '../cards/data';
 import { errorText, useToday } from '../clinical/api';
 import { LoadError } from '../clinical/shared';
-import { LANGUAGE_NAME, STATUS_TAG, useForm1, type FormLanguage, type FormView } from './data';
+import { CONSENT_FIELDS, LANGUAGE_NAME, STATUS_TAG, useForm1, type FormLanguage, type FormView } from './data';
 import { FormEditor } from './FormEditor';
 import { Back } from '../../ui/Page';
 
@@ -60,7 +60,7 @@ function English({ view }: { view: FormView }) {
   return (
     <div className="cn-paper">
       <Typography.Title level={4}>{t.title}</Typography.Title>
-      {t.body && <FormText text={t.body} />}
+      {t.body && <MergeEditor value={t.body} groups={CONSENT_FIELDS} label="Text" disabled />}
       {t.intro && <p>{t.intro}</p>}{t.effect && <p>{t.effect}</p>}
       {form.questions.map((q) => <div key={q.key} className="cn-paper-question"><p>{q.text}</p><ul>{q.answers.map((a) => <li key={a}>{a}</li>)}</ul></div>)}
       {t.summary && <><Typography.Title level={5}>Summary</Typography.Title><p>{t.summary}</p></>}
@@ -96,16 +96,16 @@ function Translation({ view, edit }: { view: FormView; edit: boolean }) {
       <Form.Item name="source" label="Translation from"><Radio.Group options={[{ value: 'translator', label: 'Translator', disabled: f.state }, { value: 'publisher', label: 'Published Spanish edition' }]} /></Form.Item>
       {source === 'translator' ? (
         <div className="cn-two">
-          <Form.Item name="translator_name" label="Translator"><Input maxLength={160} autoComplete="off" /></Form.Item>
-          <Form.Item name="translator_qualification" label="Qualification"><Input maxLength={200} placeholder="ATA certified" /></Form.Item>
+          <Form.Item name="translator_name" required label="Translator"><Input maxLength={160} autoComplete="off" /></Form.Item>
+          <Form.Item name="translator_qualification" required label="Qualification"><Input maxLength={200} placeholder="ATA certified" /></Form.Item>
         </div>
-      ) : <Form.Item name="publication" label="Publication and edition"><Input maxLength={200} /></Form.Item>}
+      ) : <Form.Item name="publication" required label="Publication and edition"><Input maxLength={200} /></Form.Item>}
       <div className="cn-pairs" role="group" aria-label="Translation">
         <div className="cn-pair cn-pair-head"><strong>English</strong><strong>Spanish</strong></div>
         {f.entries.map((e) => (
           <div key={e.key} className="cn-pair">
-            <div><Typography.Text type="secondary">{e.label}</Typography.Text><div className="cn-source">{e.text}</div></div>
-            <Form.Item name={['texts', e.key]} label={e.label}><Input.TextArea lang="es" autoSize={{ minRows: e.long ? 3 : 1, maxRows: 30 }} maxLength={60000} aria-label={`${e.label} in Spanish`} /></Form.Item>
+            <div><Typography.Text type="secondary">{e.label}</Typography.Text>{e.key === 'body' ? <MergeEditor value={e.text} groups={CONSENT_FIELDS} label="Text" disabled /> : <div className="cn-source">{e.text}</div>}</div>
+            <Form.Item name={['texts', e.key]} required label={e.label}>{e.key === 'body' ? <MergeEditor groups={CONSENT_FIELDS} label={`${e.label} in Spanish`} disabled={!edit} /> : <Input.TextArea lang="es" autoSize={{ minRows: e.long ? 3 : 1, maxRows: 30 }} maxLength={60000} aria-label={`${e.label} in Spanish`} />}</Form.Item>
           </div>
         ))}
       </div>
