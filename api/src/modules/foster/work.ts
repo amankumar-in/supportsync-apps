@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { forbidden } from '../../lib/errors.js';
+import { forbidden, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { listRecords, onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -25,7 +25,7 @@ export function installFoster(): void {
     const isNew = type === 'created'; if (!object.startsWith('foster_') && object !== 'incident_report') return;
     if (type === 'deleted') {
       if (object === 'foster_person' && record.home_id) await syncHome(ctx, String(record.home_id));
-      if (['foster_visit', 'foster_hearing'].includes(object) && record.event_id) await cancelEvent(ctx, String(record.event_id), { reason: 'other', notify: false }).catch(() => undefined);
+      if (['foster_visit', 'foster_hearing'].includes(object) && record.event_id) await cancelEvent(ctx, String(record.event_id), { reason: 'other', notify: false }).catch(logFailure('Canceling the appointment of a foster record'));
       return;
     }
     if (!isNew && type !== 'updated') return;
@@ -52,7 +52,7 @@ async function calendarEntry(ctx: Ctx, object: string, r: RecordRow, title: stri
     const made = await createEvent(ctx, { kind: 'event', title, ...times, staff_id: r.worker_id, address: place ?? null, location_type: 'address', visibility: 'private' }, { check_conflicts: false, notify: false });
     await sysUpdate(ctx, object, r.id, { event_id: made.event!.id }, 'Added to the calendar'); return;
   }
-  if (['cancelled', 'vacated'].includes(String(r.status))) { await cancelEvent(ctx, String(r.event_id), { reason: 'other', notify: true }).catch(() => undefined); return; }
+  if (['cancelled', 'vacated'].includes(String(r.status))) { await cancelEvent(ctx, String(r.event_id), { reason: 'other', notify: true }).catch(logFailure('Canceling the appointment of a foster record')); return; }
   if (live) await updateEvent(ctx, String(r.event_id), { ...times, staff_id: r.worker_id, address: place ?? null }, { check_conflicts: false, notify: false });
 }
 

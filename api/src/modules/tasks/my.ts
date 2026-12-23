@@ -11,7 +11,7 @@ import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound, ifMissing } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { dayIn } from './service.js';
@@ -173,7 +173,7 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
   const skipped: Array<{ id: string; reason: string }> = [];
   let taken = 0;
   for (const id of taskIds) {
-    const task = await getRecord(ctx, 'task', id).catch(() => null);
+    const task = await getRecord(ctx, 'task', id).catch(ifMissing(null));
     if (!task) { skipped.push({ id, reason: 'Not found or not yours to see.' }); continue; }
     if (task.assignee_id) { skipped.push({ id, reason: 'Someone already has it.' }); continue; }
     if (task.queue_id) {

@@ -1,7 +1,7 @@
 // One conversation: who it is with, every message in order (texts, email, secure messages, notes and
 // what staff did), and the reply box.
 import {
-  ArrowLeftOutlined, CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined, WarningOutlined,
+  CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import { Alert, App, Avatar, Button, Dropdown, Empty, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -10,6 +10,8 @@ import { api } from '../../lib/api';
 import { formatPhone, initials, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
+import { Back } from '../../ui/Page';
+import { MemberFacts } from '../members/Head';
 import { Attachments, BodyText, channelIcon, SlaTag } from './Bits';
 import { Composer, type ComposerHandle } from './Composer';
 import { DetailsDrawer } from './Details';
@@ -36,7 +38,7 @@ function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: Thr
   );
   return (
     <Popover trigger="click" placement="bottomRight" content={content} open={open} onOpenChange={onOpenChange} destroyOnHidden>
-      <Button icon={<UserSwitchOutlined />}>{t.assignee_name ? t.assignee_name.split(' ')[0] : t.queue_name ?? 'Assign'}</Button>
+      <Button icon={<UserSwitchOutlined />} aria-label={t.assignee_name ? `Assigned to ${t.assignee_name}` : 'Assign'}><span className="pg-word">{t.assignee_name ? t.assignee_name.split(' ')[0] : t.queue_name ?? 'Assign'}</span></Button>
     </Popover>
   );
 }
@@ -178,12 +180,15 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   return (
     <section className={`msg-conversation ${embedded ? 'msg-conversation-embedded' : ''}`} aria-label={`Conversation: ${t.subject}`}>
       <header className="msg-conv-head">
-        {onBack && <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} aria-label="Back" className="msg-back" />}
+        {onBack && <Back label="Messages" onBack={onBack} />}
         <div className="msg-conv-title">
-          <Typography.Title level={5} className="msg-conv-subject" editable={canEdit ? { onChange: (v) => { if (v.trim() && v !== t.subject) void patch({ subject: v }); }, tooltip: 'Rename' } : false}>{t.subject}</Typography.Title>
-          <div className="msg-conv-sub">
+          <div className="msg-conv-who">
             {detail.person ? <Link to={recordPath(detail.person.object, detail.person.id)}>{detail.person.name}</Link> : <span>{t.external_address ? (t.external_address.includes('@') ? t.external_address : formatPhone(t.external_address)) : 'No contact'}</span>}
             {detail.person?.kind === 'helper' && detail.person.memberName ? <span> · Helper for {detail.person.memberId ? <Link to={recordPath('member', detail.person.memberId)}>{detail.person.memberName}</Link> : detail.person.memberName}</span> : null}
+            {detail.person?.object === 'member' && <MemberFacts id={detail.person.id} />}
+          </div>
+          <Typography.Title level={5} className="msg-conv-subject" editable={canEdit ? { onChange: (v) => { if (v.trim() && v !== t.subject) void patch({ subject: v }); }, tooltip: 'Rename' } : false}>{t.subject}</Typography.Title>
+          <div className="msg-conv-sub">
             <Tag color={t.status === 'open' ? 'blue' : t.status === 'pending' ? 'gold' : 'default'} variant="filled">{STATUS_LABELS[t.status]}</Tag>
             {t.priority === 'urgent' || t.priority === 'high' ? <Tag color={t.priority === 'urgent' ? 'red' : 'orange'} variant="filled">{t.priority === 'urgent' ? 'Urgent' : 'High'}</Tag> : null}
             {t.sensitive ? <Tag color="red" variant="filled">Sensitive</Tag> : null}
@@ -195,7 +200,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         <Space size={6} className="msg-conv-actions" wrap>
           {canEdit && <AssignMenu detail={detail} boot={boot} onPatch={patch} open={assignOpen} onOpenChange={setAssignOpen} />}
           {canEdit && (t.snoozed ? <Button onClick={() => void patch({ snoozedUntil: null }, 'Snooze cleared')}>End snooze</Button> : <Tooltip title="Snooze (s)"><Button icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')} aria-label="Snooze" /></Tooltip>)}
-          {canEdit && <Button type={t.status === 'closed' ? 'default' : 'primary'} ghost={t.status !== 'closed'} icon={<CheckOutlined />} onClick={() => void patch({ status: t.status === 'closed' ? 'open' : 'closed' }, t.status === 'closed' ? 'Reopened' : 'Closed')}>{t.status === 'closed' ? 'Reopen' : 'Close'}</Button>}
+          {canEdit && <Button icon={<CheckOutlined />} aria-label={t.status === 'closed' ? 'Reopen' : 'Close'} onClick={() => void patch({ status: t.status === 'closed' ? 'open' : 'closed' }, t.status === 'closed' ? 'Reopened' : 'Closed')}><span className="pg-word">{t.status === 'closed' ? 'Reopen' : 'Close'}</span></Button>}
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => onMore(key) }}><Button icon={<EllipsisOutlined />} aria-label="More actions" /></Dropdown>
         </Space>
       </header>

@@ -97,7 +97,7 @@ export async function decideItems(ctx: Ctx, id: string, decisions: Decision[]) {
       if (i.state !== 'open') throw conflict('Someone already decided this entry.');
       const object = OBJECT_OF[i.kind]; if (!object) throw badRequest('This entry is kept with the original only.');
       if (d.choice === 'leave_out') { await setItem(ctx, i, 'left_out', null, null, d.reason ?? null); changed += 1; continue; }
-      if (i.entry.data.cancelled && d.choice === 'add') throw badRequest('The sender cancelled this.');
+      if (i.entry.data.cancelled && d.choice === 'add') throw badRequest('The sender canceled this.');
       const compared: Compared = compareEntry(i.entry, (await chartOf(ctx, String(r.member_id), new Set([i.kind]))).get(i.kind) ?? []);
       if (d.choice === 'update') {
         if (!compared.match) throw badRequest('The chart has no matching entry to update.');

@@ -25,7 +25,7 @@ const ES: Record<string, string> = {
   'Thank you. We know you are here.': 'Gracias. Ya sabemos que usted está aquí.',
   'We will look for another time.': 'Buscaremos otro horario.',
   'Your care team will contact you to set a time.': 'Su equipo de cuidado se comunicará con usted para fijar una hora.',
-  'Your appointment is cancelled.': 'Su cita fue cancelada.',
+  'Your appointment is canceled.': 'Su cita fue cancelada.',
   'This medication is on hold. Please call your care team.': 'Este medicamento está en pausa. Llame a su equipo de cuidado.',
   'You already requested this refill. Your care team is working on it.': 'Ya pidió esta receta. Su equipo de cuidado la está gestionando.',
   'We could not send this request. Please call your care team.': 'No pudimos enviar esta solicitud. Llame a su equipo de cuidado.',
@@ -103,7 +103,7 @@ const ES: Record<string, string> = {
   'That time was just taken. Please choose another.': 'Esa hora se acaba de ocupar. Elija otra.',
   'That time is not available. Please choose another.': 'Esa hora no está disponible. Elija otra.',
   'This appointment can no longer be confirmed online. Please call us.': 'Esta cita ya no se puede confirmar en línea. Llámenos.',
-  'This appointment can no longer be cancelled online. Please call us.': 'Esta cita ya no se puede cancelar en línea. Llámenos.',
+  'This appointment can no longer be canceled online. Please call us.': 'Esta cita ya no se puede cancelar en línea. Llámenos.',
   'This appointment can no longer be changed online. Please call us.': 'Esta cita ya no se puede cambiar en línea. Llámenos.',
 };
 const PATTERNS: Array<[RegExp, (m: RegExpExecArray) => string]> = [

@@ -11,7 +11,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
 import { assessmentSource, finalPlanAssessment, planAssessmentAnswers } from '../planforms/assessment.js';
 import { systemCtx } from '../workflow/store.js';
-import { createCarePlan, getCarePlan } from './careplans.js';
+import { asksAreas, createCarePlan, getCarePlan } from './careplans.js';
 import { sysCreate, sysUpdate, todayOf } from './common.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
 import { addDays, carePlanDomains, planArea, toDay } from './rules.js';
@@ -114,7 +114,7 @@ defineAction({
       const a = await signedAssessment(ctx, episode, i.assessment_id); if (i.from === 'ai') p = await fromNotes(ctx, episode, a);
       else { if (!a) throw badRequest('There is no signed assessment to start from.'); if (!Object.keys(AREAS).some((k) => `${k}_need` in a.answers)) throw badRequest('This assessment does not say which areas have a need. Start from a template instead.'); p = { ...goalsFromAssessment(a.answers, a), made_from: a.label }; }
     }
-    return { ...p, from: i.from, ask: uncovered(p) };
+    return { ...p, from: i.from, ask: (await asksAreas(ctx, episode.id)) ? uncovered(p) : [] };
   },
 });
 

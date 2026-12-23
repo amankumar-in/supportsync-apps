@@ -3,7 +3,7 @@
 // with (the plan's file row, as sent), the member it belongs to, values that disagree side by side, and possible
 // duplicates. Actions: claim, assign, ask for information, mark duplicate, decline, accept (opens the case).
 import { RecordsCard } from '../billing/RecordsCard';
-import { ArrowLeftOutlined, CheckOutlined, CopyOutlined, ExclamationCircleOutlined, FileTextOutlined, HistoryOutlined, LinkOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, ExclamationCircleOutlined, FileTextOutlined, HistoryOutlined, LinkOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Badge, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -22,6 +22,7 @@ import { DataTable } from '../../platform/DataTable';
 import { AcceptReferral } from './AcceptReferral';
 import { StatusHistory } from './StatusHistory';
 import '../../styles/intake.css';
+import { Back } from '../../ui/Page';
 
 interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
 interface Detail {
@@ -104,7 +105,7 @@ export function ReferralPage() {
     <div className="ss-page ri-detail">
       <header className="ss-page-head">
         <div>
-          <Link to="/referrals" className="ri-back"><ArrowLeftOutlined /> Referral inbox</Link>
+          <Back to="/referrals" label="Referral inbox" />
           <Typography.Title level={3} className="ss-page-title">{[r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not provided'}</Typography.Title>
           <Space wrap size={6}>
             <Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>

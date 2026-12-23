@@ -242,7 +242,7 @@ export async function publicClassAnswer(token: string, answer: 'accepted' | 'dec
   const found = await byToken(token);
   if (!found) throw notFound('This link');
   const { row } = found;
-  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This class was cancelled.');
+  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This class was canceled.');
   if (row.start_at.getTime() < now().getTime()) throw conflict('This class has already started.');
   const roster = (row.roster ?? []).map((e) => (e.invite_token === token ? { ...e, invite: answer, answered_at: now().toISOString(), answered_how: 'link' as const } : e));
   // Saved directly with the time: the answer comes from the member's own link, with no staff session behind it.

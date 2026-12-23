@@ -4,7 +4,7 @@
 // what is still needed, then the steps to the plan's confirmation (finalize, send, confirm) and the version history.
 // Precedent: fill-on-the-document form completion (Adobe Acrobat Fill & Sign, DocuSign prefilled forms).
 import { useAssistantAnswers } from '../assistant/filled';
-import { ArrowLeftOutlined, CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, SignatureOutlined, UploadOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, SignatureOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -19,6 +19,7 @@ import '../../styles/documents.css';
 import '../../styles/planforms.css';
 import { acknowledgeForm, bringInCarePlan, startSigning, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, withdrawFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
 import { dateFormats } from '../../lib/dates-input';
+import { Back } from '../../ui/Page';
 
 type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel' | 'review' | 'return' | { hold: string };
 const clean = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
@@ -208,7 +209,7 @@ export function PlanFormPage() {
     <div className="ss-page pf-page">
       <header className="ss-page-head">
         <div>
-          <Link to={back.to} className="pf-back"><ArrowLeftOutlined /> {back.label}</Link>
+          <Back to={back.to} label={back.label} />
           <Typography.Title level={3} className="ss-page-title">{v.form.title}</Typography.Title>
           <Space wrap size={6}>
             <Tag color={status.color} variant="filled">{status.label}</Tag>

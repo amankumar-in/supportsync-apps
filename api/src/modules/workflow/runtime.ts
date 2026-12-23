@@ -8,7 +8,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound, ifMissing, logFailure } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, getRecord, listRecords, nameExpr, relativeRange, updateRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
@@ -149,7 +149,7 @@ export class Run {
     const { inst, ctx } = this;
     const timezone = ctx.agency.timezone;
     const options: EvalOptions = { today: dateInZone(now(), timezone), relativeRange: (token) => relativeRange(token, timezone), me: this.actor.id };
-    const subject = await getRecord(ctx, inst.subject_object, inst.subject_id, { system: true }).catch(() => null);
+    const subject = await getRecord(ctx, inst.subject_object, inst.subject_id, { system: true }).catch(ifMissing(null));
     const related: Record<string, Record<string, unknown> | null> = { subject };
     const relatedObjects: Loaded['relatedObjects'] = { subject: { object: inst.subject_object, id: inst.subject_id } };
     if (subject) {
@@ -159,13 +159,13 @@ export class Run {
         const alias = field.key.slice(0, -3);
         if (!this.def.aliases.has(alias)) continue;
         const value = subject[field.key];
-        related[alias] = isUuid(value) ? await getRecord(ctx, field.ref, value, { system: true }).catch(() => null) : null;
+        related[alias] = isUuid(value) ? await getRecord(ctx, field.ref, value, { system: true }).catch(ifMissing(null)) : null;
         if (related[alias]) relatedObjects[alias] = { object: field.ref, id: value as string };
       }
       for (const alias of this.body.context) {
         if (!getObject(alias.object)) { related[alias.alias] = null; continue; }
         const filters = [{ field: alias.linkField ?? `${inst.subject_object}_id`, op: 'eq' as const, value: subject.id }, ...((alias.filters ?? []) as unknown as Filter[])];
-        const found = await listRecords(ctx, alias.object, { filters, sort: alias.sort ? [alias.sort] : undefined, pageSize: 1, system: true }).catch(() => null);
+        const found = await listRecords(ctx, alias.object, { filters, sort: alias.sort ? [alias.sort] : undefined, pageSize: 1, system: true }).catch(ifMissing(null));
         related[alias.alias] = found?.records[0] ?? null;
         if (found?.records[0]) relatedObjects[alias.alias] = { object: alias.object, id: found.records[0].id };
       }
@@ -452,7 +452,7 @@ export class Run {
     try {
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true });
       if (['done', 'cancelled'].includes(String(task.status))) return;
-      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The workflow step it stood for was cancelled or skipped' }, { system: true });
+      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The workflow step it stood for was canceled or skipped' }, { system: true });
       else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true });
       // The software itself finished the step: the task closes with no person named as having done it.
       else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true });
@@ -719,7 +719,7 @@ export class Run {
       if (isOpen(row)) {
         await this.closeTask(row, 'cancelled');
         const routine = row.routine && status === 'completed';
-        row.status = routine ? 'done' : 'skipped'; row.skip_reason = routine ? null : status === 'completed' ? 'The workflow ended' : 'The workflow was cancelled'; row.completed_at = now(); row.completed_via = 'end';
+        row.status = routine ? 'done' : 'skipped'; row.skip_reason = routine ? null : status === 'completed' ? 'The workflow ended' : 'The workflow was canceled'; row.completed_at = now(); row.completed_via = 'end';
         await this.save(row);
       }
     }
@@ -798,7 +798,7 @@ export class Run {
         const state = this.phaseState(phase.key);
         const busy = state.status === 'active' && [...this.rows.values()].some((r) => r.phase_key === phase.key && isOpen(r));
         if (busy || (phase.mode === 'once' && state.status === 'done')) continue;
-        await this.startPhase(phase.key, `A ${getObject(event.object)?.label.toLowerCase() ?? 'record'} was added.`).catch(() => undefined);
+        await this.startPhase(phase.key, `A ${getObject(event.object)?.label.toLowerCase() ?? 'record'} was added.`).catch(logFailure('Starting a workflow phase'));
       }
     }
   }
@@ -825,7 +825,7 @@ export class Run {
         if (state.status === 'active' && [...this.rows.values()].some((r) => r.phase_key === phase.key && isOpen(r))) continue;
         triggers[key] = date;
         await this.saveInstance();
-        await this.startPhase(phase.key, `${clock?.name ?? 'A date'}: ${date}${clock && !clock.confirmed ? ' (lead time not confirmed; used as a reminder)' : ''}.`).catch(() => undefined);
+        await this.startPhase(phase.key, `${clock?.name ?? 'A date'}: ${date}${clock && !clock.confirmed ? ' (lead time not confirmed; used as a reminder)' : ''}.`).catch(logFailure('Starting a workflow phase'));
       }
     }
   }
@@ -1106,8 +1106,8 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
       if (choosing) {
         row.task_id = null;
         await query(`update wf_step set task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
-        await run.log('task_cancelled', stepKey, { message: 'The task was cancelled. The decision still needs an answer.' });
-      } else await run.complete(row, def, { via: 'task', actor: event.actor, skip: `Task cancelled by ${event.actor.name}` });
+        await run.log('task_cancelled', stepKey, { message: 'The task was canceled. The decision still needs an answer.' });
+      } else await run.complete(row, def, { via: 'task', actor: event.actor, skip: `Task canceled by ${event.actor.name}` });
     }
   });
   if (als.getStore()) defer(work); else await work();
@@ -1136,7 +1136,7 @@ export async function startInstance(definition: DefinitionRow, subjectId: string
   const [version] = await query<{ id: string; version: number }>(`select id, version from wf_definition_version where definition_id = $1 and version = $2`, [definition.id, definition.published_version]);
   if (!version) return { started: false, reason: 'The published version is missing.' };
   const ctx = await systemCtx(definition.agency_id);
-  const subject = await getRecord(ctx, definition.subject_object, subjectId, { system: true }).catch(() => null);
+  const subject = await getRecord(ctx, definition.subject_object, subjectId, { system: true }).catch(ifMissing(null));
   if (!subject) return { started: false, reason: 'The record was not found.' };
   const memberId = definition.subject_object === 'member' ? subject.id : isUuid(subject.member_id) ? subject.member_id : null;
   const inserted = await query<InstanceRow>(
@@ -1363,7 +1363,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
   for (const candidate of candidates) {
     const last = lastDateCheck.get(candidate.id) ?? 0;
     if (Date.now() - last < 3600_000) continue;
-    const version = await loadVersion(candidate.version_id).catch(() => null);
+    const version = await loadVersion(candidate.version_id).catch(ifMissing(null));
     if (!version?.dateTriggers) { lastDateCheck.set(candidate.id, Date.now() + 23 * 3600_000); continue; }
     lastDateCheck.set(candidate.id, Date.now());
     try { await withInstance(candidate.id, systemActor, (run) => run.checkDateTriggers()); result.phaseChecks += 1; } catch (error) { console.error('Workflow date check failed', candidate.id, error); }

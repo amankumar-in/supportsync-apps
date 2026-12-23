@@ -7,7 +7,7 @@ import { query, transaction } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound, ifRefused, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
@@ -597,7 +597,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (locked || !body) body = rendered.body;
     if (!subject) subject = rendered.subject;
     fromApprovedTemplate = rendered.template.approved === true && (locked || body === rendered.body);
-    if (rendered.template.approved !== true) wordingNote = `The ${rendered.template.language && rendered.template.language !== 'english' ? `${rendered.template.language.replace(/_/g, ' ')} version of the ` : ''}template “${rendered.template.name}” is not approved for texts yet. Someone who can customise the product approves it under Message templates.`;
+    if (rendered.template.approved !== true) wordingNote = `The ${rendered.template.language && rendered.template.language !== 'english' ? `${rendered.template.language.replace(/_/g, ' ')} version of the ` : ''}template “${rendered.template.name}” is not approved for texts yet. Someone who can customize the product approves it under Message templates.`;
     else if (!fromApprovedTemplate) wordingNote = 'The template’s wording was changed, so it no longer counts as approved. Send the template as written, or send a secure message.';
     if (!input.purpose) purpose = rendered.template.purpose;
     if (missing.length && !input.dryRun && (locked || body === rendered.body)) throw badRequest(missingText(missing));
@@ -615,7 +615,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     await touchThread(threadId, { direction: 'internal', channel: 'note', body, at });
     for (const userId of mentions) {
       if (userId === ctx.user.id) continue;
-      const p = await addParticipant(ctx.agency.id, threadId, { userId }).catch(() => null);
+      const p = await addParticipant(ctx.agency.id, threadId, { userId }).catch(ifRefused(null));
       if (!p) continue;
       await query(`update msg_participant set mentioned_at = $2 where id = $1`, [p.id, at]);
       await notify(ctx.agency.id, userId, { event: 'message.mention', kind: 'mention', title: `${ctx.user.name} mentioned you: ${thread.subject}`, body: thread.sensitive ? null : preview(body), link: `/inbox?c=${threadId}` });
@@ -949,7 +949,7 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
   let reply: string | null = null;
   if ((meaning.kind === 'confirm' || meaning.kind === 'change') && person?.kind === 'member') {
     const { memberTextReply } = await import('../scheduling/booking.js');
-    reply = await memberTextReply(agency, person.id, meaning.kind, /spanish|^es/i.test(String(person.language ?? ''))).catch(() => null);
+    reply = await memberTextReply(agency, person.id, meaning.kind, /spanish|^es/i.test(String(person.language ?? ''))).catch(logFailure('Answer to an appointment reminder')) ?? null;
     if (reply) await addEvent(agencyId, thread.id, meaning.kind === 'confirm' ? `Replied 1 to an appointment reminder. Sent back: “${reply}”` : `Replied 2 to an appointment reminder: asked to change it. A task was made for staff. Sent back: “${reply}”`, null);
   }
   return { handled: 'message', threadId: thread.id, messageId: message!.id, reply };

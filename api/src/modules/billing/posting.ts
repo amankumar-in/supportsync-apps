@@ -17,6 +17,7 @@ import type { Adjustment } from './edi837.js';
 import { allocate, planLine, type PostingPlan } from './posting-rules.js';
 import { CLP_STATUS, PLB_REASON, carcText } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, sha256, today, twoPeopleRequired, update, type Row } from './store.js';
+import { remittanceDay } from './remittance-dates.js';
 
 export async function safePick(ctx: Ctx, list: string, value: string | null, fallback: string | null = null): Promise<string | null> {
   if (!value) return null;
@@ -71,11 +72,11 @@ export async function postEntry(ctx: Ctx, data: Row): Promise<RecordRow> {
   return create(ctx, 'billing_transaction', { status: 'posted', ...data });
 }
 
-async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId: string | null; remittanceLineId: string | null; submissionId?: string | null; codes: string; text: string; rootCause: string | null; suggestion: string; amount: number; receivedOn: string; deadlineDays: number | null }): Promise<RecordRow> {
+async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId: string | null; remittanceLineId: string | null; submissionId?: string | null; codes: string; text: string; rootCause: string | null; suggestion: string; amount: number; receivedOn: string; /** The remittance date that last days count from, when it is not the day received. */ noticeOn?: string | null; deadlineDays: number | null }): Promise<RecordRow> {
   const existing = await rows(ctx, 'work_item', `t.claim_id = $2 and t.type = $3 and coalesce(t.service_line_id::text, '') = $4 and t.status not in ('resolved', 'written_off')`, [input.claim.id, input.type, input.lineId ?? ''], 'limit 1');
   const data: Row = {
     payer_reason_codes: input.codes.slice(0, 250) || null, payer_reason_text: input.text.slice(0, 250) || null, root_cause: await safePick(ctx, 'denial_root_cause', input.rootCause, 'other'), suggestion: input.suggestion,
-    amount: input.amount, received_on: input.receivedOn, deadline: input.deadlineDays ? addDays(input.receivedOn, input.deadlineDays) : null, remittance_line_id: input.remittanceLineId, submission_id: input.submissionId ?? null,
+    amount: input.amount, received_on: input.receivedOn, notice_on: input.noticeOn ?? null, deadline: input.deadlineDays ? addDays(input.noticeOn ?? input.receivedOn, input.deadlineDays) : null, remittance_line_id: input.remittanceLineId, submission_id: input.submissionId ?? null,
   };
   // The agency's own playbook for this payer and reason code comes before the built-in advice (BILL-204). It only advises; it changes no claim.
   const advice = await playbookFor(ctx, (input.claim.payer_id as string | null) ?? null, input.codes);
@@ -86,7 +87,7 @@ async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId:
   }
   // The date to act by is the nearest last day among the ways forward the contract gives a rule for. An underpayment was billed right, so its day is the dispute's.
   if (['denial', 'underpayment'].includes(input.type)) {
-    const open = (await ways(ctx, { id: existing[0]?.id ?? '00000000-0000-0000-0000-000000000000', claim_id: input.claim.id, service_line_id: input.lineId, received_on: input.receivedOn }, [])).ways.filter((w) => w.deadline && (input.type === 'denial' || w.key !== 'correct')).sort((a, b) => a.deadline!.localeCompare(b.deadline!));
+    const open = (await ways(ctx, { id: existing[0]?.id ?? '00000000-0000-0000-0000-000000000000', claim_id: input.claim.id, service_line_id: input.lineId, received_on: input.receivedOn, notice_on: input.noticeOn ?? null }, [])).ways.filter((w) => w.deadline && (input.type === 'denial' || w.key !== 'correct')).sort((a, b) => a.deadline!.localeCompare(b.deadline!));
     if (open[0]) { data.deadline = open[0].deadline; data.deadline_basis = `${open[0].label}: ${open[0].basis}`; }
   }
   if (existing[0]) return update(ctx, 'work_item', existing[0].id, data);
@@ -134,7 +135,7 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
     const contract = await find(ctx, 'payer_contract', claim.contract_id);
     await openWorkItem(ctx, {
       type: plan.workItem.type, claim, lineId: line.id, remittanceLineId: lineRow.id, codes: [plan.workItem.codes, String(lineRow.remark_codes ?? '')].filter(Boolean).join(' | '), text: plan.workItem.text,
-      rootCause: plan.workItem.rootCause, suggestion: plan.workItem.suggestion, amount: plan.workItem.amount, receivedOn: isoDate(remit.payment_date) ?? postedOn, deadlineDays: n(contract?.dispute_days) || null,
+      rootCause: plan.workItem.rootCause, suggestion: plan.workItem.suggestion, amount: plan.workItem.amount, receivedOn: isoDate(remit.received_on) ?? postedOn, noticeOn: remittanceDay(remit), deadlineDays: n(contract?.dispute_days) || null,
     });
   }
   if (plan.result === 'reversed') {
@@ -172,7 +173,7 @@ async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClai
   const saved = await recomputeClaim(ctx, claimId);
   // Claim status 19, 20 or 21 on the remittance: the payer forwarded the claim to the next payer. Wait for that payer's remittance.
   const forwarded = await rows(ctx, 'remittance_line', `t.claim_id = $2 and t.remittance_id = $3 and t.claim_status_code in ('19', '20', '21')`, [claimId, remit.id], 'limit 1');
-  if (forwarded[0]) { await update(ctx, 'claim', claimId, { crossover_forwarded_on: isoDate(remit.payment_date) ?? today(ctx), crossover_note: 'Forwarded to the next payer by the first payer. Waiting for that payer’s remittance.' }); return; }
+  if (forwarded[0]) { await update(ctx, 'claim', claimId, { crossover_forwarded_on: remittanceDay(remit) ?? today(ctx), crossover_note: 'Forwarded to the next payer by the first payer. Waiting for that payer’s remittance.' }); return; }
   if (billingSettings(ctx).autoSecondary && n(saved.balance) > 0.005) {
     try { await createSecondaryClaim(ctx, claimId); } catch (error) { console.error('Billing: could not build the claim to the next payer', error); }
   }
@@ -242,7 +243,7 @@ export interface ManualRemittance {
 
 /** A remittance typed in from a paper or portal explanation of payment. */
 export async function createManualRemittance(ctx: Ctx, input: ManualRemittance) {
-  const remit = await create(ctx, 'remittance', { payer_id: input.payerId, source: 'manual', status: 'new', payment_date: input.paymentDate, payment_reference: input.paymentReference ?? null, payment_method: await safePick(ctx, 'payment_method', input.paymentMethod ?? null), total_paid: input.totalPaid, notes: input.notes ?? null, posted: 0, unposted: input.totalPaid, balanced: true, provider_adjustment_total: 0 });
+  const remit = await create(ctx, 'remittance', { payer_id: input.payerId, source: 'manual', status: 'new', payment_date: input.paymentDate, received_on: today(ctx), payment_reference: input.paymentReference ?? null, payment_method: await safePick(ctx, 'payment_method', input.paymentMethod ?? null), total_paid: input.totalPaid, notes: input.notes ?? null, posted: 0, unposted: input.totalPaid, balanced: true, provider_adjustment_total: 0 });
   const problems: string[] = [];
   for (const [i, entry] of input.lines.entries()) {
     const claim = await get(ctx, 'claim', entry.claimId);
@@ -327,7 +328,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
   const method = remit.payment.method === 'ACH' ? 'electronic_funds_transfer' : remit.payment.method === 'CHK' ? 'check' : remit.payment.method === 'NON' ? null : 'other';
   const interest = round2(remit.claims.reduce((s, c) => s + c.interest, 0));
   const record = await create(ctx, 'remittance', {
-    payer_id: payerId, source: '835', status: 'new', payment_date: remit.payment.date ?? remit.productionDate ?? today(ctx), payment_reference: remit.payment.trace || null, payment_method: await safePick(ctx, 'payment_method', method, 'other'),
+    payer_id: payerId, source: '835', status: 'new', payment_date: remit.payment.date ?? remit.productionDate ?? today(ctx), issued_on: remit.productionDate, received_on: today(ctx), payment_reference: remit.payment.trace || null, payment_method: await safePick(ctx, 'payment_method', method, 'other'),
     total_paid: remit.payment.amount, posted: 0, unposted: remit.payment.amount, raw_835: rawText, file_sha256: sha256(rawText), claims_paid: remit.totals.claimsPaid, provider_adjustment_total: remit.totals.providerAdjustments, interest,
     provider_adjustments: remit.providerAdjustments.map((a) => ({ ...a, meaning: PLB_REASON[a.reason] ?? a.reason })), balanced: remit.balanced, issues: remit.issues, payer_name_on_file: remit.payer.name || null, payee_npi: remit.payee.npi || null,
   });

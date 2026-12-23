@@ -204,7 +204,9 @@ async function summaryOf(w: W, f: FileRow, memberId: string): Promise<void> {
 /** The member a health summary names for certain: same ID number, birth date and last name. */
 async function namedBy(w: W, f: FileRow): Promise<string | null> {
   if (f.mime !== 'application/xml') return null; const data = await stagedBytes(w.p.agency_id, f); if (!isSummary(f, data)) return null; const { certainMember, readAny } = await import('../health-exchange/receive.js');
-  try { return (await certainMember(w.ctx, readAny(data, w.ctx.agency.timezone).summaries[0]?.person ?? null))?.id ?? null; } catch { return null; }
+  // A file that cannot be read names nobody; a failed look-up is a fault and stops the step.
+  let person: Parameters<typeof certainMember>[1] = null; try { person = readAny(data, w.ctx.agency.timezone).summaries[0]?.person ?? null; } catch { return null; }
+  return (await certainMember(w.ctx, person))?.id ?? null;
 }
 /** Copies an original out of staging into the agency's own store, where it stays. A trial run only reads it. */
 async function originalOf(w: W, f: FileRow): Promise<{ data: Record<string, unknown> }> {

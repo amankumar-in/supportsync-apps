@@ -284,7 +284,7 @@ This is a fictional example for testing. An agency replaces this text with wordi
 
 /** Starter folders, one letter, one document to sign, and the worked PDF form example. Safe to run twice. */
 export async function createStarterContent(ctx: Ctx): Promise<{ created: string[] }> {
-  if (!ctx.can('setup.customize')) throw forbidden('Only people who can customise the agency’s setup can add the starter content.');
+  if (!ctx.can('setup.customize')) throw forbidden('Only people who can customize the agency’s setup can add the starter content.');
   const created: string[] = [];
   const folders = await query<{ id: string; name: string }>(`select id, name from o_document_folder where agency_id = $1 and deleted_at is null`, [ctx.agency.id]);
   const folderIds = new Map(folders.map((f) => [f.name.toLowerCase(), f.id]));

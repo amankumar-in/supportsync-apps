@@ -741,7 +741,7 @@ export async function cancelTimeOff(ctx: Ctx, id: string) {
   const [row] = await query<Record<string, unknown>>(`select * from o_time_off_request where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Time off request');
   if (row.user_id !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden();
-  if (!['pending', 'approved'].includes(String(row.status))) throw badRequest('This request can no longer be cancelled.');
+  if (!['pending', 'approved'].includes(String(row.status))) throw badRequest('This request can no longer be canceled.');
   if (row.calendar_event_id) await query(`update o_calendar_event set deleted_at = $3 where id = $1 and agency_id = $2 and kind = 'out_of_office'`, [row.calendar_event_id, ctx.agency.id, now()]);
   return updateRecord(ctx, 'time_off_request', id, own({ status: 'cancelled', calendar_event_id: null }), SYS);
 }

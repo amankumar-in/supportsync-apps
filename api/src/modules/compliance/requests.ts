@@ -2,7 +2,7 @@
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, forbidden, ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -39,14 +39,14 @@ export async function requesterProblem(ctx: Ctx, r: RecordRow): Promise<string |
     const m = await memberOf(ctx, r);
     if (m.safety_hold) return 'A safety hold is on. Nothing is gathered for a representative.';
     if (!r.contact_id) return 'Choose the representative from the member’s contacts.';
-    const c = await getRecord(ctx, 'member_contact', String(r.contact_id), { system: true }).catch(() => null);
+    const c = await getRecord(ctx, 'member_contact', String(r.contact_id), { system: true }).catch(ifMissing(null));
     if (!c || c.member_id !== r.member_id) return 'The representative is not one of this member’s contacts.';
     if (contactProblem({ ...c, deleted: Boolean(c.deleted_at) } as unknown as ContactFacts, agencyToday(ctx))) return 'The representative’s authority is not in force today.';
     if (!c.authority_basis && !c.is_guardian) return 'The representative has no authority on file. Record it on the contact.';
   }
   if (outsider(r) && !r.legal_basis && !r.consent_id) return 'Record a signed release or another legal basis first.';
   if (r.consent_id && outsider(r)) {
-    const c = await getRecord(ctx, 'consent', String(r.consent_id), { system: true }).catch(() => null);
+    const c = await getRecord(ctx, 'consent', String(r.consent_id), { system: true }).catch(ifMissing(null));
     if (!c || c.member_id !== r.member_id || !c.signed_on || !['active', 'expiring'].includes(String(c.status))) return 'The signed release is not in force.';
   }
   return null;

@@ -14,6 +14,8 @@ import { openReview } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
 import { onDelivered } from '../messaging/sender.js';
 import { systemCtx } from '../workflow/store.js';
+import { codeFor } from './closing-reasons.js';
+import { rulesFor } from './program-rules.js';
 
 const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -32,7 +34,8 @@ async function unableToReach(agencyId: string, episode: RecordRow | null) {
   const [review] = await query<{ id: string; status: string; comment: string | null; decided_at: unknown }>(
     `select id, status, comment, decided_at from o_review_item where agency_id = $1 and episode_id = $2 and type = 'unable_to_reach' and deleted_at is null order by created_at desc limit 1`, [agencyId, episode.id]);
   const needs: string[] = [];
-  const required = Number(episode.outreach_attempts_required ?? 3);
+  // Only a plan's own minimum is counted; a program without one needs at least one attempt.
+  const required = Number(episode.outreach_attempts_required ?? 1);
   const made = Number(episode.outreach_attempts ?? 0);
   if (made < required) needs.push(`${required - made} more ${required - made === 1 ? 'attempt' : 'attempts'} (${made} of ${required} made)`);
   if (Number(episode.outreach_in_person ?? 0) < 1) needs.push('one attempt in person');
@@ -139,9 +142,9 @@ export function installContactLog(): void {
     const { ctx, record } = event;
     const who = String(record.requested_by ?? '');
     if (record.status === 'approved') {
-      await updateRecord(ctx, 'episode', String(record.episode_id), { stage: 'closing', closure_reason: '4' }, { system: true, reason: 'Unable to reach, approved by the supervisor' });
+      await updateRecord(ctx, 'episode', String(record.episode_id), { stage: 'closing', closure_reason: codeFor((await rulesFor(query, ctx.agency.id, (await getRecord(ctx, 'episode', String(record.episode_id), { system: true })).program_id)).type, 'unreachable') }, { system: true, reason: 'Unable to reach, approved by the supervisor' });
       // The closing starts with that decision already on record; the rest of its steps follow on the closing page.
-      await (await import('./closing.js')).startDecided(ctx, String(record.episode_id), { from: 'The supervisor approved “unable to reach”', why: `Unable to reach after the plan’s minimum outreach.${record.comment ? ` ${String(record.comment)}` : ''}`, dhcsReason: '4' });
+      await (await import('./closing.js')).startDecided(ctx, String(record.episode_id), { from: 'The supervisor approved “unable to reach”', why: `Unable to reach after the plan’s minimum outreach.${record.comment ? ` ${String(record.comment)}` : ''}`, means: 'unreachable' });
       if (who) await notify(ctx.agency.id, who, { event: 'outreach.unable_to_reach', kind: 'info', title: 'Unable to reach was approved', body: 'Closing has started on the case. Finish the closing steps.', link: `/closing/${String(record.episode_id)}` });
     } else if (record.status === 'returned' && who) {
       await createRecord(ctx, 'task', { subject: 'More outreach asked for before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: addDays(agencyToday(ctx), 2), priority: 'high', status: 'open' }, { system: true });

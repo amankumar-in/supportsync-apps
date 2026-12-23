@@ -126,7 +126,7 @@ export type DeliveryHow = 'print' | 'mail_vendor' | 'fax' | 'email' | 'portal';
 export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, input: { fax?: string | null } = {}): Promise<RecordRow> {
   if (!canSend(ctx)) throw forbidden('Your role does not allow you to send statements.');
   const statement = await get(ctx, 'member_statement', id);
-  if (statement.status === 'cancelled') throw badRequest('A cancelled statement cannot be sent.');
+  if (statement.status === 'cancelled') throw badRequest('A canceled statement cannot be sent.');
   const member = await get(ctx, 'member', String(statement.member_id));
   if (member.statement_hold) throw badRequest(`Statements are held for this member${member.statement_hold_reason ? ` (${member.statement_hold_reason})` : ''}. Take the hold off on the member’s record first.`);
   const content = statement.content as StatementContent;
@@ -156,9 +156,9 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
 export async function cancelStatement(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {
   if (!canSend(ctx)) throw forbidden('Your role does not allow you to change statements.');
   const statement = await get(ctx, 'member_statement', id);
-  if (statement.status !== 'ready') throw badRequest(statement.status === 'sent' ? 'This statement was sent. It stays in the member’s history; make a new one if it was wrong.' : 'This statement is already cancelled.');
+  if (statement.status !== 'ready') throw badRequest(statement.status === 'sent' ? 'This statement was sent. It stays in the member’s history; make a new one if it was wrong.' : 'This statement is already canceled.');
   if (!reason.trim()) throw badRequest('Say why.');
-  return update(ctx, 'member_statement', id, { status: 'cancelled', cancel_reason: reason.trim().slice(0, 300) }, `Statement cancelled: ${reason.trim()}`);
+  return update(ctx, 'member_statement', id, { status: 'cancelled', cancel_reason: reason.trim().slice(0, 300) }, `Statement canceled: ${reason.trim()}`);
 }
 
 export async function listStatements(ctx: Ctx, filter: { memberId?: string | null; from?: string | null; to?: string | null; status?: string | null; minBalance?: number | null; maxBalance?: number | null; q?: string | null; runId?: string | null } = {}) {

@@ -10,7 +10,7 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 // Locked: the software acts on these values.
 definePicklist('plan_form_status', 'Plan form status', [
   c('draft', 'Draft', 'default'), c('finalized', 'Final', 'blue'), c('sent', 'Submitted', 'gold'),
-  c('acknowledged', 'Acknowledged', 'green', true), c('superseded', 'Superseded', 'default', true), c('cancelled', 'Cancelled', 'default', true),
+  c('acknowledged', 'Acknowledged', 'green', true), c('superseded', 'Superseded', 'default', true), c('cancelled', 'Canceled', 'default', true),
 ], true);
 definePicklist('plan_form_review', 'Review', [c('pending', 'Pending review', 'gold'), c('approved', 'Approved', 'green'), c('returned', 'Returned for changes', 'orange')], true);
 definePicklist('assessment_source', 'Comprehensive assessment', [c('plan_form', 'On the plan’s own assessment form'), c('agency_form', 'On the agency’s own assessment form')], true);

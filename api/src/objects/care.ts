@@ -408,9 +408,10 @@ defineObject({
       const backFromClosing = existing?.stage === 'closing' && Boolean(existing?.enrolled_on);
       if (stage === 'enrolled' && existing?.stage !== 'enrolled' && !backFromClosing && !(ctx.system && !existing)) {
         const { firstEcmService } = await import('../modules/casework/gates.js');
-        const first = existing ? await firstEcmService(ctx.query, ctx.agencyId, String(existing.id)) : null;
+        const rules = await (await import('../modules/casework/program-rules.js')).rulesFor(ctx.query, ctx.agencyId, next.program_id ?? existing?.program_id);
+        const first = existing && rules.firstService ? await firstEcmService(ctx.query, ctx.agencyId, String(existing.id)) : null;
         if (!(next.benefit_start ?? existing?.benefit_start) && first) next.benefit_start = first.service_date;
-        if (!(next.enrolled_on ?? existing?.enrolled_on)) next.enrolled_on = next.benefit_start ?? existing?.benefit_start ?? null;
+        if (!(next.enrolled_on ?? existing?.enrolled_on)) next.enrolled_on = next.benefit_start ?? existing?.benefit_start ?? (rules.firstService ? null : await todayAt(ctx.query, ctx.agencyId));
         const on = String(next.enrolled_on ?? existing?.enrolled_on ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10);
         const gaps = await enrollmentGaps(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, on);
         if (gaps.length) throw badRequest(`The episode cannot be Enrolled yet: ${gaps.join('; ')}.`);
@@ -664,7 +665,7 @@ defineObject({
       const memberId = next.member_id !== undefined ? next.member_id : existing?.member_id;
       if ((todo.memberRequired ?? []).includes(type) && !memberId) throw badRequest('Tasks in this category must be linked to a member.');
       // Cancelling needs a reason (TASK-005); reopening clears it.
-      if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is cancelled.');
+      if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is canceled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
       if (!existing && next.source_key) plainWords('A task', next.subject as string, next.description as string);
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.

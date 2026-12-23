@@ -43,7 +43,7 @@ export function ListsSetup() {
           <Input allowClear placeholder="Search picklists" value={search} onChange={(e) => setSearch(e.target.value)} className="ss-gap-bottom" />
           <div className="ss-column-list">
             <List size="small" dataSource={lists} renderItem={(p) => (
-              <List.Item {...rowOpens(p, { run: (x) => pick(x.key) })} className={p.key === key ? 'ss-opens ss-notice-unread' : 'ss-opens'}>
+              <List.Item {...rowOpens(p, { run: (x) => pick(x.key) })} className={p.key === key ? 'ss-opens ss-here' : 'ss-opens'}>
                 <span>{p.label} {p.locked && <LockOutlined aria-label="Locked picklist" />}</span><Typography.Text type="secondary">{p.options.filter((o) => o.active !== false).length}</Typography.Text>
               </List.Item>
             )} />

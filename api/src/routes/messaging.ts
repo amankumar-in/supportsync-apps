@@ -272,7 +272,7 @@ export async function messagingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/messaging/templates/:id/approve', async (request) => {
     const ctx = await requireMember(request);
-    if (!ctx.can('setup.customize')) throw forbidden('Only someone who can customise the product may approve templates for sending outside the secure inbox.');
+    if (!ctx.can('setup.customize')) throw forbidden('Only someone who can customize the product may approve templates for sending outside the secure inbox.');
     const body = z.object({ approved: z.boolean() }).parse(request.body);
     const rows = await query<{ name: string }>(`update o_message_template set approved = $3, approved_by = $4, updated_at = $5 where id = $1 and agency_id = $2 and deleted_at is null returning name`, [request.params.id, ctx.agency.id, body.approved, body.approved ? ctx.user.id : null, now()]);
     if (!rows[0]) throw notFound('Template');

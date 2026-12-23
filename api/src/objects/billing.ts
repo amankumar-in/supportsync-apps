@@ -17,7 +17,7 @@ definePicklist('financial_class', 'Financial class', [o('medicare_cost_sharing',
 definePicklist('receipt_method', 'Payment method', [o('cash', 'Cash'), o('check', 'Check'), o('money_order', 'Money order'), o('card', 'Card'), o('bank', 'Bank transfer'), o('other', 'Other')], true);
 definePicklist('receipt_status', 'Receipt status', [o('open', 'Not issued', 'gold'), o('issued', 'Issued', 'green'), o('voided', 'Voided', 'default', true)], true);
 definePicklist('receipt_for', 'Payment for', [o('copay', 'Copay'), o('balance', 'Balance owed'), o('self_pay', 'Self-pay service'), o('prepayment', 'Payment ahead of a service')], true);
-definePicklist('statement_status', 'Statement status', [o('ready', 'Ready to send', 'gold'), o('sent', 'Sent', 'green'), o('cancelled', 'Cancelled', 'default', true)], true);
+definePicklist('statement_status', 'Statement status', [o('ready', 'Ready to send', 'gold'), o('sent', 'Sent', 'green'), o('cancelled', 'Canceled', 'default', true)], true);
 definePicklist('pay_status', 'Payment status', [o('pending', 'Pending member', 'gold'), o('succeeded', 'Paid', 'green'), o('failed', 'Failed', 'red'), o('expired', 'Link expired', 'default', true), o('refunded', 'Refunded', 'default', true), o('partly_refunded', 'Partly refunded', 'orange')], true);
 definePicklist('pay_source', 'Source', [o('check_in', 'At check-in'), o('phone', 'By phone'), o('text_link', 'Text-to-pay link'), o('portal', 'Member portal'), o('autopay', 'Automatic payment'), o('staff', 'By staff')], true);
 definePicklist('refund_status', 'Refund status', [o('requested', 'Pending approval', 'gold'), o('done', 'Refunded', 'green'), o('rejected', 'Not approved', 'default'), o('failed', 'Processor refused', 'red')], true);
@@ -250,7 +250,7 @@ defineObject({
   nameTemplate: '{number} {payment_reference}',
   fields: [
     ref('payer_id', 'Payer', 'payer', { required: true }), pick('source', 'Source', 'remit_source', { default: 'manual' }), pick('status', 'Status', 'remit_status', { default: 'new' }),
-    date('payment_date', 'Payment date', { required: true }), text('payment_reference', 'Check or EFT number', { searchable: true }), pick('payment_method', 'Payment method', 'payment_method'),
+    date('payment_date', 'Payment date', { required: true }), date('issued_on', 'Remittance date', { readOnly: true }), date('received_on', 'Date received', { readOnly: true }), text('payment_reference', 'Check or EFT number', { searchable: true }), pick('payment_method', 'Payment method', 'payment_method'),
     money('total_paid', 'Total paid', { required: true }), money('posted', 'Posted', { readOnly: true, default: 0 }), money('unposted', 'Unposted', { readOnly: true }),
     date('deposit_date', 'Deposit date'), money('deposit_amount', 'Deposit amount'), text('deposit_reference', 'Bank reference'),
     area('raw_835', '835 file', { readOnly: true, maxLength: 5000000 }), text('file_sha256', 'File hash', { readOnly: true }), area('notes', 'Notes'),
@@ -258,7 +258,7 @@ defineObject({
     bool('balanced', 'Balanced', { readOnly: true }), json('issues', 'File issues', { readOnly: true }), text('payer_name_on_file', 'Payer name on file', { readOnly: true }), text('payee_npi', 'Payee NPI', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Remittance', columns: 3, fields: ['number', 'payer_id', 'source', 'status', 'payment_date', 'payment_reference', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'interest', 'posted', 'unposted', 'balanced', 'payer_name_on_file', 'payee_npi'] },
+    { key: 'main', label: 'Remittance', columns: 3, fields: ['number', 'payer_id', 'source', 'status', 'payment_date', 'issued_on', 'received_on', 'payment_reference', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'interest', 'posted', 'unposted', 'balanced', 'payer_name_on_file', 'payee_npi'] },
     { key: 'deposit', label: 'Bank deposit', columns: 3, fields: ['deposit_date', 'deposit_amount', 'deposit_reference', 'notes'] },
     { key: 'raw', label: 'File received', columns: 1, collapsed: true, fields: ['raw_835', 'file_sha256'] },
   ],
@@ -292,14 +292,14 @@ defineObject({
     pick('type', 'Type', 'work_item_type', { required: true }), pick('status', 'Status', 'work_item_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
     ref('claim_id', 'Claim', 'claim', { required: true }), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), ref('remittance_line_id', 'Remittance line', 'remittance_line'),
     text('payer_reason_codes', 'Payer reason codes'), text('payer_reason_text', 'Payer reason'), pick('root_cause', 'Root cause', 'denial_root_cause'), money('amount', 'Amount'),
-    date('received_on', 'Date received'), date('deadline', 'Due date'), user('assignee_id', 'Assigned to'), area('action_taken', 'Action taken'), date('follow_up_on', 'Follow-up date'),
+    date('received_on', 'Date received'), date('notice_on', 'Remittance date', { readOnly: true }), date('deadline', 'Due date'), user('assignee_id', 'Assigned to'), area('action_taken', 'Action taken'), date('follow_up_on', 'Follow-up date'),
     area('suggestion', 'Suggested action', { readOnly: true }), ref('submission_id', 'Submission', 'claim_submission'), text('appeal_reference', 'Appeal reference'), money('recovered', 'Recovered'), text('outcome', 'Outcome'), datetime('resolved_at', 'Resolved date', { readOnly: true }),
     pick('outcome_code', 'Resolution', 'work_item_outcome', { readOnly: true }), pick('close_cause', 'Final root cause', 'denial_close_cause', { readOnly: true }), money('overturned', 'Overturned', { readOnly: true, default: 0 }),
     text('deadline_basis', 'Deadline type', { readOnly: true }), num('deadline_alert_stage', 'Deadline alert stage', { readOnly: true, default: 0 }),
   ],
   sections: [
     { key: 'main', label: 'Follow-up', columns: 3, fields: ['number', 'type', 'status', 'priority', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'amount', 'assignee_id'] },
-    { key: 'reason', label: 'Reason', columns: 2, fields: ['payer_reason_codes', 'payer_reason_text', 'root_cause', 'suggestion', 'received_on', 'deadline', 'submission_id'] },
+    { key: 'reason', label: 'Reason', columns: 2, fields: ['payer_reason_codes', 'payer_reason_text', 'root_cause', 'suggestion', 'received_on', 'notice_on', 'deadline', 'submission_id'] },
     { key: 'work', label: 'Work', columns: 2, fields: ['action_taken', 'follow_up_on', 'appeal_reference', 'overturned', 'recovered', 'outcome_code', 'close_cause', 'outcome', 'resolved_at'] },
   ],
   listColumns: ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'deadline', 'assignee_id'],
@@ -659,7 +659,7 @@ defineObject({
 });
 
 definePicklist('plan_frequency', 'Frequency', [o('weekly', 'Every week'), o('biweekly', 'Every two weeks'), o('monthly', 'Every month')], true);
-definePicklist('plan_status', 'Plan status', [o('active', 'Active', 'green'), o('paused', 'Paused after a failed payment', 'orange'), o('completed', 'Completed', 'default', true), o('cancelled', 'Cancelled', 'default', true)], true);
+definePicklist('plan_status', 'Plan status', [o('active', 'Active', 'green'), o('paused', 'Paused after a failed payment', 'orange'), o('completed', 'Completed', 'default', true), o('cancelled', 'Canceled', 'default', true)], true);
 defineObject({
   key: 'payment_plan', label: 'Payment plan', plural: 'Payment plans', group: 'billing', icon: 'schedule', numberPrefix: 'PLAN', hidden: true, phi: true, stageField: 'status', dateField: 'next_due',
   description: 'Automatic payment schedule',

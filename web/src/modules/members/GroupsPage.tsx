@@ -4,7 +4,7 @@ import { DownOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Dropdown, Form, Input, Modal, Radio, Select, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, download } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -15,6 +15,7 @@ import { FilterBuilder, filterIsComplete } from '../../platform/FilterBuilder';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
 import '../../styles/members.css';
+import { Back } from '../../ui/Page';
 
 export interface Group { id: string; name: string; description: string | null; kind: 'picked' | 'rules'; shared: boolean; owner: string | null; mine: boolean; members: number; updated_at: string }
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
@@ -91,7 +92,7 @@ export function GroupPage() {
   return (
     <div className="ss-page">
       <header className="ss-page-head">
-        <div><Link to="/member-groups" className="mb-back">Member groups</Link><Typography.Title level={3} className="ss-page-title">{String(g.name)}</Typography.Title>{Boolean(g.description) && <Typography.Text type="secondary">{String(g.description)}</Typography.Text>}</div>
+        <div><Back to="/member-groups" label="Member groups" /><Typography.Title level={3} className="ss-page-title">{String(g.name)}</Typography.Title>{Boolean(g.description) && <Typography.Text type="secondary">{String(g.description)}</Typography.Text>}</div>
         <div className="ss-record-actions"><Dropdown trigger={['click']} menu={{ items }}><Button>More <DownOutlined /></Button></Dropdown>{mine && <Button onClick={() => setOpen('edit')}>{picked ? 'Edit' : 'Edit rules'}</Button>}{mine && picked && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen('add')}>Add members</Button>}</div>
       </header>
       {selected.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected members"><strong>{selected.length} selected</strong><Button size="small" onClick={() => void run(() => act('change_group_members', { group_id: id, remove: selected }), 'Removed from the group')}>Remove from group</Button></div>}

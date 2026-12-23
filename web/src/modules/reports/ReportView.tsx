@@ -1,9 +1,6 @@
 // A saved report: run it, change the period and other filters without editing it, drill into any
 // number, export, schedule, share, and see its version history. Report packs open here too.
-import {
-  ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, ClockCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, PrinterOutlined, ReloadOutlined,
-  SafetyCertificateOutlined, ShareAltOutlined, StarFilled, StarOutlined,
-} from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowUpOutlined, ClockCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined, ShareAltOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Drawer, Dropdown, Empty, Form, Grid, Input, List, Modal, Result, Select, Skeleton, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -16,6 +13,7 @@ import { DashboardFilterBar } from './Dashboard';
 import { SaveReportDialog } from './ReportBuilder';
 import { DetailTable, DrillDrawer, isChart, MissingModule, ReportVisual, ResultNotes, SummaryTable, type DrillTarget } from './ResultView';
 import { ScheduleDialog } from './Schedules';
+import { Back } from '../../ui/Page';
 
 function VersionHistory({ report, open, onClose }: { report: SavedReport; open: boolean; onClose: () => void }) {
   const { message, modal } = App.useApp();
@@ -155,7 +153,7 @@ export function ReportViewPage() {
     <div className="ss-page ss-report">
       <header className="ss-page-head ss-no-print-actions">
         <div className="ss-rb-head">
-          <Link to="/reports" className="ss-no-print"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back to reports" /></Link>
+          <Back to="/reports" label="Reports" />
           <div>
             <Typography.Title level={3} className="ss-page-title">{report.name}</Typography.Title>
             <Space wrap size={[6, 4]}>

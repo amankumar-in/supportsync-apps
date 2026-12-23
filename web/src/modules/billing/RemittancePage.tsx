@@ -1,11 +1,11 @@
 // One remittance: the payment, each claim and line in plain words, posting, lines waiting for a match,
 // adjustments to the payment as a whole, the bank deposit and the file as received.
-import { ArrowLeftOutlined, BankOutlined, CopyOutlined, PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Breadcrumb, Button, Card, DatePicker, Form, Input, InputNumber, Result, Skeleton, Statistic, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { BankOutlined, CopyOutlined, PrinterOutlined } from '@ant-design/icons';
+import { Alert, App, Badge, Button, Card, DatePicker, Form, Input, InputNumber, Result, Skeleton, Statistic, Tabs, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { HoldMoney } from './PayerCredits';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -17,6 +17,7 @@ import { BillingPage, LoadError, Money, NoAccess, NothingHere, PickTag, copyText
 import type { LedgerEntry, Remittance, RemittanceDetail } from './types';
 import { DataTable } from '../../platform/DataTable';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import { Back } from '../../ui/Page';
 
 function DepositCard({ remittance, canPost }: { remittance: Remittance; canPost: boolean }) {
   const { message } = App.useApp();
@@ -128,7 +129,7 @@ const TABS = ['lines', 'unmatched', 'payment', 'deposit', 'file'];
 export function RemittancePage() {
   const { id } = useParams();
   const { can } = useMeta();
-  const navigate = useNavigate();
+ 
   const pick = usePickLabel();
   const [params, setParams] = useSearchParams();
   const canView = can('remittance.view');
@@ -159,13 +160,12 @@ export function RemittancePage() {
 
   return (
     <BillingPage
-      title={<><Tooltip title="Back to remittances"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back to remittances" className="bl-no-print" onClick={() => navigate(paths.remittances)} /></Tooltip> Remittance {r.number}</>}
+      title={<><Back to={paths.remittances} label="Remittances" />Remittance {r.number}</>}
       tag={<PickTag list="remit_status" value={r.status} fallback="New" />}
       about={`${label(r, 'payer_id', r.payer_name_on_file ?? 'Payer')} · ${pick('remit_source', r.source) || 'Remittance'}`}
       actions={<>{canPost && Number(r.unposted ?? 0) > 0.004 && r.payer_id && <Button onClick={() => setHolding(true)}>Hold as unapplied</Button>}<Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button></>}
     >
       <HoldMoney open={holding} onClose={() => setHolding(false)} payerId={r.payer_id} remittanceId={r.id} max={Number(r.unposted ?? 0)} />
-      <Breadcrumb className="ss-breadcrumb bl-no-print" items={[{ title: <Link to={paths.remittances}>Remittances</Link> }, { title: r.number }]} />
       <div className="bl-rem-tiles">
         <Card size="small"><Statistic title="Payment" value={money(r.total_paid)} /><span className="bl-hint">{formatDate(r.payment_date)}{r.payment_method ? ` · ${pick('payment_method', r.payment_method)}` : ''}</span></Card>
         <Card size="small"><Statistic title="Paid on claims" value={money(claimsPaid)} /><span className="bl-hint">{count(detail.lines.length + detail.unmatched.length, 'line')}</span></Card>

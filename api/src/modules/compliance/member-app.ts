@@ -4,7 +4,7 @@
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -77,7 +77,7 @@ export async function askSecondReview(view: View, id: string) {
 
 // ---------- Grievances ----------
 async function own(ctx: Ctx, object: string, id: string, view: View): Promise<RecordRow> {
-  const r = await getRecord(ctx, object, id, { system: true, audit: false }).catch(() => null);
+  const r = await getRecord(ctx, object, id, { system: true, audit: false }).catch(ifMissing(null));
   if (!r || r.member_id !== view.member.id || r.agency_id !== view.agency.id) throw notFound('Request');
   return r;
 }

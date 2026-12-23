@@ -7,7 +7,7 @@ import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, forbidden, logFailure } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, listRecords, updateRecord } from '../../platform/engine.js';
@@ -168,6 +168,6 @@ export async function flagUnits(): Promise<number> {
 export async function renewalTask(agencyId: string, a: { id: string; number: string; member_id: string; end_date: string; owner: string | null; today: string }): Promise<void> {
   if (!a.owner) return; const ctx = await systemCtx(agencyId); const [r] = await query<{ lead: number | null; episode_id: string | null; backup: string | null }>(`select p.renewal_lead_days::int as lead, a.episode_id, e.backup_care_manager_id as backup from o_authorization a join o_payer p on p.id = a.payer_id left join o_episode e on e.id = a.episode_id where a.id = $1`, [a.id]);
   const due = addDays(a.end_date, -(r?.lead ?? 10)); const task = await createTask(ctx, { subject: `Send the renewal of ${a.number} to the plan`, assignee_id: a.owner, member_id: a.member_id, episode_id: r?.episode_id ?? null, due_date: due < a.today ? a.today : due, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:renew`, description: `It ends on ${a.end_date.slice(5, 7)}/${a.end_date.slice(8, 10)}/${a.end_date.slice(0, 4)}. The plan wants a renewal ${count(r?.lead ?? 10, 'day')} before that.` });
-  if (r?.backup) await updateRecord(ctx, 'task', task.id, { watcher_ids: uniq([...((task.watcher_ids as string[] | null) ?? []), r.backup]) }, { system: true }).catch(() => undefined);
+  if (r?.backup) await updateRecord(ctx, 'task', task.id, { watcher_ids: uniq([...((task.watcher_ids as string[] | null) ?? []), r.backup]) }, { system: true }).catch(logFailure('Adding the backup to an authorization task'));
 }
 export const endRenewalTask = (ctx: Ctx, authorizationId: string) => closeTask(ctx, `authorization:${authorizationId}:renew`);

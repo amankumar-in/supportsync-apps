@@ -65,7 +65,7 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   if (!people.length) return 0;
   const tz = row.time_zone || agency.timezone;
   const when = formatWhen(row.start_at, tz, row.all_day === true);
-  const subjectFor = (title: string) => (what === 'cancelled' ? `Cancelled: ${title} (${when.text})` : what === 'updated' ? `Updated: ${title} (${when.text})` : `Invitation: ${title} (${when.text})`);
+  const subjectFor = (title: string) => (what === 'cancelled' ? `Canceled: ${title} (${when.text})` : what === 'updated' ? `Updated: ${title} (${when.text})` : `Invitation: ${title} (${when.text})`);
   // An appointment with a member leaves the agency as "Appointment" and its time: no member, program or service name and no notes,
   // unless the agency has recorded the agreement that allows fuller detail.
   const hasMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
@@ -80,7 +80,7 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
       minimal: neutral, title, organizer: { name: actor.name, email: actor.email },
       attendees: (seeGuests && !neutral ? people : [person]).map((p) => ({ email: p.email, name: p.name, rsvp: p.a.rsvp, optional: p.a.optional })),
     })], { method: what === 'cancelled' ? 'CANCEL' : 'REQUEST', now: now() });
-    const lines = [what === 'cancelled' ? `${actor.name} cancelled this event.` : what === 'updated' ? `${actor.name} changed this event.` : `${actor.name} invited you.`, '', title, when.text + (row.all_day ? '' : ` (${tz})`)];
+    const lines = [what === 'cancelled' ? `${actor.name} canceled this event.` : what === 'updated' ? `${actor.name} changed this event.` : `${actor.name} invited you.`, '', title, when.text + (row.all_day ? '' : ` (${tz})`)];
     if (!person.outside && locationText(row)) lines.push(locationText(row)!);
     if (note && !neutral) lines.push('', note);
     if (!person.outside) lines.push('', `${publicBaseUrl()}${eventLink(row, tz)}`);
@@ -205,13 +205,13 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
     mailOffer: `Se abrió un horario con ${agency.name} el ${when.date} a las ${when.time}. La primera persona que lo acepte se lo queda.\n\nPara tomarlo, abra este enlace: ${link}`,
     mailOther: (lead: string) => `${lead}: ${when.date} a las ${when.time} con ${agency.name}.\n\nPara confirmar o cancelar, abra este enlace: ${link}`,
   } : {
-    created: 'New appointment', changed: 'Your appointment changed', cancelled: 'Your appointment was cancelled', slot_offer: 'An appointment time has opened', slot_filled: 'The appointment time has been taken',
-    smsCancelled: `${agency.name}: your appointment on ${when.date} at ${when.time} was cancelled. Please call us to rebook.`,
+    created: 'New appointment', changed: 'Your appointment changed', cancelled: 'Your appointment was canceled', slot_offer: 'An appointment time has opened', slot_filled: 'The appointment time has been taken',
+    smsCancelled: `${agency.name}: your appointment on ${when.date} at ${when.time} was canceled. Please call us to rebook.`,
     smsOffer: `${agency.name}: a time has opened on ${when.date} at ${when.time}. To take it: ${link}`,
     smsFilled: `${agency.name}: the time on ${when.date} at ${when.time} has been taken. You are still on our waitlist.`,
     smsOther: (lead: string) => `${agency.name}: ${lead.toLowerCase()}: ${when.date} at ${when.time}. Details: ${link}`,
     hello: `Hello ${fields.first_name},`, thanks: 'Thank you.',
-    mailCancelled: `Your appointment with ${agency.name} on ${when.date} at ${when.time} was cancelled. Please contact us to rebook.`,
+    mailCancelled: `Your appointment with ${agency.name} on ${when.date} at ${when.time} was canceled. Please contact us to rebook.`,
     mailFilled: `The appointment time on ${when.date} at ${when.time} has been taken by someone else. You are still on our waitlist and we will contact you when another time opens.`,
     mailOffer: `An appointment time has opened with ${agency.name} on ${when.date} at ${when.time}. The first person to accept gets it.\n\nTo take it, open this link: ${link}`,
     mailOther: (lead: string) => `${lead}: ${when.date} at ${when.time} with ${agency.name}.\n\nTo confirm or cancel, open this link: ${link}`,

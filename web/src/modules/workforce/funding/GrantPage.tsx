@@ -16,6 +16,7 @@ import { MeasuresTab } from './MeasuresTab';
 import { ServicesTab } from './ServicesTab';
 import { SpendingTab } from './SpendingTab';
 import { ActionModal, elapsedPercent, FundingFrame, Loaded, Money, NoAccess, pct, PickTag, type ActionRequest } from './shared';
+import { Back } from '../../../ui/Page';
 
 const MOVE_TEXT: Record<string, { label: string; title: string; reasonRequired: boolean; reasonLabel: string; danger?: boolean }> = {
   active: { label: 'Activate', title: 'Activate grant', reasonRequired: false, reasonLabel: 'Reason' },
@@ -129,7 +130,7 @@ function GrantBody({ summary, tab, onTab }: { summary: GrantSummary; tab: string
       )}
     >
       <Typography.Text type="secondary" className="wf-fund-subhead">
-        <Link to={fundingPaths.home}>All grants</Link> · {String(g._labels?.funder_id ?? '')}{g.number ? ` · ${String(g.number)}` : ''}
+        <Back to={fundingPaths.home} label="Grants" />{String(g._labels?.funder_id ?? '')}{g.number ? ` · ${String(g.number)}` : ''}
       </Typography.Text>
       {closed && <Alert type="info" showIcon className="ss-gap-bottom" title="Closed grants are read-only." />}
       {summary.close_out_problems.length > 0 && (

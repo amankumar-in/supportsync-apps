@@ -76,7 +76,7 @@ describe.skipIf(!url)('migration', () => {
     const { makeGraduationReviews } = await import('../../src/modules/casework/closing.js'); const { runMinuteJobs } = await import('../../src/modules/scheduling/jobs.js'); const { tickAutomation } = await import('../../src/modules/workflow/automation.js'); await makeGraduationReviews(); await runMinuteJobs(); await tickAutomation(agencyId); expect(await outside()).toBe(sent);
     await expect(act(lead, 'create_migration', { migration_id: undefined, name: 'Twice', source_system: 'zztest oldehr ' })).rejects.toThrow('already imported by the migration');
     const before = await everything(); const again = await run('real'); expect(again.counts.member).toEqual({ unchanged: 5 }); expect(again.counts.legacy_record).toEqual({ unchanged: 4, skipped: 3 }); expect(await everything()).toEqual(before);
-  });
+  }, 60_000); // two whole imports: about ten seconds alone, more on a busy machine
 
   it('proves the numbers, and is signed by four people from their own accounts', async () => {
     const { report } = await act(lead, 'reconcile_migration'); expect(report.types.every((t: any) => t.gap === 0)).toBe(true); expect(report.originals).toEqual({ checked: 4, missing: [], changed: [] }); expect(report.units).toMatchObject({ used: 52, source_used: 52 }); expect(report.money).toEqual([expect.objectContaining({ payer: 'ZZTEST Plan', balance: 200, difference: 0 })]); expect(report.member_differences.map((m: any) => m.member).sort()).toEqual(['C-1005', 'C-9999']);

@@ -16,7 +16,7 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
-    await import('../../src/objects/index.js');
+    await import('../../src/objects/index.js'); await (await (await import('../../src/app.js')).buildApp()).close(); // loads every module, so that an empty database gets every table
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
     clock = await import('../../src/lib/clock.js');
@@ -94,7 +94,7 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     await expect(closing.saveDiscussion(admin, row.id, { discussed: true, on: '2027-02-27', note: 'ok' })).rejects.toThrow(/what was discussed/);
     await closing.saveDiscussion(admin, row.id, { discussed: true, on: '2027-02-27', note: 'ZZTEST: talked through what ends and that the clinic visits continue.' });
     await closing.saveHandoff(admin, row.id, { receivingService: 'ZZTEST primary care clinic', levelOfCare: 'Basic population health management', endDate: '2027-03-20' });
-    await expect(closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel' })).rejects.toThrow(/why the task is cancelled/);
+    await expect(closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel' })).rejects.toThrow(/why the task is canceled/);
     await closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel', reason: 'ZZTEST the pharmacy called back' });
     expect((await engine.getRecord(admin, 'task', String(task.id), { system: true })).status).toBe('cancelled');
     // A second person approves; the preparer cannot.

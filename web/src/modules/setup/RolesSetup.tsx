@@ -68,7 +68,7 @@ export function RolesSetup() {
           <List
             size="small" dataSource={roles.data?.roles ?? []}
             renderItem={(role) => (
-              <List.Item {...rowOpens(role, { run: (r) => { setCreating(false); setSelectedId(r.id); } })} className={role.id === selectedId ? 'ss-opens ss-notice-unread' : 'ss-opens'}>
+              <List.Item {...rowOpens(role, { run: (r) => { setCreating(false); setSelectedId(r.id); } })} className={role.id === selectedId ? 'ss-opens ss-here' : 'ss-opens'}>
                 <List.Item.Meta title={role.name} description={`${role.people} ${role.people === 1 ? 'person' : 'people'}${role.system ? '' : ' · custom'}`} />
               </List.Item>
             )}

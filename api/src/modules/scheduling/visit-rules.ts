@@ -100,7 +100,7 @@ export async function afterMissedVisit(ctx: Ctx, row: EventRow, what: 'no_show' 
   if (missed?.reached) {
     const { createTask } = await import('../clinical/common.js');
     const [m] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, row.member_id]);
-    const task = await createTask(ctx, { subject: 'Review repeated missed appointments', description: `${count(missed.missed, 'missed or late-cancelled appointment')} in the last ${missed.days} days. Contact the member about what is getting in the way.`, assignee_id: m?.care_manager_id ?? row.staff_id ?? ctx.user.id,
+    const task = await createTask(ctx, { subject: 'Review repeated missed appointments', description: `${count(missed.missed, 'missed or late-canceled appointment')} in the last ${missed.days} days. Contact the member about what is getting in the way.`, assignee_id: m?.care_manager_id ?? row.staff_id ?? ctx.user.id,
       due_date: day(ctx.agency, now()), member_id: row.member_id, episode_id: row.episode_id, priority: 'high', source: 'Calendar', source_key: `missed_visits:${row.member_id}:review` });
     out.missed_alert = { ...missed, task_id: task.id };
   }

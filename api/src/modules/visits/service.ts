@@ -28,7 +28,7 @@ import './tables.js';
 export type Role = 'host' | 'staff' | 'member' | 'guest';
 export type SeatState = 'waiting' | 'admitted' | 'removed' | 'left';
 export const OUTCOMES = {
-  completed: 'Completed', interrupted: 'Interrupted', cancelled: 'Cancelled', abandoned: 'Abandoned', no_show: 'No-show', technical_failure: 'Technical failure',
+  completed: 'Completed', interrupted: 'Interrupted', cancelled: 'Canceled', abandoned: 'Abandoned', no_show: 'No-show', technical_failure: 'Technical failure',
 } as const;
 export type Outcome = keyof typeof OUTCOMES;
 
@@ -118,7 +118,7 @@ export async function openForEvent(ctx: Ctx, eventRef: string): Promise<{ id: st
   const row = await loadEventRow(ctx.agency.id, id);
   if (!row || row.kind !== 'appointment' || !(await mayOpen(ctx, row))) throw notFound('Appointment');
   if (!isVideo(row)) throw badRequest('This appointment is not a video visit. Change where it happens to “Video visit” first.');
-  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This appointment was cancelled or moved, so its video visit cannot be opened.');
+  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This appointment was canceled or moved, so its video visit cannot be opened.');
   const settings = visitSettings(ctx.agency);
   const slot = await slotFor(ctx.agency, row, occurrence, now(), settings);
   if (!slot) throw notFound('Appointment');
@@ -161,7 +161,7 @@ export async function visitView(ctx: Ctx, id: string) {
   const [member] = visit.member_id ? await query<Record<string, unknown>>(`select id, number, first_name, last_name, preferred_name, phone, phone_alt, safety_hold, confidential_address, spoken_language, interpreter_needed, city, state from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [visit.member_id, ctx.agency.id]) : [];
   // The member's own record is opened through the engine, so a person who may not see this member gets nothing of theirs.
   const mayMember = member ? await getRecord(ctx, 'member', String(member.id)).then(() => true, () => false) : false;
-  const contacts = member && mayMember ? await query<Record<string, unknown>>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and is_emergency = true order by created_at limit 3`, [ctx.agency.id, member.id]).catch(() => []) : [];
+  const contacts = member && mayMember ? await query<Record<string, unknown>>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and is_emergency = true order by created_at limit 3`, [ctx.agency.id, member.id]) : [];
   const consentType = visit.modality === 'audio_only' ? 'telehealth_audio' : 'telehealth_video';
   const consent = member ? await consentInForce(ctx.agency.id, String(member.id), consentType, today) : null;
   const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[visit.host_id, visit.outcome_by, visit.ended_by, slot.row.staff_id].filter(Boolean)])).map((u) => [u.id, u.name]));

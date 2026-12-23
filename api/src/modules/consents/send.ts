@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -205,7 +205,7 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
     const contact = ascmiContactChoices[answers.get(CONTACT_KEY)!];
     await save({ type: p.consent_type, title: null, criteria: p.criteria, choices: Object.fromEntries(ascmiForms[p.consent_type].permissions.map((k) => [k, ascmiAnswers[answers.get(k)!]])), contact_choice: contact, contact_phone: contact === 'No' ? null : p.contact_phone, determined_by: p.determined_by ?? p.requested_by, signed_on: signedOn, received_on: today });
   } else {
-    const form = await getForm(ctx.agency.id, p.form_key).catch(() => null);
+    const form = await getForm(ctx.agency.id, p.form_key).catch(ifMissing(null));
     const said = Object.fromEntries(p.questions.map((q) => [form?.questions.find((x) => x.key === q.key)?.text ?? q.text, form?.questions.find((x) => x.key === q.key)?.answers[answers.get(q.key)!] ?? q.answers[answers.get(q.key)!]]));
     const signed = { signed_on: signedOn, received_on: today, expires_on: p.release ? p.release.expires_on ?? null : p.valid_months ? addMonths(signedOn, p.valid_months) : null };
     const typed = p.questions.filter((q) => q.consent_type);

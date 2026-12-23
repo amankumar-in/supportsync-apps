@@ -1,15 +1,16 @@
-// The member app (/my): what a member, or someone helping them, sees on their own phone or computer. One calm column,
+// The member website (/my): what a member, or someone helping them, sees on their own phone or computer. One calm column,
 // large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
 import { RouteBoundary } from '../shell/ErrorBoundary';
-import { CalendarOutlined, DollarOutlined, FileTextOutlined, HeartOutlined, HomeOutlined, IdcardOutlined, LogoutOutlined, MedicineBoxOutlined, MessageOutlined, SettingOutlined } from '@ant-design/icons';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, ConfigProvider, Result, Select, Skeleton } from 'antd';
+import { Alert, Button, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Icon, type IconName } from '../ui/Icon';
+import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
 import '../styles/portal.css';
 import { acting, papi, PortalError, setScreenLanguage, type Me } from './api';
@@ -32,29 +33,38 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const navigate = useNavigate();
   const queries = useQueryClient();
   const person = me.acting;
-  const tabs = [
-    { to: '/my', label: t.home, icon: <HomeOutlined />, end: true, show: true },
-    { to: '/my/messages', label: t.messages, icon: <MessageOutlined />, show: Boolean(person?.scopes.includes('messages')) },
-    { to: '/my/appointments', label: t.appointments, icon: <CalendarOutlined />, show: Boolean(person?.scopes.includes('appointments')) },
-    { to: '/my/documents', label: t.tabDocuments, icon: <FileTextOutlined />, show: Boolean(person?.scopes.includes('documents')) },
-    { to: '/my/care-plan', label: t.tabPlan, icon: <HeartOutlined />, show: Boolean(person?.scopes.includes('care_plan')) },
-    { to: '/my/health', label: t.health, icon: <MedicineBoxOutlined />, show: Boolean(person?.scopes.includes('health')) },
-    { to: '/my/insurance', label: t.insurance, icon: <IdcardOutlined />, show: Boolean(person?.scopes.includes('coverage')) },
-    { to: '/my/bills', label: t.bills, icon: <DollarOutlined />, show: Boolean(me.billing && person?.scopes.includes('billing')) },
-    { to: '/my/settings', label: t.more, icon: <SettingOutlined />, show: true },
-  ].filter((x) => x.show);
+  interface Tab { to: string; label: string; icon: IconName; end?: boolean; show: boolean }
+  const all: Tab[] = [
+    { to: '/my', label: t.home, icon: 'home', end: true, show: true },
+    { to: '/my/messages', label: t.messages, icon: 'chat', show: Boolean(person?.scopes.includes('messages')) },
+    { to: '/my/appointments', label: t.appointments, icon: 'calendar', show: Boolean(person?.scopes.includes('appointments')) },
+    { to: '/my/documents', label: t.tabDocuments, icon: 'file', show: Boolean(person?.scopes.includes('documents')) },
+    { to: '/my/care-plan', label: t.tabPlan, icon: 'note', show: Boolean(person?.scopes.includes('care_plan')) },
+    { to: '/my/health', label: t.health, icon: 'vitals', show: Boolean(person?.scopes.includes('health')) },
+    { to: '/my/insurance', label: t.insurance, icon: 'staff', show: Boolean(person?.scopes.includes('coverage')) },
+    { to: '/my/bills', label: t.bills, icon: 'billing', show: Boolean(me.billing && person?.scopes.includes('billing')) },
+    { to: '/my/settings', label: t.settings, icon: 'settings', show: true },
+  ];
+  const tabs = all.filter((x) => x.show);
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   // Leaving quickly replaces this page in the history, so the Back button does not return to it.
   const leave = () => { void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(me.quick_exit_url || 'https://www.google.com/search?q=weather'); };
+  // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
+  // every page at every width: it is a safety control.
+  const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
+  useEffect(() => { setMore(false); }, [pathname]);
+  const first = ['/my', '/my/messages', '/my/appointments', '/my/care-plan'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
+  const language = <Select value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
+  const out = <Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button>;
+  const page = (tab: Tab, size: 20 | 24) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{phone && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}</span></>}</NavLink>;
   return (
     <div className="pt-app">
       <header className="pt-head">
         <div className="pt-head-in">
           <div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
           <div className="pt-head-actions">
-            <Select size="small" value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />
-            <Button size="small" icon={<LogoutOutlined />} onClick={() => void signOut()}>{t.signOut}</Button>
-            <Button size="small" danger type="primary" onClick={leave}>{t.quickExit}</Button>
+            {!phone && language}{!phone && out}
+            <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>
           </div>
         </div>
         {me.people.length > 1 && (
@@ -63,12 +73,20 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
             <Select id="pt-person" value={person?.member_id} onChange={(id: string) => { acting.set(id); queries.clear(); void queries.invalidateQueries(); navigate('/my'); }} options={me.people.map((p) => ({ value: p.member_id, label: p.self ? `${p.name} (${t.you})` : p.name }))} className="pt-person" />
           </div>
         )}
+        {!phone && <nav className="pt-tabs" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>}
       </header>
-      <nav className="pt-tabs" aria-label={t.appName}>
-        {tabs.map((tab) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{tab.icon}<span>{tab.label}</span></NavLink>)}
-      </nav>
       <main className="pt-main"><RouteBoundary>{children}</RouteBoundary></main>
       <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}</footer>
+      {phone && (
+        <nav className="pt-bottom" aria-label={t.appName}>
+          {first.map((tab) => page(tab, 24))}
+          <button type="button" className={`pt-tab${rest.some((x) => pathname.startsWith(x.to)) ? ' is-on' : ''}`} aria-expanded={more} onClick={() => setMore(true)}><Icon name="menu" size={24} /><span>{t.more}</span></button>
+        </nav>
+      )}
+      <Drawer placement="bottom" size="auto" open={more} onClose={() => setMore(false)} title={t.more} className="pt-sheet">
+        <nav aria-label={t.more}>{rest.map((tab) => page(tab, 20))}</nav>
+        <div className="pt-sheet-own">{language}{out}</div>
+      </Drawer>
     </div>
   );
 }

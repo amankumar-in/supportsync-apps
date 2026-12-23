@@ -1,4 +1,4 @@
-// Where a connected app sends a person to sign in and allow it. A member goes on to the member app's own page; staff answer here.
+// Where a connected app sends a person to sign in and allow it. A member goes on to the member website's own page; staff answer here.
 // Precedent: the SMART on FHIR authorization page of the large hospital records systems.
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Result, Skeleton } from 'antd';

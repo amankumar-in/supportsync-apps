@@ -563,7 +563,8 @@ export function diffCarePlans(before: PlanSnapshot, after: PlanSnapshot): PlanDi
 }
 
 /** What must be true before a care plan is sent for approval. */
-export function carePlanProblems(snapshot: PlanSnapshot): string[] {
+/** `areas`: the program asks for every one of the state's areas (ECM); a plan of another program has goals only. */
+export function carePlanProblems(snapshot: PlanSnapshot, areas = true): string[] {
   const problems: string[] = [];
   if (!snapshot.goals.length) problems.push('Add at least one goal.');
   for (const goal of snapshot.goals) {
@@ -575,7 +576,7 @@ export function carePlanProblems(snapshot: PlanSnapshot): string[] {
   const domains = (snapshot.plan.domains ?? {}) as Record<string, string>;
   const covered = new Set(snapshot.goals.map((g) => planArea(g.domain)));
   const missing = carePlanDomains.filter(([key]) => !covered.has(key) && domains[key] !== 'no_need').map(([, label]) => label);
-  if (missing.length) problems.push(`For each area, add a goal or record “No need identified”: ${missing.join(', ')}.`);
+  if (areas && missing.length) problems.push(`For each area, add a goal or record “No need identified”: ${missing.join(', ')}.`);
   return [...new Set(problems)];
 }
 

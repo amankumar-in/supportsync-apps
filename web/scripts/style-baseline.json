@@ -1,0 +1,239 @@
+{
+ "src/modules/calendar/SettingsPage.tsx": {
+  "color": 2
+ },
+ "src/modules/calendar/_parts/settings.css": {
+  "size": 20,
+  "width": 6,
+  "capitals": 3
+ },
+ "src/modules/calendar/dyncss.ts": {
+  "color": 77
+ },
+ "src/modules/clinical/_styles/careplan.css": {
+  "size": 12,
+  "width": 4,
+  "capitals": 2
+ },
+ "src/modules/clinical/_styles/consents.css": {
+  "size": 6,
+  "width": 3
+ },
+ "src/modules/clinical/_styles/forms-chart.css": {
+  "size": 10,
+  "width": 3
+ },
+ "src/modules/clinical/_styles/notes.css": {
+  "size": 5,
+  "color": 1,
+  "width": 10
+ },
+ "src/modules/clinical/_styles/supervision.css": {
+  "size": 3,
+  "width": 3
+ },
+ "src/modules/documents/sign/SignRequestPage.tsx": {
+  "color": 2
+ },
+ "src/modules/documents/sign/SignaturePad.tsx": {
+  "color": 1
+ },
+ "src/modules/reports/RequiredOne.tsx": {
+  "color": 1
+ },
+ "src/modules/setup/AgencySetup.tsx": {
+  "color": 6
+ },
+ "src/modules/visits/Whiteboard.tsx": {
+  "color": 7
+ },
+ "src/pages/AuthLayout.tsx": {
+  "color": 2
+ },
+ "src/styles/ai.css": {
+  "size": 2,
+  "width": 1
+ },
+ "src/styles/app.css": {
+  "size": 24,
+  "color": 8,
+  "width": 21
+ },
+ "src/styles/assistant.css": {
+  "width": 3
+ },
+ "src/styles/billing.css": {
+  "size": 49,
+  "color": 11,
+  "width": 41,
+  "capitals": 2
+ },
+ "src/styles/birth-date.css": {
+  "size": 1
+ },
+ "src/styles/calendar-public.css": {
+  "size": 13,
+  "width": 9
+ },
+ "src/styles/calendar.css": {
+  "size": 88,
+  "width": 43,
+  "capitals": 1
+ },
+ "src/styles/cards.css": {
+  "size": 5,
+  "color": 3,
+  "width": 2
+ },
+ "src/styles/clinical.css": {
+  "size": 24,
+  "color": 4,
+  "width": 9
+ },
+ "src/styles/compliance.css": {
+  "size": 1,
+  "width": 6
+ },
+ "src/styles/consents.css": {
+  "size": 3,
+  "width": 1
+ },
+ "src/styles/console.css": {
+  "size": 2,
+  "width": 6
+ },
+ "src/styles/documents-files.css": {
+  "size": 14,
+  "color": 29,
+  "width": 7
+ },
+ "src/styles/documents-sign.css": {
+  "size": 17,
+  "color": 41,
+  "width": 8
+ },
+ "src/styles/documents.css": {
+  "size": 1,
+  "color": 3
+ },
+ "src/styles/eligibility.css": {
+  "size": 18,
+  "color": 6,
+  "width": 10
+ },
+ "src/styles/exchange.css": {
+  "size": 11,
+  "width": 3
+ },
+ "src/styles/foster.css": {
+  "size": 1,
+  "width": 6
+ },
+ "src/styles/frame.css": {
+  "size": 1,
+  "width": 1
+ },
+ "src/styles/guidance.css": {
+  "size": 1,
+  "width": 5
+ },
+ "src/styles/health-exchange.css": {
+  "size": 6,
+  "width": 6
+ },
+ "src/styles/help.css": {
+  "size": 1
+ },
+ "src/styles/immunizations.css": {
+  "size": 2,
+  "width": 1
+ },
+ "src/styles/imports.css": {
+  "width": 11
+ },
+ "src/styles/intake.css": {
+  "size": 5,
+  "width": 2
+ },
+ "src/styles/meds.css": {
+  "size": 8,
+  "width": 7
+ },
+ "src/styles/members.css": {
+  "size": 8,
+  "width": 2
+ },
+ "src/styles/messaging.css": {
+  "size": 32,
+  "width": 19
+ },
+ "src/styles/nav.css": {
+  "width": 2
+ },
+ "src/styles/onboarding.css": {
+  "size": 2,
+  "width": 5
+ },
+ "src/styles/parts.css": {
+  "width": 1
+ },
+ "src/styles/planforms.css": {
+  "size": 12,
+  "color": 18,
+  "width": 2
+ },
+ "src/styles/portal-staff.css": {
+  "size": 1,
+  "width": 1
+ },
+ "src/styles/portal.css": {
+  "width": 4
+ },
+ "src/styles/quality.css": {
+  "size": 4,
+  "width": 1
+ },
+ "src/styles/reports.css": {
+  "size": 14,
+  "color": 1,
+  "width": 18,
+  "capitals": 1
+ },
+ "src/styles/required.css": {
+  "size": 4,
+  "width": 2,
+  "capitals": 2
+ },
+ "src/styles/security.css": {
+  "size": 4,
+  "width": 2
+ },
+ "src/styles/slot-picker.css": {
+  "size": 14,
+  "width": 4
+ },
+ "src/styles/tasks.css": {
+  "size": 28,
+  "width": 16,
+  "capitals": 1
+ },
+ "src/styles/time.css": {
+  "size": 4,
+  "width": 3
+ },
+ "src/styles/visits.css": {
+  "size": 14,
+  "color": 28,
+  "width": 8
+ },
+ "src/styles/workflow.css": {
+  "size": 43,
+  "width": 42,
+  "capitals": 1
+ },
+ "src/styles/workforce.css": {
+  "size": 7,
+  "color": 10,
+  "width": 14
+ }
+}

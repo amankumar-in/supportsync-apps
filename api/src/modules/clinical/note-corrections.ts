@@ -6,7 +6,7 @@ import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, ifMissing } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { createRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -53,7 +53,7 @@ export async function settleCharge(ctx: Ctx, old: RecordRow, replacement: Record
   return { onClaim: line.id };
 }
 async function askAboutBenefitStart(ctx: Ctx, note: RecordRow): Promise<void> {
-  if (!note.episode_id) return; const e = await getRecord(ctx, 'episode', String(note.episode_id), { system: true }).catch(() => null); if (!e || !e.benefit_start || toDay(e.benefit_start) !== toDay(note.service_date)) return;
+  if (!note.episode_id) return; const e = await getRecord(ctx, 'episode', String(note.episode_id), { system: true }).catch(ifMissing(null)); if (!e || !e.benefit_start || toDay(e.benefit_start) !== toDay(note.service_date)) return;
   const { firstEcmService } = await import('../casework/gates.js'); const first = await firstEcmService(query, ctx.agency.id, e.id); if (first?.service_date === toDay(note.service_date)) return;
   await createTask(ctx, { subject: `Check the benefit start date of case ${String(e.number)}`, assignee_id: (e.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: note.member_id as string, episode_id: e.id, source: 'Notes', source_key: `note:${note.id}:benefit`, description: `The date came from note ${String(note.number)}, which was entered in error.${first ? ` The first signed ECM service is now ${first.number} on ${first.service_date}.` : ' No other ECM service is signed.'}` });
 }
@@ -61,7 +61,7 @@ async function askAboutBenefitStart(ctx: Ctx, note: RecordRow): Promise<void> {
 // The corrected note is final: the one it corrects steps back.
 onRecordEvent(async ({ ctx, object, record, changes }) => {
   if (object !== 'note' || !record.corrects_id || !SIGNED.includes(String(changes.status?.to ?? '')) || SIGNED.includes(String(changes.status?.from ?? ''))) return;
-  const old = await getRecord(ctx, 'note', String(record.corrects_id), { system: true }).catch(() => null); if (!old || !SIGNED.includes(String(old.status))) return;
+  const old = await getRecord(ctx, 'note', String(record.corrects_id), { system: true }).catch(ifMissing(null)); if (!old || !SIGNED.includes(String(old.status))) return;
   await sysUpdate(ctx, 'note', old.id, { status: 'superseded', superseded_by_id: record.id }, `Corrected by ${String(record.number)}`); await logEvent(ctx, 'note', old, 'supersede', `Corrected by ${String(record.number)}`);
 });
 

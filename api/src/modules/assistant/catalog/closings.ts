@@ -11,5 +11,5 @@ route('POST /api/closings/:id/request-approval', 'request_closing_approval', 'Se
 route('POST /api/closings/:id/approval', 'decide_case_closing_approval', 'Approve or return a closing', 'final', 'Approves a waiting closing or returns it with a comment. Not by the person who asked. id: the case closing.');
 route('POST /api/closings/:id/plan-response', 'record_closing_plan_response', 'Record plan\'s response to closing', 'change', 'Records the health plan\'s answer to the discontinuation request, its date and source. id: the case closing.');
 route('POST /api/closings/:id/no-response', 'allow_closing_without_plan_response', 'Close without plan response', 'final', 'Records why the case closes although the health plan has not answered. id: the case closing.');
-route('POST /api/closings/:id/close', 'close_case', 'Close the case', 'final', 'Closes an approved closing: the case ends, open tasks are cancelled and it becomes read-only. id: the case closing.');
+route('POST /api/closings/:id/close', 'close_case', 'Close the case', 'final', 'Closes an approved closing: the case ends, open tasks are canceled and it becomes read-only. id: the case closing.');
 route('POST /api/closings/:id/cancel', 'cancel_case_closing', 'Stop a case closing', 'final', 'Stops an open closing with a reason and returns the case to its earlier stage. id: the case closing.');

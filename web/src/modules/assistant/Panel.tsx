@@ -1,6 +1,7 @@
 // The assistant beside the page. Precedent: the Microsoft Copilot side panel (the owner approved the pictures on 2026-12-22): the
 // page stays in use at the left, the steps taken are listed with checks, a step that cannot be undone shows a card with its
 // facts and one button, and questions come with answers to choose. On a phone it fills the screen.
+import { Icon } from '../../ui/Icon';
 import { ArrowUpOutlined, AudioOutlined, CheckOutlined, ClockCircleOutlined, CloseOutlined, EllipsisOutlined, LoadingOutlined, PaperClipOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Dropdown, Input, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
@@ -17,7 +18,7 @@ import { Words } from './Words';
 
 export interface Overview { problem: string | null; dictation: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
 export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<Overview>('/api/assistant'), staleTime: 60_000 });
-export const Spark = () => <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M12 1.5c.9 5.9 4.6 9.6 10.5 10.5C16.600 12.900 12.900 16.600 12 22.500 11.100 16.600 7.400 12.900 1.500 12 7.400 11.100 11.100 7.400 12 1.500Z" /></svg>;
+export const Spark = () => <Icon name="ai" size={20} className="ss-icon-ai" />;
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
 const listed = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);

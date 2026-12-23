@@ -7,7 +7,7 @@ import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, ifMissing } from '../../lib/errors.js';
 import { area, bool, date, num, pick, ref, text } from '../../objects/helpers.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
@@ -167,7 +167,7 @@ export async function runChangeStep(ctx: Ctx, id: string, step: string, raw: Rec
 export async function changeDetail(ctx: Ctx, id: string) {
   assertCan(ctx, 'coverage.view'); const r = await getRecord(ctx, CHANGE, id); const from = day(r.ended_on) ?? day(r.service_date) ?? day(r.found_on)!; const A = [ctx.agency.id, r.member_id, r.payer_id, from]; const seesBilling = ctx.can('service_line.view');
   const [coverage, claims, charges, visits, auths, check] = await Promise.all([
-    r.coverage_id ? getRecord(ctx, 'coverage', String(r.coverage_id), { audit: false }).catch(() => null) : null,
+    r.coverage_id ? getRecord(ctx, 'coverage', String(r.coverage_id), { audit: false }).catch(ifMissing(null)) : null,
     seesBilling ? query<{ id: string; number: string; from: string; status: string; total: number | null }>(`select c.id, c.number, to_char(min(l.service_date), 'YYYY-MM-DD') as "from", c.status, c.total_charge::float as total from o_claim c join o_service_line l on l.claim_id = c.id and l.deleted_at is null where c.agency_id = $1 and c.member_id = $2 and c.payer_id = $3 and c.deleted_at is null and l.service_date >= $4::date group by c.id order by 3 limit 50`, A) : [],
     seesBilling ? query<{ id: string; number: string; on: string; status: string }>(`select id, number, to_char(service_date, 'YYYY-MM-DD') as "on", status from o_service_line where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and claim_id is null and service_date >= $4::date order by service_date limit 50`, A) : [],
     query<{ n: number }>(`select count(*)::int as n from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null and start_at >= $3 and coalesce(status, '') not in ('cancelled', 'canceled')`, [ctx.agency.id, r.member_id, now()]),

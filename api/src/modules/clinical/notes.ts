@@ -1,13 +1,14 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { refuseOthersPen } from './pen.js';
 import { assertTraineeSupervised } from './note-corrections.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
@@ -73,7 +74,7 @@ async function lacksPlan(ctx: Ctx, note: Record<string, unknown>): Promise<boole
 
 export async function getNote(ctx: Ctx, id: string) {
   const note = await loadNote(ctx, id, true);
-  const template = await templateOf(ctx, note).catch(() => null);
+  const template = await templateOf(ctx, note).catch(ifMissing(null));
   const links = (note.goal_links ?? []) as GoalLink[];
   const goals = links.length ? await query(`select id, goal, domain, status, progress_pct, care_plan_id from o_care_plan_goal where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, links.map((l) => l.goal_id)]) : [];
   const aging = note.status === 'draft' && note.sign_due_at ? noteAging(new Date(note.sign_due_at as string), now()) : null;
@@ -224,6 +225,7 @@ async function outreachAttempt(ctx: Ctx, note: Record<string, unknown>): Promise
 export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: string | null; lateEntryReason?: string | null } = {}) {
   const note = await loadNote(ctx, id);
   if (note.author_id !== ctx.user.id) throw forbidden('Only the person who wrote a note can sign it.');
+  await refuseOthersPen(ctx, 'note', id);
   const settings = settingsOf(ctx);
   const personFlag = ctx.membership.preferences?.requires_cosign === true;
   const decision = cosignRequirement({ roleKey: ctx.role.key, noteType: note.type as string | null, personFlag, requested: note.cosign_requested === true || Boolean(input.cosignerId) }, settings);
@@ -397,7 +399,7 @@ export async function createGroupNotes(ctx: Ctx, sessionId: string) {
       ...(attendee.goal_links ? { goal_links: attendee.goal_links } : {}),
     };
     if (attendee.note_id) {
-      const existing = await getRecord(ctx, 'note', attendee.note_id, { system: true }).catch(() => null);
+      const existing = await getRecord(ctx, 'note', attendee.note_id, { system: true }).catch(ifMissing(null));
       if (existing && existing.status === 'draft') updated.push((await saveDraft(ctx, existing.id, { shared_section: values.shared_section, ...(template ? { content: { ...((existing.content ?? {}) as Answers), ...sharedContent } } : {}) })).note);
       if (existing) continue;
     }

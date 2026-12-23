@@ -8,14 +8,6 @@
 @import '../modules/clinical/_styles/supervision.css';
 
 /* ----- Shared pieces (shared.tsx) ----- */
-.cl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 16px; }
-.cl-head-title { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 1 260px; }
-.cl-head-text { min-width: 0; }
-.cl-head-text .ss-page-title.ant-typography { line-height: 1.25; overflow-wrap: anywhere; }
-.cl-head-text .ss-page-title .ant-tag { vertical-align: middle; margin-inline-start: 6px; font-weight: 400; }
-.cl-head-kind { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
-.cl-head-sub { display: block; margin-top: 2px; }
-.cl-head-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .cl-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .cl-stack-sm { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .cl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -30,7 +22,6 @@
 .cl-card-flush .ant-card-body { padding: 0; }
 .cl-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .cl-toolbar-search { width: 260px; max-width: 100%; }
-.cl-table .ant-table-wrapper { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); overflow: hidden; }
 .cl-table-plain .ant-table-wrapper { border: 0; border-radius: 0; }
 .cl-ask { display: grid; gap: 8px; }
 .cl-ask-label { font-weight: 550; }
@@ -166,8 +157,7 @@
   .cl-span-1, .cl-span-2, .cl-span-3, .cl-span-4 { grid-column: 1 / -1; }
   .cl-facts, .cl-facts-2, .cl-facts-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cl-address { grid-template-columns: 1fr 1fr; }
-  .cl-head-actions { width: 100%; }
-  .cl-print-sheet { padding: 16px; }
+    .cl-print-sheet { padding: 16px; }
   .cl-print-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .cl-choices-row .cl-choice { flex: 1 1 40%; }
   .cl-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

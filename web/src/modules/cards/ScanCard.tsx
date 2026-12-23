@@ -12,7 +12,7 @@ import { ReviewCard, type Accepted } from './ReviewCard';
 export interface CardResult { memberId: string; coverageId: string | null; checkEligibility: boolean }
 interface Props {
   onClose: () => void; onSaved: (result: CardResult) => void; kind: CardKind; memberId?: string; coverageId?: string;
-  /** A scan already taken (from the member app, or left open): goes straight to the review. */
+  /** A scan already taken (from the member website, or left open): goes straight to the review. */
   scanId?: string; first?: 'camera' | 'file' | null;
 }
 const words = (e: unknown, other: string) => (e instanceof Error ? e.message : other);

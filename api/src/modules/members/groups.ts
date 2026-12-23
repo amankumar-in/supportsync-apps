@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, ifRefused } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord, visibleIds, type ListOptions } from '../../platform/engine.js';
@@ -31,7 +31,7 @@ defineAction({
   name: 'list_member_groups', title: 'List member groups', effect: 'read', permission: ['member.view'], description: 'The member groups this person may use, with the number of members they can see in each.', input: z.object({ q: z.string().max(100).optional().describe('Part of the name.') }),
   run: async (ctx, i) => {
     const { records } = await listRecords(ctx, 'member_group', { q: i.q, sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }); const groups = [];
-    for (const g of records) groups.push({ id: g.id, name: g.name, description: g.description, kind: g.kind, shared: g.shared, owner: (g._labels as Record<string, string> | undefined)?.created_by ?? null, mine: g.created_by === ctx.user.id, updated_at: g.updated_at, members: (await listRecords(ctx, 'member', { filters: [inGroup(g.id)], pageSize: 1 }).catch(() => ({ total: 0 }))).total });
+    for (const g of records) groups.push({ id: g.id, name: g.name, description: g.description, kind: g.kind, shared: g.shared, owner: (g._labels as Record<string, string> | undefined)?.created_by ?? null, mine: g.created_by === ctx.user.id, updated_at: g.updated_at, members: (await listRecords(ctx, 'member', { filters: [inGroup(g.id)], pageSize: 1 }).catch(ifRefused({ total: 0 }))).total });
     return { groups };
   },
 });

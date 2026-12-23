@@ -14,7 +14,7 @@ import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, notFound, ifMissing, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -165,7 +165,7 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { scope, changes, counts }, { system: true, reason: 'What the file covers was corrected' });
   if (scope === 'additions') {
     const [link] = await query<{ record_id: string }>(`select record_id from exchange_record_link where agency_id = $1 and link_key = $2`, [ctx.agency.id, `MIF-dropped:${fileId}`]);
-    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled', cancel_reason: 'The file lists only additions, so nobody left' }, { system: true, reason: 'The file lists only additions, so nobody left' }).catch(() => undefined);
+    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled', cancel_reason: 'The file lists only additions, so nobody left' }, { system: true, reason: 'The file lists only additions, so nobody left' }).catch(logFailure('Canceling the review of members missing from a file'));
   } else if (file.status === 'applied' && dropped.length) {
     const a = await applyContext(ctx, file);
     await task(a, `MIF-dropped:${fileId}`, {
@@ -473,7 +473,7 @@ async function task(a: ApplyContext, key: string, data: Record<string, unknown>,
 
 /** A file that differs from a confirmed authorization changes nothing by itself: a person decides. A repeat of what somebody already dismissed is not asked again. */
 async function proposeChange(a: ApplyContext, id: string, p: Proposal, result: RowResult): Promise<boolean> {
-  const current = await getRecord(a.ctx, 'authorization', id, { system: true }).catch(() => null); if (!current) return false; result.authorizationIds = [...(result.authorizationIds ?? []), id];
+  const current = await getRecord(a.ctx, 'authorization', id, { system: true }).catch(ifMissing(null)); if (!current) return false; result.authorizationIds = [...(result.authorizationIds ?? []), id];
   const facts = (x: unknown) => { const { file_id: _f, file: _n, row: _r, ...rest } = (x ?? {}) as Proposal; return JSON.stringify(rest); };
   if (current.status !== 'proposed' && (!differs(current, p).length || facts(current.proposal_dismissed) === facts(p))) { if (current.proposal) await updateRecord(a.ctx, 'authorization', id, { proposal: null }, { system: true, reason: a.reason }); return false; }
   if (facts(current.proposal) === facts(p)) return false;
@@ -622,7 +622,7 @@ async function applyCsAuthRow(a: ApplyContext, row: FileRowRecord): Promise<RowR
     };
     const link = await linkFor(a.ctx.agency.id, key);
     const proposal: Proposal = { status: mapped as Proposal['status'], plan_reference: data.plan_reference as string | null, start_date: start, end_date: data.end_date as string | null, decision_on: data.decision_on as string | null, denial_reason: data.denial_reason as string | null, file_id: a.file.id, file: String(a.file.number), row: row.row_index + 1 };
-    const current = link ? await getRecord(a.ctx, 'authorization', link.record_id, { system: true }).catch(() => null) : null;
+    const current = link ? await getRecord(a.ctx, 'authorization', link.record_id, { system: true }).catch(ifMissing(null)) : null;
     let authId: string;
     let statusChanged = false;
     if (current) { authId = current.id; statusChanged = (await proposeChange(a, current.id, proposal, result)) && current.status !== mapped; } else {

@@ -5,16 +5,18 @@
 .rx-people li + li { border-top: 1px solid var(--ant-color-border-secondary); }
 .rx-people button { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .rx-people button:hover { background: var(--ant-color-fill-quaternary); }
-.rx-people button.is-on { background: var(--ant-color-primary-bg); }
+.rx-people button.is-on { background: var(--ss-selected); }
 .rx-people button:focus-visible, .rx-done:focus-visible, .rx-cell:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 .rx-doses { min-width: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 4px 16px; background: var(--ant-color-bg-container); }
 .rx-member { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; padding: 12px 0; }
 .rx-member h4.ant-typography { margin: 0; }
 .rx-member .ant-tag { white-space: normal; }
-.rx-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.rx-row { display: grid; grid-template-columns: 112px minmax(12rem, 1fr) minmax(0, max-content); gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .rx-time { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-variant-numeric: tabular-nums; }
 .rx-row.is-late .rx-time { color: var(--ant-color-error-text); }
-.rx-med { min-width: 0; overflow-wrap: anywhere; }
+.rx-med { min-width: 0; overflow-wrap: break-word; }
+/* The name and dose of a medication are never squeezed: with no room beside them, what was done stands under them. */
+@media (min-width: 601px) and (max-width: 1220px) { .rx-row { grid-template-columns: 96px minmax(0, 1fr); } .rx-row > .rx-act { grid-column: 2; align-items: flex-start; } }
 .rx-act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .rx-done { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .rx-done:hover { background: var(--ant-color-fill-tertiary); }

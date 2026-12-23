@@ -9,7 +9,7 @@ import { policyOf } from '../../auth/policy.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { requireMember, type Ctx } from '../../lib/context.js';
-import { HttpError } from '../../lib/errors.js';
+import { HttpError, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -55,7 +55,7 @@ export function registerSigning(app: FastifyInstance): void {
   // One check, one signature. A signature that was refused keeps the check, so the person fixes the note and does not type twice.
   app.addHook('onResponse', async (request, reply) => {
     if (request.method !== 'POST' || !SIGNING_ROUTES.has(request.routeOptions.url ?? '') || reply.statusCode >= 400) return;
-    const ctx = await requireMember(request).catch(() => null); if (ctx && policyOf(ctx.agency).signingCheck === 'each') await query(`delete from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, await sessionOf(request)]);
+    const ctx = await requireMember(request).catch(ifMissing(null)); if (ctx && policyOf(ctx.agency).signingCheck === 'each') await query(`delete from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, await sessionOf(request)]);
   });
   const secret = z.object({ secret: z.string().min(1, 'Password is required.').max(200) });
   app.post('/api/security/signing/check', async (request) => { const ctx = await requireMember(request); await checkIdentity(ctx, secret.parse(request.body).secret, (await sessionOf(request))!); return { ok: true }; });

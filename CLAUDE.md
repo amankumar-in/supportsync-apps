@@ -28,12 +28,13 @@ Never invent a rule, rate, deadline, route, signature or clinical judgment. What
 setting that says "Not confirmed". When an outside company is needed, our side is built in full and shows "Not connected".
 
 ## Pages
-- A page is `<div className="ss-page">` with a head: `ss-page-head` holding `<Typography.Title level={3} className="ss-page-title">`
-  on the left and at most one primary button, last on the right. No subtitle that explains the feature.
-- The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a tab in the area where the work
-  happens, or a page under Admin when it is set up once. Do not add an area without a decision by the owner.
+- A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read "Design standard" in
+  `docs/engineering.md` first. At most one solid button, last on the right. No subtitle that explains the feature. Older screens still use
+  `ss-page` and `ss-page-head`, which stand in the same frame.
+- The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work
+  happens (daily ones first, the rest `more: true`), or a page under Admin when it is set up once. Do not add an area without a decision by the owner.
 - Tabs under the title split one list by state, with the count in the tab. Keep the tab in the address (`?tab=`).
-- Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Colors only from `var(--ant-…)`, so dark mode works.
+- Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
   green zeros, success banners over nothing, a side stripe on a card.
 - The browser tab names the page and never a person (`lib/title.ts`).
@@ -51,7 +52,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 
 ## Records, forms and panels
 - A record has a page: the generic `RecordPage`, or its own page when the work has steps (note editor, claim, closing).
-  Its own page carries the same head: back arrow, type, name, status tag, then actions.
+  Its own page carries the same `Head`: the way back in the top bar, name, status, one line about it, then actions.
 - Create and edit happen in a right-hand drawer (`RecordForm`, `ss-form-drawer`), with Cancel and one primary button that
   names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
 - Reuse `FieldInput` and `FieldValue` for record fields. Required fields say "<Label> is required."
@@ -89,6 +90,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - "Own" and "team" record access is about members and a person's work. The agency's shared lists (programs, plans, templates, partners) are named in `platform/agency-wide.ts`;
   every record type without a member link is in one of its two lists, or a test fails.
 - A failed question to the database is never read as "nothing found" where something depends on the answer (sending, billing, collecting files, consent): no `.catch(() => [])` there.
+  Use `ifMissing` (gone or closed to this person), `ifRefused` (the rules say no) or `logFailure` (a side step) from `lib/errors.ts`; a test refuses the rest.
 - A record about one member links only to that member's records: the engine checks it on every save (`sameMember`). Code that takes a member and another record as separate inputs checks that they belong together.
   `test/assistant/one-member.db.test.ts` sends two full records past every AI place and form; a new place that reads a member's record is added there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
@@ -193,6 +195,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
+- **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`.
+- **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.

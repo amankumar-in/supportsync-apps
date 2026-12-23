@@ -5,7 +5,7 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, notFound, logFailure } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
@@ -49,7 +49,7 @@ export async function syncHolds(ctx: Ctx, record: RecordRow, form: FormDef, subj
     const task = await createTask(ctx, {
       subject: `Form on hold: ${form.title}`.slice(0, 200), description: `${r.reason}\nWhat will clear it: ${r.clears}\nOnly this form is held. Notes, tasks, outreach and other forms carry on.`,
       assignee_id: owner, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', priority: 'high', source: 'Form hold', source_key: `form_hold:${String(record.id)}:${r.code}`,
-    }).catch(() => null);
+    }).catch(logFailure('Task for a form hold'));
     const [row] = await query<HoldRow>(
       `insert into form_hold (agency_id, plan_form_id, episode_id, member_id, form_title, code, reason, clears_when, owner_id, task_id, opened_at, opened_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,
       [ctx.agency.id, record.id, subject.episode?.id ?? record.episode_id ?? null, subject.member?.id ?? record.member_id ?? null, form.title, r.code, r.reason, r.clears, owner, task?.id ?? null, now(), ctx.user.id]);
@@ -67,7 +67,7 @@ export async function clearHold(ctx: Ctx, holdId: string, how: string, stillTher
   if (!text) throw badRequest('Say how the cause was resolved.');
   if (await stillThere(hold)) throw conflict(`The cause is still there: ${hold.reason} ${hold.clears_when}`);
   const [done] = await query<HoldRow>(`update form_hold set cleared_at = $2, cleared_by = $3, cleared_by_name = $4, cleared_how = $5 where id = $1 and cleared_at is null returning *`, [hold.id, now(), ctx.user.id, ctx.user.name, text]);
-  await closeTask(ctx, `form_hold:${hold.plan_form_id}:${hold.code}`).catch(() => undefined);
+  await closeTask(ctx, `form_hold:${hold.plan_form_id}:${hold.code}`).catch(logFailure('Closing the task of a form hold'));
   return done ?? hold;
 }
 

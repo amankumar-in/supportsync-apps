@@ -3,8 +3,8 @@
 .dx-rail { display: grid; gap: 2px; position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow: auto; padding-right: 4px; }
 .dx-place { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: var(--ant-border-radius); background: transparent; color: var(--ant-color-text); font: inherit; text-align: left; cursor: pointer; }
 .dx-place:hover { background: var(--ant-color-fill-tertiary); }
-.dx-place.is-on { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
-.dx-rail-head { margin: 14px 10px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.dx-place.is-on { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
+.dx-rail-head { margin: 14px 10px 4px; font-size: 12px; font-weight: 600; }
 .dx-rail-empty { padding: 0 10px; font-size: 13px; }
 .dx-tree.ant-tree { background: transparent; }
 .dx-tree-node { display: inline-flex; align-items: center; gap: 6px; }
@@ -68,7 +68,7 @@
 .dx-checklist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 13px; }
 
 /* Uploads in progress: a panel in the corner, as in Drive. */
-.dx-uploads { position: fixed; right: 20px; bottom: 20px; z-index: 990; width: 380px; max-width: calc(100vw - 24px); background: var(--ant-color-bg-elevated); border-radius: var(--ant-border-radius-lg); box-shadow: var(--ant-box-shadow-secondary); overflow: hidden; }
+.dx-uploads { position: fixed; right: 20px; bottom: calc(20px + var(--ss-bottom)); z-index: 990; width: 380px; max-width: calc(100vw - 24px); background: var(--ant-color-bg-elevated); border-radius: var(--ant-border-radius-lg); box-shadow: var(--ant-box-shadow-secondary); overflow: hidden; }
 .dx-uploads-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; background: var(--ant-color-fill-tertiary); }
 .dx-uploads-body { max-height: 320px; overflow: auto; }
 .dx-uploads-all { display: grid; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }

@@ -11,6 +11,8 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, supervisorOf } from '../clinical/common.js';
+import { codeFor } from './closing-reasons.js';
+import { asksCoverage, rulesFor } from './program-rules.js';
 
 type Q = HookContext['query'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -28,8 +30,7 @@ export async function refuseSecondCareManagement(q: Q, agencyId: string, episode
 /** What an episode still needs before it leaves Referral: who leads it, and any answer about coverage. Care itself never waits for this. */
 export async function outreachGaps(q: Q, agencyId: string, episode: Record<string, unknown>): Promise<string[]> {
   const gaps: string[] = []; if (!episode.care_manager_id) gaps.push('assign a lead care manager');
-  // Foster care, grants and parenting classes are not paid by the member's coverage.
-  const [p] = await q<{ type: string }>(`select type from o_program where agency_id = $1 and id = $2`, [agencyId, episode.program_id ?? null]); if (p && ['foster', 'grant', 'capts'].includes(p.type)) return gaps;
+  if (!(await asksCoverage(q, agencyId, await rulesFor(q, agencyId, episode.program_id), episode.payer_id))) return gaps;
   const [seen] = await q(`select 1 from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and active is not null limit 1`, [agencyId, episode.member_id]); if (!seen) gaps.push('check the member’s coverage'); return gaps;
 }
 /** The coverage answer is missing: one task for the person who does intake. The case shows the hold; notes, tasks and outreach go on. */
@@ -42,7 +43,7 @@ export const coverageAnswered = (ctx: Ctx, episodeId: string) => closeTask(ctx, 
 /** The member said no: their reason is kept, and the closing starts with it. */
 export async function closeAfterDecline(ctx: Ctx, episode: RecordRow, reason: string): Promise<void> {
   await updateRecord(ctx, 'episode', episode.id, { stage: 'closing', not_enrolled_reason: episode.enrolled_on ? null : 'declined' }, { system: true, reason: `The member declined: ${reason}`.slice(0, 250) });
-  await (await import('./closing.js')).startDecided(ctx, episode.id, { from: 'The member declined ECM', why: `The member declined. In their words: ${reason}`, dhcsReason: null });
+  await (await import('./closing.js')).startDecided(ctx, episode.id, { from: `The member declined ${(await rulesFor(query, ctx.agency.id, episode.program_id)).name}`, why: `The member declined. In their words: ${reason}` });
 }
 
 /** A death stops messages elsewhere (clinical/transitions.ts). Here the member's to-dos end and every open case goes to closing for the supervisor. */
@@ -50,19 +51,21 @@ export async function closeAfterDeath(ctx: Ctx, memberId: string): Promise<numbe
   await query(`update portal_todo set status = 'cancelled', cancel_reason = 'The member died', updated_at = $3 where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, memberId, now()]);
   const open = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') not in ('closed')`, [ctx.agency.id, memberId]);
   for (const { id } of open) {
-    const e = await getRecord(ctx, 'episode', id, { system: true }); if (e.stage !== 'closing') await updateRecord(ctx, 'episode', id, { stage: 'closing', closure_reason: '14' }, { system: true, reason: 'The member died' });
-    await (await import('./closing.js')).startDecided(ctx, id, { from: 'The member died', why: 'The member died.', dhcsReason: '14' }); const lead = (e.care_manager_id as string | null) ?? ctx.user.id;
+    const e = await getRecord(ctx, 'episode', id, { system: true }); if (e.stage !== 'closing') await updateRecord(ctx, 'episode', id, { stage: 'closing', closure_reason: codeFor((await rulesFor(query, ctx.agency.id, e.program_id)).type, 'deceased') }, { system: true, reason: 'The member died' });
+    await (await import('./closing.js')).startDecided(ctx, id, { from: 'The member died', why: 'The member died.', means: 'deceased' }); const lead = (e.care_manager_id as string | null) ?? ctx.user.id;
     await createTask(ctx, { subject: `Finish closing case ${String(e.number)}`, assignee_id: (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: id, source: 'Case', source_key: `episode:${id}:death` });
   }
   return open.length;
 }
 
 defineAction({
-  name: 'confirm_enrollment', title: 'Confirm enrollment', effect: 'change', permission: ['episode.edit'], description: 'The lead care manager confirms that the member is enrolled, with the date of the first ECM service that is not outreach.',
-  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The episode.'), on: z.iso.date('Enter a date.').nullish().describe('Date of the first ECM service. The date of the first signed one when left out.') }),
+  name: 'confirm_enrollment', title: 'Confirm enrollment', effect: 'change', permission: ['episode.edit'], description: 'The lead care manager confirms that the member is enrolled: in ECM with the date of the first ECM service that is not outreach, in another program with the day its services start.',
+  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The episode.'), on: z.iso.date('Enter a date.').nullish().describe('Date of enrollment. When left out: in ECM the first signed ECM service, else today.') }),
   run: async (ctx, i) => {
     const e = await getRecord(ctx, 'episode', i.episode_id); if (!['referral', 'outreach'].includes(String(e.stage ?? 'referral'))) throw conflict('This episode is already past outreach.');
-    const { firstEcmService } = await import('./gates.js'); const first = await firstEcmService(query, ctx.agency.id, e.id); const on = i.on ?? first?.service_date ?? day(e.benefit_start); if (!on) throw badRequest('No ECM service is signed yet. The first one gives the enrollment date.');
+    const { firstEcmService } = await import('./gates.js'); const rules = await rulesFor(query, ctx.agency.id, e.program_id);
+    if (!rules.firstService) { const on = i.on ?? agencyToday(ctx); if (on > agencyToday(ctx)) throw fieldError('on', 'The enrollment date can’t be in the future.'); await updateRecord(ctx, 'episode', e.id, { stage: 'enrolled', enrolled_on: on }, { reason: 'Enrollment confirmed' }); return { enrolled_on: on }; }
+    const first = await firstEcmService(query, ctx.agency.id, e.id); const on = i.on ?? first?.service_date ?? day(e.benefit_start); if (!on) throw badRequest('No ECM service is signed yet. The first one gives the enrollment date.');
     if (on > agencyToday(ctx)) throw fieldError('on', 'The enrollment date can’t be in the future.'); const from = [first?.service_date, day(e.benefit_start)].filter(Boolean).sort()[0]; if (first && from && on < from) throw fieldError('on', `The first signed ECM service is ${first.number} on ${first.service_date}. Enrollment can’t be earlier.`);
     await updateRecord(ctx, 'episode', e.id, { stage: 'enrolled', enrolled_on: on, benefit_start: on }, { reason: `Enrollment confirmed${first ? ` from ${first.number}` : ''}` }); await closeTask(ctx, `episode:${e.id}:enroll`); return { enrolled_on: on };
   },

@@ -280,7 +280,7 @@ function frozen(form: FormDef, record: RecordRow): { values: Values; controls: C
 }
 
 interface HistoryRow { id: number; at: string; user_id: string | null; user_name: string | null; action: string; summary: string | null; changes: Record<string, { from: unknown; to: unknown }> | null; reason: string | null }
-const STATUS_STORY: Record<string, string> = { finalized: 'Finalized', sent: 'Recorded as sent to the plan', acknowledged: 'Recorded the plan’s confirmation', superseded: 'Replaced by a correction', cancelled: 'Draft cancelled' };
+const STATUS_STORY: Record<string, string> = { finalized: 'Finalized', sent: 'Recorded as sent to the plan', acknowledged: 'Recorded the plan’s confirmation', superseded: 'Replaced by a correction', cancelled: 'Draft canceled' };
 
 /** The audit trail in plain words, newest first, with a run of saves by one person shown once. */
 function story(rows: HistoryRow[]) {
@@ -725,8 +725,8 @@ export async function acknowledge(ctx: Ctx, id: string, input: { reference: stri
 export async function cancel(ctx: Ctx, id: string, reason: string) {
   need(ctx, 'edit');
   const { record } = await load(ctx, id);
-  if (record.status !== 'draft') throw conflict('Only a draft can be cancelled. A final copy is kept.');
-  if (!reason.trim()) throw badRequest('Say why the draft is cancelled.');
+  if (record.status !== 'draft') throw conflict('Only a draft can be canceled. A final copy is kept.');
+  if (!reason.trim()) throw badRequest('Say why the draft is canceled.');
   await updateRecord(ctx, 'plan_form', id, internal({ status: 'cancelled' }), { reason: reason.trim() });
   return { ok: true };
 }

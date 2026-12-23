@@ -1,12 +1,10 @@
 /* SupportSync styles. Rule: no inline styles anywhere; everything visual is here and uses Ant Design tokens. */
-:root { color-scheme: light; --ss-surface-sunken: #f7f8fa; --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: #d4472f; --ss-accent-on-dark: #f08a74; --ss-font-display: 'Plus Jakarta Sans Variable', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; --ss-frame: #0b1f3a; --ss-focus: #1f4e8c; --ss-focus-on-dark: #8fb8f0; }
-:root[data-theme='dark'] { color-scheme: dark; --ss-surface-sunken: #161d27; --ss-frame: #070e19; --ss-focus: #8fb8f0; }
 html, body, #root { height: 100%; }
 body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-app { min-height: 100%; font-family: var(--ant-font-family); color: var(--ant-color-text); background: var(--ant-color-bg-layout); }
 .ss-full { width: 100%; }
 .ss-num { font-variant-numeric: tabular-nums; }
-.ss-empty { color: var(--ant-color-text-quaternary); }
+.ss-empty { color: var(--ant-color-text-tertiary); }
 .ss-gap-bottom { margin-bottom: 16px; }
 .ss-gap-top { margin-top: 16px; }
 .ss-tight { margin-bottom: 8px; }
@@ -14,31 +12,13 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-center-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .ss-center-block { display: grid; place-items: center; padding: 48px; }
 .ss-icon-gap { display: inline-block; width: 14px; }
-.ss-kbd { font: inherit; font-size: 11px; padding: 0 6px; border: 1px solid var(--ant-color-border); border-radius: 4px; color: var(--ant-color-text-tertiary); background: var(--ant-color-fill-quaternary); }
+.ss-kbd { font: inherit; font-size: var(--ss-text-tag); padding: 0 6px; border: 1px solid var(--ant-color-border); border-radius: 4px; color: var(--ant-color-text-tertiary); background: var(--ant-color-fill-quaternary); }
 .ss-skip-link { position: absolute; left: -9999px; top: 8px; z-index: 2000; padding: 8px 16px; background: var(--ant-color-primary); color: #fff; border-radius: 6px; }
 .ss-skip-link:focus { left: 8px; }
 :focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; }
-/* On the navy frame the focus ring is light, so keyboard users can always see where they are. */
 /* Ant Design draws focus with a pale tint that fails 3:1; every focus ring uses the strong focus color instead. */
 *:focus-visible { outline-color: var(--ss-focus) !important; }
-.ss-sider :focus-visible, .ss-nav-drawer :focus-visible, .ss-auth-panel :focus-visible { outline-color: var(--ss-focus-on-dark) !important; }
-.ss-nav-menu.ant-menu-dark .ant-menu-item:focus-visible, .ss-nav-menu.ant-menu-dark .ant-menu-submenu-title:focus-visible { outline: 2px solid var(--ss-focus-on-dark); outline-offset: -2px; }
-
-/* Headings use the logo's typeface; body text stays Inter. */
-h1.ant-typography, h2.ant-typography, h3.ant-typography, .ant-page-header-heading-title, .ant-modal-title, .ant-drawer-title { font-family: var(--ss-font-display); letter-spacing: -0.012em; }
-h1.ant-typography, h2.ant-typography { font-weight: 700; }
-
-/* Shared component identity: hairline cards, quiet table headers, branded empty states. */
-.ant-card { box-shadow: none; }
-.ant-card .ant-card-head { border-bottom-color: var(--ant-color-border-secondary); }
-.ant-card .ant-card-head-title { font-weight: 600; }
-.ant-table-wrapper .ant-table-thead > tr > th { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td:first-child { box-shadow: inset 3px 0 0 var(--ant-color-primary); }
-.ant-empty .ant-empty-image { display: flex; justify-content: center; }
-.ant-empty .ant-empty-image > svg { display: none; }
-.ant-empty .ant-empty-image::before { content: ''; display: block; width: 112px; height: 80px; background-color: var(--ant-color-text-quaternary); -webkit-mask: url('../assets/brand/empty.svg') center / contain no-repeat; mask: url('../assets/brand/empty.svg') center / contain no-repeat; }
-.ant-empty-small .ant-empty-image::before, .ant-empty-normal .ant-empty-image::before { width: 72px; height: 52px; }
-.ant-empty .ant-empty-description { color: var(--ant-color-text-secondary); }
+.ss-auth-panel :focus-visible { outline-color: var(--ss-focus-on-dark) !important; }
 
 /* Sign-in: form on the left, a contour map of the Central Coast on the right. The map stacks away on narrow screens. */
 .ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 9fr) minmax(0, 11fr); background: var(--ant-color-bg-container); }
@@ -46,7 +26,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-auth-logo { display: inline-flex; height: 40px; align-self: flex-start; }
 .ss-auth-logo-img { height: 100%; }
 .ss-auth-form-wrap { width: 100%; max-width: 380px; margin: auto 0; }
-.ss-auth-title { margin: 0; font-family: var(--ss-font-display); font-weight: 700; font-size: 32px; line-height: 1.15; letter-spacing: -0.02em; color: var(--ant-color-text); }
+.ss-auth-title.ss-auth-title { margin: 0 0 var(--ss-24); font-weight: 650; font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.015em; color: var(--ss-ink); }
 .ss-auth-lede { margin: 8px 0 28px; color: var(--ant-color-text-secondary); }
 .ss-auth-form .ant-form-item-label > label { font-weight: 500; }
 .ss-auth-password.ant-form-item { margin-bottom: 4px; }
@@ -62,10 +42,10 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-auth-panel { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 48px 56px 28px; background: var(--ss-navy); color: #fff; }
 .ss-auth-map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 70% 30%; pointer-events: none; user-select: none; }
 .ss-auth-statement { position: relative; max-width: 500px; margin: 0 0 8vh -56px; padding: 28px 36px 30px 56px; background: var(--ss-navy); border-radius: 0 10px 10px 0; }
-.ss-auth-eyebrow { margin: 0 0 14px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ss-accent-on-dark); }
+.ss-auth-eyebrow { margin: 0 0 14px; font-size: 12px; font-weight: 600; color: var(--ss-accent-on-dark); }
 .ss-auth-headline { margin: 0; font-family: var(--ss-font-display); font-weight: 700; font-size: clamp(32px, 3.2vw, 48px); line-height: 1.08; letter-spacing: -0.025em; color: #fff; }
 .ss-auth-sub { margin: 18px 0 0; max-width: 44ch; font-size: 16px; line-height: 1.55; color: rgba(255, 255, 255, 0.78); }
-.ss-auth-caption { position: relative; align-self: flex-start; margin: 0 0 0 -56px; padding: 8px 16px 8px 56px; font-size: 11px; color: rgba(255, 255, 255, 0.7); background: var(--ss-navy); border-radius: 0 6px 6px 0; }
+.ss-auth-caption { position: relative; align-self: flex-start; margin: 0 0 0 -56px; padding: 8px 16px 8px 56px; font-size: var(--ss-text-tag); color: rgba(255, 255, 255, 0.7); background: var(--ss-navy); border-radius: 0 6px 6px 0; }
 @media (max-width: 1100px) {
   .ss-auth { grid-template-columns: minmax(380px, 1fr) minmax(0, 1fr); }
   .ss-auth-main { padding: 32px 40px 24px; }
@@ -97,12 +77,11 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
   .ss-auth-main { align-items: stretch; min-height: 100vh; padding: 24px 20px 20px; }
   .ss-auth-main > .ss-auth-logo { align-self: flex-start; height: 34px; }
   .ss-auth-form-wrap { max-width: none; margin: 6vh 0 auto; }
-  .ss-auth-title { font-size: 28px; }
   .ss-auth-footer { align-items: flex-start; text-align: start; margin-top: 0; }
 }
 
 /* Logo that follows light and dark mode */
-.ss-logo-auto { display: inline-flex; }
+.ss-logo-auto { display: inline-flex; height: 100%; }
 .ss-logo-auto img { height: 100%; width: auto; display: block; }
 .ss-logo-on-dark { display: none !important; }
 :root[data-theme='dark'] .ss-logo-on-light { display: none !important; }
@@ -124,47 +103,31 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-honeypot { position: absolute; left: -9999px; height: 0; overflow: hidden; }
 .ss-check-column.ant-checkbox-group { display: grid; gap: 6px; }
 
-/* Shell */
-.ss-shell { min-height: 100vh; }
-.ss-sider { position: sticky; top: 0; height: 100vh; overflow: hidden; }
-.ss-sider .ant-layout-sider-children { display: flex; flex-direction: column; height: 100%; }
-.ss-nav-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 16px; }
-.ss-nav-menu.ant-menu { border-inline-end: 0 !important; background: transparent; }
-.ss-nav-drawer, .ss-nav-drawer .ant-drawer-content, .ss-nav-drawer .ant-drawer-section, .ss-nav-drawer .ant-drawer-header, .ss-nav-drawer .ant-drawer-body { background: var(--ss-frame); }
-.ss-nav-drawer .ss-brand { height: auto; }
-.ss-nav-drawer .ss-brand { border-bottom: 0; padding: 0; min-height: 0; }
-.ss-nav-drawer .ant-drawer-header { border-bottom-color: rgba(255, 255, 255, 0.08); }
-.ss-nav-drawer .ant-drawer-close { color: rgba(255, 255, 255, 0.72); }
-.ss-nav-drawer .ant-drawer-body { padding: 8px 0; }
-.ss-nav-menu.ant-menu-dark .ant-menu-submenu-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.62); }
-.ss-nav-menu.ant-menu-dark .ant-menu-submenu-title .anticon { font-size: 14px; }
-.ss-nav-menu.ant-menu-dark .ant-menu-inline-collapsed .ant-menu-submenu-title, .ss-nav-menu.ant-menu-inline-collapsed .ant-menu-submenu-title { text-transform: none; }
-.ss-nav-menu.ant-menu-dark .ant-menu-sub .ant-menu-item { font-size: 13.5px; }
-.ss-brand { display: flex; align-items: center; gap: 10px; padding: 0 18px; height: 56px; box-sizing: border-box; flex: none; color: #fff; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
-.ss-brand:hover { color: #fff; }
-.ss-brand-logo { width: 30px; height: 30px; flex: none; object-fit: contain; }
-.ss-brand-logo-custom { border-radius: 6px; background: #fff; object-fit: contain; }
-.ss-brand-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.2; }
-.ss-brand-name { font-weight: 650; font-size: 15px; letter-spacing: -0.01em; }
-.ss-brand-wordmark { display: block; height: 24px; width: auto; margin-bottom: 2px; }
-.ss-brand-agency { font-size: 12px; color: rgba(255, 255, 255, 0.66); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ss-header { line-height: normal; display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 100; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.ss-global-search { flex: 1; max-width: 520px; min-width: 0; }
+/* Shell: the frame itself is styles/frame.css */
 .ss-toolbar-spacer { flex: 1; }
 .ss-user-button.ant-btn { padding-inline: 4px; }
-.ss-avatar.ant-avatar { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; font-size: 11px; }
+.ss-avatar.ant-avatar { background: var(--ss-avatar); color: var(--ss-avatar-text); font-weight: 600; font-size: var(--ss-text-tag); }
 .ss-user-menu-head { display: flex; flex-direction: column; color: var(--ant-color-text); line-height: 1.4; }
-.ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: 12px; }
-.ss-content { min-width: 0; outline: none; }
+.ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+.ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
 .ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
 .ss-notifications-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ss-notice { cursor: pointer; }
-.ss-notice-unread { background: var(--ant-color-primary-bg); }
+.ss-notice-unread { background: var(--ss-coral-tint); }
 
-/* Pages */
-.ss-page { padding: 20px 24px 48px; max-width: 1680px; margin: 0 auto; }
-.ss-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
-.ss-page-title.ant-typography { margin: 0; letter-spacing: -0.01em; }
+/* Pages. The title starts at the same place on every screen and the content ends at the same right edge. */
+.ss-page { box-sizing: border-box; max-width: var(--ss-page); margin: 0; padding: var(--ss-pad-top) var(--ss-pad) var(--ss-48); }
+.ss-page-head, .ss-record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-16); min-height: 60px; margin-bottom: var(--ss-8); }
+.ss-page-head > :first-child, .ss-record-title { flex: 1 1 340px; min-width: 0; }
+.ss-page-title.ant-typography, h1.ss-page-title, h2.ss-page-title, h3.ss-page-title { margin: 0; font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; letter-spacing: -0.015em; color: var(--ss-ink); }
+.ss-page-title .ant-tag { margin-inline-start: var(--ss-8); vertical-align: 4px; letter-spacing: 0; }
+.ss-record-title { display: flex; align-items: flex-start; gap: var(--ss-8); }
+.ss-record-kind { display: block; min-height: 24px; line-height: 24px; }
+.ss-page-head .ant-typography-secondary, .ss-page-head p.ant-typography { margin: 0; line-height: 24px; color: var(--ant-color-text-secondary); }
+.ss-page-head > :last-child:not(:first-child), .ss-record-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); max-width: 100%; }
+/* More actions stands first, the main button last. */
+.ss-record-actions > .ant-btn[aria-label='More actions'], .ss-page-head .ant-btn[aria-label='More actions'], .ss-page-head .ant-btn[aria-label='List settings'] { order: -1; }
+.ss-breadcrumb { margin-bottom: var(--ss-4); font-size: var(--ss-text-small); }
 .ss-card-link { display: block; }
 .ss-home-card { height: 100%; }
 .ss-breakdown { display: grid; gap: 8px; }
@@ -174,15 +137,22 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-breakdown-row .ss-num { text-align: right; }
 
 /* Lists */
-.ss-view-tabs .ant-tabs-nav { margin-bottom: 12px; }
-.ss-list-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.ss-list-toolbar { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; margin-bottom: var(--ss-8); }
+.ls-on.ant-btn { background: var(--ss-selected); }
+.ls-on b { margin-inline-start: var(--ss-4); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ls-name, .ls-next { display: grid; line-height: 20px; }
+.ls-name small, .ls-next small { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); line-height: 18px; }
+.ls-next, .ls-next:hover, .ss-list td a:is([href^='tel:'], [href^='mailto:']) { color: var(--ant-color-text); }
+.ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; }
+th.ls-wide, td.ls-wide { min-width: 14rem; }
+.ls-next.is-late small { color: var(--ss-bad); font-weight: 600; }
+.ls-next.is-today small { color: var(--ss-warn); font-weight: 600; }
+.ss-quiet { color: var(--ant-color-text-tertiary); }
+.ss-list-toolbar .ant-btn-default:not(:hover), .ss-list-toolbar .ant-select:not(:hover, :focus-within, .ant-select-open) { border-color: var(--ss-edge); }
 .ss-list-search { width: 280px; max-width: 100%; }
-.ss-list .ant-table-wrapper { background: var(--ant-color-bg-container); border-radius: var(--ant-border-radius-lg); border: 1px solid var(--ant-color-border-secondary); overflow: hidden; }
-.ss-list .ant-table-pagination.ant-pagination { margin: 12px 16px; }
-.ss-list-embedded .ant-table-wrapper { border: 0; border-radius: 0; }
 .ss-row-link { font-weight: 550; }
 .ss-cell-text.ant-typography { max-width: 320px; }
-.ss-bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 12px; background: var(--ant-color-primary-bg); border: 1px solid var(--ant-color-primary-border); border-radius: var(--ant-border-radius); }
+.ss-bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 12px; background: var(--ant-color-primary-bg); border-radius: var(--ant-border-radius); }
 .ss-person { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ss-tags { display: inline-flex; flex-wrap: wrap; gap: 4px 0; }
 .ss-yes { color: var(--ant-color-success-text); white-space: nowrap; }
@@ -221,17 +191,6 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-board-empty { color: var(--ant-color-text-quaternary); text-align: center; padding: 16px 0; font-size: 13px; }
 
 /* Record page */
-.ss-breadcrumb { margin-bottom: 8px; }
-.ss-record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
-.ss-record-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ss-record-title .ss-page-title.ant-typography { margin: 0; line-height: 1.25; }
-.ss-record-kind { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
-.ss-record-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.ss-record-highlights { display: flex; flex-wrap: wrap; gap: 8px 32px; padding: 12px 16px; margin-bottom: 12px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
-.ss-highlight { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ss-highlight-label { font-size: 12px; color: var(--ant-color-text-tertiary); }
-.ss-stage-path { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 4px 12px; margin-bottom: 12px; overflow-x: auto; }
-.ss-record-card .ant-card-body { padding-top: 8px; }
 .ss-details.ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
 .ss-details.ant-collapse .ant-collapse-content > .ant-collapse-content-box { padding-inline: 0; }
 .ss-help-label { border-bottom: 1px dotted var(--ant-color-text-quaternary); cursor: help; }
@@ -243,12 +202,23 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-activity-composer { display: grid; gap: 8px; margin-bottom: 20px; }
 .ss-activity-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ss-activity-when { flex: 1; max-width: 240px; }
-.ss-activity-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-.ss-activity-time { font-size: 12px; }
 .ss-activity-actions { margin-inline-start: auto; opacity: 0; transition: opacity 0.15s; }
-.ss-activity-entry:hover .ss-activity-actions, .ss-activity-entry:focus-within .ss-activity-actions { opacity: 1; }
-.ss-activity-pinned { background: var(--ant-color-warning-bg); border-radius: 6px; padding: 6px 8px; }
-.ss-activity-subject { font-weight: 550; }
+.at-list > li:hover .ss-activity-actions, .at-list > li:focus-within .ss-activity-actions, .at-list > li.is-pinned .ss-activity-actions { opacity: 1; }
+@media (hover: none) { .ss-activity-actions { opacity: 1; } }
+.at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
+.at-open:hover { border-color: var(--ant-color-primary); }
+.at-do { display: flex; gap: var(--ss-8); }
+.at-list { display: grid; gap: var(--ss-16); margin: 0; padding: 0; list-style: none; }
+.at-list > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 var(--ss-12); align-items: start; }
+.at-list > li > .ss-icon { margin-top: 1px; color: var(--ant-color-text-secondary); }
+.at-list > li.is-pinned { padding: var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.at-what, .at-what a { color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
+.at-what a:hover { color: var(--ant-color-link); text-decoration: underline; }
+.at-group { display: inline-flex; align-items: center; gap: var(--ss-8); padding: 0; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.at-group:hover { color: var(--ant-color-link); }
+.at-copies { display: grid; gap: var(--ss-4); margin: var(--ss-8) 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.at-by { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.at-all.ant-btn { margin-top: var(--ss-12); padding: 0; }
 
 /* Setup */
 .ss-setup { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
@@ -261,99 +231,146 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
 
 @media (max-width: 991px) {
-  .ss-page { padding: 16px 12px 64px; }
   .ss-setup { grid-template-columns: minmax(0, 1fr); }
   .ss-setup-nav { position: static; }
-  .ss-list-search { width: 100%; }
-  .ss-header { padding-inline: 8px !important; }
+  .ss-list-search { flex: 1 1 200px; width: auto; }
   .ss-option-row { grid-template-columns: 28px minmax(0, 1fr) 90px 32px; }
   .ss-option-row .ss-hide-mobile { display: none; }
 }
 @media (max-width: 575px) {
-  .ss-record-actions { width: 100%; }
   .ss-filter-field, .ss-filter-op { width: 100%; }
   .ss-breakdown-row { grid-template-columns: minmax(90px, 130px) 1fr 32px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 
 /* ------------------------------------------------------------------
-   SupportSync identity inside the app.
-   One idea runs through it: quiet white work surfaces on a cool gray page, small capital labels
-   for every "what is this" line (table headers, card titles, record facts), the logo's typeface
-   for names and numbers, and status shown as a colored dot plus plain words.
+   The library's parts in our standard. Numbers in tokens.css, colors in theme.ts.
    ------------------------------------------------------------------ */
 
-/* Page header: a white band across the top of each page, title in the logo typeface. */
-.ss-page > .ss-page-head, .ss-page > .ss-record-head { margin: -20px -24px 16px; padding: 18px 24px 14px; background: var(--ant-color-bg-container); border-bottom: 1px solid var(--ant-color-border-secondary); }
-.ss-page-title.ant-typography, h1.ss-page-title, h2.ss-page-title { font-family: var(--ss-font-display); font-weight: 700; font-size: 24px; letter-spacing: -0.02em; line-height: 1.25; }
-.ss-page-head .ant-typography-secondary, .ss-page-head p.ant-typography { margin: 2px 0 0; color: var(--ant-color-text-secondary); }
-.ss-page > .ss-page-head + .ss-view-tabs, .ss-page > .ss-page-head + .ant-tabs { margin-top: -16px; }
-.ss-view-tabs.ant-tabs > .ant-tabs-nav, .ss-page > .ss-page-head + .ant-tabs > .ant-tabs-nav { margin: 0 -24px 16px; padding: 0 24px; background: var(--ant-color-bg-container); }
-.ss-breadcrumb { margin-bottom: 4px; font-size: 13px; }
+/* Icons line up with the text beside them. */
+.ss-icon { flex: none; vertical-align: -0.18em; }
+.ss-glyph { width: 1.143em; height: 1.143em; vertical-align: -0.06em; }
+.anticon-spin .ss-glyph { animation: ss-turn 0.9s linear infinite; }
+@keyframes ss-turn { to { rotate: 360deg; } }
+[data-rotate='-90'] { rotate: -90deg; }
+[data-rotate='90'] { rotate: 90deg; }
+[data-rotate='180'] { rotate: 180deg; }
+[data-rotate='225'] { rotate: 225deg; }
 
-/* Tabs: medium weight, a thick rounded underline. */
+/* Headings */
+.ant-typography:is(h1, h2, h3, h4, h5), .ant-modal-title, .ant-drawer-title { color: var(--ss-ink); }
+h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+
+/* A card with a title is a section: its heading over a line, its content open beneath. A card without one keeps a hairline. */
+.ant-card { border-color: var(--ss-line); box-shadow: none; }
+.ant-card .ant-card-head { min-height: 36px; border-bottom: 1px solid var(--ss-line); }
+.ant-card .ant-card-head-title { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.ss-content .ant-card:has(> .ant-card-head):not(.ant-card-type-inner, .ss-boxed) { border-color: transparent; background: none; border-radius: 0; }
+.ss-content .ant-card:not(.ant-card-type-inner, .ss-boxed) > .ant-card-head { padding: 0; }
+.ss-content .ant-card:not(.ant-card-type-inner, .ss-boxed) > .ant-card-head + .ant-card-body { padding: var(--ss-12) 0 0; }
+
+/* Tabs: coral under the one you are on; totals in gray. */
 .ant-tabs .ant-tabs-tab { font-weight: 500; }
 .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { font-weight: 600; }
-.ant-tabs .ant-tabs-ink-bar { border-radius: 3px 3px 0 0; }
-.ant-tabs-top > .ant-tabs-nav::before { border-bottom-color: var(--ant-color-border-secondary); }
+.ant-tabs-top > .ant-tabs-nav::before { border-bottom-color: var(--ss-line); }
+.ant-tabs-top > .ant-tabs-nav { margin-bottom: var(--ss-24); }
+.ss-view-tabs .ant-tabs-nav { margin-bottom: var(--ss-16); }
+/* Counts on tabs are totals: gray figures beside the word, not alarms. */
+.ant-tabs-tab .ant-badge { color: inherit; }
+.ss-view-tabs .ant-tabs-tab .ant-badge { margin-inline-start: var(--ss-8); }
+.ant-tabs-tab .ant-badge-count { min-width: 0; height: 19px; padding: 0 6px; border-radius: 4px; background: var(--ss-none-bg) !important; color: var(--ss-none); box-shadow: none; font-size: var(--ss-text-tag); font-weight: 600; line-height: 19px; }
+/* Tabs inside a tab are quiet pills. */
+.ant-tabs-card.ant-tabs-top > .ant-tabs-nav::before { border-bottom: 0; }
+.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab { margin-inline-start: 0 !important; border: 0 !important; border-radius: 5px !important; background: none; padding: 5px 10px; font-size: var(--ss-text-small); }
+.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active { background: var(--ss-selected) !important; }
+.ant-tabs-card > .ant-tabs-nav .ant-tabs-nav-list { gap: var(--ss-4); }
 
-/* Small capital labels */
-.ant-table-wrapper .ant-table-thead > tr > th, .ant-table-wrapper .ant-table-thead > tr > td { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); background: var(--ss-surface-sunken); }
-.ant-card .ant-card-head-title { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
-.ant-card .ant-card-head { min-height: 44px; border-bottom: 0; }
-.ant-card .ant-card-head + .ant-card-body { padding-top: 4px; }
-.ss-highlight-label, .ss-record-kind { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
-.ant-statistic .ant-statistic-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
-.ant-statistic .ant-statistic-content, .ss-stat-value { font-family: var(--ss-font-display); font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-
-/* Tables: sunken header row, comfortable rows, names in the display weight. */
+/* Tables: a quiet head, one line between rows, equal-width figures. */
 .ant-table-wrapper .ant-table { font-variant-numeric: tabular-nums; }
-.ant-table-wrapper .ant-table-tbody > tr > td { border-bottom-color: var(--ant-color-border-secondary); }
-.ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ant-color-text); }
-.ss-row-link:hover { color: var(--ant-color-primary-text); text-decoration: underline; text-underline-offset: 3px; }
-.ss-list .ant-table-wrapper { box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04); }
+.ant-table-wrapper .ant-table-thead > tr > :is(th, td) { font-size: var(--ss-text-small); font-weight: 500; line-height: 20px; color: var(--ant-color-text-tertiary); background: transparent; border-bottom: 1px solid var(--ss-line); }
+.ant-table-wrapper .ant-table-tbody > tr > td { border-bottom-color: var(--ss-line); }
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { height: 40px; }
+.ant-table-wrapper .ant-table-container { border-radius: 0; }
+.ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
+.ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
 
-/* Record header: the person's key facts in one strip, divided by hairlines. */
-.ss-record-highlights { gap: 0; padding: 0; overflow: hidden; }
-.ss-record-highlights .ss-highlight { padding: 12px 20px; border-inline-end: 1px solid var(--ant-color-border-secondary); }
-.ss-record-highlights .ss-highlight:last-child { border-inline-end: 0; }
-.ss-record-title .ss-page-title.ant-typography { font-size: 26px; }
+/* The first column starts at the edge of the page, under its title, and the last one ends at the other edge. */
+.ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):first-child { padding-inline-start: 0; }
+.ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):last-child { padding-inline-end: 0; }
 
-/* Cards: white, hairline, no lift. */
-.ant-card { border-color: var(--ant-color-border-secondary); }
+@media (min-width: 601px) and (max-width: 900px) { .ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td) { padding-inline: 6px; } }
 
-/* Forms: labels a touch smaller and firmer; drawers and modals get a hairline under the title. */
-.ant-form-vertical .ant-form-item-label > label { font-size: 13px; font-weight: 500; color: var(--ant-color-text); }
-.ant-drawer .ant-drawer-header { border-bottom: 1px solid var(--ant-color-border-secondary); }
-.ant-drawer .ant-drawer-title { font-weight: 700; font-size: 18px; }
-.ant-drawer .ant-drawer-footer { border-top: 1px solid var(--ant-color-border-secondary); }
-.ant-modal .ant-modal-title { font-weight: 700; font-size: 18px; }
-.ant-divider-horizontal.ant-divider-with-text { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
-.ant-descriptions .ant-descriptions-item-label { font-size: 12px; font-weight: 500; color: var(--ant-color-text-secondary); }
+/* A word in a table never breaks in the middle: a column is as wide as its longest word. Only a code longer than the cell breaks. */
+.ant-table-wrapper .ant-table-cell, .ant-table-wrapper .ant-table-cell .ant-typography { word-break: normal; overflow-wrap: break-word; }
 
-/* Status: a colored dot and plain words, readable in light and dark. */
-.ant-tag { border-color: transparent; font-weight: 500; border-radius: 4px; }
-.ant-tag:is(.ant-tag-green, .ant-tag-success, .ant-tag-blue, .ant-tag-processing, .ant-tag-gold, .ant-tag-warning, .ant-tag-orange, .ant-tag-red, .ant-tag-error, .ant-tag-volcano, .ant-tag-cyan, .ant-tag-purple, .ant-tag-geekblue, .ant-tag-magenta, .ant-tag-lime)::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
-.ant-tag:is(.ant-tag-green, .ant-tag-success) { color: #1f5f39 !important; background: #e5f1e9 !important; }
-.ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: #7a4a05 !important; background: #fbf0dc !important; }
-.ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-volcano) { color: #9a2a1b !important; background: #fbe8e4 !important; }
-.ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue) { color: #1d4578 !important; background: #e6eef8 !important; }
-:root[data-theme='dark'] .ant-tag:is(.ant-tag-green, .ant-tag-success) { color: #8fd3a6 !important; background: #15281d !important; }
-:root[data-theme='dark'] .ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: #f0c37a !important; background: #2b2110 !important; }
-:root[data-theme='dark'] .ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-volcano) { color: #f3a093 !important; background: #2e1714 !important; }
-:root[data-theme='dark'] .ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue) { color: #9fc0ec !important; background: #142338 !important; }
+/* What stays on one line in a table (platform/DataTable.tsx). */
+.ss-keep, .ant-table-wrapper .ant-table-cell :is(.ant-tag, .ss-num, .ant-btn, time, a[href^='tel:']) { white-space: nowrap; }
 
-/* Buttons: firmer labels. */
-.ant-btn { font-weight: 500; }
-.ant-btn-primary { font-weight: 600; }
+.ss-table-away { margin: 0; padding: var(--ss-8) 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.ss-table-away .ant-btn { padding: 0; height: auto; font-size: inherit; }
 
-@media (max-width: 767px) {
-  .ss-page > .ss-page-head, .ss-page > .ss-record-head { margin: -16px -12px 12px; padding: 14px 12px 12px; }
-  .ss-view-tabs.ant-tabs > .ant-tabs-nav, .ss-page > .ss-page-head + .ant-tabs > .ant-tabs-nav { margin: 0 -12px 12px; padding: 0 12px; }
-  .ss-record-highlights .ss-highlight { padding: 10px 12px; }
+/* An empty table says so in readable words. */
+.ant-table-wrapper .ant-table-placeholder .ant-table-cell, .ant-table-wrapper .ant-table-expanded-row-fixed { color: var(--ant-color-text-tertiary); }
+
+/* Labels */
+.ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
+.ant-form-item .ant-form-item-explain, .ant-form-item .ant-form-item-extra { font-size: var(--ss-text-small); }
+.ant-descriptions .ant-descriptions-item-label { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
+.ss-highlight-label, .ss-record-kind, .ant-statistic .ant-statistic-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-tertiary); }
+.ant-statistic .ant-statistic-content, .ss-stat-value { font-weight: 600; color: var(--ss-ink); font-variant-numeric: tabular-nums; }
+.ant-divider-horizontal.ant-divider-with-text { font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }
+
+/* Panels and dialogs */
+.ant-drawer .ant-drawer-header { border-bottom: 1px solid var(--ss-line); }
+.ant-drawer .ant-drawer-title, .ant-modal .ant-modal-title { font-weight: 600; font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+.ant-drawer .ant-drawer-footer { border-top: 1px solid var(--ss-line); }
+
+/* Status: words on a tint, one per item (ui/Status.tsx). */
+.ant-tag { padding-inline: 7px; border-color: transparent; border-radius: 4px; font-size: var(--ss-text-tag); font-weight: 600; line-height: 20px; }
+.ant-tag:not(.ant-tag-has-color, .ant-tag-checkable) { background: var(--ss-none-bg); color: var(--ss-none); }
+.ant-tag:is(.ant-tag-green, .ant-tag-success, .ant-tag-lime) { color: var(--ss-good) !important; background: var(--ss-good-bg) !important; }
+.ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: var(--ss-warn) !important; background: var(--ss-warn-bg) !important; }
+.ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-magenta) { color: var(--ss-bad) !important; background: var(--ss-bad-bg) !important; }
+.ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue, .ant-tag-cyan) { color: var(--ss-info) !important; background: var(--ss-info-bg) !important; }
+.ant-tag:is(.ant-tag-volcano, .ant-tag-purple) { color: var(--ss-coral-text) !important; background: var(--ss-coral-tint) !important; }
+.ant-tag { justify-self: start; width: fit-content; height: fit-content; }
+.ant-tag > .anticon + span, .ant-tag > span + .anticon { margin-inline-start: 4px; }
+
+/* A solid red button keeps white words readable in dark mode too. */
+.ant-btn-color-dangerous.ant-btn-variant-solid:not(:disabled) { background: var(--ss-bad-fill); }
+.ant-switch-inner :is(.ant-switch-inner-checked, .ant-switch-inner-unchecked) { font-weight: 600; }
+
+/* The one you are on, in any list of places or people: gray, as in the menu. A ticked row, taken along for an action, is blue. */
+.ss-here, .ant-list .ant-list-item.ss-here { background: var(--ss-selected); }
+/* What AI prepared is coral, wherever its mark stands. */
+.ss-icon-ai { color: var(--ss-coral); }
+/* A notice with a button: on a phone the button goes under the words. */
+@media (max-width: 600px) {
+  .ant-alert:has(.ant-alert-actions) { flex-wrap: wrap; }
+  .ant-alert:has(.ant-alert-actions) :is(.ant-alert-section, .ant-alert-content) { flex: 1 1 70%; min-width: 0; }
+  .ant-alert .ant-alert-actions { flex: 1 1 100%; margin: var(--ss-8) 0 0; }
+  .ant-alert .ant-alert-actions .ant-btn { width: 100%; min-height: 44px; }
 }
-.ss-page > .ss-page-head:has(+ .ss-view-tabs), .ss-page > .ss-page-head:has(+ .ant-tabs) { border-bottom: 0; padding-bottom: 8px; }
-.ss-auth-note a { font-weight: 500; }
+
+/* Touch: every control is large enough for a finger, and a switch never stretches to the width of its row. */
+.ant-switch { flex: none; justify-self: start; width: fit-content; }
+/* Nothing pushes the page sideways: a row of choices scrolls by itself, names and codes break, details keep to the page. */
+.ant-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.ant-space, .ant-space-item { max-width: 100%; min-width: 0; }
+@media (max-width: 900px) { .ant-tag { max-width: 100%; white-space: normal; } .ss-tags { max-width: 100%; } .ant-table-wrapper .ant-table-content { overflow-x: auto; } }
+.ant-descriptions .ant-descriptions-view > table { width: 100%; table-layout: fixed; }
+.ant-descriptions .ant-descriptions-item-content { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .ant-space-compact:not(:has(input, .ant-select)) { flex-wrap: wrap; }
+  .ss-content .ant-btn:not(.ant-btn-sm, .ant-btn-link, .ant-btn-circle), .ant-drawer .ant-drawer-footer .ant-btn, .ant-modal .ant-modal-footer .ant-btn { min-height: 44px; }
+  .ss-page-head, .ss-record-head { flex-wrap: wrap; min-height: 0; gap: var(--ss-8) var(--ss-12); margin-bottom: var(--ss-12); }
+  .ant-tabs-top > .ant-tabs-nav { margin-bottom: var(--ss-16); }
+  /* A dialog rises from the bottom of a phone. */
+  .ant-modal-wrap:not(.ss-keep) .ant-modal { position: fixed; inset: auto 0 0; top: auto !important; width: 100% !important; max-width: 100%; margin: 0; padding: 0; }
+  .ant-modal-wrap:not(.ss-keep) .ant-modal .ant-modal-container { max-height: 92dvh; overflow-y: auto; border-radius: 12px 12px 0 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .ant-modal .ant-modal-footer { display: flex; gap: var(--ss-8); }
+  .ant-modal .ant-modal-footer .ant-btn { flex: 1; margin: 0 !important; }
+}
 
 /* Result pages (not found, no access, could not load): original contour drawings instead of the library's stock art. */
 .ant-result .ant-result-image { width: 280px; max-width: 100%; height: 187px; background: center / contain no-repeat; }
@@ -370,70 +387,57 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-result .ant-result-title { font-family: var(--ss-font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; }
 .ant-result .ant-result-subtitle { max-width: 52ch; margin-inline: auto; color: var(--ant-color-text-secondary); }
 
-/* Billing's screen links become the page's tab row, inside the header band (same as every other page). */
-.ss-page.bl-page > .bl-subnav { margin: -20px -24px 0; padding: 0 24px; gap: 24px; background: var(--ant-color-bg-container); border-bottom: 1px solid var(--ant-color-border-secondary); }
-.ss-page.bl-page > .bl-subnav .bl-subnav-link { padding: 12px 0 10px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; font-size: 13.5px; font-weight: 500; color: var(--ant-color-text-secondary); }
-.ss-page.bl-page > .bl-subnav .bl-subnav-link:hover { color: var(--ant-color-text); background: transparent; }
-.ss-page.bl-page > .bl-subnav .bl-subnav-active { color: var(--ant-color-text); border-bottom-color: var(--ant-color-primary); font-weight: 600; }
-.ss-page.bl-page > .bl-subnav + .ss-page-head { margin-top: 0; }
+/* Billing's screen links: the menu shows these pages, so the row under the title is the quiet one. */
+.ss-page.bl-page > .bl-subnav { margin: 0 0 var(--ss-24); padding: 0; gap: var(--ss-24); border-bottom: 1px solid var(--ss-line); }
+.ss-page.bl-page > .bl-subnav .bl-subnav-link { padding: 10px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; font-size: var(--ss-text-body); font-weight: 500; color: var(--ant-color-text-secondary); }
+.ss-page.bl-page > .bl-subnav .bl-subnav-link:hover { color: var(--ss-ink); background: transparent; }
+.ss-page.bl-page > .bl-subnav .bl-subnav-active { color: var(--ss-ink); border-bottom-color: var(--ss-coral); font-weight: 600; }
 
-/* Lists: the search and filter bar is the top of the data panel, joined to the table beneath it. */
-.ss-page.ss-list > .ss-list-toolbar { margin-bottom: 0; padding: 10px 12px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-bottom: 0; border-radius: var(--ant-border-radius-lg) var(--ant-border-radius-lg) 0 0; }
-.ss-page.ss-list > .ss-list-toolbar ~ .ant-table-wrapper { border-top-left-radius: 0; border-top-right-radius: 0; }
-.ss-page.ss-list > .ss-bulk-bar { margin: 0; padding: 8px 12px; background: var(--ant-color-primary-bg); border: 1px solid var(--ant-color-border-secondary); border-bottom: 0; }
-
-/* Pager: page numbers as quiet squares; the current page is filled and bold. */
-.ant-pagination .ant-pagination-item { border-radius: 6px; font-variant-numeric: tabular-nums; }
-.ant-pagination .ant-pagination-item-active { font-weight: 700; border-color: transparent; }
-.ant-pagination .ant-pagination-total-text { color: var(--ant-color-text-secondary); font-size: 13px; }
+/* Lists: search and filters stand on the page, straight over the table. */
+.ss-page.ss-list > .ss-bulk-bar { margin: 0; }
 
 /* Dropdowns and filters: open menus get a hairline edge and a tinted, bold selected row. */
 .ant-select-dropdown, .ant-dropdown .ant-dropdown-menu, .ant-picker-dropdown .ant-picker-panel-container, .ant-popover .ant-popover-inner { border: 1px solid var(--ant-color-border-secondary); }
 .ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled) { font-weight: 600; }
-.ant-select-dropdown .ant-select-item-group { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
-.ant-dropdown .ant-dropdown-menu-item-group-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.ant-select-dropdown .ant-select-item-group { font-size: var(--ss-text-tag); font-weight: 600; color: var(--ant-color-text-secondary); }
+.ant-dropdown .ant-dropdown-menu-item-group-title { font-size: var(--ss-text-tag); font-weight: 600; }
 
-/* Forms in drawers: section headers in small capitals, sections divided by hairlines. */
+/* Forms in panels: a section is a heading over a line. */
 .ant-drawer .ant-collapse { background: transparent; border: 0; }
-.ant-drawer .ant-collapse > .ant-collapse-item { border-bottom: 1px solid var(--ant-color-border-secondary); }
-.ant-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header { padding: 14px 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-drawer .ant-collapse > .ant-collapse-item { border-bottom: 1px solid var(--ss-line); }
+.ant-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header { padding: 14px 0 10px; font-size: var(--ss-text-body); font-weight: 600; color: var(--ss-ink); }
 .ant-drawer .ant-collapse .ant-collapse-content > .ant-collapse-content-box { padding: 4px 0 12px; }
-.ant-drawer .ant-drawer-body { padding-top: 8px; }
 
-/* Record page: section cards read as labelled panels; field labels are quiet, values firm. */
-.ss-record-card .ant-card-head-title, .ss-details .ant-collapse-header { font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+/* Record details: a section is a heading over a line. */
 .ss-details .ant-collapse { background: transparent; border: 0; }
-.ss-details .ant-collapse > .ant-collapse-item { border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ss-details .ant-collapse > .ant-collapse-item { border-bottom: 1px solid var(--ss-line); }
+.ss-details .ant-collapse-header { font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }
+.ss-details .ant-collapse > .ant-collapse-item > .ant-collapse-content > .ant-collapse-content-box, .ss-details .ant-collapse-panel > .ant-collapse-body { padding-inline: 0; }
 .ss-details .ant-descriptions-item-content, .ss-details .ss-field-value { font-weight: 500; }
-@media (max-width: 767px) {
-  .ss-page.bl-page > .bl-subnav { margin: -16px -12px 0; padding: 0 12px; gap: 18px; }
-}
 
 /* ------------------------------------------------------------------
    Data panels, beyond skinning: our own pager, sort marks, selection and toolbar.
    ------------------------------------------------------------------ */
 
-/* Pager: the count on the left; arrows as bordered squares; page numbers as plain figures, the current one underlined like a tab. */
-.ant-table-wrapper .ant-table-pagination.ant-pagination { display: flex; align-items: center; gap: 2px; margin: 0; padding: 10px 12px; border-top: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-container); }
-.ant-pagination .ant-pagination-total-text { margin-inline-end: auto; font-size: 13px; color: var(--ant-color-text-secondary); font-variant-numeric: tabular-nums; }
-.ant-pagination .ant-pagination-item { min-width: 30px; height: 30px; line-height: 28px; margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 -2px 0 transparent; }
+/* Pager: the count on the left, plain page figures, the current one underlined like a tab. */
+.ant-table-wrapper .ant-table-pagination.ant-pagination { display: flex; align-items: center; gap: 2px; margin: 0; padding: var(--ss-12) 0; }
+.ant-pagination .ant-pagination-total-text { margin-inline-end: auto; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); font-variant-numeric: tabular-nums; }
+.ant-pagination .ant-pagination-item { min-width: 30px; margin: 0; border: 0; border-radius: 0; background: transparent; font-variant-numeric: tabular-nums; }
 .ant-pagination .ant-pagination-item a { color: var(--ant-color-text-secondary); font-weight: 500; }
-.ant-pagination .ant-pagination-item:hover a { color: var(--ant-color-text); }
-.ant-pagination .ant-pagination-item.ant-pagination-item-active { background: transparent; box-shadow: inset 0 -3px 0 var(--ant-color-primary); }
-.ant-pagination .ant-pagination-item.ant-pagination-item-active a { color: var(--ant-color-text); font-weight: 700; }
-.ant-pagination :is(.ant-pagination-prev, .ant-pagination-next) { min-width: 30px; height: 30px; margin: 0 4px; }
-.ant-pagination :is(.ant-pagination-prev, .ant-pagination-next) .ant-pagination-item-link { border: 1px solid var(--ant-color-border-secondary); border-radius: 6px; }
+.ant-pagination .ant-pagination-item:hover a { color: var(--ss-ink); }
+.ant-pagination .ant-pagination-item.ant-pagination-item-active { background: transparent; box-shadow: inset 0 -2px 0 var(--ss-coral); }
+.ant-pagination .ant-pagination-item.ant-pagination-item-active a { color: var(--ss-ink); font-weight: 600; }
 .ant-pagination .ant-pagination-options { margin-inline-start: 12px; }
-.ant-pagination .ant-pagination-options .ant-select-selector, .ant-pagination .ant-pagination-options .ant-select { border-color: transparent; background: var(--ss-surface-sunken); font-size: 13px; }
+.ant-pagination .ant-pagination-options .ant-select { min-width: 120px; border-color: transparent; font-size: var(--ss-text-small); }
 
 /* Sort marks: one arrow, shown only on the sorted column (and faintly on hover), instead of the stacked double carets. */
 .ant-table-wrapper .ant-table-column-sorter { display: none; }
 .ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { display: inline-block; margin-inline-start: 6px; font-size: 12px; letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }
 .ant-table-wrapper th.ant-table-column-has-sorters:hover .ant-table-column-title::after { content: '↕'; }
-.ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='ascending'] .ant-table-column-title::after { content: '↑'; color: var(--ant-color-primary-text); }
-.ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='descending'] .ant-table-column-title::after { content: '↓'; color: var(--ant-color-primary-text); }
+.ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='ascending'] .ant-table-column-title::after { content: '↑'; color: var(--ss-ink); }
+.ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='descending'] .ant-table-column-title::after { content: '↓'; color: var(--ss-ink); }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort] { color: var(--ant-color-text); }
-.ant-table-wrapper .ant-table-thead th.ant-table-column-sort { background: var(--ss-surface-sunken); }
+.ant-table-wrapper .ant-table-thead th.ant-table-column-sort { background: transparent; }
 .ant-table-wrapper .ant-table-tbody td.ant-table-column-sort { background: transparent; }
 
 /* Selection: row checkboxes appear on hover, on keyboard focus, or once anything is selected, so a resting list reads as clean rows. */
@@ -446,17 +450,10 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 @media (hover: none), (pointer: coarse) { .ant-table-wrapper .ant-table-selection-column .ant-checkbox-wrapper { opacity: 1; } }
 .ant-checkbox { border-radius: 4px; }
 
-/* Toolbar: search and tool buttons sit on a sunken fill instead of outlined boxes; the main action keeps its solid color. */
-.ss-list-toolbar .ant-btn-default:not(.ant-btn-dangerous), .ss-list-toolbar .ant-input-affix-wrapper, .ss-list-toolbar .ant-select .ant-select-selector, .ss-list-toolbar .ant-select { border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
-.ss-list-toolbar .ant-btn-default:not(.ant-btn-dangerous):hover { background: var(--ant-color-fill-secondary); color: var(--ant-color-text); }
-.ss-list-toolbar .ant-input-affix-wrapper:focus-within { border-color: var(--ant-color-primary); background: var(--ant-color-bg-container); }
-.ss-list-toolbar .ant-btn .anticon + span { margin-inline-start: 6px; }
-
 /* ------------------------------------------------------------------
    Form drawers: each section is a row with its name on the left and two columns of fields on the right.
    ------------------------------------------------------------------ */
 .ant-drawer .ant-drawer-header { padding: 18px 24px; }
-.ant-drawer .ant-drawer-title { font-size: 20px; }
 .ant-drawer .ant-drawer-close { margin: 0; width: 32px; height: 32px; border-radius: 6px; color: var(--ant-color-text-secondary); }
 .ant-drawer .ant-drawer-close:hover { background: var(--ant-color-fill-tertiary); color: var(--ant-color-text); }
 .ss-form-drawer .ant-drawer-body { padding: 4px 24px 24px; }
@@ -469,7 +466,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-form-drawer :is(.ant-collapse-body, form) > .ant-row > .ant-col:not(.ant-col-md-24) { flex: 0 0 50%; max-width: 50%; }
 .ss-form-drawer .ant-form-item { margin-bottom: 16px; }
 .ss-form-drawer .ss-drawer-footer { display: flex; justify-content: flex-end; gap: 8px; }
-.ant-drawer .ant-drawer-footer { padding: 12px 24px; background: var(--ss-surface-sunken); }
+.ant-drawer .ant-drawer-footer { padding: 12px 24px; }
 @media (max-width: 720px) {
   .ss-form-drawer .ant-collapse > .ant-collapse-item { grid-template-columns: 1fr; }
   .ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-content { grid-column: 1; }
@@ -501,8 +498,8 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 
 /* Date picker: headline month in the display face, today ringed, the chosen day a solid square. */
 .ant-picker-dropdown .ant-picker-header { border-bottom-color: var(--ant-color-border-secondary); }
-.ant-picker-dropdown .ant-picker-header-view { font-family: var(--ss-font-display); font-weight: 700; }
-.ant-picker-dropdown .ant-picker-content th { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-picker-dropdown .ant-picker-header-view { font-weight: 600; }
+.ant-picker-dropdown .ant-picker-content th { font-size: var(--ss-text-tag); font-weight: 600; color: var(--ant-color-text-secondary); }
 .ant-picker-dropdown .ant-picker-cell .ant-picker-cell-inner { border-radius: 6px; font-variant-numeric: tabular-nums; }
 .ant-picker-dropdown .ant-picker-cell-in-view.ant-picker-cell-today .ant-picker-cell-inner::before { border: 1.5px solid var(--ss-accent); border-radius: 6px; }
 .ant-picker-dropdown .ant-picker-cell-in-view.ant-picker-cell-selected .ant-picker-cell-inner { font-weight: 700; }
@@ -510,19 +507,19 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-picker-dropdown .ant-picker-now-btn, .ant-picker-dropdown .ant-picker-today-btn { font-weight: 600; }
 .ant-picker .ant-picker-suffix { color: var(--ant-color-text-tertiary); }
 
-/* Rows-per-page: plain words on a quiet fill. */
-.ant-pagination .ant-pagination-options .ant-select { min-width: 120px; }
-.ant-pagination .ant-pagination-options .ant-select .ant-select-selection-item { font-weight: 500; }
-
 /* Phones: each row of a list becomes a card with its name on top and labelled facts beneath, instead of a table that scrolls sideways. */
 @media (max-width: 600px) {
+  .ss-list .ant-table-wrapper { overflow: hidden; }
   .ss-list .ant-table-wrapper .ant-table-content { overflow: visible !important; }
+  .ss-list .ant-table-wrapper .ant-table-container::after { display: none !important; }
   .ss-list .ant-table-wrapper table { display: block; width: 100% !important; min-width: 0 !important; table-layout: auto !important; }
   .ss-list .ant-table-wrapper colgroup, .ss-list .ant-table-wrapper .ant-table-thead { display: none; }
   .ss-list .ant-table-wrapper .ant-table-tbody { display: flex; flex-direction: column; gap: 0; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { display: flex; gap: 12px; justify-content: space-between; padding: 2px 0 !important; border: 0 !important; background: transparent !important; position: static !important; text-align: start !important; width: auto !important; min-width: 0; grid-column: 2; font-size: 13px; }
-  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]::before { content: attr(data-label); flex: none; max-width: 45%; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { display: flex; gap: 12px; justify-content: space-between; padding: 2px 0 !important; border: 0 !important; background: transparent !important; position: static !important; text-align: start !important; width: auto !important; min-width: 0; height: auto !important; grid-column: 2; align-items: baseline; }
+  /* A cell that brings no label holds its own layout. */
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td:not([data-label], .ant-table-selection-column, .ss-cell-actions) { display: block; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]::before { content: attr(data-label); flex: none; max-width: 45%; font-size: var(--ss-text-tag); font-weight: 600; color: var(--ant-color-text-secondary); }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary { order: -1; padding-bottom: 6px !important; font-size: 15px; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary::before { display: none; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ant-table-selection-column { grid-column: 1; grid-row: 1 / span 20; align-items: flex-start; padding-top: 2px !important; }
@@ -530,6 +527,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td :is(.ant-typography, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row.ant-table-row-selected { background: var(--ant-color-primary-bg); }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary, .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary * { white-space: normal; overflow: visible; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:has(> .ss-empty, > .ss-keep > .ss-empty) { display: none; }
   /* A card shows the name and the first five facts; the full record is one tap away. */
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:not(.ss-cell-primary):nth-child(n+8) { display: none; }
 }
@@ -539,7 +537,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title { flex-wrap: wrap; font-size: 13px; padding-bottom: 2px !important; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title::before { display: block; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title .ss-row-link { font-weight: 500; font-size: 13px; }
-  .ss-card-title { display: block; order: -1; flex-basis: 100%; margin-bottom: 4px; font-family: var(--ss-font-display); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--ant-color-text); }
+  .ss-card-title { display: block; order: -1; flex-basis: 100%; margin-bottom: 4px; font-size: 16px; font-weight: 600; color: var(--ant-color-text); }
 }
 
 /* Date picker, our layout: the month as a heading on the left, all navigation grouped on the right,
@@ -558,7 +556,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-picker-dropdown .ant-picker-date-panel .ant-picker-body { padding: 4px 12px 10px; }
 .ant-picker-dropdown .ant-picker-date-panel .ant-picker-content { width: 266px; }
 .ant-picker-dropdown .ant-picker-date-panel .ant-picker-content th { height: 28px; font-size: 0; }
-.ant-picker-dropdown .ant-picker-date-panel .ant-picker-content th::first-letter { font-size: 11px; }
+.ant-picker-dropdown .ant-picker-date-panel .ant-picker-content th::first-letter { font-size: var(--ss-text-tag); }
 .ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell { padding: 2px 0; }
 .ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell .ant-picker-cell-inner { min-width: 34px; height: 34px; line-height: 34px; border-radius: 8px; font-weight: 500; }
 .ant-picker-dropdown .ant-picker-cell:not(.ant-picker-cell-in-view) .ant-picker-cell-inner { color: var(--ant-color-text-quaternary); font-weight: 400; }
@@ -602,15 +600,6 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-empty { margin-block: 12px; }
 .ant-empty .ant-empty-description { color: var(--ant-color-text-secondary); }
 
-/* My day: one line per appointment or task. */
-.md-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.md-line { display: grid; grid-template-columns: 150px 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.md-line:last-child { border-bottom: 0; }
-.md-time { font-variant-numeric: tabular-nums; color: var(--ant-color-text-secondary); white-space: nowrap; }
-.md-icon { color: var(--ant-color-text-tertiary); }
-.md-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.md-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-@media (max-width: 600px) { .md-line { grid-template-columns: 20px minmax(0, 1fr); } .md-time { grid-column: 2; } .md-icon { grid-row: 1 / span 2; } .md-what { grid-column: 2; white-space: normal; } .md-tags { grid-column: 2; justify-content: flex-start; } }
 .clp-notes { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 
 /* Rows that open their record (platform/DataTable.tsx). Only these get a pointer and a hover state. */
@@ -619,8 +608,8 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-table-wrapper .ant-table-tbody > tr.ss-opens:hover > td.ant-table-cell { background: var(--ant-color-fill-quaternary, var(--ss-surface-sunken)); }
 .ss-opens:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 /* The row's own record is the bold name. A link to anything else reads as a link: colored, underlined. */
-.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link):not(.ant-btn) { color: var(--ant-color-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
-.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link):not(.ant-btn):hover { text-decoration-color: currentColor; }
+.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link, .ant-btn, .ls-next, [href^='tel:'], [href^='mailto:']) { color: var(--ant-color-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link, .ant-btn, .ls-next, [href^='tel:'], [href^='mailto:']):hover { text-decoration-color: currentColor; }
 
 /* A strip of choices wider than the screen scrolls by itself, not the page. */
 .ss-app .ant-segmented { max-width: 100%; overflow-x: auto; }

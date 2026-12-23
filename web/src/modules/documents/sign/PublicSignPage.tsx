@@ -409,7 +409,7 @@ function DocumentWords({ title, words, fields, values, adopted, focus, onOpen, t
 }
 
 /** Carried from one document of a set to the next, so nobody chooses their language or takes the device twice. */
-interface Carried { lang?: Lang; handed?: boolean; /** Where in the member app to go back to. */ back?: string }
+interface Carried { lang?: Lang; handed?: boolean; /** Where in the member website to go back to. */ back?: string }
 
 export function PublicSignPage() {
   const { token = '' } = useParams();
@@ -445,7 +445,7 @@ function SignSession({ token }: { token: string }) {
   };
 
   const openNext = (next: string) => { void navigate(location.pathname.replace(/[^/]+$/, encodeURIComponent(next)), { replace: true, state: { lang, handed: true, back: carried.back } satisfies Carried }); };
-  // Opened from the member app: every end of the way leads back to it.
+  // Opened from the member website: every end of the way leads back to it.
   const back = location.pathname.startsWith('/my/') ? <Button key="back" size="large" block onClick={() => void navigate(carried.back ?? '/my')}>{t.backToApp}</Button> : null;
   const nextButton = (next: string) => <Button type="primary" size="large" block onClick={() => openNext(next)}>{t.nextDocument}</Button>;
   if (declined) return frame(<Card className="ss-sign-card"><Result status="info" title={t.declinedTitle} subTitle={declined.next ? t.moreToSign : t.declinedText} extra={declined.next ? nextButton(declined.next) : back} /></Card>);

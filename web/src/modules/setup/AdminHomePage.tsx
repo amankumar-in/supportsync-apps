@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { listRecords } from '../../lib/records';
 import { useMeta } from '../../lib/meta';
+import { Icon } from '../../ui/Icon';
 import { buildAdmin, isAdmin } from '../../shell/nav';
 
 const zoneLabel = (tz: string | undefined) => { if (!tz) return '—'; try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? tz; } catch { return tz; } };
@@ -35,7 +36,7 @@ export function AdminHomePage() {
         <Row gutter={[16, 16]}>
           {shown.map((g) => (
             <Col key={g.key} xs={24} md={12} xl={8}>
-              <Card className="ss-admin-card" title={<span className="ss-admin-card-title">{g.icon}<span>{g.label}</span></span>}>
+              <Card className="ss-admin-card" title={<span className="ss-admin-card-title"><Icon name={g.icon} size={20} /><span>{g.label}</span></span>}>
                 <Typography.Paragraph type="secondary">{g.description}</Typography.Paragraph>
                 <ul className="ss-admin-links">{g.pages.map((p) => <li key={p.key}><Link to={p.path}>{p.label}</Link></li>)}</ul>
               </Card>

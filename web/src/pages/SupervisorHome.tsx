@@ -3,13 +3,15 @@
 // supervisor's own access. Then workload by care manager, clocks at risk by source label, and return-file readiness.
 // Laid out as a Salesforce Lightning dashboard grid; zero is shown in neutral text, red only where action is late.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Avatar, Button, Segmented, Skeleton, Tag, Typography } from 'antd';
+import { Alert, Avatar, Button, Segmented, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
 import { initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
-import '../styles/mywork.css';
+import { DataTable } from '../platform/DataTable';
+import { Count, Section, Status } from '../ui/Page';
+import '../styles/home.css';
 
 interface Data {
   today: string; scope: 'team' | 'all'; hasTeam: boolean;
@@ -40,51 +42,41 @@ export function SupervisorHome() {
     { key: 'reviews', label: 'Notes and forms to review', to: '/supervision' },
     { key: 'held', label: 'Held charges', to: '/billing/charges?show=held' },
   ];
+  const file = d.returnFile;
   return (
-    <div className="sv">
-      <div className="sv-bar">
-        {d.hasTeam && <Segmented value={scope} onChange={(v) => setScope(v as 'team' | 'all')} options={[{ value: 'team', label: 'My team' }, { value: 'all', label: 'Whole agency' }]} aria-label="Scope" />}
-      </div>
-      <div className="sv-tiles">
-        {tiles.map((t) => (
-          <Link key={t.key} to={t.to} state={d.lists[t.key] ? { list: { name: t.label, ids: d.lists[t.key] } } : undefined} className="sv-tile">
-            <span className={`sv-n${t.late && d.counts[t.key] ? ' is-bad' : ''}${d.counts[t.key] ? '' : ' is-zero'}`}>{d.counts[t.key]}</span>
-            <span className="sv-label">{t.label}</span>
-          </Link>
-        ))}
-      </div>
-      <div className="sv-grid">
-        <section className="sv-card" aria-label="Workload by care manager">
-          <Typography.Title level={5}>Workload by care manager</Typography.Title>
-          <div className="sv-table" role="table">
-            <div className="sv-tr sv-th" role="row"><span role="columnheader">Care manager</span><span role="columnheader">Caseload</span><span role="columnheader">Overdue tasks</span><span role="columnheader">No contact this month</span></div>
-            {d.workload.map((w) => (
-              <Link key={w.user_id} to={`/tasks?view=person&person=${w.user_id}`} className="sv-tr" role="row">
-                <span role="cell" className="sv-person"><Avatar size={22} className="ss-avatar">{initials(personName(w.user_id))}</Avatar>{personName(w.user_id)}</span>
-                <span role="cell">{w.caseload}</span>
-                <span role="cell" className={w.overdue_tasks ? 'is-bad' : 'is-zero'}>{w.overdue_tasks}</span>
-                <span role="cell" className={w.no_contact ? 'is-warn' : 'is-zero'}>{w.no_contact}</span>
-              </Link>
-            ))}
-            {!d.workload.length && <Typography.Text type="secondary">No care managers</Typography.Text>}
-          </div>
-          <Link to="/tasks?view=workload">Workload by day</Link>
-        </section>
-        <section className="sv-card" aria-label="Clocks at risk">
-          <Typography.Title level={5}>Deadlines in the next 3 days</Typography.Title>
-          {d.clocks.length === 0 ? <Typography.Text type="secondary">No clocks at risk</Typography.Text> : (
-            <ul className="sv-list">{d.clocks.map((c, i) => (
-              <li key={i}><Tag>{c.confirmed ? LABELS[String(c.label)] ?? String(c.label ?? 'Agency') : 'Not confirmed'}</Tag>{c.overdue ? <Typography.Text type="danger">{c.overdue} overdue</Typography.Text> : null}{c.overdue && c.soon ? ' · ' : ''}{c.soon ? <Typography.Text>{c.soon} due within 3 days</Typography.Text> : null}</li>
-            ))}</ul>
+    <>
+      <Section
+        title="Team" className="hm-figures"
+        extra={d.hasTeam && <Segmented value={scope} onChange={(v) => setScope(v as 'team' | 'all')} options={[{ value: 'team', label: 'My team' }, { value: 'all', label: 'Whole agency' }]} aria-label="Scope" />}
+      >
+        <ul className="hm-counts">
+          {tiles.map((t) => (
+            <li key={t.key}><Link to={t.to} state={d.lists[t.key] ? { list: { name: t.label, ids: d.lists[t.key] } } : undefined} className={t.late && d.counts[t.key] ? 'is-late' : d.counts[t.key] ? undefined : 'is-none'}><span>{t.label}</span><b>{d.counts[t.key]}</b></Link></li>
+          ))}
+        </ul>
+      </Section>
+      <Section title="Workload by care manager" extra={<Link to="/tasks?view=workload">Workload by day</Link>}>
+        <DataTable
+          opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={d.workload} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }}
+          columns={[
+            { title: 'Care manager', key: 'name', render: (_, w) => <span className="ss-person"><Avatar size={28} className="ss-avatar">{initials(personName(w.user_id))}</Avatar><b>{personName(w.user_id)}</b></span> },
+            { title: 'Caseload', dataIndex: 'caseload', align: 'right' },
+            { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => (w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0) },
+            { title: 'No contact this month', dataIndex: 'no_contact', align: 'right' },
+          ]}
+        />
+      </Section>
+      <div className="hm-two hm-below">
+        <Section title="Deadlines in the next 3 days">
+          {d.clocks.length === 0 ? <p className="dy-none">No deadlines at risk</p> : (
+            <ul className="hm-lines">{d.clocks.map((c, i) => <li key={i}><Status tone={c.confirmed ? 'none' : 'warn'}>{c.confirmed ? LABELS[String(c.label)] ?? String(c.label ?? 'Agency') : 'Not confirmed'}</Status>{c.overdue > 0 && <span className="dy-late">{c.overdue} overdue</span>}{c.soon > 0 && <span>{c.soon} due within 3 days</span>}</li>)}</ul>
           )}
-          <Typography.Title level={5} className="ss-gap-top">Monthly return file</Typography.Title>
-          {d.returnFile ? (
-            <Typography.Paragraph>
-              <Link to="/exchange?tab=send">{d.returnFile.number}</Link> · {d.returnFile.status.replace(/_/g, ' ')}{d.returnFile.error_count ? <Typography.Text type="danger"> · {d.returnFile.error_count} errors</Typography.Text> : null}
-            </Typography.Paragraph>
-          ) : <Typography.Paragraph type="secondary">No return file. <Link to="/exchange?tab=send">Start return file</Link></Typography.Paragraph>}
-        </section>
+        </Section>
+        <Section title="Monthly return file">
+          {file ? <ul className="hm-lines"><li><Link to="/exchange?tab=send">{file.number}</Link><span>{file.status.replace(/_/g, ' ')}</span>{Boolean(file.error_count) && <span className="dy-late">{file.error_count} errors</span>}</li></ul>
+            : <p className="dy-none">No return file. <Link to="/exchange?tab=send">Start return file</Link></p>}
+        </Section>
       </div>
-    </div>
+    </>
   );
 }

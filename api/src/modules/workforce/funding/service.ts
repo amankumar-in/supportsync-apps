@@ -364,7 +364,7 @@ export async function fundingOverview(ctx: Ctx) {
     `select d.id, d.title, d.type, d.due_date, d.grant_id, g.name as grant_name, d.assignee_id, u.name as assignee_name
        from o_grant_deliverable d join o_grant g on g.id = d.grant_id and g.deleted_at is null left join "user" u on u.id = d.assignee_id
       where d.agency_id = $1 and d.deleted_at is null and d.status = 'open' and g.status in ('active','closing') order by d.due_date asc limit 12`, [ctx.agency.id]);
-  const [pipeline] = await query<{ n: number; amount: number | null }>(`select count(*)::int as n, sum(amount) as amount from o_opportunity where agency_id = $1 and deleted_at is null and type = 'grant' and stage not in ('won','lost')`, [ctx.agency.id]).catch(() => [{ n: 0, amount: null }]);
+  const [pipeline] = await query<{ n: number; amount: number | null }>(`select count(*)::int as n, sum(amount) as amount from o_opportunity where agency_id = $1 and deleted_at is null and type = 'grant' and stage not in ('won','lost')`, [ctx.agency.id]);
   return {
     today: t, grants: rows,
     totals: {

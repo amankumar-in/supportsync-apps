@@ -1,18 +1,14 @@
 import { DataTable } from './DataTable';
-import {
-  AppstoreOutlined, ColumnHeightOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, FilterOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined,
-  SaveOutlined, SearchOutlined, SettingOutlined, TableOutlined, UploadOutlined, UsergroupAddOutlined, UserSwitchOutlined,
-} from '@ant-design/icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Badge, Button, Checkbox, Dropdown, Empty, Form, Grid, Input, Modal, Popover, Segmented, Select, Space, Tabs, Tooltip, Typography } from 'antd';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Badge, Button, Checkbox, Dropdown, Form, Grid, Input, Modal, Popover, Segmented, Select, Space, Tabs, Tooltip } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { listActionFor } from '../modules/registry';
+import { listActionFor, listColumnFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
-import { useInvalidateRecords, useRecords } from '../lib/records';
+import { listRecords, useInvalidateRecords, useRecords } from '../lib/records';
 import type { FieldDef, Filter, ObjectDef, RecordRow, SavedView, Sort, ViewConfig } from '../lib/types';
 import { BoardView } from './BoardView';
 import { FieldInput, UserInput } from './FieldInput';
@@ -20,12 +16,18 @@ import { FieldValue, recordPath } from './FieldValue';
 import { FilterBuilder, filterIsComplete } from './FilterBuilder';
 import { StartImport } from '../modules/imports/StartImport';
 import { RecordForm } from './RecordForm';
+import { Icon } from '../ui/Icon';
+import { Head, MoreActions, Nothing, Page } from '../ui/Page';
 
 const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
 
-/** Built-in views every list has, before any saved ones. */
+/** The fields that make a person's name, last name first. */
+const NAMES: Array<[string, string]> = [['last_name', 'first_name'], ['person_last_name', 'person_first_name']];
+const noValues = () => null;
+
 const AddToGroup = lazy(() => import('../modules/members/GroupsPage').then((m) => ({ default: m.AddToGroup })));
 
+/** Built-in views every list has, before any saved ones. */
 function standardViews(def: ObjectDef): Array<{ id: string; name: string; config: ViewConfig }> {
   const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: `All ${def.plural.toLowerCase()}`, config: {} }];
   views.push({ id: 'mine', name: `My ${def.plural.toLowerCase()}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
@@ -48,7 +50,7 @@ function ColumnChooser({ def, columns, onChange }: { def: ObjectDef; columns: st
   };
   return (
     <div className="ss-column-chooser">
-      <Input allowClear prefix={<SearchOutlined />} placeholder="Search columns" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <Input allowClear prefix={<Icon name="search" />} placeholder="Search columns" value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="ss-column-list">
         {shown.map((field) => {
           const on = columns.includes(field.key);
@@ -172,17 +174,30 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const params = { q: q || undefined, filters: [...(fixedFilters ?? []), ...(viewId === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : []), ...completeFilters], match, sort, page, pageSize };
   const { data, isFetching, isLoading, error, refetch } = useRecords(object, params, layout === 'table');
 
+  // How many each view holds, beside its name.
+  const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.config.filters ?? [], v.config.match ?? 'and'], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.config.filters ?? [], match: v.config.match ?? 'and', pageSize: 1 }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
+
   const dirty = JSON.stringify({ f: completeFilters, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
   const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, sort, columns, layout, pageSize });
 
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
-  const cardTitled = Boolean(columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
+  const cardTitled = Boolean(!NAMES.some((p) => p.every((k) => columns.includes(k))) && columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
   // Records that belong to a member (notes, episodes, authorizations…) are titled with the member's name; others with their own name.
   const cardTitle = (record: RecordRow) => record._labels?.member_id || record._name;
-  const tableColumns: ColumnsType<RecordRow> = columns.map((key, index) => {
+  // A person is one column, the name in bold with the record's number under it, not three.
+  const pair = NAMES.find((p) => p.every((k) => columns.includes(k)));
+  const shown = pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : columns;
+  const nameOf = (record: RecordRow) => pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
+  const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
+  const tableColumns: ColumnsType<RecordRow> = shown.map((key, index) => {
     const field = fieldOf(def, key);
     if (!field) return null;
     const sorted = sort.find((s) => s.field === key);
+    if (pair && index === 0) return {
+      key, title: def.label, sorter: { multiple: 1 }, sortOrder: sorted ? (sorted.dir === 'asc' ? 'ascend' : 'descend') : null, width: wide ? 220 : undefined, fixed: wide ? 'left' : undefined,
+      onCell: () => ({ 'data-label': def.label, className: 'ss-cell-primary' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
+      render: (_: unknown, record: RecordRow) => <span className="ls-name"><Link to={recordPath(object, record.id)} className="ss-row-link">{nameOf(record)}</Link>{columns.includes('number') && record.number ? <small>{String(record.number)}</small> : null}</span>,
+    };
     return {
       key,
       dataIndex: key,
@@ -206,6 +221,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     };
   }).filter(Boolean) as ColumnsType<RecordRow>;
 
+  if (own && values && !embedded) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: 'ls-wide', onCell: () => ({ 'data-label': own.title, className: 'ls-wide' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
+
   const canEdit = can(`${object}.edit`);
   const canDelete = can(`${object}.delete`);
   tableColumns.push({
@@ -217,8 +234,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
         menu={{
           items: [
             { key: 'open', label: 'Open', onClick: () => navigate(recordPath(object, record.id)) },
-            ...(canEdit ? [{ key: 'edit', label: 'Edit', icon: <EditOutlined />, onClick: () => { setEditing(record); setFormOpen(true); } }] : []),
-            ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, icon: <DeleteOutlined />, onClick: () => confirmDelete([record.id]) }] : []),
+            ...(canEdit ? [{ key: 'edit', label: 'Edit', icon: <Icon name="edit" />, onClick: () => { setEditing(record); setFormOpen(true); } }] : []),
+            ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, icon: <Icon name="trash" />, onClick: () => confirmDelete([record.id]) }] : []),
           ],
         }}
       >
@@ -287,79 +304,69 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const isStandard = 'standard' in activeView && activeView.standard;
   const filterCount = completeFilters.length;
 
+  const items = [
+    { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
+    ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }] : []),
+            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
+            ...(!isStandard && urlState ? [{ type: 'divider' as const }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : []),
+            ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
+  ];
+  const more = <MoreActions items={items}>{!noCreate && !embedded && listActionFor(object)}</MoreActions>;
+  const create = !noCreate && can(`${object}.create`) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
   const toolbar = (
     <div className="ss-list-toolbar">
-      <Input className="ss-list-search" allowClear prefix={<SearchOutlined />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
+      <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
       <Popover
         trigger="click" placement="bottomLeft" open={filterOpen} onOpenChange={setFilterOpen} title="Filters"
         content={<FilterBuilder object={object} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); setPage(1); }} />}
       >
-        <Badge count={filterCount} size="small"><Button icon={<FilterOutlined />}>Filter</Button></Badge>
+        <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined}>Filter{filterCount > 0 && <b>{filterCount}</b>}</Button>
       </Popover>
-      <Popover trigger="click" placement="bottomLeft" title="Columns" content={<ColumnChooser def={def} columns={columns} onChange={setColumns} />}>
-        <Tooltip title="Choose columns"><Button icon={<SettingOutlined />} aria-label="Choose columns" /></Tooltip>
-      </Popover>
-      {def.stageField && !embedded && (
-        <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', icon: <TableOutlined />, label: 'Table' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }]} />
-      )}
-      <span className="ss-toolbar-spacer" />
       {dirty && urlState && (
         <Space.Compact>
-          {!isStandard && <Button icon={<SaveOutlined />} onClick={() => void saveView({ name: activeView.name }, true)}>Save view</Button>}
-          <Button icon={isStandard ? <SaveOutlined /> : undefined} onClick={() => setSaveViewOpen(true)}>{isStandard ? 'Save as view' : 'Save as new view'}</Button>
+          {!isStandard && <Button icon={<Icon name="save" />} onClick={() => void saveView({ name: activeView.name }, true)}>Save view</Button>}
+          <Button icon={isStandard ? <Icon name="save" /> : undefined} onClick={() => setSaveViewOpen(true)}>{isStandard ? 'Save as view' : 'Save as new view'}</Button>
         </Space.Compact>
       )}
-      <Tooltip title="Reload"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Reload" onClick={() => void refetch()} /></Tooltip>
-      <Dropdown
-        trigger={['click']}
-        menu={{
-          items: [
-            ...(can('data.export') ? [{ key: 'export', icon: <DownloadOutlined />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <DownloadOutlined />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }] : []),
-            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !embedded ? [{ key: 'import', icon: <UploadOutlined />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <HistoryOutlined />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
-            ...(!isStandard && urlState ? [{ type: 'divider' as const }, { key: 'delview', icon: <DeleteOutlined />, danger: true, label: 'Delete view', onClick: deleteView }] : []),
-            ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <ColumnHeightOutlined />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
-          ],
-        }}
-      >
-        <Button>More <DownOutlined /></Button>
-      </Dropdown>
-      {!noCreate && !embedded && listActionFor(object)}
-      {!noCreate && can(`${object}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>}
+      <span className="ss-toolbar-spacer" />
+      {def.stageField && !embedded && (
+        <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
+      )}
+      <Popover trigger="click" placement="bottomRight" title="Columns" content={<ColumnChooser def={def} columns={columns} onChange={setColumns} />}>
+        <Tooltip title="Choose columns"><Button icon={<Icon name="columns" />} aria-label="Choose columns" /></Tooltip>
+      </Popover>
+      {embedded && more}
+      {embedded && create}
     </div>
   );
 
   const bulkBar = selected.length > 0 && (
     <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
-      <Typography.Text strong>{selected.length} selected</Typography.Text>
-      {object === 'member' && <Button size="small" icon={<UsergroupAddOutlined />} onClick={() => setGrouping(true)}>Add to group</Button>}
-      {can('data.bulk_edit') && canEdit && <Button size="small" icon={<UserSwitchOutlined />} onClick={() => setOwnerOpen(true)}>Change owner</Button>}
-      {can('data.bulk_edit') && canEdit && <Button size="small" icon={<EditOutlined />} onClick={() => setBulkOpen(true)}>Edit field</Button>}
-      {can('data.bulk_edit') && canDelete && <Button size="small" danger icon={<DeleteOutlined />} onClick={() => confirmDelete(selected)}>Delete</Button>}
-      <Button size="small" type="link" onClick={() => setSelected([])}>Clear</Button>
+      <b>{selected.length} selected</b>
+      {object === 'member' && <Button size="small" icon={<Icon name="members" />} onClick={() => setGrouping(true)}>Add to group</Button>}
+      {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="swap" />} onClick={() => setOwnerOpen(true)}>Change owner</Button>}
+      {can('data.bulk_edit') && canEdit && <Button size="small" icon={<Icon name="edit" />} onClick={() => setBulkOpen(true)}>Edit field</Button>}
+      {can('data.bulk_edit') && canDelete && <Button size="small" danger icon={<Icon name="trash" />} onClick={() => confirmDelete(selected)}>Delete</Button>}
+      <span className="ss-toolbar-spacer" />
+      <Button size="small" type="text" onClick={() => setSelected([])}>Clear</Button>
     </div>
   );
 
-  return (
-    <div className={embedded ? 'ss-list ss-list-embedded' : 'ss-page ss-list'}>
-      {!embedded && (
-        <header className="ss-page-head">
-          <div>
-            <Typography.Title level={3} className="ss-page-title">{title ?? def.plural}</Typography.Title>
-          </div>
-        </header>
-      )}
+  const body = (
+    <>
+      {!embedded && <Head title={title ?? def.plural} actions={<>{more}{create}</>} />}
       {urlState && (
         <Tabs
           className="ss-view-tabs"
           activeKey={activeView.id}
           onChange={(key) => { setViewId(key); setPage(1); }}
-          items={allViews.map((v) => ({ key: v.id, label: v.name }))}
+          items={allViews.map((v, i) => ({ key: v.id, label: <>{v.name}{counts[i]?.data !== undefined && <Badge count={counts[i].data} showZero overflowCount={99999} />}</> }))}
         />
       )}
       {toolbar}
       {bulkBar}
       {error ? (
-        <Empty description={error instanceof Error ? error.message : 'Could not load the list.'}><Button onClick={() => void refetch()}>Retry</Button></Empty>
+        <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={def.stageField} />
       ) : (
@@ -377,12 +384,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           opens={{ to: (record) => recordPath(object, record.id) }}
           locale={{
             emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={q || filterCount ? `No ${def.plural.toLowerCase()} found` : `No ${def.plural.toLowerCase()} yet`}
-              >
-                {q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); }}>Clear filters</Button> : !noCreate && can(`${object}.create`) ? <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button> : null}
-              </Empty>
+              <Nothing
+                title={q || filterCount ? `No ${def.plural.toLowerCase()} found` : `No ${def.plural.toLowerCase()} yet`}
+                action={q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); }}>Clear filters</Button> : undefined}
+              />
             ),
           }}
         />
@@ -402,6 +407,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           <div className="ss-modal-actions"><Button onClick={() => setSaveViewOpen(false)}>Cancel</Button><Button type="primary" htmlType="submit">Save view</Button></div>
         </Form>
       </Modal>
-    </div>
+    </>
   );
+  return embedded ? <div className="ss-list ss-list-embedded">{body}</div> : <Page className="ss-list">{body}</Page>;
 }

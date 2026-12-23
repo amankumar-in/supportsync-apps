@@ -42,7 +42,7 @@ defineAction({
   run: async (ctx, i) => { let confirmed = 0; const failed: Array<{ id: string; why: string }> = []; for (const id of i.authorization_ids) try { await confirm(ctx, id, i.decision_on); confirmed += 1; } catch (e) { failed.push({ id, why: (e as Error).message }); } return { confirmed, failed }; },
 });
 defineAction({
-  name: 'dismiss_plan_file_authorization', title: 'Dismiss an authorization from a plan file', effect: 'change', permission: ['authorization.edit'], description: 'Leaves out what the plan’s file says because it is wrong. A new one is cancelled, an existing one stays as it is.',
+  name: 'dismiss_plan_file_authorization', title: 'Dismiss an authorization from a plan file', effect: 'change', permission: ['authorization.edit'], description: 'Leaves out what the plan’s file says because it is wrong. A new one is canceled, an existing one stays as it is.',
   input: z.object({ authorization_id: z.uuid().describe('The authorization.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why the file is wrong, or who at the plan said so.') }),
   run: async (ctx, i) => {
     const a = await getRecord(ctx, 'authorization', i.authorization_id); const p = a.proposal as Proposal | null; if (!p) throw badRequest('Someone already settled this authorization. Reload the list.');

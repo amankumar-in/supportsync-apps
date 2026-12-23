@@ -1,127 +1,127 @@
-import * as Icons from '@ant-design/icons';
 import type { ReactNode } from 'react';
+import { Icon, type IconName } from '../ui/Icon';
 import type { ObjectDef } from '../lib/types';
 import { moduleNav, moduleRoutes } from '../modules/registry';
 
 /** Record-type groups. Used by Admin (record types, roles) to sort record types; the menu itself is AREAS below. */
 export const GROUPS: Array<{ key: string; label: string; icon: ReactNode }> = [
-  { key: 'work', label: 'My work', icon: <Icons.CheckSquareOutlined /> },
-  { key: 'crm', label: 'Relationships', icon: <Icons.ContactsOutlined /> },
-  { key: 'care', label: 'Members and care', icon: <Icons.TeamOutlined /> },
-  { key: 'foster', label: 'Foster care', icon: <Icons.HomeOutlined /> },
-  { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined /> },
-  { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined /> },
-  { key: 'messaging', label: 'Messages', icon: <Icons.MessageOutlined /> },
-  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined /> },
-  { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined /> },
-  { key: 'exchange', label: 'Plan data files', icon: <Icons.SwapOutlined /> },
-  { key: 'compliance', label: 'Compliance', icon: <Icons.SafetyOutlined /> },
-  { key: 'workforce', label: 'Staff', icon: <Icons.IdcardOutlined /> },
-  { key: 'reports', label: 'Reports', icon: <Icons.BarChartOutlined /> },
-  { key: 'setup', label: 'Setup', icon: <Icons.SettingOutlined /> },
+  { key: 'work', label: 'My work', icon: <Icon name="tasks" /> },
+  { key: 'crm', label: 'Relationships', icon: <Icon name="partners" /> },
+  { key: 'care', label: 'Members and care', icon: <Icon name="members" /> },
+  { key: 'foster', label: 'Foster care', icon: <Icon name="home" /> },
+  { key: 'scheduling', label: 'Scheduling', icon: <Icon name="calendar" /> },
+  { key: 'clinical', label: 'Clinical', icon: <Icon name="clinical" /> },
+  { key: 'messaging', label: 'Messages', icon: <Icon name="chat" /> },
+  { key: 'documents', label: 'Documents', icon: <Icon name="documents" /> },
+  { key: 'billing', label: 'Billing', icon: <Icon name="billing" /> },
+  { key: 'exchange', label: 'Plan data files', icon: <Icon name="swap" /> },
+  { key: 'compliance', label: 'Compliance', icon: <Icon name="shield" /> },
+  { key: 'workforce', label: 'Staff', icon: <Icon name="staff" /> },
+  { key: 'reports', label: 'Reports', icon: <Icon name="reports" /> },
+  { key: 'setup', label: 'Setup', icon: <Icon name="settings" /> },
 ];
 
 /** One screen inside an area. `object` makes it the record type's list (its own screen when it has one) and checks view permission. */
-interface PageDef { label: string; path?: string; object?: string; permission?: string; also?: string[]; keywords?: string }
-interface AreaDef { key: string; label: string; icon: ReactNode; pages: PageDef[] }
-interface AdminGroupDef { key: string; label: string; icon: ReactNode; description: string; pages: PageDef[] }
+interface PageDef { label: string; /** The page the area's own name opens, so it is not repeated under it. */ own?: true; /** Used less than daily: under More in the menu. */ more?: true; path?: string; object?: string; permission?: string; also?: string[]; keywords?: string }
+interface AreaDef { key: string; label: string; icon: IconName; pages: PageDef[] }
+interface AdminGroupDef { key: string; label: string; icon: IconName; description: string; pages: PageDef[] }
 
-/** The main menu: ten areas for daily work. Each area's other screens show as tabs across the top of the page. */
+/** The main menu: twelve areas for daily work. The open area shows its daily pages under it, the rest under More. */
 const AREAS: AreaDef[] = [
-  { key: 'home', label: 'Home', icon: <Icons.HomeOutlined />, pages: [{ label: 'Home', path: '/' }] },
-  { key: 'inbox', label: 'Inbox', icon: <Icons.InboxOutlined />, pages: [
-    { label: 'Messages', path: '/inbox' }, { label: 'Staff chat', path: '/chat' }, { label: 'Notifications', path: '/notifications' }, { label: 'Broadcasts', path: '/messages/broadcasts' },
+  { key: 'home', label: 'Home', icon: 'home', pages: [{ label: 'Home', path: '/', own: true }] },
+  { key: 'inbox', label: 'Inbox', icon: 'inbox', pages: [
+    { label: 'Messages', path: '/inbox' }, { label: 'Staff chat', path: '/chat' }, { label: 'Notifications', path: '/notifications' }, { label: 'Broadcasts', path: '/messages/broadcasts', more: true },
   ] },
-  { key: 'tasks', label: 'Tasks', icon: <Icons.CheckSquareOutlined />, pages: [{ label: 'Tasks', path: '/tasks', object: 'task' }, { label: 'My day', path: '/my-day' }, { label: 'Approvals', path: '/approvals' }] },
-  { key: 'calendar', label: 'Calendar', icon: <Icons.CalendarOutlined />, pages: [
-    { label: 'Calendar', path: '/calendar', permission: 'calendar_event.view' }, { label: 'Day sheet', path: '/calendar/day-sheet' }, { label: 'Reminders', path: '/calendar/reminders', keywords: 'appointment reminders text email confirm' }, { label: 'Day route', path: '/calendar/route', keywords: 'drive time directions home visits map' }, { label: 'Room board', path: '/calendar/room-board', keywords: 'where members are locator rooms waiting area' }, { label: 'Video visits', path: '/visits', permission: 'calendar_event.view' }, { label: 'Video session history', path: '/visits/history', permission: 'calendar_event.view' }, { label: 'Waitlist', path: '/calendar/waitlist' },
-    { label: 'Recall list', path: '/calendar/recalls', permission: 'recall.view', keywords: 'follow-up call back due members' }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' },
+  { key: 'tasks', label: 'Tasks', icon: 'tasks', pages: [{ label: 'Tasks', path: '/tasks', object: 'task', own: true }, { label: 'My day', path: '/my-day' }, { label: 'Approvals', path: '/approvals' }] },
+  { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [
+    { label: 'Calendar', path: '/calendar', permission: 'calendar_event.view', own: true }, { label: 'Day sheet', path: '/calendar/day-sheet' }, { label: 'Reminders', path: '/calendar/reminders', keywords: 'appointment reminders text email confirm', more: true }, { label: 'Day route', path: '/calendar/route', keywords: 'drive time directions home visits map', more: true }, { label: 'Room board', path: '/calendar/room-board', keywords: 'where members are locator rooms waiting area', more: true }, { label: 'Video visits', path: '/visits', permission: 'calendar_event.view', more: true }, { label: 'Video session history', path: '/visits/history', permission: 'calendar_event.view', more: true }, { label: 'Waitlist', path: '/calendar/waitlist' },
+    { label: 'Recall list', path: '/calendar/recalls', permission: 'recall.view', keywords: 'follow-up call back due members', more: true }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability', more: true },
   ] },
-  { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', path: '/authorizations', object: 'authorization', keywords: 'prior auth renewal units expired outside authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }, { label: 'Foster care', path: '/foster-care', permission: 'feature.foster_care', keywords: 'resource family homes placements matching licensing' }, { label: 'Groups', path: '/member-groups', permission: 'member.view', keywords: 'member groups cohorts lists saved list audience' }, { label: 'Compliance', path: '/compliance', keywords: 'grievances appeals incidents privacy breach records requests policies' }] },
-  { key: 'referrals', label: 'Referrals', icon: <Icons.ShareAltOutlined />, pages: [
-    { label: 'Incoming', path: '/referrals', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', keywords: 'lead capture website forms' },
+  { key: 'members', label: 'Members', icon: 'members', pages: [{ label: 'Members', object: 'member', own: true }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', path: '/authorizations', object: 'authorization', keywords: 'prior auth renewal units expired outside authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }, { label: 'Foster care', path: '/foster-care', permission: 'feature.foster_care', keywords: 'resource family homes placements matching licensing', more: true }, { label: 'Groups', path: '/member-groups', permission: 'member.view', keywords: 'member groups cohorts lists saved list audience', more: true }, { label: 'Compliance', path: '/compliance', keywords: 'grievances appeals incidents privacy breach records requests policies', more: true }] },
+  { key: 'referrals', label: 'Referrals', icon: 'referrals', pages: [
+    { label: 'Incoming', path: '/referrals', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', keywords: 'lead capture website forms', more: true },
   ] },
-  { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, pages: [
-    { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Assessments', path: '/forms' }, { label: 'Form responses', path: '/forms/responses' }, { label: 'Care plans', object: 'care_plan' },
-    { label: 'Group sessions', object: 'group_session' }, { label: 'Transitions of care', path: '/clinical/hospital-follow-ups' }, { label: 'Supervision and review', path: '/supervision' },
-    { label: 'Consents', object: 'consent' }, { label: 'Medications', path: '/medications', permission: 'feature.medications', keywords: 'MAR eMAR medication pass administration doses controlled count' }, { label: 'Orders and results', path: '/orders', permission: 'clinical_order.view', keywords: 'lab imaging DME equipment results requisition' }, { label: 'Immunization registry', path: '/clinical/immunization-registry', permission: 'immunization.view', keywords: 'CAIR CAIR2 vaccines state registry HL7 VXU reporting' }, { label: 'Outside records', path: '/clinical/outside-records', object: 'outside_record', keywords: 'C-CDA CCD FHIR HL7 import hospital health summary care everywhere reconcile' },
+  { key: 'clinical', label: 'Clinical', icon: 'clinical', pages: [
+    { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Assessments', path: '/forms' }, { label: 'Form responses', path: '/forms/responses', more: true }, { label: 'Care plans', object: 'care_plan' },
+    { label: 'Group sessions', object: 'group_session', more: true }, { label: 'Transitions of care', path: '/clinical/hospital-follow-ups', more: true }, { label: 'Supervision and review', path: '/supervision', more: true },
+    { label: 'Consents', object: 'consent', more: true }, { label: 'Medications', path: '/medications', permission: 'feature.medications', keywords: 'MAR eMAR medication pass administration doses controlled count' }, { label: 'Orders and results', path: '/orders', permission: 'clinical_order.view', keywords: 'lab imaging DME equipment results requisition', more: true }, { label: 'Immunization registry', path: '/clinical/immunization-registry', permission: 'immunization.view', keywords: 'CAIR CAIR2 vaccines state registry HL7 VXU reporting', more: true }, { label: 'Outside records', path: '/clinical/outside-records', object: 'outside_record', keywords: 'C-CDA CCD FHIR HL7 import hospital health summary care everywhere reconcile', more: true },
   ] },
-  { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, pages: [
-    { label: 'Billing home', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches', path: '/billing/batches' },
-    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Member accounts', path: '/billing/member-accounts', permission: 'feature.member_billing' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Funding', path: '/funding', permission: 'grant.view', keywords: 'grants awards deliverables budgets duplicate funding' },
-    { label: 'Billing reports', path: '/billing/reports' }, { label: 'Month close', path: '/billing/month-close', permission: 'reports.view', keywords: 'close period lock month end accounting export' },
+  { key: 'billing', label: 'Billing', icon: 'billing', pages: [
+    { label: 'Billing home', path: '/billing', own: true }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches', path: '/billing/batches', more: true },
+    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Member accounts', path: '/billing/member-accounts', permission: 'feature.member_billing', more: true }, { label: 'Eligibility', path: '/eligibility', more: true }, { label: 'Overpayments', object: 'overpayment_case', more: true }, { label: 'Payers', object: 'payer', more: true }, { label: 'Service codes', object: 'service_code', more: true }, { label: 'Funding', path: '/funding', permission: 'grant.view', keywords: 'grants awards deliverables budgets duplicate funding', more: true },
+    { label: 'Billing reports', path: '/billing/reports', more: true }, { label: 'Month close', path: '/billing/month-close', permission: 'reports.view', keywords: 'close period lock month end accounting export', more: true },
   ] },
-  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Documents', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent documents', object: 'document_send' }, { label: 'Prior system records', path: '/documents/prior-system', permission: 'legacy_record.view', keywords: 'legacy old system archive migrated notes documents' }, { label: 'Guidance', path: '/documents/guidance', keywords: 'rules policy DHCS CenCal APL law guide deadline library' }] },
-  { key: 'reports', label: 'Reports', icon: <Icons.BarChartOutlined />, pages: [
-    { label: 'Reports and dashboards', path: '/reports', also: ['/dashboards'] }, { label: 'Required reports', path: '/reports/required', keywords: 'due plan state deadline submit' }, { label: 'ECM provider summary', path: '/reports/ecm-summary' }, { label: 'Quality measures', path: '/reports/quality', permission: 'reports.view', keywords: 'eCQM HEDIS care gaps depression screening blood pressure diabetes tobacco BMI' }, { label: 'Scheduled reports', path: '/reports/schedules' },
+  { key: 'documents', label: 'Documents', icon: 'documents', pages: [{ label: 'Documents', object: 'document', own: true }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent documents', object: 'document_send' }, { label: 'Prior system records', path: '/documents/prior-system', permission: 'legacy_record.view', keywords: 'legacy old system archive migrated notes documents', more: true }, { label: 'Guidance', path: '/documents/guidance', keywords: 'rules policy DHCS CenCal APL law guide deadline library' }] },
+  { key: 'reports', label: 'Reports', icon: 'reports', pages: [
+    { label: 'Reports and dashboards', path: '/reports', also: ['/dashboards'], own: true }, { label: 'Required reports', path: '/reports/required', keywords: 'due plan state deadline submit' }, { label: 'ECM provider summary', path: '/reports/ecm-summary', more: true }, { label: 'Quality measures', path: '/reports/quality', permission: 'reports.view', keywords: 'eCQM HEDIS care gaps depression screening blood pressure diabetes tobacco BMI', more: true }, { label: 'Scheduled reports', path: '/reports/schedules' },
   ] },
-  { key: 'staff', label: 'Staff', icon: <Icons.IdcardOutlined />, pages: [
-    { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff' }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles users accounts invite add user deactivate password reset access' },
+  { key: 'staff', label: 'Staff', icon: 'staff', pages: [
+    { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff', own: true }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles users accounts invite add user deactivate password reset access' },
     { label: 'Credentials', path: '/workforce/credentials', keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
     { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
-    { label: 'Supervision', path: '/workforce/supervision', keywords: 'hours log BBS licensure supervisor of record supervisees trainee approve' },
+    { label: 'Supervision', path: '/workforce/supervision', keywords: 'hours log BBS licensure supervisor of record supervisees trainee approve', more: true },
     { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
-    { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking' },
-    { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office' },
-    { label: 'Onboarding', path: '/workforce/onboarding', permission: 'workforce.manage', keywords: 'offboarding checklist new hire departure templates' },
-    { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager' },
+    { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking', more: true },
+    { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office', more: true },
+    { label: 'Onboarding', path: '/workforce/onboarding', permission: 'workforce.manage', keywords: 'offboarding checklist new hire departure templates', more: true },
+    { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager', more: true },
   ] },
-  { key: 'partners', label: 'Partners', icon: <Icons.ContactsOutlined />, pages: [
-    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign' },
+  { key: 'partners', label: 'Partners', icon: 'partners', pages: [
+    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign', more: true },
   ] },
 ];
 
 /** Admin: the organization's configuration, for administrators only, with its own menu (like Salesforce Setup or Google Admin). */
 const ADMIN: AdminGroupDef[] = [
-  { key: 'organization', label: 'Organization', icon: <Icons.BankOutlined />, description: 'Agency profile, programs, sites, teams, roles', pages: [
+  { key: 'organization', label: 'Organization', icon: 'office', description: 'Agency profile, programs, sites, teams, roles', pages: [
     { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Package', path: '/setup/package', permission: 'setup.agency', keywords: 'modules plan subscription included ended' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Teams', path: '/setup/teams', keywords: 'teams team lead groups' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
-    { label: 'Assistant', path: '/admin/assistant', permission: 'setup.agency', keywords: 'AI assistant chat DeepSeek limit activity off' }, { label: 'Member app', path: '/admin/member-app', permission: 'setup.agency', keywords: 'portal member app settings invitations quick exit response time refill' }, { label: 'Getting started', path: '/getting-started', permission: 'setup.agency', keywords: 'onboarding plan questionnaire implementation' }, { label: 'Foster care settings', path: '/admin/foster-care', keywords: 'foster family agency license resource family requirements rates' }, { label: 'Health plans and go-live', path: '/readiness', permission: 'setup.agency', keywords: 'readiness contract portal users checklist approval lawyer consent notice' },
+    { label: 'Assistant', path: '/admin/assistant', permission: 'setup.agency', keywords: 'AI assistant chat DeepSeek limit activity off' }, { label: 'Member website', path: '/admin/member-app', permission: 'setup.agency', keywords: 'portal member app settings invitations quick exit response time refill' }, { label: 'Getting started', path: '/getting-started', permission: 'setup.agency', keywords: 'onboarding plan questionnaire implementation' }, { label: 'Foster care settings', path: '/admin/foster-care', keywords: 'foster family agency license resource family requirements rates' }, { label: 'Health plans and go-live', path: '/readiness', permission: 'setup.agency', keywords: 'readiness contract portal users checklist approval lawyer consent notice' },
   ] },
-  { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined />, description: 'Scheduling rules, appointment types, rooms, holidays, calendars', pages: [
+  { key: 'scheduling', label: 'Scheduling', icon: 'calendar', description: 'Scheduling rules, appointment types, rooms, holidays, calendars', pages: [
     { label: 'Scheduling rules', path: '/admin/scheduling', keywords: 'reminders cancellation policy booking rules no-show late cancel' }, { label: 'Video visits', path: '/admin/video-visits', keywords: 'telehealth video waiting room consent join link guests screen share' }, { label: 'Appointment types', object: 'appointment_type', keywords: 'visit types services durations' }, { label: 'Rooms and resources', object: 'schedule_resource', keywords: 'equipment vehicles locations' }, { label: 'Holidays', object: 'agency_holiday', keywords: 'closures days off federal holidays' }, { label: 'Calendars', path: '/o/calendar', object: 'calendar', keywords: 'shared calendars team calendars' },
   ] },
-  { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, description: 'Form and note templates, goal and intervention library', pages: [
+  { key: 'clinical', label: 'Clinical', icon: 'clinical', description: 'Form and note templates, goal and intervention library', pages: [
     { label: 'Forms and note templates', path: '/setup/forms', keywords: 'assessment builder progress notes questionnaires screening' }, { label: 'Medications and orders', path: '/admin/medications', permission: 'setup.agency', keywords: 'MAR eMAR medication administration order sets lab tests monitoring' }, { label: 'E-prescribing', path: '/clinical/e-prescribing', keywords: 'DoseSpot prescriptions' }, { label: 'Care plan library', path: '/care-plans/library', object: 'care_plan_template', keywords: 'care plan templates interventions goals actions' },
   ] },
-  { key: 'tasks', label: 'Tasks', icon: <Icons.CheckSquareOutlined />, description: 'To do setup, team queues, task templates', pages: [
+  { key: 'tasks', label: 'Tasks', icon: 'tasks', description: 'To do setup, team queues, task templates', pages: [
     { label: 'To do setup', path: '/admin/todo', keywords: 'task statuses categories colors subjects member required to-do configuration' }, { label: 'Team queues', path: '/admin/todo?tab=queues', keywords: 'team queue pool intake queue members' }, { label: 'Task templates', path: '/admin/todo?tab=templates', keywords: 'task template checklist due' },
   ] },
-  { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, description: 'Billing setup, payer contracts', pages: [
+  { key: 'billing', label: 'Billing', icon: 'billing', description: 'Billing setup, payer contracts', pages: [
     { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', keywords: 'rates fee schedule contracts reimbursement' },
   ] },
-  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, description: 'Document templates, consent forms, required documents', pages: [{ label: 'Document templates', object: 'document_template', keywords: 'letters forms consent templates' }, { label: 'Consent forms', path: '/admin/consent-forms', permission: 'consent.view', keywords: 'consent wording Spanish translation approval telehealth ASCMI electronic records' }, { label: 'Required documents', object: 'document_requirement', keywords: 'checklist compliance documents' }] },
-  { key: 'communication', label: 'Communication', icon: <Icons.MessageOutlined />, description: 'Message templates, SMS and email providers', pages: [{ label: 'Message templates', path: '/messages/templates', keywords: 'SMS text email templates' }, { label: 'SMS and email providers', path: '/setup/messaging', keywords: 'texting twilio SMTP sender phone numbers email provider' }] },
-  { key: 'automation', label: 'Automation', icon: <Icons.ApartmentOutlined />, description: 'Workflows, automation rules, approval processes', pages: [
+  { key: 'documents', label: 'Documents', icon: 'documents', description: 'Document templates, consent forms, required documents', pages: [{ label: 'Document templates', object: 'document_template', keywords: 'letters forms consent templates' }, { label: 'Consent forms', path: '/admin/consent-forms', permission: 'consent.view', keywords: 'consent wording Spanish translation approval telehealth ASCMI electronic records' }, { label: 'Required documents', object: 'document_requirement', keywords: 'checklist compliance documents' }] },
+  { key: 'communication', label: 'Communication', icon: 'chat', description: 'Message templates, SMS and email providers', pages: [{ label: 'Message templates', path: '/messages/templates', keywords: 'SMS text email templates' }, { label: 'SMS and email providers', path: '/setup/messaging', keywords: 'texting twilio SMTP sender phone numbers email provider' }] },
+  { key: 'automation', label: 'Automation', icon: 'automation', description: 'Workflows, automation rules, approval processes', pages: [
     { label: 'Workflows', path: '/setup/workflows', keywords: 'processes pathways steps lifecycle' }, { label: 'Automation rules', path: '/setup/automation', keywords: 'rules triggers actions' }, { label: 'Approval processes', path: '/setup/approvals', keywords: 'co-sign sign-off supervisor approval' },
   ] },
-  { key: 'data', label: 'Data', icon: <Icons.DatabaseOutlined />, description: 'Object manager, picklists, health plan file setup', pages: [
-    { label: 'Imports', path: '/imports', permission: 'data.import', keywords: 'import CSV Excel spreadsheet upload undo history mapping' }, { label: 'Prior system migration', path: '/migrations', permission: 'setup.agency', keywords: 'migrate move old system legacy export cutover parallel run' }, { label: 'Object manager', path: '/setup/objects', keywords: 'record types objects custom fields page layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' }, { label: 'Health record connections', path: '/admin/health-records', permission: 'setup.integrations', keywords: 'FHIR API connected apps SMART HL7 interoperability health information exchange client secret' },
+  { key: 'data', label: 'Data', icon: 'data', description: 'Object manager, picklists, health plan file setup', pages: [
+    { label: 'Prior system migration', path: '/migrations', permission: 'setup.agency', keywords: 'migrate move old system legacy export cutover parallel run', more: true }, { label: 'Imports', path: '/imports', permission: 'data.import', keywords: 'import CSV Excel spreadsheet upload undo history mapping' }, { label: 'Object manager', path: '/setup/objects', keywords: 'record types objects custom fields page layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' }, { label: 'Health record connections', path: '/admin/health-records', permission: 'setup.integrations', keywords: 'FHIR API connected apps SMART HL7 interoperability health information exchange client secret' },
   ] },
-  { key: 'staff', label: 'Staff', icon: <Icons.IdcardOutlined />, description: 'Credential rules, training, supervision and time off settings', pages: [
+  { key: 'staff', label: 'Staff', icon: 'staff', description: 'Credential rules, training, supervision and time off settings', pages: [
     { label: 'Staff settings', path: '/workforce/settings', keywords: 'credential rules reminders exclusion checks training gate supervision hours time off approval confirm' },
     { label: 'Time card settings', path: '/admin/time-cards', permission: 'time.manage', keywords: 'time clock pay period overtime rule meal period payroll codes mileage rate waiver exempt' },
   ] },
-  { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Security, audit log, disclosure log', pages: [
+  { key: 'security', label: 'Security and compliance', icon: 'shield', description: 'Security, audit log, disclosure log', pages: [
     { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach' }, { label: 'Data export', path: '/admin/data-export', keywords: 'backup export all records download CSV FHIR bulk leave' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
   ] },
 ];
 
 /** Settings: each person's own preferences, for every role. */
-export const SETTINGS_SECTIONS: Array<{ key: string; label: string; icon: ReactNode }> = [
-  { key: 'profile', label: 'Profile', icon: <Icons.UserOutlined /> },
-  { key: 'security', label: 'Password and security', icon: <Icons.LockOutlined /> },
-  { key: 'notifications', label: 'Notifications', icon: <Icons.BellOutlined /> },
-  { key: 'calendar', label: 'Calendar', icon: <Icons.CalendarOutlined /> },
-  { key: 'signature', label: 'Signature', icon: <Icons.EditOutlined /> },
-  { key: 'phrases', label: 'Text phrases', icon: <Icons.FileTextOutlined /> },
-  { key: 'region', label: 'Language and region', icon: <Icons.GlobalOutlined /> },
-  { key: 'appearance', label: 'Appearance', icon: <Icons.BgColorsOutlined /> },
-  { key: 'accounts', label: 'Connected accounts', icon: <Icons.ApiOutlined /> },
+export const SETTINGS_SECTIONS: Array<{ key: string; label: string; icon: IconName }> = [
+  { key: 'profile', label: 'Profile', icon: 'person' },
+  { key: 'security', label: 'Password and security', icon: 'lock' },
+  { key: 'notifications', label: 'Notifications', icon: 'bell' },
+  { key: 'calendar', label: 'Calendar', icon: 'calendar' },
+  { key: 'signature', label: 'Signature', icon: 'signature' },
+  { key: 'phrases', label: 'Text phrases', icon: 'note' },
+  { key: 'region', label: 'Language and region', icon: 'globe' },
+  { key: 'appearance', label: 'Appearance', icon: 'appearance' },
+  { key: 'accounts', label: 'Connected accounts', icon: 'plugs' },
 ];
 
-export interface NavPage { key: string; label: string; path: string; keywords?: string }
-export interface NavArea { key: string; label: string; icon: ReactNode; path: string; pages: NavPage[]; prefixes: string[] }
-export interface AdminGroup { key: string; label: string; icon: ReactNode; description: string; pages: NavPage[]; prefixes: string[] }
+export interface NavPage { key: string; label: string; path: string; keywords?: string; own?: true; more?: true }
+export interface NavArea { key: string; label: string; icon: IconName; path: string; pages: NavPage[]; prefixes: string[] }
+export interface AdminGroup { key: string; label: string; icon: IconName; description: string; pages: NavPage[]; prefixes: string[] }
 
 const norm = (p: string) => (p.startsWith('/') ? p : `/${p}`);
 const routed = (path: string) => moduleRoutes().some((r) => { const rp = norm(r.path); return rp === path || (rp.endsWith('/*') && (path === rp.slice(0, -2) || path.startsWith(rp.slice(0, -1)))); });
@@ -138,7 +138,7 @@ function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) 
   if (!path) return null;
   const registered = moduleNav().find((n) => n.path === path);
   if (registered?.permission && !can(registered.permission)) return null;
-  return { key: path, label: page.label, path, keywords: page.keywords };
+  return { key: path, label: page.label, path, keywords: page.keywords, own: page.own, more: page.more };
 }
 
 const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => [
@@ -151,10 +151,10 @@ const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => 
 /** SupportSync's own sales workspace has business contacts and no members, so its menu is the sales one. */
 const SALES_AREAS: AreaDef[] = [
   ...AREAS.filter((a) => ['home', 'inbox', 'tasks'].includes(a.key)),
-  { key: 'sales', label: 'Sales', icon: <Icons.ContactsOutlined />, pages: [
-    { label: 'Opportunities', object: 'opportunity' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Campaigns', object: 'campaign' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms' },
+  { key: 'sales', label: 'Sales', icon: 'partners', pages: [
+    { label: 'Opportunities', object: 'opportunity' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Campaigns', object: 'campaign', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
   ] },
-  { key: 'calendar', label: 'Calendar', icon: <Icons.CalendarOutlined />, pages: [{ label: 'Calendar', path: '/calendar', permission: 'calendar_event.view' }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' }] },
+  { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [{ label: 'Calendar', path: '/calendar', permission: 'calendar_event.view', own: true }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' }] },
   ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),
 ];
 

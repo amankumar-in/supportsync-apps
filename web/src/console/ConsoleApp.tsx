@@ -1,13 +1,14 @@
 // SupportSync's own administration: the agencies it serves, their onboarding and go-live, packages and Operators.
 // Separate from an agency's app, as Shopify Partners and Stripe Connect separate the platform from its accounts.
-import { AuditOutlined, BankOutlined, GiftOutlined, InboxOutlined, LogoutOutlined, MenuOutlined, ProfileOutlined, RocketOutlined, SafetyCertificateOutlined, SettingOutlined, ShopOutlined, TeamOutlined, ReadOutlined, SwapOutlined, ControlOutlined, DollarOutlined, AppstoreOutlined, HeartOutlined, AlertOutlined, NotificationOutlined } from '@ant-design/icons';
-import { Button, Drawer, Dropdown, Grid, Layout, Menu, Result, Typography } from 'antd';
+import { Avatar, Button, Dropdown, Result, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { activeAgency } from '../lib/api';
-import { setDisplayTimeZone } from '../lib/format';
-import { BrandLogo } from '../shell/Brand';
+import { initials, setDisplayTimeZone } from '../lib/format';
+import { Frame } from '../ui/Frame';
+import { Icon, type IconName } from '../ui/Icon';
+import { BrandLogo, BrandMark } from '../shell/Brand';
 import { capi, useOperator } from './api';
 import { LoadError, Loading } from './bits';
 import { useSave } from './useSave';
@@ -25,34 +26,31 @@ const ReadinessPage = page(() => import('./pages/ReadinessPage'), 'ReadinessPage
 const GuidancePage = page(() => import('./pages/GuidancePage'), 'GuidancePage');
 const ReadinessSetupPage = page(() => import('./pages/ReadinessSetupPage'), 'ReadinessSetupPage');
 const PackagesPage = page(() => import('./pages/PackagesPage'), 'PackagesPage');
+const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
+const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
+const ControlsPage = page(() => import('./pages/ControlsPage'), 'ControlsPage');
 const HealthPage = page(() => import('./pages/HealthPage'), 'HealthPage');
 const IncidentsPage = page(() => import('./pages/IncidentsPage'), 'IncidentsPage');
 const ReleaseNotesPage = page(() => import('./pages/ReleaseNotesPage'), 'ReleaseNotesPage');
 const PacksPage = page(() => import('./pages/PacksPage'), 'PacksPage');
 const PricesPage = page(() => import('./pages/PricesPage'), 'PricesPage');
-const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
-const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
-const ControlsPage = page(() => import('./pages/ControlsPage'), 'ControlsPage');
 const AuditPage = page(() => import('./pages/AuditPage'), 'AuditPage');
 
-const MENU: Array<{ path: string; label: string; icon: ReactNode; needs?: string }> = [
-  { path: '/console/agencies', label: 'Agencies', icon: <BankOutlined /> },
-  { path: '/console/requests', label: 'Requests', icon: <InboxOutlined />, needs: 'tenants.manage' },
-  { path: '/console/onboarding', label: 'Onboarding', icon: <RocketOutlined /> },
-  { path: '/console/readiness', label: 'Go-live', icon: <SafetyCertificateOutlined /> },
-  { path: '/console/migrations', label: 'Migrations', icon: <SwapOutlined />, needs: 'imports.manage' },
-  { path: '/console/guidance', label: 'Guidance', icon: <ReadOutlined /> },
-  { path: '/console/packages', label: 'Packages', icon: <GiftOutlined /> },
-  { path: '/console/packs', label: 'Setup packs', icon: <AppstoreOutlined />, needs: 'packs.manage' },
-  { path: '/console/prices', label: 'Price book', icon: <DollarOutlined />, needs: 'entitlements.edit' },
-  { path: '/console/setup/onboarding', label: 'Onboarding template', icon: <ProfileOutlined />, needs: 'readiness.manage' },
-  { path: '/console/setup/readiness', label: 'Readiness setup', icon: <SettingOutlined />, needs: 'readiness.manage' },
-  { path: '/console/health', label: 'System health', icon: <HeartOutlined /> },
-  { path: '/console/incidents', label: 'Incidents', icon: <AlertOutlined /> },
-  { path: '/console/release-notes', label: 'Release notes', icon: <NotificationOutlined /> },
-  { path: '/console/controls', label: 'Controls', icon: <ControlOutlined /> },
-  { path: '/console/operators', label: 'Operators', icon: <TeamOutlined />, needs: 'operators.manage' },
-  { path: '/console/audit', label: 'Audit trail', icon: <AuditOutlined />, needs: 'audit.view' },
+type Item = { path: string; label: string; needs?: string };
+/** Four areas of work, so that a page is found by what it is for: serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
+const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }> = [
+  { key: 'agencies', label: 'Agencies', icon: 'office', pages: [
+    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
+  ] },
+  { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
+    { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' },
+  ] },
+  { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
+    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/release-notes', label: 'Release notes' },
+  ] },
+  { key: 'setup', label: 'Setup', icon: 'settings', pages: [
+    { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
+  ] },
 ];
 
 export function ConsoleApp() {
@@ -62,15 +60,13 @@ export function ConsoleApp() {
   const { pathname } = useLocation();
   // Times are SupportSync's own (Pacific) and say so; one agency's pages show that agency's time.
   if (!/^\/console\/agencies\/(?!new)[^/]+/.test(pathname)) setDisplayTimeZone('America/Los_Angeles', true);
-  const [drawer, setDrawer] = useState(false);
-  const mobile = Grid.useBreakpoint().lg === false;
   const { save, busy, problem } = useSave();
   if (me.isLoading) return <Loading />;
   if (me.error || !me.data) return <div className="ss-center-screen"><LoadError error={me.error} /></div>;
   const operator = me.data;
   const can = (key?: string) => !key || operator.keys.includes(key);
-  const items = MENU.filter((m) => can(m.needs));
-  const current = [...items].sort((a, b) => b.path.length - a.path.length).find((m) => pathname.startsWith(m.path));
+  const areas = AREAS.map((a) => ({ ...a, pages: a.pages.filter((p) => can(p.needs)).map((p) => ({ key: p.path, label: p.label, path: p.path })) })).filter((a) => a.pages.length).map((a) => ({ ...a, path: a.pages[0]!.path }));
+  const area = areas.find((a) => a.pages.some((p) => pathname.startsWith(p.path))); const page = area?.pages.find((p) => pathname.startsWith(p.path));
   const openSales = async () => {
     const company = operator.company ?? await save<{ id: string }>('/api/console/company', 'POST', {}, '');
     if (!company) return;
@@ -79,28 +75,23 @@ export function ConsoleApp() {
     navigate('/o/opportunity');
   };
   const signOut = async () => { await capi('/api/auth/sign-out', { json: {} }).catch(() => undefined); client.clear(); navigate('/sign-in?next=%2Fconsole'); };
-  const menu = (
-    <Menu theme="dark" mode="inline" className="ss-nav-menu" selectedKeys={current ? [current.path] : []} onClick={() => setDrawer(false)}
-      items={items.map((m) => ({ key: m.path, icon: m.icon, label: <Link to={m.path}>{m.label}</Link> }))} />
-  );
-  const brand = <Link to="/console" className="ss-brand"><span className="ss-brand-text"><BrandLogo tone="reversed" className="ss-brand-wordmark" /><span className="ss-brand-agency">Console</span></span></Link>;
+  const sales = (operator.company || can('sales.settings')) && <Button icon={<Icon name="shop" />} loading={busy} onClick={() => void openSales()}>{operator.company ? 'Sales workspace' : 'Create sales workspace'}</Button>;
   return (
-    <Layout className="ss-shell">
-      <a href="#pc-main" className="ss-skip-link">Skip to main content</a>
-      {!mobile && <Layout.Sider width={232} className="ss-sider" theme="dark">{brand}<nav aria-label="Console" className="ss-nav-scroll">{menu}</nav></Layout.Sider>}
-      <Drawer placement="left" open={mobile && drawer} onClose={() => setDrawer(false)} size={280} className="ss-nav-drawer" title={brand}><nav aria-label="Console">{menu}</nav></Drawer>
-      <Layout>
-        <Layout.Header className="ss-header">
-          {mobile && <Button type="text" icon={<MenuOutlined />} aria-label="Open menu" onClick={() => setDrawer(true)} />}
-          <span className="ss-toolbar-spacer" />
+    <Frame
+      mainId="pc-main"
+      menu={{ label: 'Console', area: area?.key, page: page?.path, areas }}
+      brand={{ to: '/console', label: 'Console home', full: <BrandLogo tone="auto" />, mark: <BrandMark />, place: <div><span>Console</span></div> }}
+      phone={areas.slice(0, 4)} phoneMore={sales} create={sales}
+      tools={(
+        <>
           {problem && <Typography.Text type="danger">{problem}</Typography.Text>}
-          {(operator.company || can('sales.settings')) && <Button icon={<ShopOutlined />} loading={busy} onClick={() => void openSales()}>{operator.company ? 'Sales workspace' : 'Create sales workspace'}</Button>}
           <Dropdown trigger={['click']} menu={{ items: [
             { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{operator.user.name}</strong><span>{operator.user.email}</span></div> },
-            { type: 'divider' }, { key: 'app', label: <Link to="/">Agency app</Link> }, { key: 'out', icon: <LogoutOutlined />, label: 'Sign out', onClick: () => void signOut() },
-          ] }}><Button type="text">{operator.user.name}</Button></Dropdown>
-        </Layout.Header>
-        <Layout.Content id="pc-main" className="ss-content" tabIndex={-1}>
+            { type: 'divider' }, { key: 'app', label: <Link to="/">Agency app</Link> }, { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
+          ] }}><Button type="text" className="ss-user-button" aria-label="Account"><Avatar size={28} className="ss-avatar">{initials(operator.user.name)}</Avatar></Button></Dropdown>
+        </>
+      )}
+    >
           <Suspense fallback={<Loading />}>
             <Routes>
               <Route index element={<Navigate to="/console/agencies" replace />} />
@@ -112,22 +103,20 @@ export function ConsoleApp() {
               <Route path="readiness" element={<ReadinessPage />} />
               <Route path="migrations" element={<MigrationsPage />} />
               <Route path="guidance" element={<GuidancePage />} />
+              <Route path="packages" element={<PackagesPage />} />
+              <Route path="setup/onboarding" element={<TemplatePage />} />
+              <Route path="setup/readiness" element={<ReadinessSetupPage />} />
               <Route path="health" element={<HealthPage />} />
               <Route path="incidents" element={<IncidentsPage />} />
               <Route path="release-notes" element={<ReleaseNotesPage />} />
               <Route path="packs" element={<PacksPage />} />
               <Route path="prices" element={<PricesPage />} />
-              <Route path="packages" element={<PackagesPage />} />
-              <Route path="setup/onboarding" element={<TemplatePage />} />
-              <Route path="setup/readiness" element={<ReadinessSetupPage />} />
               <Route path="controls" element={<ControlsPage />} />
               <Route path="operators" element={<OperatorsPage />} />
               <Route path="audit" element={<AuditPage />} />
               <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/console"><Button type="primary">Agencies</Button></Link>} />} />
             </Routes>
           </Suspense>
-        </Layout.Content>
-      </Layout>
-    </Layout>
+    </Frame>
   );
 }
