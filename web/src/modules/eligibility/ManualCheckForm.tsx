@@ -1,100 +1,51 @@
-// For payers that are looked up by hand: staff record what the payer's portal (or phone line) showed,
-// with a required note saying what they looked at.
-import { ExportOutlined } from '@ant-design/icons';
-import { Alert, App, Col, Form, Input, InputNumber, Modal, Radio, Row, Select, Switch } from 'antd';
+// A check made by hand: what the payer's website, phone line, letter or file showed, with its evidence. The same panel records a correction.
+import { App, Button, Drawer, Form, Input, InputNumber } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../lib/api';
+import { agencyToday } from '../../lib/format';
 import { DateInput } from '../../platform/FieldInput';
+import { Choose } from '../../ui/Choose';
+import { Notice } from '../../ui/Page';
+import { FileField, type ProofFile } from '../planforms/ProofFields';
 import { useEligibilityRefresh } from './data';
 import { errorText } from './shared';
-import type { CheckResult, PayerOption } from './types';
+import type { Check, CheckResult, PayerOption } from './types';
 
-interface Props {
-  open: boolean;
-  onClose: () => void;
-  memberId: string;
-  memberName?: string;
-  coverageId?: string | null;
-  payer?: PayerOption | null;
-  serviceDate?: string | null;
-  onSaved: (result: CheckResult) => void;
-}
+interface Props { open: boolean; onClose: () => void; memberId: string; memberName?: string; coverageId?: string | null; payer?: PayerOption | null; serviceDate?: string | null; /** The check this one corrects. */ corrects?: Check | null; onSaved: (result: CheckResult) => void }
+const SOURCES = [{ value: 'portal', label: 'Payer’s website' }, { value: 'phone', label: 'Payer by phone' }, { value: 'state_line', label: 'State phone line' }, { value: 'letter', label: 'Letter from the plan' }, { value: 'plan_file', label: 'File from the plan' }, { value: 'other', label: 'Other' }];
+const REQUIRED = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }];
 
-export function ManualCheckForm({ open, onClose, memberId, memberName, coverageId, payer, serviceDate, onSaved }: Props) {
-  const { message } = App.useApp();
-  const refresh = useEligibilityRefresh();
-  const [form] = Form.useForm();
-  const [busy, setBusy] = useState(false);
-  const result = Form.useWatch('result', form) as string | undefined;
-
-  const submit = async (values: Record<string, unknown>) => {
-    setBusy(true);
+export function ManualCheckForm({ open, onClose, memberId, memberName, coverageId, payer, serviceDate, corrects, onSaved }: Props) {
+  const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const result = Form.useWatch('result', form) as string | undefined; const portal = payer?.portalUrl && /^https?:\/\//.test(payer.portalUrl) ? payer.portalUrl : null;
+  const submit = async ({ file, ...values }: Record<string, unknown>) => {
+    setBusy(true); setProblem(null);
     try {
       const clean = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== ''));
-      const saved = await api<CheckResult>('/api/eligibility/manual', { json: { ...clean, memberId, coverageId: coverageId ?? undefined, payerId: payer?.id ?? undefined } });
-      refresh();
-      message.success('Manual check recorded');
-      onSaved(saved);
-      onClose();
-    } catch (error) {
-      if (error instanceof ApiError && error.fields.length) form.setFields(error.fields.map((f) => ({ name: f.path, errors: [f.message] })));
-      message.error(errorText(error, 'Could not record manual check.'));
-    } finally { setBusy(false); }
+      const saved = await api<CheckResult>('/api/eligibility/manual', { json: { ...clean, ...(values.medicare ? { medicare: values.medicare === 'yes' } : {}), memberId, coverageId: coverageId ?? undefined, payerId: payer?.id ?? corrects?.payer_id ?? undefined, evidenceDocumentId: (file as ProofFile | undefined)?.id, correctsId: corrects?.id } });
+      refresh(); message.success(corrects ? 'Correction recorded' : 'Check recorded'); onSaved(saved); onClose();
+    } catch (error) { if (error instanceof ApiError && error.fields.length) form.setFields(error.fields.map((f) => ({ name: f.path, errors: [f.message] }))); setProblem(errorText(error, 'The check was not recorded.')); } finally { setBusy(false); }
   };
-
   return (
-    <Modal
-      title={`Record manual check${memberName ? `: ${memberName}` : ''}`} open={open} onCancel={onClose} width={720} destroyOnHidden
-      okText="Record check" okButtonProps={{ loading: busy }} onOk={() => form.submit()}
-    >
-      <Alert
-        type="info" showIcon className="ss-gap-bottom"
-        title={payer ? `${payer.name} requires a manual check` : 'Manual check required'}
-        description={
-          <span>
-            {payer?.portalUrl && /^https?:\/\//.test(payer.portalUrl) ? <a href={payer.portalUrl} target="_blank" rel="noreferrer noopener">Open payer portal <ExportOutlined /></a> : 'No portal address on the payer record'}
-          </span>
-        }
-      />
-      <Form form={form} layout="vertical" requiredMark="optional" onFinish={(v) => void submit(v)} initialValues={{ serviceDate: serviceDate ?? undefined, source: 'portal', medicare: false }}>
-        <Form.Item name="result" label="Result" rules={[{ required: true, message: 'Result is required.' }]}>
-          <Radio.Group
-            options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }, { value: 'not_found', label: 'Member not found' }]}
-          />
-        </Form.Item>
-        <Row gutter={16}>
-          <Col xs={24} sm={12}><Form.Item name="serviceDate" label="Date of service"><DateInput /></Form.Item></Col>
-          <Col xs={24} sm={12}>
-            <Form.Item name="source" label="Source">
-              <Select options={[{ value: 'portal', label: 'Payer portal' }, { value: 'phone', label: 'Phone' }, { value: 'letter', label: 'Letter' }, { value: 'other', label: 'Other' }]} />
-            </Form.Item>
-          </Col>
-        </Row>
-        {result === 'active' && (
-          <Row gutter={16}>
-            <Col xs={24} sm={12}><Form.Item name="planName" label="Plan"><Input maxLength={200} autoComplete="off" /></Form.Item></Col>
-            <Col xs={24} sm={12}><Form.Item name="managedCarePlan" label="Managed care plan"><Input maxLength={200} autoComplete="off" /></Form.Item></Col>
-            <Col xs={24} sm={12}><Form.Item name="coverageStart" label="Coverage start date"><DateInput /></Form.Item></Col>
-            <Col xs={24} sm={12}><Form.Item name="coverageEnd" label="Coverage end date"><DateInput /></Form.Item></Col>
-            <Col xs={12} sm={6}><Form.Item name="aidCode" label="Medi-Cal aid code"><Input maxLength={4} autoComplete="off" /></Form.Item></Col>
-            <Col xs={12} sm={6}><Form.Item name="countyCode" label="County code"><Input maxLength={4} autoComplete="off" /></Form.Item></Col>
-            <Col xs={24} sm={12}><Form.Item name="shareOfCost" label="Monthly share of cost"><InputNumber className="ss-full" prefix="$" min={0} max={100000} precision={2} /></Form.Item></Col>
-            <Col xs={24} sm={12}><Form.Item name="primaryCareProvider" label="Primary care provider"><Input maxLength={200} autoComplete="off" /></Form.Item></Col>
-            <Col xs={24} sm={12}><Form.Item name="otherCoverage" label="Other health coverage" extra="Separate multiple entries with semicolons."><Input maxLength={500} autoComplete="off" /></Form.Item></Col>
-            <Col xs={24}><Form.Item name="medicare" label="Medicare" valuePropName="checked"><Switch checkedChildren="Yes" unCheckedChildren="No" /></Form.Item></Col>
-          </Row>
-        )}
-        {result === 'inactive' && <Form.Item name="coverageEnd" label="Coverage end date"><DateInput /></Form.Item>}
-        <Form.Item
-          name="evidenceNote" label="Evidence"
-          rules={[{ required: true, whitespace: true, message: 'Evidence is required.' }, { min: 3, message: 'Evidence is required.' }]}
-        >
-          <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={4000} showCount placeholder="Member ID and date of birth searched on payer portal; active coverage shown" />
-        </Form.Item>
-        <Form.Item name="evidenceReference" label="Evidence reference" extra="Document number or link">
-          <Input maxLength={500} autoComplete="off" />
-        </Form.Item>
+    <Drawer title={corrects ? `Correct check ${corrects.number}` : 'Record manual check'} open={open} onClose={onClose} size={640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>{corrects ? 'Record correction' : 'Record check'}</Button></div>}>
+      <Notice of={[problem && { tone: 'bad', title: problem }, !corrects && payer && { tone: 'info', title: `Look up ${memberName || 'the member'} with ${payer.name}`, why: payer.steps ? <>{payer.steps.lines.join(' ')} <small>{payer.steps.source}</small></> : portal ? undefined : 'The payer has no website on file.', action: portal ? <Button size="small" href={portal} target="_blank" rel="noreferrer noopener">Open website</Button> : undefined }]} />
+      <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void submit(v)} initialValues={{ serviceDate: corrects?.service_date?.slice(0, 10) ?? serviceDate ?? agencyToday(), checkedOn: agencyToday(), source: 'portal' }}>
+        {corrects && <Form.Item name="correctionReason" label="What was wrong" rules={REQUIRED('What was wrong')}><Input maxLength={500} /></Form.Item>}
+        <Form.Item name="result" label="Result" rules={[{ required: true, message: 'Result is required.' }]}><Choose options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Not active' }, { value: 'not_found', label: 'Member not found' }]} /></Form.Item>
+        <div className="elig-two">
+          <Form.Item name="serviceDate" label="Date asked about" rules={[{ required: true, message: 'Date asked about is required.' }]}><DateInput /></Form.Item><Form.Item name="checkedOn" label="Date checked" rules={[{ required: true, message: 'Date checked is required.' }]}><DateInput /></Form.Item>
+          <Form.Item name="source" label="Source"><Choose options={SOURCES} /></Form.Item>
+          {result === 'active' && <>
+            <Form.Item name="planName" label="Plan"><Input maxLength={200} autoComplete="off" /></Form.Item><Form.Item name="coverageStart" label="Coverage start"><DateInput /></Form.Item><Form.Item name="coverageEnd" label="Coverage end"><DateInput /></Form.Item>
+            <Form.Item name="managedCarePlan" label="Managed care plan"><Input maxLength={200} autoComplete="off" /></Form.Item><Form.Item name="primaryCareProvider" label="Primary care provider"><Input maxLength={200} autoComplete="off" /></Form.Item>
+            <Form.Item name="aidCode" label="Medi-Cal aid code"><Input maxLength={4} autoComplete="off" /></Form.Item><Form.Item name="countyCode" label="County code"><Input maxLength={4} autoComplete="off" /></Form.Item>
+            <Form.Item name="shareOfCost" label="Share of cost per month"><InputNumber className="ss-full" prefix="$" min={0} max={100000} precision={2} /></Form.Item><Form.Item name="medicare" label="Medicare"><Choose options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} /></Form.Item>
+            <Form.Item name="otherCoverage" label="Other health coverage" className="is-wide"><Input maxLength={500} autoComplete="off" placeholder="Several: put a semicolon between them" /></Form.Item>
+          </>}
+          {result === 'inactive' && <Form.Item name="coverageEnd" label="Coverage end"><DateInput /></Form.Item>}
+        </div>
+        <Form.Item name="evidenceNote" label="What was looked at and what it showed" rules={[...REQUIRED('What was looked at'), { min: 3, message: 'Write a few more words.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
+        <Form.Item name="file" label="Screenshot or file"><FileField object="member" record={memberId} /></Form.Item><Form.Item name="evidenceReference" label="Confirmation number or link"><Input maxLength={500} autoComplete="off" /></Form.Item>
       </Form>
-    </Modal>
+    </Drawer>
   );
 }

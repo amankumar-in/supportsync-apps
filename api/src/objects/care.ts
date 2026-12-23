@@ -240,15 +240,15 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
     date('service_date', 'Date of service', { required: true }), text('service_type', 'Service type code', { default: '30' }),
-    text('status', 'Result', { readOnly: true }), text('method', 'Check method', { readOnly: true }),
+    pick('status', 'Result', 'eligibility_result', { readOnly: true }), pick('method', 'Check method', 'eligibility_method', { readOnly: true }),
     bool('active', 'Coverage active', { readOnly: true }), text('plan_name', 'Plan', { readOnly: true }), date('coverage_start', 'Coverage start', { readOnly: true }), date('coverage_end', 'Coverage end', { readOnly: true }),
     text('aid_code', 'Aid code', { readOnly: true }), text('county_code', 'County code', { readOnly: true }), money('share_of_cost', 'Share of cost', { readOnly: true }),
     text('pcp', 'Primary care provider', { readOnly: true }), text('other_coverage', 'Other coverage', { readOnly: true }),
     text('trace_number', 'Trace number', { readOnly: true }), text('reject_reason', 'Rejection reason', { readOnly: true }),
     area('request_x12', '270 request', { readOnly: true }), area('response_x12', '271 response', { readOnly: true }),
     { key: 'benefits', label: 'Benefit details', type: 'json', readOnly: true },
-    user('run_by', 'Run by', { readOnly: true }), datetime('run_at', 'Run date', { readOnly: true }), text('evidence_note', 'Evidence note'),
-    text('evidence_reference', 'Evidence reference', { }), text('headline', 'Summary', { readOnly: true }), text('managed_care_plan', 'Managed care plan', { readOnly: true }),
+    user('run_by', 'Run by', { readOnly: true }), datetime('run_at', 'Run date', { readOnly: true }), text('evidence_note', 'Evidence note', { readOnly: true }),
+    text('evidence_reference', 'Evidence reference', { readOnly: true }), ref('evidence_document_id', 'Evidence file', 'document', { readOnly: true }), ref('corrects_id', 'Corrects', 'eligibility_check', { readOnly: true }), text('correction_reason', 'Reason for the correction', { readOnly: true }), ref('replaced_by_id', 'Corrected by', 'eligibility_check', { readOnly: true }), text('headline', 'Summary', { readOnly: true }), text('managed_care_plan', 'Managed care plan', { readOnly: true }),
     bool('medicare', 'Medicare', { readOnly: true }), bool('test_check', 'Test check', { readOnly: true }), bool('has_changes', 'Changed', { readOnly: true }), text('change_summary', 'Changes', { readOnly: true }),
     { key: 'changes', label: 'Changes', type: 'json', readOnly: true }, { key: 'parsed', label: 'Response details', type: 'json', readOnly: true }, { key: 'summary', label: 'Response summary', type: 'json', readOnly: true },
     ref('previous_check_id', 'Previous check', 'eligibility_check', { readOnly: true }), ref('batch_id', 'Batch', 'eligibility_batch', { readOnly: true }), ref('task_id', 'Follow-up task', 'task', { readOnly: true }),
@@ -260,7 +260,12 @@ defineObject({
     { key: 'result', label: 'Result', columns: 2, fields: ['status', 'headline', 'active', 'plan_name', 'managed_care_plan', 'coverage_start', 'coverage_end', 'aid_code', 'county_code', 'share_of_cost', 'pcp', 'other_coverage', 'medicare', 'has_changes', 'change_summary', 'previous_check_id', 'task_id', 'trace_number', 'reject_reason', 'reject_fix', 'evidence_note', 'evidence_reference'] },
     { key: 'raw', label: 'Messages', columns: 1, collapsed: true, fields: ['request_x12', 'response_x12'] },
   ],
-  listColumns: ['number', 'member_id', 'payer_id', 'service_date', 'status', 'active', 'plan_name', 'run_by', 'run_at'],
+  listColumns: ['number', 'member_id', 'payer_id', 'service_date', 'status', 'run_by', 'run_at'], defaultSort: { field: 'run_at', dir: 'desc' },
+  hooks: {
+    // A check is evidence: it is added, never changed or removed. A wrong one recorded by hand gets a correction beside it.
+    beforeSave: (ctx, next, existing) => { if (existing && !ctx.system && Object.keys(next).length) throw badRequest('A check cannot be changed. Record a correction, or run it again.'); },
+    beforeDelete: () => { throw badRequest('A check is kept as evidence and cannot be deleted.'); },
+  },
 });
 
 defineObject({

@@ -13,7 +13,7 @@ if (!process.env.STATE) {
   await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 20000 }); await p.waitForTimeout(1200); await c.storageState({ path: state }); await c.close();
 }
 /** Questions that are asked with POST. Everything else that is not a GET is stopped. */
-const READS = /\/api\/actions\/(hold_pen|release_pen|list_|get_|find_|search|check_|preview|open_|read_)|\/(search|preview|query|lookup)$/;
+const READS = /\/api\/actions\/(hold_pen|release_pen|list_|count_|was_|get_|find_|search|check_|preview|open_|read_)|\/(search|preview|query|lookup)$/;
 const OVER = '.ant-modal, .ant-drawer-open .ant-drawer-content-wrapper, .ant-dropdown, .ant-select-dropdown, .ant-popover, .ant-picker-dropdown, .ant-image-preview, .dc-sheet';
 
 /** What can be pressed in the page or in the top layer, each kind of row control once. Marks them with data-oa. */

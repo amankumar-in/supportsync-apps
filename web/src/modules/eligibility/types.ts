@@ -8,7 +8,7 @@ export interface OtherPayer { name: string; id: string; rank: string; insuranceT
 export interface CostShare {
   kind: 'copay' | 'coinsurance' | 'deductible' | 'out_of_pocket' | 'share_of_cost' | 'limitation';
   label: string; serviceTypes: string[]; serviceTypeCodes: string[]; amount: number | null; percent: number | null;
-  period: string; coverageLevel: string; inNetwork: string; authorizationRequired: string; notes: string[];
+  period: string; coverageLevel: string; inNetwork: string; authorizationRequired: string; notes: string[]; limits?: string[];
 }
 export interface Summary {
   status: CheckStatus; headline: string; active: boolean | null;
@@ -17,8 +17,9 @@ export interface Summary {
   aidCode: string; countyCode: string; shareOfCost: number | null; shareOfCostRemaining: number | null;
   managedCarePlan: string; primaryCareProvider: string; primaryCareProviderPhone: string;
   otherPayers: OtherPayer[];
-  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string } | null;
+  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string; advantageContract?: string; partDPlan?: string; partAEnd?: string | null; partBEnd?: string | null; deductibleRemaining?: number | null; primaryToMedicare?: boolean } | null;
   costShares: CostShare[];
+  periods?: Array<{ plan: string; insuranceType: string; status: 'active' | 'inactive'; from: string | null; to: string | null }>; identifiers?: Array<{ label: string; value: string }>; contacts?: Array<{ role: string; name: string; id: string; phone: string }>;
   serviceTypes: Array<{ code: string; label: string; status: 'active' | 'inactive' | 'not_covered' | 'unknown' }>;
   messages: string[]; rejections: Rejection[];
   payerName: string; payerId: string; traceNumber: string; payerTraceNumber: string; retryable: boolean;
@@ -34,22 +35,22 @@ export interface Check extends RecordRow {
   reject_code: string | null; reject_reason: string | null; reject_fix: string | null; request_x12?: string | null; response_x12?: string | null;
   changes: Change[] | null; has_changes: boolean | null; change_summary: string | null; previous_check_id: string | null; task_id: string | null; batch_id: string | null;
   run_by: string | null; run_at: string | null; run_reason: string | null; attempts: number | null; duration_ms: number | null;
-  evidence_note: string | null; evidence_reference: string | null;
+  evidence_note: string | null; evidence_reference: string | null; evidence_document_id?: string | null; corrects_id?: string | null; correction_reason?: string | null; replaced_by_id?: string | null;
   status_label?: string; payer_name?: string | null; run_by_name?: string | null;
 }
 
 export interface CheckResult { check: Check; statusLabel: string; summary: Summary | null; changes: Change[]; duplicate?: boolean; taskId?: string | null; previous?: Check | null }
 
-export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null }
+export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null; steps?: { lines: string[]; source: string } | null }
 export interface Options {
   canRun: boolean; today: string;
-  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number };
+  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string; quietKinds: string[]; agingDays: number; duplicateMinutes: number; timeoutSeconds: number; monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null };
   statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
   rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
   payers: PayerOption[];
   simulator: { notice: string; guide: Array<{ scenario: string; label: string; memberIdEnding: string; lastNameContains: string }> } | null;
 }
-export interface Overview { recheckDays: number; coverages: number; verified: number; not_verified: number; never_checked: number; problems: number; changes_30_days: number; unanswered_7_days: number }
+export interface Overview { recheckDays: number; coverages: number; verified: number; not_verified: number; never_checked: number; problems: number; changes_30_days: number; unanswered_7_days: number; open_changes: number }
 
 export interface CoverageRow {
   id: string; payer_id: string | null; payer_name: string | null; plan_name: string | null; member_number_text: string | null; group_number: string | null; rank: number | null;

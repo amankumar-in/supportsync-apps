@@ -92,16 +92,15 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     ]);
     expect(first.check.id).toBe(second.check.id);
     expect([first.duplicate, second.duplicate].sort()).toEqual([false, true]);
-    // The same question seconds later, without a key, is also treated as a double click...
+    // The same question within the agency's window shows the answer that is there...
     const again = await service.runCheck(ctx, { memberId: m.member.id }, noSleep);
-    const repeat = await service.runCheck(ctx, { memberId: m.member.id }, noSleep);
-    expect(repeat.check.id).toBe(again.check.id);
-    expect(repeat.duplicate).toBe(true);
+    expect(again.check.id).toBe(first.check.id);
+    expect(again.duplicate).toBe(true);
     // ...unless the person asked to check again.
     const forced = await service.runCheck(ctx, { memberId: m.member.id, force: true }, noSleep);
     expect(forced.duplicate).toBe(false);
     const rows = await db.query(`select id from o_eligibility_check where member_id = $1`, [m.member.id]);
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(2);
   });
 
   it('raises a task and a notification for the care manager when coverage is lost, once', async () => {
@@ -169,6 +168,22 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(later.taskId).toBeTruthy();
   });
 
+  it('keeps every check, and corrects a wrong one beside it with a reason', async () => {
+    const m = await member('05', { payerId: manualPayer.id }); const wrong = (await service.recordManualCheck(ctx, { memberId: m.member.id, result: 'active', evidenceNote: 'ZZTEST wrong person looked up' })).check;
+    await expect(engine.updateRecord(ctx, 'eligibility_check', wrong.id, { service_date: '2026-01-01' })).rejects.toThrow('cannot be changed'); await expect(engine.deleteRecord(ctx, 'eligibility_check', wrong.id)).rejects.toThrow('cannot be deleted');
+    const fix = (more: object) => service.recordManualCheck(ctx, { memberId: m.member.id, result: 'inactive', evidenceNote: 'ZZTEST right person', correctsId: wrong.id, ...more }); await expect(fix({})).rejects.toThrow('Reason for the correction'); await expect(fix({ correctionReason: 'Wrong person', checkedOn: '2999-01-01' })).rejects.toThrow('future');
+    const right = (await fix({ correctionReason: 'Wrong person', checkedOn: '2026-12-01', source: 'state_line' })).check; expect(right).toMatchObject({ corrects_id: wrong.id, correction_reason: 'Wrong person', method: 'manual_state_line', status: 'inactive' }); expect(new Date(String(right.run_at)).toISOString()).toContain('2026-12-01');
+    // The first one keeps its result and its words, and proves nothing any more.
+    expect(await engine.getRecord(ctx, 'eligibility_check', wrong.id, { system: true })).toMatchObject({ status: 'active', evidence_note: 'ZZTEST wrong person looked up', active: null, replaced_by_id: right.id }); await expect(fix({ correctionReason: 'Again' })).rejects.toThrow('already corrected');
+  });
+
+  it('asks payers only in the hours the agency chose, and lists members without coverage', async () => {
+    const m = await member('05'); const none = await make('member', { first_name: 'Alex', last_name: 'ZztestNocover', date_of_birth: '1980-01-15', status: 'active' }); const program = await make('program', { name: 'ZZTEST ECM', type: 'ecm' }); await make('episode', { member_id: none.id, program_id: program.id, stage: 'enrolled' });
+    const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone ?? 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date())); const closed = { ...ctx, agency: { ...ctx.agency, settings: { ...ctx.agency.settings, eligibility: { askFrom: (hour + 2) % 24, askTo: ((hour + 3) % 24) || 24 } } } } as Ctx; const read = (id: string) => engine.getRecord(ctx, 'eligibility_batch', id, { system: true });
+    const batch = await service.createBatch(closed, { kind: 'unverified', days: 30 }, { start: false }, noSleep); expect((batch.items as any[]).find((i) => i.member_id === none.id)).toMatchObject({ state: 'skipped', message: 'No coverage on file' }); await service.processBatch(closed, batch.id, noSleep); const waiting = await read(batch.id); expect(waiting.status).toBe('running'); expect(waiting.done).toBe((batch.items as any[]).filter((i) => i.state === 'skipped').length);
+    await service.processBatch(ctx, batch.id, noSleep); const done = await read(batch.id); expect(done.done).toBe(done.total); expect((done.items as any[]).find((i) => i.member_id === m.member.id).state).toBe('done');
+  }, 60_000);
+
   it('runs a batch with a result for every member', async () => {
     const members = [await member('05'), await member('00'), await member('04'), await member('95'), await member('06', { payerId: manualPayer.id })];
     const batch = await service.createBatch(ctx, { kind: 'members', memberIds: members.map((m) => m.member.id), serviceDate: '2026-12-20' }, { start: false }, noSleep);
@@ -208,7 +223,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     const batch = await service.createBatch(ctx, { kind: 'unverified', days: 30, payerId: payer.id }, { start: false }, noSleep);
     const ids = (batch.items as Array<{ member_id: string }>).map((i) => i.member_id);
     const never = await db.query<{ member_id: string }>(`select member_id from o_coverage where agency_id = $1 and payer_id = $2 and last_verified_on is null`, [ctx.agency.id, payer.id]);
-    expect(ids.sort()).toEqual(never.map((r) => r.member_id).sort());
+    expect([...new Set(ids)].sort()).toEqual([...new Set(never.map((r) => r.member_id))].sort());
     expect(ids.length).toBeGreaterThan(0);
     await service.cancelBatch(ctx, batch.id);
     await service.processBatch(ctx, batch.id, noSleep);
