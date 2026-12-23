@@ -1,293 +1,158 @@
-// The health record on a member's chart: problems and diagnoses (ICD-10), medications with
-// reconciliation, allergies, vital signs with trends, immunizations, lab results and hospital stays.
-import { CheckOutlined, EllipsisOutlined, PlusOutlined, SwapOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, Card, Checkbox, Dropdown, Empty, Form, Input, Modal, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
-import { useMemo, useState } from 'react';
+// The health record on a member's chart as one page: problems, medications, allergies, vital signs, results, immunizations, history and stays under one
+// another, with a line that jumps to each. Precedents: the chart of athenahealth and the Epic storyboard sections (one scroll, each part with its own add),
+// and Epic's vitals flowsheet. A row opens the entry with its history.
+import { App, Button, Segmented, Skeleton } from 'antd';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDate, formatDateTime, agencyToday } from '../../../lib/format';
+import { agencyToday, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
+import { DataTable } from '../../../platform/DataTable';
 import { RecordForm } from '../../../platform/RecordForm';
-import { cGet, cPost, errorText, useChart, useRefreshClinical, type ChartView } from '../api';
+import { Icon } from '../../../ui/Icon';
+import { MoreActions, Section, Status } from '../../../ui/Page';
 import { LabTrend } from '../../meds/LabTrend';
 import { MedOrderDrawer } from '../../meds/MedOrderDrawer';
-import { MemberRx } from '../../rx/MemberRx';
 import { OrderDrawer } from '../../meds/OrderDrawer';
+import { MemberRx } from '../../rx/MemberRx';
+import { cPost, errorText, useChart, useRefreshClinical, type ChartView } from '../api';
 import { LoadError, PickTag } from '../shared';
+import { AddProblem } from './AddProblem';
+import { HealthEntry, NoneDialog, StopMedication, type EntryKind } from './HealthEntry';
 import { HistoryTab } from './HistoryTab';
 import { ImmunizationsTab } from './ImmunizationsTab';
-import { DataTable } from '../../../platform/DataTable';
-import { DateInput } from '../../../platform/FieldInput';
+import { ReconcileModal } from './Reconcile';
+import { Vitals } from './Vitals';
+import '../../../styles/health-record.css';
 
-type Section = 'problems' | 'medications' | 'allergies' | 'vitals' | 'immunizations' | 'labs' | 'stays' | 'history';
+type Open = { kind: EntryKind; id: string } | null;
+interface Part { key: string; label: string; count?: number; body: ReactNode; filled: boolean }
 
 export function HealthRecordTab({ member }: { member: RecordRow }) {
-  const memberId = String(member.id);
-  const chart = useChart(memberId);
-  const [params] = useSearchParams();
-  const [section, setSection] = useState<Section>((params.get('section') as Section | null) ?? 'problems');
-  const [adding, setAdding] = useState<{ object: string; record?: RecordRow; defaults?: Record<string, unknown> } | null>(null);
-  const refresh = useRefreshClinical();
-  if (chart.isLoading) return <Card loading />;
-  if (chart.error || !chart.data) return <LoadError error={chart.error} onRetry={() => void chart.refetch()} />;
-  const c = chart.data;
-  const add = (object: string, defaults: Record<string, unknown> = {}) => setAdding({ object, defaults: { member_id: memberId, ...defaults } });
-  const edit = (object: string, record: RecordRow) => setAdding({ object, record });
-  const count = (n: number) => (n ? ` (${n})` : '');
+  const memberId = String(member.id); const chart = useChart(memberId); const refresh = useRefreshClinical(); const { can } = useMeta(); const [params] = useSearchParams(); const wanted = params.get('section'); const loaded = Boolean(chart.data);
+  const [form, setForm] = useState<{ object: string; record?: RecordRow; defaults?: Record<string, unknown> } | null>(null); const [open, setOpen] = useState<Open>(null); const [stopping, setStopping] = useState<RecordRow | null>(null);
+  // A link from a task or a report names the part it is about.
+  useEffect(() => { if (loaded && wanted) document.getElementById(`hr-${wanted === 'history' ? 'procedure' : wanted}`)?.scrollIntoView({ block: 'start' }); }, [loaded, wanted]);
+  if (chart.error) return <LoadError error={chart.error} onRetry={() => void chart.refetch()} />; if (!chart.data) return <Skeleton active paragraph={{ rows: 12 }} />;
+  const c = chart.data; const add = (object: string, defaults: Record<string, unknown> = {}) => setForm({ object, defaults: { member_id: memberId, ...defaults } });
+  const entry = (kind: EntryKind) => (r: RecordRow) => setOpen({ kind, id: r.id }); const histories = (k: string) => c.histories.filter((h) => h.kind === k);
+  const parts: Part[] = [
+    { key: 'problems', label: 'Problems', count: c.problems.active.length, filled: c.problems.active.length + c.problems.resolved.length > 0, body: <Problems chart={c} memberId={memberId} onOpen={entry('diagnosis')} onChanged={refresh} /> },
+    { key: 'medications', label: 'Medications', count: c.medications.active.length, filled: c.medications.active.length + c.medications.stopped.length > 0, body: <Medications chart={c} member={member} onAdd={() => add('medication', { status: 'active' })} onOpen={entry('medication')} onStop={setStopping} onChanged={refresh} /> },
+    { key: 'allergies', label: 'Allergies', count: c.allergies.list.length, filled: true, body: <Allergies chart={c} memberId={memberId} onAdd={() => add('allergy', { status: 'active' })} onOpen={entry('allergy')} onChanged={refresh} /> },
+    { key: 'vitals', label: 'Vital signs', filled: c.vitals.recent.length > 0, body: <Vitals chart={c} onAdd={() => add('vital_sign', { taken_at: new Date().toISOString() })} onEdit={(r) => setForm({ object: 'vital_sign', record: r })} /> },
+    { key: 'labs', label: 'Lab results', count: c.labs.length, filled: c.labs.length > 0, body: <Labs rows={c.labs} member={member} onAdd={() => add('lab_result', { collected_on: agencyToday() })} onEdit={(r) => setForm({ object: 'lab_result', record: r })} /> },
+    { key: 'immunizations', label: 'Immunizations', count: c.immunizations.length, filled: c.immunizations.length > 0, body: <ImmunizationsTab rows={c.immunizations} member={member} onChanged={refresh} /> },
+    ...([['procedure', 'Surgeries'], ['family', 'Family history'], ['social', 'Social history']] as const).map(([k, label]): Part => ({ key: k, label, count: histories(k).length, filled: histories(k).length > 0, body: <HistoryTab kind={k} rows={histories(k)} memberId={memberId} onChanged={refresh} /> })),
+    { key: 'stays', label: 'Hospital stays', count: c.transitions.length, filled: c.transitions.length > 0, body: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: agencyToday() })} /> },
+  ];
+  // The program decides which parts it uses; what has something in it is never left out.
+  const shown = parts.filter((p) => !c.sections || c.sections.includes(p.key) || p.filled);
   return (
-    <div className="cl-health">
-      <Tabs
-        activeKey={section} onChange={(k) => setSection(k as Section)} tabPlacement="start" className="cl-health-tabs"
-        items={[
-          { key: 'problems', label: `Problems${count(c.problems.active.length)}`, children: <Problems chart={c} memberId={memberId} onEdit={(r) => edit('diagnosis', r)} onChanged={refresh} /> },
-          { key: 'medications', label: `Medications${count(c.medications.active.length)}`, children: <Medications chart={c} member={member} onAdd={() => add('medication', { status: 'active' })} onEdit={(r) => edit('medication', r)} onChanged={refresh} /> },
-          { key: 'allergies', label: `Allergies${count(c.allergies.list.length)}`, children: <Allergies chart={c} memberId={memberId} onAdd={() => add('allergy', { status: 'active' })} onEdit={(r) => edit('allergy', r)} onChanged={refresh} /> },
-          { key: 'vitals', label: 'Vitals', children: <Vitals chart={c} memberId={memberId} onAdd={() => add('vital_sign', { taken_at: new Date().toISOString() })} onEdit={(r) => edit('vital_sign', r)} /> },
-          { key: 'immunizations', label: `Immunizations${count(c.immunizations.length)}`, children: <ImmunizationsTab rows={c.immunizations} member={member} onChanged={refresh} /> },
-          { key: 'labs', label: `Lab results${count(c.labs.length)}`, children: <Labs rows={c.labs} member={member} onAdd={() => add('lab_result', { collected_on: agencyToday() })} onEdit={(r) => edit('lab_result', r)} /> },
-          { key: 'history', label: `History${count(c.histories.length)}`, children: <HistoryTab rows={c.histories} memberId={memberId} onChanged={refresh} /> },
-          { key: 'stays', label: `Hospital and ED${count(c.transitions.length)}`, children: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: agencyToday() })} /> },
-        ]}
-      />
-      {adding && <RecordForm object={adding.object} open record={adding.record} defaults={adding.defaults} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); refresh(); }} />}
+    <div className="hr">
+      <nav className="hr-jump" aria-label="Parts of the health record">{shown.map((p) => <button key={p.key} type="button" onClick={() => document.getElementById(`hr-${p.key}`)?.scrollIntoView({ block: 'start' })}>{p.label}{p.count ? <span>{p.count}</span> : null}</button>)}</nav>
+      {shown.map((p) => <div key={p.key} id={`hr-${p.key}`} className="hr-part">{p.body}</div>)}
+      {open && <HealthEntry kind={open.kind} id={open.id} onClose={() => setOpen(null)} onChanged={refresh} onEdit={(r) => { setOpen(null); setForm({ object: open.kind, record: r }); }}
+        main={(r) => open.kind === 'medication' && can('medication.edit') && ['active', 'on_hold'].includes(String(r.status)) ? <Button danger onClick={() => { setOpen(null); setStopping(r); }}>Stop medication</Button> : null} />}
+      {stopping && <StopMedication med={stopping} onClose={() => setStopping(null)} onDone={() => { setStopping(null); refresh(); }} />}
+      {form && <RecordForm object={form.object} open record={form.record} defaults={form.defaults} onClose={() => setForm(null)} onSaved={() => { setForm(null); refresh(); }} />}
     </div>
   );
 }
 
-function SectionHead({ title, extra, note }: { title: string; extra?: React.ReactNode; note?: React.ReactNode }) {
-  return <div className="cl-section-head"><div><Typography.Title level={5} className="cl-section-title">{title}</Typography.Title>{note && <Typography.Text type="secondary" className="cl-muted">{note}</Typography.Text>}</div>{extra}</div>;
-}
-
-// ----- Problem list -----
-function Problems({ chart, memberId, onEdit, onChanged }: { chart: ChartView; memberId: string; onEdit: (r: RecordRow) => void; onChanged: () => void }) {
-  const { can } = useMeta();
-  const { message } = App.useApp();
-  const [show, setShow] = useState<'active' | 'resolved'>('active');
-  const [adding, setAdding] = useState(false);
-  const rows = show === 'active' ? chart.problems.active : chart.problems.resolved;
-  const resolve = async (r: RecordRow) => { try { await api(`/api/o/diagnosis/${r.id}`, { method: 'PATCH', json: { status: 'resolved', resolved_date: agencyToday() } }); onChanged(); } catch (e) { void message.error(errorText(e)); } };
-  const makePrimary = async (r: RecordRow) => { try { await api(`/api/o/diagnosis/${r.id}`, { method: 'PATCH', json: { is_primary: true } }); onChanged(); } catch (e) { void message.error(errorText(e)); } };
+// ----- Problems -----
+function Problems({ chart, memberId, onOpen, onChanged }: { chart: ChartView; memberId: string; onOpen: (r: RecordRow) => void; onChanged: () => void }) {
+  const { can } = useMeta(); const { message } = App.useApp(); const [show, setShow] = useState<'active' | 'resolved'>('active'); const [adding, setAdding] = useState(false); const { active, resolved } = chart.problems; const rows = show === 'active' ? active : resolved; const may = can('diagnosis.edit');
+  const set = async (r: RecordRow, patch: Record<string, unknown>, done: string) => { try { await api(`/api/o/diagnosis/${r.id}`, { method: 'PATCH', json: patch }); void message.success(done); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   return (
-    <>
-      <SectionHead title="Problem list" note={chart.icd10.release}
-        extra={<Space><Segmented size="small" value={show} onChange={(v) => setShow(v as 'active' | 'resolved')} options={[{ value: 'active', label: `Active (${chart.problems.active.length})` }, { value: 'resolved', label: `Resolved (${chart.problems.resolved.length})` }]} />{can('diagnosis.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add</Button>}</Space>} />
-      <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={rows} pagination={false} locale={{ emptyText: show === 'active' ? 'No active problems' : 'No resolved problems' }} scroll={{ x: 720 }}
+    <Section title="Problems" extra={<span className="hr-acts">{resolved.length > 0 && <Segmented value={show} onChange={(v) => setShow(v as 'active' | 'resolved')} options={[{ value: 'active', label: `Active (${active.length})` }, { value: 'resolved', label: `Resolved (${resolved.length})` }]} />}{can('diagnosis.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add problem</Button>}</span>}>
+      {!rows.length ? <p className="hr-none">{show === 'active' ? 'No active problems' : 'No resolved problems'}</p> : <DataTable<RecordRow> opens={{ run: onOpen }} rowKey="id" dataSource={rows} pagination={false} cards={['Code', 'Onset']}
         columns={[
-          { title: 'Diagnosis code', key: 'c', width: 100, render: (_, r: RecordRow) => <strong className="ss-num">{String(r.code ?? '')}</strong> },
-          { title: 'Problem', key: 'd', render: (_, r: RecordRow) => <Space size={4} wrap><Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{String(r.description ?? '')}</Button>{Boolean(r.is_primary) && <Tag color="blue">Primary</Tag>}{Boolean(r.sensitive) && <Tag>Restricted</Tag>}</Space> },
-          { title: 'Type', key: 'k', render: (_, r: RecordRow) => <PickTag list="diagnosis_kind" value={r.kind} /> },
-          { title: 'Onset', key: 'o', render: (_, r: RecordRow) => formatDate(r.onset_date ?? r.diagnosed_on) },
-          { title: 'Source', key: 's', render: (_, r: RecordRow) => <PickTag list="med_source" value={r.source} /> },
-          { title: '', key: 'a', width: 180, render: (_, r: RecordRow) => (show === 'active' && can('diagnosis.edit') ? <Space>{!r.is_primary && <Button size="small" type="text" onClick={() => void makePrimary(r)}>Make primary</Button>}<Button size="small" icon={<CheckOutlined />} onClick={() => void resolve(r)}>Resolve</Button></Space> : null) },
-        ]} />
-      {adding && <AddProblem memberId={memberId} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); onChanged(); }} />}
-    </>
-  );
-}
-
-function AddProblem({ memberId, onClose, onSaved }: { memberId: string; onClose: () => void; onSaved: () => void }) {
-  const { picklist } = useMeta();
-  const { message } = App.useApp();
-  const [form] = Form.useForm();
-  const [term, setTerm] = useState('');
-  const [busy, setBusy] = useState(false);
-  const results = useQuery({ queryKey: ['clinical', 'icd10', term], queryFn: () => cGet<{ results: Array<{ code: string; description: string; billable: boolean }> }>(`/icd10?q=${encodeURIComponent(term)}&limit=20`), enabled: term.trim().length >= 2 });
-  const save = async () => {
-    const v = await form.validateFields();
-    setBusy(true);
-    try { await api('/api/o/diagnosis', { json: { member_id: memberId, status: 'active', ...v } }); onSaved(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open title="Add problem" okText="Add problem" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} destroyOnHidden width={560}>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ kind: 'diagnosis', source: 'member' }}>
-        <Form.Item label="Search diagnosis">
-          <AutoComplete
-            options={(results.data?.results ?? []).map((r) => ({ value: r.code, label: <span><strong>{r.code}</strong> {r.description}{!r.billable && <Tag className="cl-tag-inline">Not billable</Tag>}</span>, description: r.description }))}
-            onSearch={setTerm} onSelect={(code, option) => form.setFieldsValue({ code, description: (option as { description: string }).description })} placeholder="Code or description" aria-label="Search diagnosis"
-            notFoundContent={term.length >= 2 ? (results.isFetching ? 'Searching…' : 'No matching codes') : null}
-          />
-        </Form.Item>
-        <Space.Compact className="ss-full">
-          <Form.Item name="code" label="Diagnosis code" rules={[{ pattern: /^[A-TV-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$/i, message: 'Enter a valid ICD-10 code.' }]} className="cl-code-input"><Input maxLength={10} /></Form.Item>
-          <Form.Item name="description" label="Description" rules={[{ required: true, message: 'Description is required.' }]} className="cl-grow"><Input maxLength={300} /></Form.Item>
-        </Space.Compact>
-        <Space wrap>
-          <Form.Item name="kind" required label="Type"><Select className="cl-filter" options={(picklist('diagnosis_kind')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-          <Form.Item name="onset_date" label="Onset date"><DateInput /></Form.Item>
-          <Form.Item name="source" required label="Source"><Select className="cl-filter" options={(picklist('med_source')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-        </Space>
-        <Form.Item name="is_primary" valuePropName="checked"><Checkbox>Primary diagnosis</Checkbox></Form.Item>
-        <Form.Item name="sensitive" valuePropName="checked" extra="Visible only to staff with access to restricted records, such as 42 CFR Part 2."><Checkbox>Restricted</Checkbox></Form.Item>
-      </Form>
-    </Modal>
+          { title: 'Problem', key: 'd', render: (_, r) => <><b>{String(r.description ?? '')}</b>{Boolean(r.is_primary) && <Status tone="info">Primary</Status>}{Boolean(r.sensitive) && <Status tone="none">Restricted</Status>}</> },
+          { title: 'Code', key: 'c', render: (_, r) => String(r.code ?? '') }, { title: 'Type', key: 'k', render: (_, r) => <PickTag list="diagnosis_kind" value={r.kind} /> },
+          { title: show === 'active' ? 'Onset' : 'Resolved', key: 'o', render: (_, r) => formatDate(show === 'active' ? r.onset_date ?? r.diagnosed_on : r.resolved_date) },
+          ...(may ? [{ title: '', key: 'a', align: 'right' as const, render: (_: unknown, r: RecordRow) => <MoreActions label={`Actions for ${String(r.description ?? 'this problem')}`} items={show === 'active' ? [...(r.is_primary ? [] : [{ key: 'p', label: 'Make primary', onClick: () => void set(r, { is_primary: true }, 'Primary problem changed') }]), { key: 'r', label: 'Mark resolved', onClick: () => void set(r, { status: 'resolved', resolved_date: agencyToday() }, 'Problem resolved') }] : [{ key: 'b', label: 'Mark active again', onClick: () => void set(r, { status: 'active', resolved_date: null }, 'Problem active again') }]} /> }] : []),
+        ]} />}
+      {adding && <AddProblem memberId={memberId} release={chart.icd10.release} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); onChanged(); }} />}
+    </Section>
   );
 }
 
 // ----- Medications -----
-function Medications({ chart, member, onAdd, onEdit, onChanged }: { chart: ChartView; member: RecordRow; onAdd: () => void; onEdit: (r: RecordRow) => void; onChanged: () => void }) {
-  const { can } = useMeta(); const memberId = String(member.id); const navigate = useNavigate(); const [ordering, setOrdering] = useState<string | null>(null);
-  const { message } = App.useApp();
-  const [show, setShow] = useState<'active' | 'stopped'>('active');
-  const [recon, setRecon] = useState<RecordRow | null>(null);
-  const rows = show === 'active' ? chart.medications.active : chart.medications.stopped;
-  const startRecon = async () => { try { const r = await cPost<{ reconciliation: RecordRow }>('/medication-reconciliations', { memberId }); setRecon(r.reconciliation); } catch (e) { void message.error(errorText(e)); } };
+function Medications({ chart, member, onAdd, onOpen, onStop, onChanged }: { chart: ChartView; member: RecordRow; onAdd: () => void; onOpen: (r: RecordRow) => void; onStop: (r: RecordRow) => void; onChanged: () => void }) {
+  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const memberId = String(member.id); const [show, setShow] = useState<'active' | 'stopped'>('active'); const [review, setReview] = useState<RecordRow | null>(null); const [ordering, setOrdering] = useState<string | null>(null); const [none, setNone] = useState(false);
+  const { active, stopped } = chart.medications; const now = show === 'active'; const rows = now ? active : stopped; const any = (key: string) => rows.some((r) => r[key]); const said = chart.medications.none; const may = can('medication.edit'); const orders = can('feature.medications') && can('med_order.create'); const reviews = can('medication_reconciliation.create');
+  const start = async () => { try { setReview((await cPost<{ reconciliation: RecordRow }>('/medication-reconciliations', { memberId })).reconciliation); } catch (e) { void message.error(errorText(e)); } };
+  const items = [...(reviews && active.length ? [{ key: 'rec', label: 'Reconcile medications', onClick: () => void start() }] : []), ...(reviews && !active.length ? [{ key: 'none', label: 'Record no medications', onClick: () => setNone(true) }] : [])];
   return (
     <>
-      <SectionHead title="Medications"
-        extra={<Space><Segmented size="small" value={show} onChange={(v) => setShow(v as 'active' | 'stopped')} options={[{ value: 'active', label: `Active (${chart.medications.active.length})` }, { value: 'stopped', label: `Stopped (${chart.medications.stopped.length})` }]} />{can('medication_reconciliation.create') && <Button icon={<SwapOutlined />} onClick={() => void startRecon()}>Reconcile medications</Button>}{can('medication.create') && <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add</Button>}</Space>} />
-      <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={rows} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: show === 'active' ? 'No active medications' : 'No stopped medications' }}
-        columns={[
-          { title: 'Medication', key: 'n', fixed: 'left' as const, width: 170, render: (_, r: RecordRow) => <Space size={4} wrap><Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{String(r.name ?? '')}</Button>{Boolean(r.controlled) && <Tag color="orange">Controlled</Tag>}{Boolean(r.as_needed) && <Tag>As needed</Tag>}</Space> },
-          { title: 'Dose and frequency', key: 'd', render: (_, r: RecordRow) => [r.dose, r.frequency].filter(Boolean).join(', ') },
-          { title: 'Indication', dataIndex: 'indication' },
-          { title: 'Prescriber', dataIndex: 'prescriber' },
-          ...(rows.some((m) => m.long_acting) ? [{ title: 'Next injection', key: 'inj', render: (_: unknown, r: RecordRow) => formatDate(r.injection_next_on) }] : []),
-          { title: 'Adherence', key: 'ad', render: (_, r: RecordRow) => <PickTag list="med_adherence" value={r.adherence} /> },
-          { title: show === 'active' ? 'Last verified' : 'Stopped', key: 'v', render: (_, r: RecordRow) => formatDate(show === 'active' ? r.last_verified_on : r.stop_date) },
-          ...(show === 'active' && can('feature.medications') && can('med_order.create') ? [{ title: '', key: 'more', width: 48, fixed: 'right' as const, render: (_: unknown, r: RecordRow) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'order', label: 'New medication order' }], onClick: () => setOrdering(String(r.id)) }}><Button type="text" icon={<EllipsisOutlined />} aria-label={`Actions for ${String(r.name)}`} /></Dropdown> }] : []),
-        ]} />
-      <MemberRx member={member} medications={chart.medications.active} />
+      <Section title="Medications" extra={<span className="hr-acts">{stopped.length > 0 && <Segmented value={show} onChange={(v) => setShow(v as 'active' | 'stopped')} options={[{ value: 'active', label: `Active (${active.length})` }, { value: 'stopped', label: `Stopped (${stopped.length})` }]} />}<MoreActions items={items} />{can('medication.create') && <Button icon={<Icon name="plus" />} onClick={onAdd}>Add medication</Button>}</span>}>
+        {now && said ? <p className="hr-said"><b>Takes no medication</b><span>Recorded by {said.by}, {formatDate(said.on)}</span></p> : !rows.length ? <p className={now ? 'hr-said is-open' : 'hr-none'}>{now ? <><Icon name="warning" /><b>Medications not recorded</b></> : 'No stopped medications'}</p> : (
+          <DataTable<RecordRow> opens={{ run: onOpen }} rowKey="id" dataSource={rows} pagination={false} cards={now ? ['Dose', 'For'] : ['Stopped', 'Reason']}
+            columns={[
+              { title: 'Medication', key: 'n', render: (_, r) => <><b>{String(r.name ?? '')}</b>{r.status === 'on_hold' && <Status tone="warn">On hold</Status>}{Boolean(r.controlled) && <Status tone="none">Controlled</Status>}{r.obtained === 'otc' && <Status tone="none">Over the counter</Status>}{Boolean(r.sensitive) && <Status tone="none">Restricted</Status>}</> },
+              { title: 'Dose', key: 'd', render: (_, r) => [r.dose, r.frequency, r.as_needed && !/needed|prn/i.test(String(r.frequency ?? '')) ? 'as needed' : null].filter(Boolean).map(String).join(', ') },
+              ...(now ? [
+                ...(any('indication') ? [{ title: 'For', key: 'i', render: (_: unknown, r: RecordRow) => String(r.indication ?? '') }] : []), ...(any('prescriber') ? [{ title: 'Prescriber', key: 'p', render: (_: unknown, r: RecordRow) => String(r.prescriber ?? '') }] : []),
+                ...(rows.some((m) => m.long_acting) ? [{ title: 'Next injection', key: 'inj', render: (_: unknown, r: RecordRow) => formatDate(r.injection_next_on) }] : []),
+                ...(any('adherence') ? [{ title: 'Taking it', key: 'ad', render: (_: unknown, r: RecordRow) => <PickTag list="med_adherence" value={r.adherence} /> }] : []), ...(any('last_verified_on') ? [{ title: 'Last checked', key: 'v', render: (_: unknown, r: RecordRow) => formatDate(r.last_verified_on) }] : []),
+              ] : [{ title: 'Stopped', key: 's', render: (_: unknown, r: RecordRow) => formatDate(r.stop_date) }, { title: 'Reason', key: 'w', render: (_: unknown, r: RecordRow) => String(r.stop_reason ?? '') }]),
+              ...(now && (may || orders) ? [{ title: '', key: 'a', align: 'right' as const, render: (_: unknown, r: RecordRow) => <MoreActions label={`Actions for ${String(r.name ?? 'this medication')}`} items={[...(orders ? [{ key: 'o', label: 'New medication order', onClick: () => setOrdering(r.id) }] : []), ...(may ? [{ key: 's', label: 'Stop medication', onClick: () => onStop(r) }] : [])]} /> }] : []),
+            ]} />
+        )}
+      </Section>
+      <MemberRx member={member} medications={active} />
       {ordering && <MedOrderDrawer member={{ id: memberId, name: String(member._name ?? '') }} from={ordering} onClose={() => setOrdering(null)} onSaved={(r) => navigate(`/medications/orders/${r.id}`)} />}
-      {recon && <ReconcileModal reconciliation={recon} meds={chart.medications.active} onClose={() => setRecon(null)} onDone={() => { setRecon(null); onChanged(); }} />}
+      {review && <ReconcileModal reconciliation={review} meds={active} onClose={() => setReview(null)} onDone={() => { setReview(null); onChanged(); }} />}
+      {none && <NoneDialog kind="medications" memberId={memberId} onClose={() => setNone(false)} onDone={() => { setNone(false); onChanged(); }} />}
     </>
-  );
-}
-
-export function ReconcileModal({ reconciliation, meds, onClose, onDone }: { reconciliation: RecordRow; meds: RecordRow[]; onClose: () => void; onDone: () => void }) {
-  const { message } = App.useApp();
-  type Item = { medication_id?: string; name: string; action: 'continue' | 'change' | 'stop' | 'new' | 'clarify'; new_dose?: string; new_frequency?: string; note?: string };
-  const [items, setItems] = useState<Item[]>(meds.map((m) => ({ medication_id: String(m.id), name: String(m.name ?? ''), action: 'continue' })));
-  const [sources, setSources] = useState<string[]>(['member']);
-  const [hasList, setHasList] = useState(false);
-  const [notified, setNotified] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const set = (i: number, patch: Partial<Item>) => setItems(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const save = async () => {
-    setBusy(true);
-    try {
-      const r = await cPost<{ needsPrescriber: boolean }>(`/medication-reconciliations/${reconciliation.id}/complete`, { items, sources, memberHasList: hasList, prescriberNotified: notified });
-      void message.success(r.needsPrescriber ? 'Saved. A task was created to notify the prescriber.' : 'Reconciliation saved');
-      onDone();
-    } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open title="Medication reconciliation" width={820} okText="Save reconciliation" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} destroyOnHidden>
-      <DataTable opens={null} size="small" rowKey={(_, i) => String(i)} dataSource={items} pagination={false} scroll={{ x: 720 }}
-        columns={[
-          { title: 'Medication', key: 'n', fixed: 'left' as const, width: 170, render: (_, it: Item, i) => (it.medication_id ? <strong>{it.name}</strong> : <Input size="small" value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Medication" aria-label="New medication" />) },
-          { title: 'Action', key: 'a', render: (_, it: Item, i) => <Select size="small" value={it.action} onChange={(action) => set(i, { action })} className="cl-filter" options={[{ value: 'continue', label: 'Continue' }, { value: 'change', label: 'Change' }, { value: 'stop', label: 'Stop' }, { value: 'new', label: 'New' }, { value: 'clarify', label: 'Needs clarification' }]} aria-label="Action" /> },
-          { title: 'New dose and frequency', key: 'd', render: (_, it: Item, i) => (['change', 'new'].includes(it.action) ? <Space.Compact><Input size="small" placeholder="Dose" value={it.new_dose} onChange={(e) => set(i, { new_dose: e.target.value })} /><Input size="small" placeholder="Frequency" value={it.new_frequency} onChange={(e) => set(i, { new_frequency: e.target.value })} /></Space.Compact> : null) },
-          { title: 'Note', key: 'no', render: (_, it: Item, i) => <Input size="small" value={it.note} onChange={(e) => set(i, { note: e.target.value })} aria-label="Note" /> },
-        ]} />
-      <Button className="ss-gap-top" icon={<PlusOutlined />} onClick={() => setItems([...items, { name: '', action: 'new' }])}>Add medication</Button>
-      <Space orientation="vertical" className="ss-gap-top">
-        <Checkbox.Group value={sources} onChange={(v) => setSources(v as string[])} options={[{ value: 'member', label: 'Member report' }, { value: 'family', label: 'Family or caregiver' }, { value: 'bottle', label: 'Medication bottles' }, { value: 'discharge_summary', label: 'Discharge summary' }, { value: 'pharmacy', label: 'Pharmacy list' }, { value: 'prescriber', label: 'Prescriber' }]} />
-        <Checkbox checked={hasList} onChange={(e) => setHasList(e.target.checked)}>Member has a current medication list</Checkbox>
-        <Checkbox checked={notified} onChange={(e) => setNotified(e.target.checked)}>Prescriber notified of discrepancies</Checkbox>
-      </Space>
-    </Modal>
   );
 }
 
 // ----- Allergies -----
-function Allergies({ chart, memberId, onAdd, onEdit, onChanged }: { chart: ChartView; memberId: string; onAdd: () => void; onEdit: (r: RecordRow) => void; onChanged: () => void }) {
-  const { can } = useMeta();
-  const { message } = App.useApp();
-  const nka = async () => { try { await api('/api/o/allergy', { json: { member_id: memberId, no_known_allergies: true, allergen: 'No known allergies', status: 'active', source: 'member' } }); onChanged(); } catch (e) { void message.error(errorText(e)); } };
+function Allergies({ chart, memberId, onAdd, onOpen, onChanged }: { chart: ChartView; memberId: string; onAdd: () => void; onOpen: (r: RecordRow) => void; onChanged: () => void }) {
+  const { can, personName } = useMeta(); const [none, setNone] = useState(false); const a = chart.allergies; const may = can('allergy.create');
   return (
-    <>
-      <SectionHead title="Allergies" extra={can('allergy.create') ? <Space>{!chart.allergies.list.length && !chart.allergies.noKnownAllergies && <Button onClick={() => void nka()}>Record no known allergies</Button>}<Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add</Button></Space> : null} />
-      {chart.allergies.noKnownAllergies && !chart.allergies.list.length ? <Alert type="success" showIcon title="No known allergies" /> : !chart.allergies.recorded ? <Alert type="warning" showIcon title="Allergies not recorded" /> : (
-        <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={chart.allergies.list} pagination={false}
-          columns={[
-            { title: 'Allergen', key: 'a', render: (_, r: RecordRow) => <Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{String(r.allergen ?? '')}</Button> },
-            { title: 'Type', key: 't', render: (_, r: RecordRow) => <PickTag list="allergy_type" value={r.type} /> },
-            { title: 'Reaction', dataIndex: 'reaction' },
-            { title: 'Severity', key: 's', render: (_, r: RecordRow) => <PickTag list="allergy_severity" value={r.severity} /> },
-            { title: 'Onset', key: 'o', render: (_, r: RecordRow) => formatDate(r.onset_date) },
-          ]} />
-      )}
-    </>
-  );
-}
-
-// ----- Vitals -----
-const VITALS: Array<[string, string, string?]> = [['weight_lb', 'Weight', 'lb'], ['bmi', 'BMI'], ['systolic', 'Blood pressure'], ['pulse', 'Pulse', '/min'], ['oxygen_saturation', 'SpO2', '%'], ['temperature_f', 'Temperature', '°F'], ['glucose', 'Glucose', 'mg/dL'], ['a1c', 'A1c', '%'], ['pain', 'Pain score', '/10']];
-function Vitals({ chart, onAdd, onEdit }: { chart: ChartView; memberId: string; onAdd: () => void; onEdit: (r: RecordRow) => void }) {
-  const { can } = useMeta();
-  const [metric, setMetric] = useState('weight_lb');
-  const latest = chart.vitals.latest;
-  const series = useMemo(() => chart.vitals.recent.filter((v) => v[metric] !== null && v[metric] !== undefined).slice().reverse(), [chart.vitals.recent, metric]);
-  const max = Math.max(1, ...series.map((v) => Number(v[metric])));
-  const value = (v: RecordRow, key: string) => (key === 'systolic' ? (v.systolic ? `${v.systolic}/${v.diastolic ?? '?'}` : null) : v[key] ?? null);
-  return (
-    <>
-      <SectionHead title="Vitals" note={latest ? `Latest: ${formatDateTime(latest.taken_at)}` : undefined} extra={can('vital_sign.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add vitals</Button> : null} />
-      {!latest ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No vitals" /> : (
-        <>
-          <div className="cl-vitals">
-            {VITALS.map(([key, label, unit]) => { const v = value(latest, key); return (
-              <button type="button" key={key} className={`cl-vital${metric === key ? ' is-on' : ''}`} onClick={() => setMetric(key)} aria-pressed={metric === key}>
-                <span className="cl-vital-label">{label}</span><span className="cl-vital-value ss-num">{v === null ? '—' : String(v)}{v !== null && unit ? <small> {unit}</small> : null}</span>
-              </button>
-            ); })}
-          </div>
-          {series.length > 1 && (
-            <div className="cl-trend cl-trend-wide" role="img" aria-label={`${VITALS.find((x) => x[0] === metric)?.[1]} over time`}>
-              {series.map((v) => <Tooltip key={String(v.id)} title={`${formatDate(v.taken_at)}: ${value(v, metric)}`}><div className="cl-trend-bar"><span className={`cl-trend-fill cl-h-${Math.round((Number(v[metric]) / max) * 10)}`} /><span className="cl-trend-value">{String(value(v, metric))}</span></div></Tooltip>)}
-            </div>
-          )}
-          <DataTable opens={{ run: onEdit }} size="small" rowKey="id" className="ss-gap-top" dataSource={chart.vitals.recent} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 760 }}
-            columns={[{ title: 'Taken', key: 't', render: (_, r: RecordRow) => <Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{formatDateTime(r.taken_at)}</Button> }, ...VITALS.map(([key, label]) => ({ title: label, key, render: (_: unknown, r: RecordRow) => { const v = value(r, key); return v === null ? '' : String(v); } }))]} />
-        </>
-      )}
-    </>
-  );
-}
-
-// ----- Hospital and ED stays -----
-function Stays({ chart, onAdd }: { chart: ChartView; onAdd: () => void }) {
-  const { can } = useMeta();
-  const navigate = useNavigate();
-  return (
-    <>
-      <SectionHead title="Hospital, ED, and facility stays" extra={<Space><Button onClick={() => navigate('/clinical/hospital-follow-ups')}>All follow-ups</Button>{can('transition_event.create') && <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add stay</Button>}</Space>} />
-      <DataTable opens={{ to: (r: RecordRow) => `/clinical/hospital-follow-ups/${r.id}` }} size="small" rowKey="id" dataSource={chart.transitions} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: 'No stays' }}
-        columns={[
-          { title: 'Type', key: 't', render: (_, r: RecordRow) => <Space size={4} wrap><strong><PickTag list="transition_type" value={r.type} /></strong>{Boolean(r.readmission) && <Tag color="red">Readmission</Tag>}</Space> },
-          { title: 'Facility', dataIndex: 'facility' },
-          { title: 'Admit date', key: 'a', render: (_, r: RecordRow) => formatDate(r.admit_date) },
-          { title: 'Discharge date', key: 'd', render: (_, r: RecordRow) => formatDate(r.discharge_date) },
-          { title: 'Follow-up', key: 'f', render: (_, r: RecordRow) => (r.follow_up_done_on ? <Tag color="green">Done {formatDate(r.follow_up_done_on)}</Tag> : r.follow_up_due ? <Tag color={String(r.follow_up_due) < agencyToday() ? 'red' : 'gold'}>Due {formatDate(r.follow_up_due)}</Tag> : null) },
+    <Section title="Allergies" extra={may && <span className="hr-acts">{!a.list.length && <Button onClick={() => setNone(true)}>{a.noKnownAllergies ? 'Review again' : 'No known allergies'}</Button>}<Button icon={<Icon name="plus" />} onClick={onAdd}>Add allergy</Button></span>}>
+      {!a.list.length ? <p className={`hr-said${a.noKnownAllergies ? '' : ' is-open'}`}>{a.noKnownAllergies ? <><b>No known allergies</b>{a.reviewed && <span>{a.reviewed.by ? `Recorded by ${personName(a.reviewed.by)}, ` : ''}{formatDate(a.reviewed.on)}</span>}</> : <><Icon name="warning" /><b>Allergies not recorded</b></>}</p> : (
+        <DataTable<RecordRow> opens={{ run: onOpen }} rowKey="id" dataSource={a.list} pagination={false} cards={['Reaction', 'Severity']} columns={[
+          { title: 'Allergy', key: 'a', render: (_, r) => <b>{String(r.allergen ?? '')}</b> }, { title: 'Reaction', key: 'r', render: (_, r) => String(r.reaction ?? '') }, { title: 'Severity', key: 's', render: (_, r) => <PickTag list="allergy_severity" value={r.severity} /> },
+          { title: 'Type', key: 't', render: (_, r) => <PickTag list="allergy_type" value={r.type} /> }, { title: 'Onset', key: 'o', render: (_, r) => formatDate(r.onset_date) },
         ]} />
-    </>
+      )}
+      {none && <NoneDialog kind="allergies" memberId={memberId} onClose={() => setNone(false)} onDone={() => { setNone(false); onChanged(); }} />}
+    </Section>
   );
 }
 
-// ----- Lab results -----
-/** A result that answers an order opens that order, where it is reviewed and corrected. One typed in from outside opens to edit. */
+// ----- Lab results: one that answers an order opens the order, where it is reviewed and corrected -----
 function Labs({ rows, member, onAdd, onEdit }: { rows: RecordRow[]; member: RecordRow; onAdd: () => void; onEdit: (r: RecordRow) => void }) {
   const { can } = useMeta(); const navigate = useNavigate(); const [trend, setTrend] = useState<string | null>(null); const [ordering, setOrdering] = useState(false);
   return (
-    <>
-      <SectionHead title="Lab results" extra={<Space>{can('lab_result.create') && <Button icon={<PlusOutlined />} onClick={onAdd}>Add outside result</Button>}{can('clinical_order.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOrdering(true)}>New order</Button>}</Space>} />
-      <DataTable opens={{ run: (r: RecordRow) => (r.order_id ? navigate(`/orders/${String(r.order_id)}`) : onEdit(r)) }} size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} locale={{ emptyText: 'No lab results' }} scroll={{ x: 760 }}
-        columns={[
-          { title: 'Test', key: 't', fixed: 'left' as const, width: 150, render: (_: unknown, r: RecordRow) => <strong>{String(r.test_name ?? '')}</strong> },
-          { title: 'Result', key: 'v', render: (_: unknown, r: RecordRow) => [r.value, r.unit].filter(Boolean).join(' ') },
-          { title: 'Flag', key: 'f', render: (_: unknown, r: RecordRow) => <PickTag list="lab_flag" value={r.flag} /> },
-          { title: 'Reference range', dataIndex: 'reference_range' },
-          { title: 'Collected', key: 'c', render: (_: unknown, r: RecordRow) => formatDate(r.collected_on) },
-          { title: 'Review', key: 'r', render: (_: unknown, r: RecordRow) => <PickTag list="result_review" value={r.review} /> },
-          { title: '', key: 'more', width: 48, fixed: 'right' as const, render: (_: unknown, r: RecordRow) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'trend', label: 'View trend' }], onClick: () => setTrend(String(r.test_name)) }}><Button type="text" icon={<EllipsisOutlined />} aria-label={`Actions for ${String(r.test_name)}`} /></Dropdown> },
-        ]} />
+    <Section title="Lab results" extra={<span className="hr-acts"><MoreActions items={can('lab_result.create') ? [{ key: 'out', label: 'Add outside result', onClick: onAdd }] : []} />{can('clinical_order.create') && <Button icon={<Icon name="plus" />} onClick={() => setOrdering(true)}>New order</Button>}</span>}>
+      {!rows.length ? <p className="hr-none">No lab results</p> : <DataTable<RecordRow> opens={{ run: (r) => (r.order_id ? navigate(`/orders/${String(r.order_id)}`) : onEdit(r)) }} rowKey="id" dataSource={rows} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Result', 'Flag']} columns={[
+        { title: 'Test', key: 't', render: (_, r) => <b>{String(r.test_name ?? '')}</b> }, { title: 'Result', key: 'v', render: (_, r) => [r.value, r.unit].filter(Boolean).map(String).join(' ') }, { title: 'Flag', key: 'f', render: (_, r) => <PickTag list="lab_flag" value={r.flag} /> },
+        { title: 'Reference range', key: 'rr', render: (_, r) => String(r.reference_range ?? '') }, { title: 'Collected', key: 'c', render: (_, r) => formatDate(r.collected_on) }, { title: 'Review', key: 'r', render: (_, r) => <PickTag list="result_review" value={r.review} /> },
+        { title: '', key: 'a', align: 'right', render: (_, r) => <MoreActions label={`Actions for ${String(r.test_name)}`} items={[{ key: 'trend', label: 'Show over time', onClick: () => setTrend(String(r.test_name)) }]} /> },
+      ]} />}
       {trend && <LabTrend memberId={String(member.id)} test={trend} onClose={() => setTrend(null)} />}
       {ordering && <OrderDrawer member={{ id: String(member.id), name: String(member._name ?? '') }} start={{ type: 'lab' }} onClose={() => setOrdering(false)} onSaved={(r) => navigate(`/orders/${r.id}`)} />}
-    </>
+    </Section>
   );
 }
 
-// ----- Immunizations -----
-
+// ----- Hospital, emergency and facility stays -----
+function Stays({ chart, onAdd }: { chart: ChartView; onAdd: () => void }) {
+  const { can } = useMeta(); const navigate = useNavigate(); const today = agencyToday();
+  return (
+    <Section title="Hospital, ED and facility stays" extra={<span className="hr-acts"><MoreActions items={[{ key: 'all', label: 'All follow-ups', onClick: () => navigate('/clinical/hospital-follow-ups') }]} />{can('transition_event.create') && <Button icon={<Icon name="plus" />} onClick={onAdd}>Add stay</Button>}</span>}>
+      {!chart.transitions.length ? <p className="hr-none">No stays</p> : <DataTable<RecordRow> opens={{ to: (r) => `/clinical/hospital-follow-ups/${r.id}` }} rowKey="id" dataSource={chart.transitions} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Facility', 'Follow-up']} columns={[
+        { title: 'Stay', key: 't', render: (_, r) => <><b><StayType value={r.type} /></b>{Boolean(r.readmission) && <Status tone="bad">Readmission</Status>}</> }, { title: 'Facility', key: 'f', render: (_, r) => String(r.facility ?? '') },
+        { title: 'Admitted', key: 'a', render: (_, r) => formatDate(r.admit_date) }, { title: 'Discharged', key: 'd', render: (_, r) => formatDate(r.discharge_date) },
+        { title: 'Follow-up', key: 'u', render: (_, r) => (r.follow_up_done_on ? <Status tone="good">Done {formatDate(r.follow_up_done_on)}</Status> : r.follow_up_due ? <Status tone={String(r.follow_up_due) < today ? 'bad' : 'warn'}>Due {formatDate(r.follow_up_due)}</Status> : null) },
+      ]} />}
+    </Section>
+  );
+}
+function StayType({ value }: { value: unknown }) { const { option } = useMeta(); return <>{option('transition_type', value)?.label ?? String(value ?? '')}</>; }

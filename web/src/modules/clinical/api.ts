@@ -67,12 +67,15 @@ export type ResponsePrint = PrintPayload;
 // ----- Chart -----
 export interface ChartScreening { form_key: string; form_name: string; id: string; administered_on: string | null; total_score: number | null; score_band: string | null; outcome: string | null; status: string; flags?: string[] | null; [key: string]: unknown }
 export interface ChartFlag { flag?: string; key?: string; label?: string; message?: string; severity?: string; response_id?: string; form_name?: string; on?: string; [key: string]: unknown }
+/** Normal between two values, for an age in months. */
+export interface VitalRange { vital: string; from: number; to: number | null; low: number | null; high: number | null; source: string }
 export interface ChartView {
   member: { id: string; name: string; date_of_birth: string | null; age: number | null };
   problems: { active: RecordRow[]; resolved: RecordRow[]; primary: RecordRow | null };
-  medications: { active: RecordRow[]; stopped: RecordRow[] };
-  allergies: { list: RecordRow[]; noKnownAllergies: boolean; recorded: boolean };
-  vitals: { latest: RecordRow | null; recent: RecordRow[] };
+  medications: { active: RecordRow[]; stopped: RecordRow[]; /** Someone recorded that the member takes nothing. */ none: { by: string; on: string } | null };
+  allergies: { list: RecordRow[]; noKnownAllergies: boolean; recorded: boolean; reviewed: { by: string | null; on: string } | null };
+  vitals: { latest: RecordRow | null; recent: RecordRow[]; ranges: VitalRange[]; ranges_confirmed: boolean; minor: boolean; growth_loaded: boolean; growth_source: string | null; readings: Record<string, { flags: Record<string, 'low' | 'high'>; percentiles: { weight: number | null; height: number | null; bmi: number | null } | null }> };
+  /** The parts of the record the member's programs use; null: all. */ sections: string[] | null;
   immunizations: RecordRow[]; histories: RecordRow[]; transitions: RecordRow[]; labs: RecordRow[]; consents: RecordRow[]; screenings: ChartScreening[]; flags: ChartFlag[];
   icd10: { release: string; codes: number };
 }

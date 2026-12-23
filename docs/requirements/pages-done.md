@@ -40,3 +40,6 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Member, Care, Assessments: needs, reassessment, measures, transitions (adds to the builder row) | 2026-12-23 | record a change, assign a measure, accept a need, Z code dialog; web, phone, dark | Risk level not looked at: no formula in the sample agency. |
 | Lab result trend dialog | 2026-12-23 | web, phone, dark | |
 | `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |
+| Member, Care, Health record | 2026-12-23 | Entry panel, education material, stop medication, add problem, reconcile, vital sign chart (web light, phone dark) | Record as given, no medications and no known allergies dialogs seen in tests only; tablet |
+| Member, Overview, Health summary | 2026-12-23 | nothing opens on it (web light) | |
+| `/setup/health-record`, all three tabs | 2026-12-23 | web light, phone dark | Add material panel is the shared form |

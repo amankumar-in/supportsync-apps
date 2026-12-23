@@ -85,6 +85,8 @@ list('diagnosis_kind', 'Type', [c('diagnosis', 'Diagnosis'), c('problem', 'Probl
 list('diagnosis_status', 'Status', [c('active', 'Active', 'blue'), c('resolved', 'Resolved', 'green', true), c('ruled_out', 'Ruled out', 'default', true), c('entered_in_error', 'Entered in error', 'red', true)], true);
 list('med_status', 'Medication status', [c('active', 'Taking', 'green'), c('on_hold', 'On hold', 'gold'), c('stopped', 'Stopped', 'default', true), c('entered_in_error', 'Entered in error', 'red', true)], true);
 list('med_route', 'Route', ['By mouth', 'Under the tongue', 'Injection', 'Into a vein', 'On the skin', 'Patch', 'Inhaled', 'Nasal', 'Eye', 'Ear', 'Rectal', 'Vaginal', 'Other']);
+list('med_obtained', 'Prescribed or bought', [c('here', 'Prescribed here'), c('outside', 'Prescribed elsewhere'), c('otc', 'Over the counter')], true);
+list('med_stop_reason', 'Medication stop reason', [c('completed', 'Treatment completed'), c('prescriber', 'Stopped by the prescriber'), c('replaced', 'Replaced by another medication'), c('side_effect', 'Side effect'), c('allergy', 'Allergic reaction'), c('not_working', 'Not working'), c('member_choice', 'Member chose to stop'), c('cost', 'Cost or coverage'), c('other', 'Other')]);
 list('med_adherence', 'Adherence', [c('yes', 'Yes', 'green'), c('sometimes', 'Sometimes misses', 'gold'), c('no', 'Not taking', 'red'), c('unknown', 'Not known', 'default')]);
 list('med_source', 'Source of information', [c('member', 'Member reported'), c('family', 'Family or helper'), c('prescriber', 'Prescriber'), c('pharmacy', 'Pharmacy'), c('discharge_summary', 'Discharge papers'), c('plan', 'Health plan record'), c('bottle', 'Medication bottle seen'), c('outside_record', 'Outside record'), c('other', 'Other')]);
 list('med_rec_action', 'Reconciliation decision', [c('continue', 'Continue'), c('change', 'Changed'), c('stop', 'Stopped'), c('new', 'New'), c('clarify', 'Needs the prescriber')], true);
@@ -532,12 +534,12 @@ defineObject({
   nameTemplate: '{code} {description}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('kind', 'Type', 'diagnosis_kind', { default: 'diagnosis' }),
-    text('code', 'ICD-10 code', { format: 'icd10', searchable: true }), text('description', 'Description', { required: true, searchable: true }),
+    text('code', 'ICD-10 code', { format: 'icd10', searchable: true }), text('snomed_code', 'SNOMED CT code', { maxLength: 18, help: 'When it is known, for example from an outside record.' }), text('description', 'Description', { required: true, searchable: true }),
     pick('status', 'Status', 'diagnosis_status', { default: 'active', required: true }), bool('is_primary', 'Primary diagnosis'), num('rank', 'Claim order', { min: 1, max: 12 }),
     date('onset_date', 'Onset date'), date('diagnosed_on', 'Diagnosis date'), date('resolved_date', 'Resolved date'), text('diagnosed_by', 'Diagnosed by'), pick('source', 'Source', 'med_source'),
     bool('sensitive', 'Restricted', { }), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Problem or diagnosis', columns: 2, fields: ['member_id', 'episode_id', 'kind', 'code', 'description', 'status', 'is_primary', 'rank', 'onset_date', 'diagnosed_on', 'resolved_date', 'diagnosed_by', 'source', 'sensitive', 'notes'] }],
+  sections: [{ key: 'main', label: 'Problem or diagnosis', columns: 2, fields: ['member_id', 'episode_id', 'kind', 'code', 'snomed_code', 'description', 'status', 'is_primary', 'rank', 'onset_date', 'diagnosed_on', 'resolved_date', 'diagnosed_by', 'source', 'sensitive', 'notes'] }],
   listColumns: ['code', 'description', 'kind', 'status', 'is_primary', 'onset_date', 'resolved_date'],
   defaultSort: { field: 'onset_date', dir: 'desc' },
   hooks: {
@@ -561,20 +563,21 @@ defineObject({
   nameTemplate: '{name} {dose}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('name', 'Medication', { required: true, searchable: true }), text('dose', 'Dose'), pick('route', 'Route', 'med_route'), text('frequency', 'Frequency'),
-    bool('as_needed', 'As needed'), text('indication', 'Indication'), text('prescriber', 'Prescriber'), text('pharmacy', 'Pharmacy'),
+    bool('as_needed', 'As needed'), text('indication', 'Indication'), pick('obtained', 'Prescribed or bought', 'med_obtained'), text('prescriber', 'Prescriber'), text('pharmacy', 'Pharmacy'),
     date('start_date', 'Start date'), date('stop_date', 'Stop date'), text('stop_reason', 'Stop reason'), pick('status', 'Status', 'med_status', { default: 'active', required: true }),
     pick('adherence', 'Adherence', 'med_adherence'), pick('source', 'Source', 'med_source', { required: true, default: 'member' }), date('last_verified_on', 'Last verified date'),
     text('rxnorm_code', 'RxNorm code', { maxLength: 20 }), bool('controlled', 'Controlled substance'), bool('sensitive', 'Restricted'), text('erx_reference', 'E-prescribing reference', { readOnly: true }), area('notes', 'Notes'),
     bool('long_acting', 'Long-acting injection'), num('injection_every_days', 'Injection every (days)', { min: 1, max: 400 }), date('injection_last_on', 'Last injection date'), date('injection_next_on', 'Next injection due'),
   ],
-  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes'] }],
+  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'obtained', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes'] }],
   listColumns: ['name', 'dose', 'frequency', 'prescriber', 'status', 'adherence', 'start_date', 'source'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: (ctx, next, existing) => {
       const start = toDay(next.start_date ?? existing?.start_date); const stop = toDay(next.stop_date ?? existing?.stop_date);
       if (start && stop && stop < start) throw badRequest('The stop date is before the start date.');
       if (next.stop_date && next.status === undefined && (existing?.status ?? 'active') === 'active') next.status = 'stopped';
+      if (!ctx.system && next.status === 'stopped' && existing && existing.status !== 'stopped' && !String(next.stop_reason ?? existing.stop_reason ?? '').trim()) throw badRequest('Stop reason is required.');
       // The next injection follows from the last one and the interval, unless a date is given.
       if ((next.injection_last_on !== undefined || next.injection_every_days !== undefined) && next.injection_next_on === undefined) {
         const last = toDay(next.injection_last_on !== undefined ? next.injection_last_on : existing?.injection_last_on); const every = Number(next.injection_every_days ?? existing?.injection_every_days ?? 0);
@@ -591,7 +594,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('transition_event_id', 'Transition event', 'transition_event'), date('performed_on', 'Date performed', { required: true, default: '$today' }), user('performed_by', 'Performed by', { default: '$me' }),
     multi('sources', 'Sources', 'med_source'), json('items', 'Medications and decisions'), area('discrepancies', 'Discrepancies'), area('actions', 'Actions taken'),
-    bool('prescriber_notified', 'Prescriber notified'), date('prescriber_notified_on', 'Prescriber notified date'), bool('member_has_list', 'Member has updated list'),
+    bool('prescriber_notified', 'Prescriber notified'), date('prescriber_notified_on', 'Prescriber notified date'), bool('member_has_list', 'Member has updated list'), bool('no_medications', 'Takes no medication', { readOnly: true }),
     datetime('completed_at', 'Completion date', { readOnly: true }), text('completed_by_name', 'Completed by', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Medication review', columns: 2, fields: ['member_id', 'transition_event_id', 'performed_on', 'performed_by', 'sources', 'discrepancies', 'actions', 'prescriber_notified', 'prescriber_notified_on', 'member_has_list', 'completed_at', 'completed_by_name'] }],
@@ -606,9 +609,9 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('allergen', 'Allergen', { required: true, searchable: true }), pick('type', 'Type', 'allergy_type'), text('reaction', 'Reaction'),
     pick('severity', 'Severity', 'allergy_severity', { default: 'unknown' }), pick('status', 'Status', 'allergy_status', { default: 'active', required: true }), date('onset_date', 'Onset date'),
-    pick('source', 'Source', 'med_source', { default: 'member' }), bool('no_known_allergies', 'No known allergies', { }), area('notes', 'Notes'),
+    pick('source', 'Source', 'med_source', { default: 'member' }), bool('no_known_allergies', 'No known allergies', { }), user('reviewed_by', 'Reviewed by', { readOnly: true }), date('reviewed_on', 'Review date', { readOnly: true }), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Allergy', columns: 2, fields: ['member_id', 'allergen', 'type', 'reaction', 'severity', 'status', 'onset_date', 'source', 'no_known_allergies', 'notes'] }],
+  sections: [{ key: 'main', label: 'Allergy', columns: 2, fields: ['member_id', 'allergen', 'type', 'reaction', 'severity', 'status', 'onset_date', 'source', 'no_known_allergies', 'reviewed_by', 'reviewed_on', 'notes'] }],
   listColumns: ['allergen', 'type', 'reaction', 'severity', 'status'],
   defaultSort: { field: 'allergen', dir: 'asc' },
 });

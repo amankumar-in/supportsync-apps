@@ -189,6 +189,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(done.tasks).toHaveLength(0); // practice mode: no referral task
       expect((await forms.printResponse(manager, started.response.id)).watermark).toBe('NOT FOR REFERRAL');
       const input = { reason: 'HIGHER' as const, rationale: 'History shared during the call points to a higher level of need.' };
+      // A practice result is for nobody to act on: no override and no referral.
+      expect((await error(() => forms.overrideScreening(supervisor, started.response.id, input))).message).toMatch(/practice mode/); await db.query(`update o_form_response set practice_mode = false where id = $1`, [started.response.id]);
       expect((await error(() => forms.overrideScreening(manager, started.response.id, input))).message).toMatch(/license types the state lists/);
       // Typed credentials are not enough: the license is a verified item on the staff record.
       expect((await error(() => forms.overrideScreening(supervisor, started.response.id, input))).message).toMatch(/license types the state lists/);
