@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { formatDate, formatDateTime } from '../../../lib/format';
+import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { api, ApiError, download } from '../../../lib/api';
 import { listRecords, useRecord } from '../../../lib/records';
@@ -33,6 +33,7 @@ import '../../../styles/assessment.css';
 
 const SOURCES = [{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }, { value: 'video', label: 'By video' }, { value: 'paper', label: 'From paper' }];
 const FILLED_BY: Record<string, string> = { member: 'Member', staff_assisted: 'Staff with member' };
+const ageOn = (born: string, day: string) => Number(day.slice(0, 4)) - Number(born.slice(0, 4)) - (day.slice(5) < born.slice(5) ? 1 : 0);
 const answers_ = (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`;
 
 export function ResponsePage() {
@@ -81,7 +82,10 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const [busy, setBusy] = useState<string | null>(null);
   const [linkOpen, setLinkOpen] = useState(params.get('send') === '1');
   const [verifying, setVerifying] = useState(false);
-  const ctx = useMemo(() => ({ member: { age: (r as Record<string, unknown>).member_age ?? null } }), [r]);
+  // The conditions of a form ask for the member's age and sex at birth, which the response does not carry: they come from the member's record.
+  const member = useRecord('member', r.member_id).data;
+  const born = member?.date_of_birth ? String(member.date_of_birth).slice(0, 10) : null;
+  const ctx = useMemo(() => ({ member: { age: born ? ageOn(born, agencyToday()) : null, sex_at_birth: member?.sex_at_birth ?? null } }), [born, member]);
   const evaluation = useFormEvaluation(def, answers, { ctx, lang }) ?? view.evaluation;
   // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
   const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.value !== null);
@@ -131,7 +135,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     window.setTimeout(() => {
       const el = document.getElementById(key === 'answer_source' ? 'rs-given' : fieldDomId('ff', key)) ?? document.querySelector<HTMLElement>(`.rs-paper [data-field="${CSS.escape(key)}"]`);
       if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      window.setTimeout(() => el.querySelector<HTMLElement>('input, textarea, select, [tabindex], button')?.focus({ preventScroll: true }), 250);
+      window.setTimeout(() => (el.matches('input') ? el : el.querySelector<HTMLElement>('input, textarea, select, [tabindex], button'))?.focus({ preventScroll: true }), 250);
     }, 60);
   };
   const act = async (name: string, work: () => Promise<ResponseView | void>, done?: string) => {
@@ -155,7 +159,10 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const toldHow = Boolean(extra.answer_source) && extra.answer_source !== 'paper';
   // The state's screening tools are not completed without how the answers were given.
   const needsHow = drafting && r.form_key.startsWith('dhcs_8765_') && r.fill_source !== 'member' && !toldHow;
-  const needed = editable ? [...(needsHow ? [{ field: 'answer_source', message: 'Say how the answers were given: in person, by phone or by video.' }] : []), ...(evaluation?.errors ?? [])] : [];
+  // What stops the form as a whole and stands at no question, such as the wrong tool for the member's age.
+  const fieldKeys = useMemo(() => new Set(def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields.map((f) => f.key)))), [def]);
+  const general = editable && member ? (evaluation?.errors ?? []).filter((e) => !fieldKeys.has(e.field.split('.')[0]!)) : [];
+  const needed = editable ? [...(needsHow ? [{ field: 'answer_source', message: 'Say how the answers were given: in person, by phone or by video.' }] : []), ...(evaluation?.errors ?? []).filter((e) => fieldKeys.has(e.field.split('.')[0]!))] : [];
   const missing = needed.filter((e) => e.field === 'answer_source' || isEmpty(answers[e.field.split('.')[0]!])).length;
   const last = useRef<string | null>(null);
   const nextMissing = () => {
@@ -167,6 +174,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     setShowErrors(true);
     if (needsHow) { goTo('answer_source'); void message.warning('Say how the answers were given: in person, by phone or by video.'); return; }
     if (!unanswered && r.category === 'assessment' && evaluation && (open.length > 0 || !evaluation.complete)) { setListing(true); return; }
+    if (general.length) { void message.warning(general[0]!.message); return; }
     if (evaluation && !evaluation.complete) {
       if (evaluation.errors[0]) goTo(evaluation.errors[0].field);
       void message.warning(`${evaluation.errors.length} ${evaluation.errors.length === 1 ? 'answer needs' : 'answers need'} correction before you can complete the form.`);
@@ -207,7 +215,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const remove = async () => {
     const reason = await ask({ title: 'Delete this response?', label: 'Reason', required: true, okText: 'Delete response', danger: true, intro: 'It is removed from the member’s record.' });
     if (!reason) return;
-    try { await api('/api/actions/delete_form_response', { json: { response_id: r.id, reason } }); refresh(); void message.success('Response deleted'); navigate('/forms/responses'); }
+    try { await api('/api/actions/delete_form_response', { json: { response_id: r.id, reason } }); void message.success('Response deleted'); await navigate('/forms/responses'); refresh(); }
     catch (e) { void message.error(errorText(e)); }
   };
   const signHere = async () => {
@@ -281,6 +289,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const penSituation = usePenSituation(pen, meta.user.id);
   const notices: Array<Situation | null | false | undefined | ''> = [
     penSituation,
+    ...general.map((e): Situation => ({ tone: 'bad', title: e.message })),
     evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span>}</> },
     ...grave.map((a): Situation => ({ tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
@@ -323,7 +332,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   ];
   const source = def.source ? [def.source.name, def.source.edition].filter(Boolean).join(', ') : null;
 
-  const next = step === 'correct' ? 'Correct what is wrong, then save with the reason' : waiting ? 'Waiting for the signature' : step === 'verify' ? 'Verify the member’s answers' : step === 'approve' ? 'Approve or return it' : step === 'sign' ? 'Sign the form' : pendingReview ? 'A reviewer approves or returns it' : null;
+  const next = step === 'correct' ? 'Correct what is wrong, then save with the reason' : step === 'verify' ? 'Verify the member’s answers' : step === 'approve' ? 'Approve or return it' : step === 'sign' ? 'Sign the form' : pendingReview ? 'A reviewer approves or returns it' : null;
   const level = (r as unknown as { level_of_care?: LevelOfCare | null }).level_of_care;
   const sud = r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer');
   const side = (
@@ -365,7 +374,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
                 <ol className="rs-amendments">{r.amendments!.map((a, i) => <li key={i}><b>{formatDateTime(a.at)} · {a.by_name ?? a.by}</b><span>Reason: {a.reason}</span><p>{a.text}</p></li>)}</ol>
               </section>
             )}
-            {(r.signed_at || maySign) && (
+            {(r.signed_at || (maySign && !extra.signature_status)) && (
               <section className="rs-part">
                 <h2>Signature</h2>
                 {r.signed_at ? <p><b>{r.signer_name}{r.signer_credentials ? `, ${r.signer_credentials}` : ''}</b><span className="rs-quiet">Signed {formatDateTime(r.signed_at)}</span></p> : <p className="rs-quiet">Not signed</p>}
@@ -424,7 +433,7 @@ function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (
         <ul className="rs-verify">{updates.map((place) => (
           <li key={place.f.key}>
             <Checkbox checked={accept.includes(place.f.key)} onChange={(e) => setChosen(e.target.checked ? [...accept, place.f.key] : accept.filter((k) => k !== place.f.key))} aria-label={`Update the record with: ${tr(place.f.label)}`} />
-            <div>{drawn(place)}{targets(place.f.key).map((t) => <p key={t.target} className="rs-quiet">{t.name}. Now: {t.held && t.known ? <FieldValue field={t.known} record={t.held} compact /> : 'not recorded'}</p>)}</div>
+            <div>{drawn(place)}{targets(place.f.key).map((t) => <p key={t.target} className="rs-quiet">{t.name}. Now: {t.has && t.known ? <FieldValue field={t.known} record={t.held!} compact /> : 'not recorded'}</p>)}</div>
           </li>
         ))}</ul>
       </>}
