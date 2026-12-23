@@ -16,7 +16,7 @@ export function CheckDrawer({ checkId, onClose, onOpenCheck }: { checkId: string
   return (
     <><Drawer open={Boolean(checkId) && !fixing} onClose={onClose} size={960} title={data?.check.number ? `Eligibility check ${data.check.number}` : 'Eligibility check'} destroyOnHidden>
       {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !data ? <Nothing title={status === 403 ? 'Your role cannot see this check' : status === 404 ? 'This check was not found' : 'This check could not be loaded'} action={status === 403 || status === 404 ? undefined : <Button onClick={() => void refetch()}>Try again</Button>}>{status === 403 ? 'An administrator can add it to your role.' : status === 404 ? null : errorText(error, '')}</Nothing>
-        : <><ResultCard named data={data} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} onCorrect={() => setFixing(true)} /><Folds><Fold title="Compare"><CompareChecks key={data.check.id} check={data.check} /></Fold><Fold title="Other checks"><MemberTimeline memberId={data.check.member_id} currentId={data.check.id} onOpen={onOpenCheck} /></Fold></Folds></>}
+        : <><ResultCard named data={data} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} onCorrect={() => setFixing(true)} /><Folds><Fold title="Compare"><CompareChecks key={data.check.id} check={data.check} /></Fold><Fold title="Other checks"><MemberTimeline memberId={data.check.member_id} without={data.check.id} onOpen={onOpenCheck} /></Fold></Folds></>}
     </Drawer>
       {data && <ManualCheckForm open={fixing} onClose={() => setFixing(false)} memberId={data.check.member_id} coverageId={data.check.coverage_id} corrects={data.check} onSaved={(r) => onOpenCheck(r.check.id)} />}</>
   );

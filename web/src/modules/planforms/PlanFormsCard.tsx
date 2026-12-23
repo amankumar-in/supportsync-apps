@@ -53,7 +53,7 @@ export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subjec
         <div className="pf-option-act">
           {status && <Tag color={status.color} variant="filled">{status.label}</Tag>}
           {current ? <Button size="small" onClick={() => navigate(`/plan-forms/${current.id}`)}>Open</Button>
-            : <Tooltip title={form.refusal ?? (d.canEdit ? '' : 'Your role can’t start plan forms.')}><Button size="small" type="primary" disabled={Boolean(form.refusal) || !d.canEdit || form.edition === 'changed'} loading={busy === form.id} onClick={() => void start(form)}>Start</Button></Tooltip>}
+            : <Tooltip title={form.refusal ?? (d.canEdit ? '' : 'Your role can’t start plan forms.')}><Button size="small" disabled={Boolean(form.refusal) || !d.canEdit || form.edition === 'changed'} loading={busy === form.id} onClick={() => void start(form)}>Start</Button></Tooltip>}
         </div>
       </li>
     );

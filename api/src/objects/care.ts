@@ -307,7 +307,7 @@ defineObject({
     { key: 'result', label: 'Result', columns: 2, fields: ['status', 'headline', 'active', 'plan_name', 'managed_care_plan', 'coverage_start', 'coverage_end', 'aid_code', 'county_code', 'share_of_cost', 'pcp', 'other_coverage', 'medicare', 'has_changes', 'change_summary', 'previous_check_id', 'task_id', 'trace_number', 'reject_reason', 'reject_fix', 'evidence_note', 'evidence_reference'] },
     { key: 'raw', label: 'Messages', columns: 1, collapsed: true, fields: ['request_x12', 'response_x12'] },
   ],
-  listColumns: ['number', 'member_id', 'payer_id', 'service_date', 'status', 'run_by', 'run_at'], defaultSort: { field: 'run_at', dir: 'desc' },
+  listColumns: ['member_id', 'payer_id', 'status', 'service_date', 'run_at', 'run_by'], defaultSort: { field: 'run_at', dir: 'desc' },
   hooks: {
     // A check is evidence: it is added, never changed or removed. A wrong one recorded by hand gets a correction beside it.
     beforeSave: (ctx, next, existing) => { if (existing && !ctx.system && Object.keys(next).length) throw badRequest('A check cannot be changed. Record a correction, or run it again.'); },

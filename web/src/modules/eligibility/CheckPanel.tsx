@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Form, Select, Skeleton } from 'antd';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
@@ -46,15 +46,14 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
 
   if (options.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
   if (options.error) return <Nothing title="Eligibility could not be loaded" action={<Button onClick={() => void options.refetch()}>Try again</Button>}>{errorText(options.error, '')}</Nothing>;
-  const linked = Boolean(initialMemberId) && memberId === initialMemberId; const none = Boolean(memberId && history.data && !coverages.length); const label = payer?.manual ? 'Record manual check' : 'Check eligibility';
+  const earlier = (history.data?.checks ?? []).filter((c) => c.id !== shown?.check.id).length; const linked = Boolean(initialMemberId) && memberId === initialMemberId; const none = Boolean(memberId && history.data && !coverages.length); const label = payer?.manual ? 'Record manual check' : 'Check eligibility';
 
   return (
-    <Columns side={memberId && can('eligibility_check.view') ? <><Side title="Covered on a day"><CoveredOn key={memberId} memberId={memberId} onOpen={onOpenCheck} /></Side><Side title="Earlier checks"><MemberTimeline memberId={memberId} currentId={shown?.check.id} onOpen={onOpenCheck} limit={8} />{(history.data?.checks.length ?? 0) > 8 && <Link to={`/eligibility?tab=history&member=${memberId}`}>All checks of this member</Link>}</Side></> : null}>
+    <Columns side={memberId && can('eligibility_check.view') ? <><Side title="Covered on a day"><CoveredOn key={memberId} memberId={memberId} onOpen={onOpenCheck} /></Side>{earlier > 0 && <Side title="Earlier checks"><MemberTimeline memberId={memberId} without={shown?.check.id} onOpen={onOpenCheck} limit={8} />{earlier > 8 && <Link to={`/eligibility?tab=history&member=${memberId}`}>All checks of this member</Link>}</Side>}</> : null}>
       <Notice of={[
         !canRun && { tone: 'info', title: 'Your role cannot run eligibility checks', why: 'An administrator can add it to your role.' },
         problem && { tone: 'bad', title: problem },
         history.error && { tone: 'warn', title: 'Coverage could not be loaded', why: errorText(history.error, '') },
-        result?.duplicate && { tone: 'info', title: `This was just checked, ${formatDateTime(result.check.run_at)}`, action: <Button size="small" loading={busy} onClick={() => void again()}>Check again</Button> },
         none && { tone: 'warn', title: 'This member has no coverage on file', why: 'Add it, or choose a payer to ask with the Medi-Cal ID.', action: can('coverage.create') ? <Button size="small" onClick={() => setAddCoverage(true)}>Add coverage</Button> : undefined },
       ]} />
       <Form layout="vertical" onFinish={() => void run()} disabled={!canRun || busy} requiredMark={false} className="elig-ask">
@@ -63,16 +62,17 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
         </Form.Item>
         {memberId && history.isLoading && <Skeleton.Input active block />}
         {memberId && coverages.length > 0 && (
-          <Form.Item label="Coverage" htmlFor="elig-coverage" className="is-wide" extra={chosen ? (chosen.last_verified_on ? `Last checked ${formatDate(chosen.last_verified_on)}: ${chosen.last_verified_result ?? 'no result'}` : 'Never checked') : undefined}>
+          <Form.Item label="Coverage" htmlFor="elig-coverage" className="is-wide" extra={chosen && shown?.check.coverage_id !== chosen.id ? (chosen.last_verified_on ? `Last checked ${formatDate(chosen.last_verified_on)}: ${chosen.last_verified_result ?? 'no result'}` : 'Never checked') : undefined}>
             <Select id="elig-coverage" showSearch={searchBox(coverages.length)} value={coverageId ?? undefined} onChange={(next) => { setCoverageId(next); setResult(null); }} options={coverages.map((c) => ({ value: c.id, label: [c.payer_name ?? 'No payer', rankLabel(c.rank), c.member_number_text && `ID ${c.member_number_text}`, !coverageIsCurrent(c, date) && 'Not in force on this date'].filter(Boolean).join(' · ') }))} />
           </Form.Item>
         )}
         {none && <Form.Item label="Payer" htmlFor="elig-payer" className="is-wide"><Select id="elig-payer" allowClear showSearch={searchBox(payers.length)} placeholder="Select payer" value={payerId ?? undefined} onChange={(next) => setPayerId(next ?? null)} options={payers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
-        <Form.Item label="Date of service" htmlFor="elig-date"><DateInput id="elig-date" value={date || undefined} onChange={(next) => setServiceDate(next)} /></Form.Item>
-        {!payer?.manual && <Form.Item label="Service type" htmlFor="elig-types"><Select id="elig-types" mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" value={types} onChange={(next) => setServiceTypes(next)} options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>}
-        <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button></Form.Item>
+        <Form.Item label="Date of service" htmlFor="elig-date"><DateInput id="elig-date" value={date || undefined} onChange={(next) => { setServiceDate(next); setResult(null); }} /></Form.Item>
+        {!payer?.manual && <Form.Item label="Service type" htmlFor="elig-types"><Select id="elig-types" mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" value={types} onChange={(next) => { setServiceTypes(next); setResult(null); }} options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>}
+        {/* While the answer to this question stands below, asking again is the answer's own button. */}
+        {(!shown || payer?.manual) && <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button></Form.Item>}
       </Form>
-      <div ref={resultRef}>{shown ? <ResultCard data={shown} onRecheck={result?.duplicate ? undefined : () => void again()} rechecking={busy} onOpenCheck={onOpenCheck} /> : busy ? <Skeleton active paragraph={{ rows: 6 }} /> : null}</div>
+      <div ref={resultRef}>{shown ? <ResultCard data={shown} justAsked={result?.duplicate} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} /> : busy ? <Skeleton active paragraph={{ rows: 6 }} /> : null}</div>
       {options.data?.simulator && !payer?.manual && !shown && (
         <Folds><Fold title="Test answers" summary="This agency holds fictional records, so answers are simulated">
           <DataTable opens={null} size="middle" pagination={false} rowKey="scenario" dataSource={options.data.simulator.guide} columns={[{ title: 'Answer', dataIndex: 'label', render: (v: string) => <strong>{v}</strong> }, { title: 'Member ID ends with', dataIndex: 'memberIdEnding' }, { title: 'Last name contains', dataIndex: 'lastNameContains' }]} />

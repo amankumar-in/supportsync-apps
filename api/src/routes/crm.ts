@@ -57,7 +57,7 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
   for (const keys of rules.exact) {
     if (keys.some((k) => !values[k])) continue;
     const conditions = keys.map((k, i) => `upper(t."${k}") = upper($${i + 2})`);
-    add(await query(`${base} and ${conditions.join(' and ')} limit 10`, [ctx.agency.id, ...keys.map((k) => String(values[k]))]), `Same ${keys.map(label).join(' and ')}`, 90);
+    add(await query(`${base} and ${conditions.join(' and ')} limit 10`, [ctx.agency.id, ...keys.map((k) => String(values[k]))]), `Same ${keys.map(label).join(' and ')}`, objectKey === 'payer' ? 35 : 90);
   }
   const email = (rules.emails ?? []).map((k) => values[k]).find(Boolean);
   if (email) {
@@ -83,6 +83,8 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
     for (const row of rows) {
       if (row.same_dob) add([row], row.sim > 0.85 ? 'Same name and date of birth' : 'Similar name and same date of birth', row.sim > 0.85 ? 85 : 70);
       else if (row.sim > 0.8) add([row], 'Same or very similar name', nameOnlyScore);
+      // One payer ID can stand for several plans (a clearinghouse, a county's plans), so it only counts together with a name that is alike.
+      else if (objectKey === 'payer' && found.has(row.id)) add([row], 'Similar name', 40);
     }
   }
   // A name the person had before counts too: the same date of birth with that name in the other record's former names.

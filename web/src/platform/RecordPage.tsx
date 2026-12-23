@@ -106,13 +106,16 @@ function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow
   );
 }
 
-function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
+function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; said?: string[] }) {
+  const [all, setAll] = useState(false); const blank = (field: FieldDef) => { const v = record[field.key]; return v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length); };
   const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field]) || (record[field.key] !== null && record[field.key] !== undefined);
-  const sections = def.sections
+  const whole = def.sections
     .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))
     .filter((s) => s.fields.length);
+  const left = said ? whole.map((s) => ({ ...s, fields: s.fields.filter((f) => !said.includes(f.key)) })) : whole; const empty = said ? left.reduce((n, s) => n + s.fields.filter(blank).length, 0) : 0;
+  const sections = (said && !all ? left.map((s) => ({ ...s, fields: s.fields.filter((f) => !blank(f)) })) : left).filter((s) => s.fields.length);
   return (
-    <Collapse
+    <><Collapse
       ghost className="ss-details"
       defaultActiveKey={sections.filter((s) => !s.collapsed).map((s) => s.key)}
       items={sections.map((section) => ({
@@ -131,7 +134,7 @@ function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
           />
         ),
       }))}
-    />
+    />{empty > 0 && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}</>
   );
 }
 
@@ -273,7 +276,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
           onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
           items={[
-            { key: 'details', label: 'Details', children: <Details def={def} record={record} /> },
+            { key: 'details', label: 'Details', children: <Details key={id} def={def} record={record} said={own?.said} /> },
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),

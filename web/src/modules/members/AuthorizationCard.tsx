@@ -2,9 +2,8 @@
 // records, and the date it is due. After it is sent: how and when it went and when the plan's decision is due. Then
 // the plan's request for more (and the reply), or its decision, recorded from the plan's own notice.
 // Precedent: prior-authorization worklists in practice management systems (status, clock, next action in one row).
-import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, MinusCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Typography } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import { ProofFields, type ProofFile } from '../planforms/ProofFields';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -15,6 +14,8 @@ import { formatDate, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { RenewalSteps, type Renewal } from './AuthorizationRenewal';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import { Icon } from '../../ui/Icon';
+import { Facts, Fold, Notice, Nothing, Section, Status, type Tone } from '../../ui/Page';
 import '../../styles/members.css';
 
 interface Item { key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm' }
@@ -33,6 +34,7 @@ interface Panel {
 type Dialog = null | 'send' | 'info' | 'reply' | 'decision';
 const ROUTES = [{ value: 'portal', label: 'Plan portal' }, { value: 'x12_278', label: 'Electronic (278)' }, { value: 'fax', label: 'Fax' }, { value: 'secure_email', label: 'Secure email' }, { value: 'phone', label: 'Phone' }, { value: 'mail', label: 'Mail' }, { value: 'in_person', label: 'In person' }];
 const iso = (d?: Dayjs | null) => (d ? d.format('YYYY-MM-DD') : null);
+const toneOf = (status: string): Tone => (['approved', 'partial'].includes(status) ? 'good' : status === 'denied' ? 'bad' : status === 'pended' ? 'warn' : status === 'submitted' ? 'info' : 'none');
 /** Dates inside a sentence from the server, shown the way the rest of the screen shows dates. */
 const plainDates = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => formatDate(d));
 
@@ -55,92 +57,86 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
   };
 
   if (q.isLoading) return <section className="cs-auth"><Skeleton active paragraph={{ rows: 3 }} title={false} /></section>;
-  if (q.error || !q.data) return <section className="cs-auth"><Alert type="error" showIcon title="Authorization could not be loaded." description={(q.error as Error | null)?.message} /></section>;
+  if (q.error || !q.data) return <Nothing title="The authorization could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   const d = q.data;
   if (!d.episode) return null;
   const a = d.current;
-  const status = a ? option('auth_status', a.status) : null;
+  const said = (status: string) => <Status tone={toneOf(status)}>{option('auth_status', status)?.label ?? status}</Status>;
   const waiting = a && ['submitted', 'pended'].includes(a.status);
   const approved = a && ['approved', 'partial'].includes(a.status);
   const notReady = (d.checklist?.items ?? []).filter((i) => !i.done && !i.optional);
   const renewing = d.kind === 'reauthorization' && Boolean(d.renewal) && !waiting;
   // A renewal goes to the plan only after a supervisor approved the packet.
   const reviewBlocks = renewing && Boolean(d.checklist) && d.renewal?.review?.status !== 'approved';
+  const lapse = d.renewal?.lapse; const p = d.presumptive; const earlier = d.history.filter((h) => h.id !== a?.id); const items = d.checklist?.items ?? []; const ready = items.filter((i) => i.done); const unready = items.filter((i) => !i.done);
   const refresh = () => { void client.invalidateQueries({ queryKey: ['member-authorization', memberId] }); onChanged?.(); };
   const startRenewal = () => run(() => api(`/api/members/${memberId}/authorization/renewal`, { json: {} }), 'Renewal started');
 
   return (
-    <section className="cs-auth" id="authorization" aria-label="ECM authorization">
-      <header className="cs-auth-head">
-        <Typography.Title level={5}>ECM authorization{d.payer ? `: ${d.payer.name}` : ''}</Typography.Title>
-        {a && <span className="cs-auth-tags"><Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? a.status}</Tag><Link to={`/o/authorization/${a.id}`}>{a.number}</Link></span>}
-      </header>
-      {d.required === false && <Alert type="info" showIcon title={`${d.payer?.name ?? 'This payer'} does not require authorization for ECM services.`} />}
-      {problem && !dialog && <Alert type="error" showIcon closable onClose={() => setProblem(null)} title={problem} />}
+    <div id="authorization">
+      <Section className="cs-auth" title={<>ECM authorization{a && <> {said(a.status)}</>}</>} extra={a && <Link to={`/o/authorization/${a.id}`}>{a.number}</Link>}>
+        <Notice of={[
+          problem && !dialog && { tone: 'bad', title: problem },
+          lapse && { tone: 'warn', title: `Authorization ended ${formatDate(lapse.since)}. ${lapse.with_plan ? 'The renewal is with the plan.' : 'No renewal is approved.'}`, why: `${lapse.notes_after} ${lapse.notes_after === 1 ? 'service' : 'services'} recorded since. ${lapse.charges_held} ${lapse.charges_held === 1 ? 'charge waits' : 'charges wait'} until the plan approves a new period.` },
+          p && { tone: p.late ? 'bad' : 'info', title: `Request ${p.late ? 'was' : 'is'} due ${formatDate(p.request_by)}`, why: <>Member agreed {formatDate(p.engaged_on)}. {d.streamlined ? <>The streamlined period <Link to={`/o/authorization/${d.streamlined.id}`}>{d.streamlined.number}</Link> runs until {formatDate(d.streamlined.end_date)}.</> : <>The plan’s guide lets services run until {formatDate(p.ends_on)} without an authorization, for providers with an arrangement.</>}</>, action: d.canEdit && !d.streamlined ? <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/members/${memberId}/authorization/streamlined`, { json: {} }), 'Streamlined period started')}>Start streamlined period</Button> : undefined, details: p.source },
+          d.required === false && { tone: 'info', title: `${d.payer?.name ?? 'This payer'} does not require authorization for ECM services` },
+        ]} />
 
-      {d.presumptive && (
-        <p className={d.presumptive.late ? 'cs-auth-clock is-late' : 'cs-auth-clock'}><ClockCircleOutlined /> Member agreed {formatDate(d.presumptive.engaged_on)}. {d.streamlined ? <>The streamlined period <Link to={`/o/authorization/${d.streamlined.id}`}>{d.streamlined.number}</Link> runs until {formatDate(d.streamlined.end_date)}.</> : <>The plan’s guide lets services run until {formatDate(d.presumptive.ends_on)} without an authorization, for providers with an arrangement.</>} Request {d.presumptive.late ? 'was' : 'is'} due <strong>{formatDate(d.presumptive.request_by)}</strong>. <Typography.Text type="secondary">{d.presumptive.source}</Typography.Text>{d.canEdit && !d.streamlined && <> <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/members/${memberId}/authorization/streamlined`, { json: {} }), 'Streamlined period started')}>Start streamlined period</Button></>}</p>
-      )}
+        {approved && <Facts items={[
+          d.payer && ['Plan', d.payer.name], ['Plan reference', a!.plan_reference ?? 'Not recorded'], ['Approved period', `${formatDate(a!.start_date)} to ${formatDate(a!.end_date)}`],
+          a!.units_authorized !== null && ['Units used', `${a!.units_used ?? 0} of ${a!.units_authorized}`], ['Decision date', formatDate(a!.decision_on)],
+          a!.renewal_due && ['Renewal due', <span key="r" className={d.today && a!.renewal_due < d.today ? 'cs-late' : ''}>{formatDate(a!.renewal_due)}</span>], a!.status === 'partial' && a!.denial_reason && ['Not approved', a!.denial_reason],
+        ]} />}
 
-      {approved && (
-        <dl className="cs-auth-facts">
-          <dt>Plan reference</dt><dd>{a!.plan_reference ?? 'Not recorded'}</dd>
-          <dt>Approved period</dt><dd>{formatDate(a!.start_date)} to {formatDate(a!.end_date)}{a!.units_authorized !== null ? ` · ${a!.units_authorized} units (${a!.units_used ?? 0} used)` : ''}</dd>
-          <dt>Decision date</dt><dd>{formatDate(a!.decision_on)}</dd>
-          {a!.renewal_due && <><dt>Renewal due</dt><dd className={d.today && a!.renewal_due < d.today ? 'cs-late' : ''}>{formatDate(a!.renewal_due)}</dd></>}
-          {a!.status === 'partial' && a!.denial_reason && <><dt>Not approved</dt><dd>{a!.denial_reason}</dd></>}
-        </dl>
-      )}
+        {waiting && (
+          <>
+            <Facts items={[
+              d.payer && ['Plan', d.payer.name], ['Submitted', [formatDate(a!.requested_on), ROUTES.find((r) => r.value === a!.submitted_via)?.label ?? a!.submitted_via ?? 'No submission method', a!.request_reference, a!.expedited && 'Expedited'].filter(Boolean).join(' · ')],
+              a!.status === 'submitted' && ['Decision due', <span key="d" className={a!.decision_late ? 'cs-late' : ''}>{formatDate(a!.decision_due)}{a!.decision_late ? ': late' : ''}</span>],
+              a!.status === 'pended' && ['Information requested', `${a!.info_requested ?? ''} (${formatDate(a!.info_requested_on)})`], a!.status === 'pended' && ['Reply due', <span key="i" className={a!.info_late ? 'cs-late' : ''}>{formatDate(a!.info_due)}{a!.info_late ? ': late' : ''}</span>],
+            ]} />
+            {d.canEdit && (
+              <div className="cs-auth-actions">
+                {a!.status === 'pended' && <Button onClick={() => open('reply')}>Record reply</Button>}
+                <Button onClick={() => open('decision')}>Record decision</Button>
+                {a!.status === 'submitted' && <Button onClick={() => open('info')}>Record information request</Button>}
+              </div>
+            )}
+          </>
+        )}
 
-      {waiting && (
-        <>
-          <dl className="cs-auth-facts">
-            <dt>Submitted</dt><dd>{formatDate(a!.requested_on)} · {ROUTES.find((r) => r.value === a!.submitted_via)?.label ?? a!.submitted_via ?? 'No submission method'}{a!.request_reference ? ` · ${a!.request_reference}` : ''}{a!.expedited ? ' · Expedited' : ''}</dd>
-            {a!.status === 'submitted' && <><dt>Decision due</dt><dd className={a!.decision_late ? 'cs-late' : ''}>{formatDate(a!.decision_due)}{a!.decision_late ? ': overdue' : ''}</dd></>}
-            {a!.status === 'pended' && <><dt>Information requested</dt><dd>{a!.info_requested} <Typography.Text type="secondary">({formatDate(a!.info_requested_on)})</Typography.Text></dd><dt>Reply due</dt><dd className={a!.info_late ? 'cs-late' : ''}>{formatDate(a!.info_due)}{a!.info_late ? ': overdue' : ''}</dd></>}
-          </dl>
-          {d.canEdit && (
-            <div className="cs-auth-actions">
-              {a!.status === 'pended' && <Button type="primary" onClick={() => open('reply')}>Record reply</Button>}
-              <Button type={a!.status === 'submitted' ? 'primary' : 'default'} onClick={() => open('decision')}>Record decision</Button>
-              {a!.status === 'submitted' && <Button onClick={() => open('info')}>Record information request</Button>}
-            </div>
-          )}
-        </>
-      )}
+        {d.checklist && (
+          <>
+            <Typography.Text strong>{d.kind === 'reauthorization' ? 'Renewal checklist' : 'Request checklist'}: {ready.length} of {items.length} ready</Typography.Text>
+            {unready.length > 0 && <ul className="cs-auth-list">
+              {unready.map((i) => (
+                <li key={i.key}>
+                  <Icon name={i.optional ? 'info' : 'warning'} className={i.optional ? 'cs-maybe' : 'cs-no'} />
+                  <span><strong>{i.label}</strong> {i.state === 'out_of_date' && <Status tone="warn">Out of date</Status>}{i.state === 'to_confirm' ? <Status tone="warn">Confirm with plan</Status> : i.optional && <Status tone="none">Optional</Status>}{i.detail && <Typography.Text type="secondary" className="cs-auth-detail">{plainDates(i.detail)}</Typography.Text>}</span>
+                  {i.fix && <Link to={i.fix.path}>{i.fix.label}</Link>}
+                </li>
+              ))}
+            </ul>}
+            {ready.length > 0 && <Fold title="Ready" summary={ready.map((i) => i.label).join(', ')}><ul className="cs-auth-list">{ready.map((i) => <li key={i.key}><Icon name="check" className="cs-yes" /><span><strong>{i.label}</strong>{i.detail && <Typography.Text type="secondary" className="cs-auth-detail">{plainDates(i.detail)}</Typography.Text>}</span></li>)}</ul></Fold>}
+            {renewing && d.renewal && (d.renewal.draft_id
+              ? <RenewalSteps memberId={memberId} episodeId={d.episode.id} renewal={d.renewal} canEdit={d.canEdit} checklistReady={d.checklist.ready} onChanged={refresh} />
+              : d.canEdit && <div className="cs-auth-actions"><Button loading={busy} onClick={() => void startRenewal()}>Start renewal</Button></div>)}
+            {d.canEdit && (!renewing || d.renewal?.draft_id) && <div className="cs-auth-actions"><Button disabled={reviewBlocks} onClick={() => open('send')}>Record submission</Button>{reviewBlocks && <Typography.Text type="secondary">A supervisor approves the packet first.</Typography.Text>}{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Plan portal</a>}</div>}
+            {d.rules && <Typography.Text type="secondary" className="cs-auth-detail">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''}</Typography.Text>}
+          </>
+        )}
 
-      {d.renewal?.lapse && (waiting || !d.renewal.draft_id) && <Alert type="warning" showIcon title={d.renewal.lapse.with_plan ? `Authorization ended ${formatDate(d.renewal.lapse.since)}. Renewal is with the plan.` : `Authorization ended ${formatDate(d.renewal.lapse.since)}. No renewal is approved.`} description="Charges after the end date are held until the plan approves a new period." />}
-
-      {d.checklist && (
-        <>
-          <Typography.Text strong>{d.kind === 'reauthorization' ? 'Renewal checklist' : 'Request checklist'}</Typography.Text>
-          <ul className="cs-auth-list">
-            {d.checklist.items.map((i) => (
-              <li key={i.key}>
-                {i.done ? <CheckCircleFilled className="cs-yes" /> : i.optional ? <MinusCircleOutlined className="cs-maybe" /> : <CloseCircleFilled className="cs-no" />}
-                <span><strong>{i.label}</strong>{i.state === 'out_of_date' && <Tag variant="filled" color="orange" className="cs-auth-opt">Out of date</Tag>}{i.state === 'to_confirm' ? <Tag variant="filled" className="cs-auth-opt">Confirm with plan</Tag> : i.optional && <Tag variant="filled" className="cs-auth-opt">Optional</Tag>}{i.detail && <Typography.Text type="secondary" className="cs-auth-detail">{plainDates(i.detail)}</Typography.Text>}</span>
-                {!i.done && i.fix && <Link to={i.fix.path}>{i.fix.label}</Link>}
-              </li>
-            ))}
-          </ul>
-          {renewing && d.renewal && (d.renewal.draft_id
-            ? <RenewalSteps memberId={memberId} episodeId={d.episode.id} renewal={d.renewal} canEdit={d.canEdit} checklistReady={d.checklist.ready} onChanged={refresh} />
-            : d.canEdit && <div className="cs-auth-actions"><Button type="primary" loading={busy} onClick={() => void startRenewal()}>Start renewal</Button></div>)}
-          {d.canEdit && (!renewing || d.renewal?.draft_id) && <div className="cs-auth-actions"><Button type={d.checklist.ready && !reviewBlocks ? 'primary' : 'default'} disabled={reviewBlocks} title={reviewBlocks ? 'Supervisor approval of the packet is required first.' : undefined} onClick={() => open('send')}>Record submission</Button>{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Plan portal</a>}</div>}
-          {d.rules && <Typography.Text type="secondary" className="cs-auth-detail">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''}</Typography.Text>}
-        </>
-      )}
-
-      {d.history.filter((h) => h.id !== a?.id).length > 0 && (
-        <details className="cs-auth-history"><summary>Request history ({d.history.filter((h) => h.id !== a?.id).length})</summary>
-          <ul className="cs-auth-list">{d.history.filter((h) => h.id !== a?.id).map((h) => <li key={h.id}><span><Link to={`/o/authorization/${h.id}`}>{h.number}</Link> <Tag variant="filled" color={option('auth_status', h.status)?.color ?? 'default'}>{option('auth_status', h.status)?.label ?? h.status}</Tag><Typography.Text type="secondary" className="cs-auth-detail">{h.requested_on ? `Submitted ${formatDate(h.requested_on)}` : ''}{h.decision_on ? ` · decision ${formatDate(h.decision_on)}` : ''}{h.denial_reason ? ` · ${h.denial_reason}` : ''}</Typography.Text></span></li>)}</ul>
-        </details>
-      )}
+        {earlier.length > 0 && (
+          <Fold title="Earlier requests" summary={earlier.map((h) => `${h.number} ${option('auth_status', h.status)?.label ?? h.status}`).join(', ')}>
+            <ul className="cs-auth-list is-plain">{earlier.map((h) => <li key={h.id}><span><Link to={`/o/authorization/${h.id}`}>{h.number}</Link> {said(h.status)}<Typography.Text type="secondary" className="cs-auth-detail">{[h.requested_on && `Submitted ${formatDate(h.requested_on)}`, h.decision_on && `Decision ${formatDate(h.decision_on)}`, h.denial_reason].filter(Boolean).join(' · ')}</Typography.Text></span></li>)}</ul>
+          </Fold>
+        )}
+      </Section>
 
       <Modal open={dialog === 'send'} title="Record submission" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void sendForm.validateFields().then((v: { route: string; requestedOn: Dayjs; expedited?: boolean; unitsRequested?: number; reference?: string; proof?: ProofFile; overrideReason?: string }) => run(() => api(`/api/members/${memberId}/authorization/request`, { json: { planFormId: d.sent_form?.id ?? null, route: v.route, requestedOn: iso(v.requestedOn), expedited: v.expedited === true, unitsRequested: v.unitsRequested ?? null, reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null, overrideReason: v.overrideReason?.trim() || null } }), 'Submission recorded.'))}>
-        {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        {d.sent_form && <Alert className="cs-auth-alert" type="info" showIcon title={<>From <Link to={`/plan-forms/${d.sent_form.id}`}>{d.sent_form.title} {d.sent_form.number}</Link></>} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
+        {d.sent_form && <p>From <Link to={`/plan-forms/${d.sent_form.id}`}>{d.sent_form.title} {d.sent_form.number}</Link></p>}
         <Form form={sendForm} layout="vertical" requiredMark={false} initialValues={{ route: d.sent_form?.via ?? d.payer?.route ?? 'portal', requestedOn: d.sent_form?.on ? dayjs(d.sent_form.on) : agencyDay(), reference: d.sent_form?.reference ?? undefined, expedited: false }}>
           <Form.Item name="route" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES.filter((r) => r.value !== 'x12_278')} /></Form.Item>
           <Form.Item name="requestedOn" label="Date submitted" rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
@@ -153,7 +149,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
 
       <Modal open={dialog === 'info'} title="Record information request" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void infoForm.validateFields().then((v: { what: string; askedOn: Dayjs; dueOn: Dayjs }) => run(() => api(`/api/authorizations/${a!.id}/info-request`, { json: { what: v.what, askedOn: iso(v.askedOn), dueOn: iso(v.dueOn) } }), 'Information request recorded.'))}>
-        {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={infoForm} layout="vertical" requiredMark={false} initialValues={{ askedOn: agencyDay() }}>
           <Form.Item name="what" label="Information requested" rules={[{ required: true, whitespace: true, message: 'Information requested is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
           <Form.Item name="askedOn" label="Date requested" rules={[{ required: true, message: 'Date requested is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
@@ -163,7 +159,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
 
       <Modal open={dialog === 'reply'} title="Record reply" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void replyForm.validateFields().then((v: { repliedOn: Dayjs; reference?: string; proof?: ProofFile }) => run(() => api(`/api/authorizations/${a!.id}/info-reply`, { json: { repliedOn: iso(v.repliedOn), reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null } }), 'Reply recorded.'))}>
-        {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={replyForm} layout="vertical" requiredMark={false} initialValues={{ repliedOn: agencyDay() }}>
           <Form.Item name="repliedOn" label="Date replied" rules={[{ required: true, message: 'Date replied is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <ProofFields object="member" record={memberId} />
@@ -172,7 +168,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
 
       <Modal open={dialog === 'decision'} title="Record decision" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void decisionForm.validateFields().then((v: { decision: 'approved' | 'partial' | 'denied'; decisionOn: Dayjs; planReference?: string; period?: [Dayjs, Dayjs]; unitsAuthorized?: number; reason?: string; evidenceSource?: string }) => run(() => api(`/api/authorizations/${a!.id}/decision`, { json: { decision: v.decision, decisionOn: iso(v.decisionOn), planReference: v.planReference?.trim() || null, startDate: iso(v.period?.[0]), endDate: iso(v.period?.[1]), unitsAuthorized: v.unitsAuthorized ?? null, evidenceSource: v.evidenceSource ?? null, reason: v.reason?.trim() || null } }), v.decision === 'denied' ? 'Denial recorded. A follow-up task was created.' : 'Approval recorded. Assessment and care plan due dates run from the decision date.'))}>
-        {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={decisionForm} layout="vertical" requiredMark={false} initialValues={{ decision: 'approved', decisionOn: agencyDay() }}>
           <Form.Item name="decision" label="Decision"><Radio.Group options={[{ value: 'approved', label: 'Approved' }, { value: 'partial', label: 'Partially approved' }, { value: 'denied', label: 'Denied' }]} /></Form.Item>
           <Form.Item name="decisionOn" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
@@ -187,6 +183,6 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
           {decisionKind !== 'approved' && <Form.Item name="reason" label={decisionKind === 'denied' ? 'Denial reason' : 'Not approved'} rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>}
         </Form>
       </Modal>
-    </section>
+    </div>
   );
 }

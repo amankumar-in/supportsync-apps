@@ -149,13 +149,16 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
           columns={[
             { title: 'Member', render: (_, item) => (can('member.view') ? <Link to={recordPath('member', item.member_id)}><strong>{item.member_name}</strong></Link> : <strong>{item.member_name}</strong>) },
             { title: 'Result', render: (_, item) => (item.result ? <StatusTag status={item.result} /> : <Status tone={item.state === 'failed' ? 'warn' : 'none'}>{STATE_WORDS[item.state]}</Status>) },
-            { title: 'Answer', render: (_, item) => <>{item.message}{item.changed && <> <Status tone="warn">Changed</Status></>}</> },
+            { title: 'Details', render: (_, item) => <>{more(item.message)}{item.changed && <> <Status tone="warn">Changed</Status></>}</> },
           ]} />
       </>}
     </Drawer>
       <Modal title="Add follow-up tasks" open={assigning} onCancel={() => setAssigning(false)} okText="Add tasks" confirmLoading={busy === 'assign'} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { assignee?: string }) => void assign(v.assignee)}><p>{count(picked.length, 'task')} will be added.</p><Form.Item name="assignee" label="Assigned to" extra="Left empty, each task goes to the member’s care manager."><UserInput /></Form.Item></Form></Modal></>
   );
 }
+
+/** What the answer adds to its result: “Active” and the payer are not said again. */
+const more = (message: string | null | undefined) => { const left = String(message ?? '').replace(/^Coverage is (?:not )?active(?: on this date)?(?: with [^,.(]+)?/, '').replace(/^[\s,.(]+/, '').replace(/\)?\.?$/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => formatDate(d)); return left ? left[0]!.toUpperCase() + left.slice(1) : ''; };
 
 export function BatchesTab({ startKind, onStartHandled, batchId, onOpenBatch, onOpenCheck }: { startKind: BatchKind | null; onStartHandled: () => void; batchId: string | null; onOpenBatch: (id: string | null) => void; onOpenCheck: (id: string) => void }) {
   const { can, personName } = useMeta();

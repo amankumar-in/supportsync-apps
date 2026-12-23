@@ -1,6 +1,5 @@
 // Sending an authorization request to the plan (X12 278) from an authorization record, and the history of requests.
-import { AuditOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Tag, Typography } from 'antd';
+import { App, Button, Form, Input, InputNumber, Modal, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
@@ -11,9 +10,10 @@ import { DateInput } from '../../platform/FieldInput';
 import { billingPost, useBillingRefresh } from './data';
 import { errorText, LoadError } from './shared';
 import { DataTable } from '../../platform/DataTable';
+import { Notice, Section, Status, type Tone } from '../../ui/Page';
 
 interface Values { units: number; startDate: string; endDate: string; serviceCode?: string; diagnosis?: string; note?: string }
-const DECISION: Record<string, { label: string; color: string }> = { approved: { label: 'Approved', color: 'green' }, partial: { label: 'Partly approved', color: 'orange' }, pended: { label: 'Pended', color: 'gold' }, denied: { label: 'Denied', color: 'red' } };
+const DECISION: Record<string, { label: string; tone: Tone }> = { approved: { label: 'Approved', tone: 'good' }, partial: { label: 'Partly approved', tone: 'warn' }, pended: { label: 'Pended', tone: 'info' }, denied: { label: 'Denied', tone: 'bad' } };
 
 export function AuthRequestButton({ authorization }: { authorization: RecordRow }) {
   const { can } = useMeta();
@@ -22,7 +22,7 @@ export function AuthRequestButton({ authorization }: { authorization: RecordRow 
   const decided = ['approved', 'partial'].includes(String(authorization.status));
   return (
     <>
-      <Button icon={<AuditOutlined />} onClick={() => setOpen(true)}>{decided ? 'Request more units (278)' : 'Request authorization (278)'}</Button>
+      <Button onClick={() => setOpen(true)}>{decided ? 'Request more units (278)' : 'Request authorization (278)'}</Button>
       <AuthRequestModal open={open} authorization={authorization} onClose={() => setOpen(false)} />
     </>
   );
@@ -48,8 +48,8 @@ function AuthRequestModal({ open, authorization, onClose }: { open: boolean; aut
   return (
     <Modal open={open} title="Authorization request (278)" okText={answer ? 'Done' : 'Send request'} okButtonProps={{ loading: busy }} onOk={() => (answer ? close() : void submit())} onCancel={close} width={640} destroyOnHidden>
       <div className="bl-stack">
-        {error && <Alert type="error" showIcon title={error} />}
-        {answer ? <Alert type="info" showIcon title="Plan response" description={answer} /> : (
+        <Notice of={[error && { tone: 'bad', title: error }]} />
+        {answer ? <div><Typography.Text strong>Plan response</Typography.Text><p>{answer}</p></div> : (
           <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ units: authorization.units_requested ?? authorization.units_authorized ?? undefined, startDate: start.format('YYYY-MM-DD'), endDate: start.add(6, 'month').subtract(1, 'day').format('YYYY-MM-DD'), serviceCode: authorization.service_code ?? undefined, diagnosis: authorization.diagnosis_code ?? undefined }}>
             <div className="elig-two">
               <Form.Item name="units" label="Units requested" rules={[{ required: true, message: 'Units requested is required.' }]}><InputNumber min={1} max={10000} className="ss-full" /></Form.Item>
@@ -74,17 +74,16 @@ export function AuthRequestHistory({ authorization }: { authorization: RecordRow
   const rows = (list.data?.records ?? []) as RecordRow[];
   if (!list.isLoading && !rows.length) return null;
   return (
-    <section className="bl-stack-tight">
-      <Typography.Title level={5} className="bl-section-title">Authorization requests (278)</Typography.Title>
+    <Section title="Authorization requests (278)">
       <DataTable opens={{ run: (r) => setOpen(r) }}
         className="bl-table" size="small" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Date sent', key: 'at', render: (_, r) => formatDateTime(r.sent_at) },
-          { title: 'Source', key: 'src', render: (_, r) => (r.source === 'simulator' ? <Tag color="gold" variant="filled">Plan simulator</Tag> : String(r.source ?? '')) },
-          { title: 'Decision', key: 'd', render: (_, r) => { const d = DECISION[String(r.decision)]; return <Tag color={d?.color} variant="filled">{d?.label ?? String(r.decision ?? '')}</Tag>; } },
-          { title: 'Requested / approved', key: 'u', align: 'right', render: (_, r) => `${r.units_requested ?? '—'} / ${r.units_approved ?? '—'}` },
-          { title: 'Dates', key: 'dt', render: (_, r) => `${formatDate(r.start_date)} – ${formatDate(r.end_date)}` },
-          { title: 'Plan reference', key: 'n', render: (_, r) => (r.plan_reference ? <span className="bl-code">{String(r.plan_reference)}</span> : '—') },
+          { title: 'Source', key: 'src', render: (_, r) => (r.source === 'simulator' ? <Status tone="warn">Plan simulator</Status> : String(r.source ?? '')) },
+          { title: 'Decision', key: 'd', render: (_, r) => { const d = DECISION[String(r.decision)]; return <Status tone={d?.tone ?? 'none'}>{d?.label ?? String(r.decision ?? '')}</Status>; } },
+          { title: 'Requested / approved', key: 'u', align: 'right', render: (_, r) => `${r.units_requested ?? 'None'} / ${r.units_approved ?? 'None'}` },
+          { title: 'Dates', key: 'dt', render: (_, r) => `${formatDate(r.start_date)} to ${formatDate(r.end_date)}` },
+          { title: 'Plan reference', key: 'n', render: (_, r) => (r.plan_reference ? <span className="bl-code">{String(r.plan_reference)}</span> : 'None') },
           { title: 'Plan response', key: 's', render: (_, r) => <span className="bl-wrap">{String(r.summary ?? '')}</span> },
           { title: '', key: 'f', render: (_, r) => <Button size="small" onClick={() => setOpen(r)}>Files</Button> },
         ]}
@@ -92,6 +91,6 @@ export function AuthRequestHistory({ authorization }: { authorization: RecordRow
       <Modal open={Boolean(open)} title={open ? `Request ${String(open.number ?? '')}` : ''} footer={null} onCancel={() => setOpen(null)} width={820} destroyOnHidden>
         {open && <div className="bl-stack"><Typography.Text strong>278 request</Typography.Text><pre className="bl-pre">{String(open.request_x12 ?? '')}</pre><Typography.Text strong>278 response</Typography.Text><pre className="bl-pre">{String(open.response_x12 ?? '')}</pre></div>}
       </Modal>
-    </section>
+    </Section>
   );
 }

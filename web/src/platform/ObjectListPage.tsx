@@ -106,7 +106,7 @@ function BulkEdit({ def, open, ids, onClose }: { def: ObjectDef; open: boolean; 
   );
 }
 
-export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate }: { /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone }: { /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
   const { object: getObject, can, meta } = useMeta();
   const def = getObject(object)!;
   const navigate = useNavigate();
@@ -186,7 +186,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const cardTitle = (record: RecordRow) => record._labels?.member_id || record._name;
   // A person is one column, the name in bold with the record's number under it, not three.
   const pair = NAMES.find((p) => p.every((k) => columns.includes(k)));
-  const shown = pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : columns;
+  const shown = pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : !wide && onPhone && columns.join() === (activeView.config.columns ?? def.listColumns).join() ? onPhone : columns;
   const nameOf = (record: RecordRow) => pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
   const tableColumns: ColumnsType<RecordRow> = shown.map((key, index) => {

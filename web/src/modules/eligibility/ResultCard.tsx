@@ -182,13 +182,15 @@ interface Props {
   onCorrect?: () => void;
   /** Names the member and the payer, where the page around the answer does not. */
   named?: boolean;
+  /** The same question was asked a moment ago: this is that answer, and the payer was not asked twice. */
+  justAsked?: boolean;
 }
 
 /** The answer in one sentence, what to do about it, and which button does it. A payer that could not find the member said nothing about coverage. */
 function verdict(check: Check | null, summary: Summary | null, from: string | null, to: string | null): { title: string; why: string; tone?: 'good' | 'bad' | 'warn'; icon: IconName; next: 'correct' | 'again' | 'task' | null } {
   const status = check?.status ?? summary?.status ?? 'unknown'; const day = check?.service_date ? check.service_date.slice(0, 10) : null; const on = day ? ` on ${formatDate(day)}` : ''; const reason = check?.reject_reason || summary?.rejections[0]?.meaning || ''; const fix = check?.reject_fix || summary?.rejections[0]?.fix || '';
   if (status === 'active') { const outside = day && ((from && from > day) || (to && to < day)); return outside ? { title: `Active, but the payer’s dates leave out ${formatDate(day)}`, why: `The payer shows ${dateRange(from, to)}. Ask the payer before billing this day.`, tone: 'warn', icon: 'warning', next: null } : { title: `Active${on}`, why: from || to ? `The payer’s dates include this day: ${dateRange(from, to)}.` : '', tone: 'good', icon: 'ok', next: null }; }
-  if (status === 'inactive') return { title: `Not active${on}`, why: to ? `Coverage ended ${formatDate(to)}.` : 'Ask the member about other coverage.', tone: 'bad', icon: 'error', next: 'task' };
+  if (status === 'inactive') return { title: `Not active${on}`, why: from && to ? `The payer’s dates are ${dateRange(from, to)}.` : to ? `Coverage ended ${formatDate(to)}.` : 'Ask the member about other coverage.', tone: 'bad', icon: 'error', next: 'task' };
   if (status === 'not_found') return { title: 'The payer could not find this member', why: fix || 'Compare the member ID, name and date of birth with the insurance card.', tone: 'warn', icon: 'warning', next: 'correct' };
   if (status === 'pending') return { title: 'Waiting for the payer’s answer', why: 'It appears here by itself.', icon: 'clock', next: null };
   if (status === 'rejected') return { title: reason || 'The payer did not accept the request', why: `${fix ? `${fix} ` : ''}Coverage is not known yet.`, tone: 'warn', icon: 'warning', next: 'correct' };
@@ -196,21 +198,21 @@ function verdict(check: Check | null, summary: Summary | null, from: string | nu
   return { title: check?.headline || summary?.headline || 'The check did not finish', why: 'Coverage is not known yet.', tone: 'warn', icon: 'warning', next: 'again' };
 }
 
-export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect, named }: Props) {
+export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect, named, justAsked }: Props) {
   const { can, personName } = useMeta(); const [printing, setPrinting] = useState(false); const { check } = data; const given = data.summary; const summary = given && Array.isArray(given.serviceTypes) ? given : null; const status = check?.status ?? summary?.status ?? 'unknown';
   const from = summary?.coverageStart ?? check?.coverage_start ?? null; const to = summary?.coverageEnd ?? check?.coverage_end ?? null; const v = verdict(check, summary, from?.slice(0, 10) ?? null, to?.slice(0, 10) ?? null);
-  const facts = buildFacts(check, summary); const allBenefits = buildBenefits(summary); const benefits = allBenefits.filter(hasDetail); const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service); const showNotes = benefits.some((b) => b.other.length || b.authorization); const periods = summary?.periods ?? [];
-  // Without an earlier check the first sentence has said it already.
-  const changes = (data.changes ?? check?.changes ?? []).filter((c) => check?.previous_check_id || !['not_active', 'not_found'].includes(c.type)); const taskId = data.taskId ?? check?.task_id ?? null; const again = onRecheck && can('eligibility.run') && !isManual(check?.method) && status !== 'pending'; const simulated = check?.method === 'simulator';
+  // A fact stands once: what the answer says in words is not listed again under it.
+  const facts = buildFacts(check, summary).filter((f) => !(f.key === 'dates' && v.why.includes(f.value)) && !(f.key === 'memberId' && !named)); const allBenefits = buildBenefits(summary).filter((b) => !(status === 'inactive' && b.status === 'Not active' && !hasDetail({ ...b, status: 'Covered' }))); const benefits = allBenefits.filter(hasDetail); const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service); const showNotes = benefits.some((b) => b.other.length || b.authorization); const periods = summary?.periods ?? [];
+  const changes = (data.changes ?? check?.changes ?? []).filter((c) => !['not_active', 'not_found'].includes(c.type) && !(c.type === 'coverage_end_date' && status === 'inactive')); const taskId = data.taskId ?? check?.task_id ?? null; const again = onRecheck && can('eligibility.run') && !isManual(check?.method) && status !== 'pending'; const simulated = check?.method === 'simulator';
   const memberName = check?._labels?.member_id ?? summary?.memberName ?? ''; const payerName = check?._labels?.payer_id ?? check?.payer_name ?? summary?.payerName ?? ''; const who = check ? (check.run_by ? personName(check.run_by) : 'SupportSync (automatic)') : '';
   const recheckButton = (solid: boolean) => <Button type={solid ? 'primary' : 'default'} loading={rechecking} onClick={onRecheck}>Check again</Button>;
-  const main = v.next === 'correct' && check?.member_id && can('coverage.edit') ? <>{again && recheckButton(false)}<Link to={`/o/member/${check.member_id}?tab=eligibility`}><Button type="primary">Correct coverage</Button></Link></> : v.next === 'task' && taskId && can('task.view') ? <Link to={recordPath('task', taskId)}><Button type="primary">Open follow-up task</Button></Link> : (v.next && again) ? recheckButton(true) : null;
+  const main = v.next === 'correct' && check?.member_id && can('coverage.edit') ? <>{again && recheckButton(false)}<Link to={`/o/member/${check.member_id}?tab=eligibility`}><Button type="primary">Correct coverage</Button></Link></> : v.next === 'task' && taskId && can('task.view') ? <Link to={recordPath('task', taskId)}><Button type="primary">Open follow-up task</Button></Link> : (v.next && again) ? recheckButton(true) : !named && again ? recheckButton(false) : null;
   const more = [...(taskId && v.next !== 'task' && can('task.view') ? [{ key: 'task', label: <Link to={recordPath('task', taskId)}>Open follow-up task</Link> }] : []), { key: 'print', label: 'Print', onClick: () => setPrinting(true) }, ...(again && !main ? [{ key: 'again', label: 'Check again', onClick: () => onRecheck!() }] : []), ...(onCorrect && isManual(check?.method) && !check?.replaced_by_id && can('eligibility.run') ? [{ key: 'fix', label: 'Correct this check', onClick: onCorrect }] : []), ...(check?.previous_check_id && onOpenCheck ? [{ key: 'prev', label: 'Open the check before this one', onClick: () => onOpenCheck(check.previous_check_id!) }] : [])];
   return (
     <section aria-label="Eligibility answer">
       <Lead icon={v.icon} tone={v.tone} title={v.title} actions={<><MoreActions items={more} />{main}</>}>
         {v.why && <div>{v.why}</div>}
-        {(named || simulated) && <div className="elig-of">{[named && (check?.member_id && can('member.view') ? <Link key="m" to={recordPath('member', check.member_id)}>{memberName}</Link> : memberName), named && payerName, simulated && 'Simulated, nothing was sent to the payer'].filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}</div>}
+        {(named || simulated || justAsked) && <div className="elig-of">{[named && (check?.member_id && can('member.view') ? <Link key="m" to={recordPath('member', check.member_id)}>{memberName}</Link> : memberName), named && payerName, justAsked && `Checked ${formatDateTime(check?.run_at)}, so the payer was not asked again`, simulated && 'Simulated, nothing was sent to the payer'].filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}</div>}
       </Lead>
       <Notice of={[check?.replaced_by_id && { tone: 'warn', title: 'This check was corrected', why: 'It no longer counts as evidence of coverage.', action: onOpenCheck ? <Button size="small" onClick={() => onOpenCheck(check.replaced_by_id!)}>Open the correction</Button> : undefined }]} />
       {changes.length > 0 && (

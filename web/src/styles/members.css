@@ -20,9 +20,8 @@
 .cs-wrap > * { white-space: normal; }
 .cs-anchor { scroll-margin-top: calc(var(--ss-top) + var(--ss-16)); }
 .cs-card { display: grid; gap: var(--ss-8); }
-.cs-card h5.ant-typography, .cs-auth-head, .cs .pf-card h5.ant-typography, .cs .bf-head { margin: 0; padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); font-size: var(--ss-text-section); }
-.cs .bf-head h5, .cs-auth-head h5 { padding: 0 !important; border: 0 !important; font-size: var(--ss-text-section) !important; }
-.cs .pf-card, .cs .bf-card { display: grid; gap: var(--ss-12); margin: 0; padding: 0; border: 0; background: none; }
+.cs-card h5.ant-typography, .cs .pf-card h5.ant-typography { margin: 0; padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); font-size: var(--ss-text-section); }
+.cs .pf-card { display: grid; gap: var(--ss-12); margin: 0; padding: 0; border: 0; background: none; }
 .cs-late { color: var(--ant-color-error-text); font-weight: 600; }
 
 .cs-contact { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -44,28 +43,24 @@
 @media (max-width: 767px) { .cs-contact { grid-template-columns: 1fr; } .cs-contact-how { padding-right: 0; border-right: 0; border-bottom: 1px solid var(--ant-color-border-secondary); padding-bottom: 12px; } .cs-contact-row { grid-template-columns: 1fr; } }
 .cs-utr { display: grid; gap: 6px; justify-items: start; padding-top: 8px; border-top: 1px solid var(--ant-color-border-secondary); }
 .cs-utr .ant-input { width: 100%; }
-.cs-auth { display: grid; gap: var(--ss-12); }
-.cs-auth-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-.cs-auth-head h5.ant-typography { margin: 0; display: flex; align-items: center; gap: 8px; }
-.cs-auth-tags { display: inline-flex; align-items: center; gap: 6px; }
-.cs-auth-clock { margin: 0; padding: 8px 10px; border-radius: var(--ant-border-radius); background: var(--ant-color-info-bg); }
-.cs-auth-clock.is-late { background: var(--ant-color-error-bg); }
+.cs-auth { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-12); }
+.cs-late { color: var(--ant-color-error-text); font-weight: 600; }
 .cs-auth-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
 .cs-auth-facts dt { color: var(--ant-color-text-secondary); }
 .cs-auth-facts dd { margin: 0; }
-.cs-late { color: var(--ant-color-error-text); font-weight: 600; }
+.cs-auth-history summary { cursor: pointer; color: var(--ant-color-text-secondary); margin-bottom: 6px; }
+.cs-auth-alert { margin-bottom: 12px; }
+@media (max-width: 767px) { .cs-auth-facts { grid-template-columns: 1fr; } }
 .cs-auth-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .cs-auth-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
 .cs-auth-detail { display: block; font-size: 13px; }
-.cs-auth-opt { margin-left: 8px; }
 .cs-yes { color: var(--ant-color-success); } .cs-no { color: var(--ss-warn); } .cs-maybe { color: var(--ant-color-text-quaternary); }
 .cs-auth-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.cs-auth-history summary { cursor: pointer; color: var(--ant-color-text-secondary); margin-bottom: 6px; }
-.cs-auth-alert { margin-bottom: 12px; }
-@media (max-width: 767px) { .cs-auth-list li { grid-template-columns: auto minmax(0, 1fr); } .cs-auth-list li > a { grid-column: 2; } .cs-auth-facts { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .cs-auth-list li { grid-template-columns: auto minmax(0, 1fr); } .cs-auth-list li > a { grid-column: 2; } }
+.cs-auth-list.is-plain li { grid-template-columns: minmax(0, 1fr); }
 
 /* Renewal steps inside the authorization card. */
-.cs-renew { display: grid; gap: 16px; padding-block: 8px; }
+.cs-renew { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 8px; }
 .cs-renew section { display: grid; gap: 6px; }
 .cs-renew-goals { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .cs-renew-goals li { display: grid; grid-template-columns: minmax(0, 1fr) max-content 140px; gap: 10px; align-items: center; }

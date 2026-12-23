@@ -1,19 +1,21 @@
 // Coverage changes: the list of open decisions, and one page per change with what differs, what it touches and the steps. Precedent:
 // athenahealth's coverage discovery (the payer's details beside the record's, taken one by one).
-import { useQuery } from '@tanstack/react-query';
-import { Alert, Space, Tag, Typography } from 'antd';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Skeleton, Tag, Timeline, Typography } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { MemberLink, PickTag } from '../clinical/shared';
-import type { OpenStep } from '../compliance/types';
-import { CaseFrame, Side } from '../foster/CaseFrame';
+import type { OpenStep, StepLine } from '../compliance/types';
+import { StepDialog, type Dialog } from '../compliance/StepDialog';
+import { RecordFiles } from '../documents/files/RecordFiles';
+import { RecordHistory } from '../../platform/RecordPage';
 import { Choose } from '../../ui/Choose';
-import { Status } from '../../ui/Page';
+import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { count } from './shared';
 import { CheckDrawer } from './CheckDrawer';
 import type { ChangeRow } from './types';
@@ -44,35 +46,42 @@ const AREA = { path: (id: string) => `/api/eligibility/changes/${id}`, home: '/e
 const shown = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : v) || <span className="ss-empty">Empty</span>;
 
 export function CoverageChangePage() {
-  const { personName, can } = useMeta(); const [check, setCheck] = useState<string | null>(null);
-  return <CaseFrame<Detail> object="coverage_change" area={AREA} back="/eligibility?tab=changes">{(d, step) => {
-    const r = d.record; const c = d.coverage; const proposals = (r.proposals as Proposal[] | null) ?? []; const lines = String(r.summary ?? '').split('\n').filter(Boolean); const newest = label(r, 'new_coverage_id');
-    return {
-      title: label(r, 'payer_id') || undefined, noEdit: !d.can_edit,
-      banner: d.needs_supervisor && <Alert className="ss-gap-bottom" type="info" showIcon title="A supervisor confirms a new plan or ends coverage." />,
-      tabs: [{ key: 'change', label: 'Change', children: <>
-        <section className="cp-part"><div className="cp-report-head"><Typography.Title level={5}>What changed</Typography.Title><Space wrap>{step('end')}{step('new_plan')}{step('other')}{step('recheck')}</Space></div><ul className="elig-list">{lines.map((x) => <li key={x}>{x}</li>)}</ul></section>
-        {proposals.length > 0 && <section className="cp-part"><div className="cp-report-head"><Typography.Title level={5}>Details that differ</Typography.Title>{step('use')}</div><DataTable<Proposal> rowKey="key" size="small" opens={null} pagination={false} dataSource={proposals} scroll={{ x: 'max-content' }} columns={[
-          { title: 'Detail', render: (_, p) => <strong>{p.label}</strong> }, { title: 'On file', render: (_, p) => shown(p.from) }, { title: 'From the payer', render: (_, p) => shown(p.to) }, { title: 'Decision', render: (_, p) => (p.state === 'open' ? <Tag color="gold">Open</Tag> : <>{p.state === 'accepted' ? <Tag color="green">Accepted</Tag> : <Tag>Not used</Tag>} {p.by}</>) },
-        ]} /></section>}
-        <section className="cp-part"><div className="cp-report-head"><Typography.Title level={5}>Affected from {formatDate(d.from)}</Typography.Title></div>
+  const { id } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const { personName, can } = useMeta(); const [check, setCheck] = useState<string | null>(null); const [dialog, setDialog] = useState<Dialog | null>(null);
+  const key = ['case', 'case', 'coverage_change', id]; const q = useQuery({ queryKey: key, queryFn: () => api<Detail>(AREA.path(id!)), enabled: Boolean(id) }); const d = q.data;
+  if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (!d) return <Page><Nothing title="This coverage change could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing></Page>;
+  const r = d.record; const c = d.coverage; const proposals = (r.proposals as Proposal[] | null) ?? []; const words = String(r.summary ?? '').split('\n').filter(Boolean); const newest = label(r, 'new_coverage_id'); const open = r.status !== 'resolved'; const number = String(r.number ?? '');
+  const start = (step: OpenStep) => setDialog({ ...step, run: async (values) => { const done = await api<{ go?: string | null; detail?: Detail | null }>(`${AREA.path(id!)}/steps/${step.key}`, { json: values }); if (done.detail) client.setQueryData(key, done.detail); void client.invalidateQueries({ queryKey: ['eligibility'] }); void message.success(`${step.label}: saved`); if (done.go) navigate(done.go); } });
+  const main = d.steps.find((x) => x.primary) ?? d.steps.find((x) => x.key === 'recheck'); const others = d.steps.filter((x) => x !== main); const use = others.find((x) => x.key === 'use'); const trail = [...((r.steps as StepLine[] | null) ?? [])].reverse();
+  return (
+    <Page className="ss-record">
+      <Head tab={`Coverage change ${number}`} back={{ to: '/eligibility?tab=changes', label: 'Coverage changes' }} title={label(r, 'payer_id') || number} status={<PickTag list="coverage_change_status" value={r.status} />}
+        about={<span><MemberLink id={String(r.member_id)} name={label(r, 'member_id')} />{` · ${number} · Found ${formatDate(r.found_on)}`}</span>}
+        actions={<><MoreActions items={others.map((x) => ({ key: x.key, label: x.label, danger: x.danger, onClick: () => start(x) }))} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}</>} />
+      <Notice of={[d.needs_supervisor && { tone: 'info', title: 'A supervisor confirms a new plan or ends coverage' }, open && !r.owner_user_id && { tone: 'warn', title: 'Nobody owns this change' }, Boolean(r.escalated_at) && open && { tone: 'warn', title: `Escalated ${formatDateTime(r.escalated_at)}` }]} />
+      <Columns side={<>
+        <Side title="About"><Facts items={[
+          ['Source', <PickTag key="s" list="coverage_change_source" value={r.source} />], Boolean(r.service_date) && ['Date asked about', formatDate(r.service_date)], Boolean(r.ended_on) && ['Coverage ended', formatDate(r.ended_on)], Boolean(r.new_plan_name) && ['Plan the source names', String(r.new_plan_name)],
+          c && ['Coverage on file', <span key="c">{[label(c, 'payer_id'), c.member_number_text].filter(Boolean).join(', ')}<br />{formatDate(c.effective_date) || 'No start date'} to {formatDate(c.end_date) || 'no end date'}</span>], newest && ['New coverage', newest],
+          d.check && ['Eligibility check', can('eligibility_check.view') ? <Typography.Link key="e" onClick={() => setCheck(d.check!.id)}>{d.check.number}</Typography.Link> : d.check.number], d.visits > 0 && ['Upcoming appointments', <Link key="v" to={`/calendar?member=${String(r.member_id)}`}>{d.visits}</Link>],
+          ['Owner', r.owner_user_id ? personName(String(r.owner_user_id)) : 'Unassigned'], Boolean(r.backup_user_id) && ['Backup', personName(String(r.backup_user_id))],
+          !open && ['Outcome', <span key="o"><PickTag list="coverage_change_outcome" value={r.outcome} /> {[r.resolved_by && personName(String(r.resolved_by)), formatDate(r.resolved_on)].filter(Boolean).join(', ')}{r.outcome_note ? <span className="ss-longtext"><br />{String(r.outcome_note)}</span> : null}</span>],
+        ]} /></Side>
+        <Side title="Steps">{trail.length ? <Timeline items={trail.map((l) => ({ key: l.at, content: <><strong>{l.label}</strong><div><Typography.Text type="secondary">{l.by_name}, {formatDateTime(l.at)}</Typography.Text></div>{l.note ? <div className="ss-longtext">{l.note}</div> : null}</> }))} /> : <Typography.Text type="secondary">No steps recorded</Typography.Text>}</Side>
+      </>}>
+        <Section title="What changed">{words.length === 0 && <Kinds value={r.kinds} />}<ul className="elig-list">{words.map((x) => <li key={x}>{x}</li>)}</ul></Section>
+        {proposals.length > 0 && <Section title="Details that differ" extra={use && <Button size="small" onClick={() => start(use)}>{use.label}</Button>}><DataTable<Proposal> rowKey="key" size="small" opens={null} pagination={false} dataSource={proposals} cards={['On file', 'From the payer', 'Decision']} columns={[
+          { title: 'Detail', key: 'detail', render: (_, p) => <strong>{p.label}</strong> }, { title: 'On file', key: 'from', render: (_, p) => shown(p.from) }, { title: 'From the payer', key: 'to', render: (_, p) => shown(p.to) }, { title: 'Decision', key: 'state', render: (_, p) => <><Status tone={p.state === 'open' ? 'warn' : p.state === 'accepted' ? 'good' : 'none'}>{p.state === 'open' ? 'Open' : p.state === 'accepted' ? 'Accepted' : 'Not used'}</Status>{p.state !== 'open' && p.by ? ` ${p.by}` : ''}</> },
+        ]} /></Section>}
+        <Section title={`Affected from ${formatDate(d.from)}`} count={d.claims.length + d.charges.length + d.authorizations.length || undefined}>
           {!d.claims.length && !d.charges.length && !d.authorizations.length && <Typography.Text type="secondary">No claims, charges or authorizations</Typography.Text>}
           {d.claims.length > 0 && <DataTable rowKey="id" size="small" className="ss-gap-bottom" pagination={false} dataSource={d.claims} opens={{ to: (x) => `/billing/claims/${x.id}` }} columns={[{ title: 'Claim', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Date of service', render: (_, x) => formatDate(x.from) }, { title: 'Status', render: (_, x) => <PickTag list="claim_status" value={x.status} /> }]} />}
           {d.charges.length > 0 && <DataTable rowKey="id" size="small" className="ss-gap-bottom" pagination={false} dataSource={d.charges} opens={{ to: (x) => `/billing/charges?charge=${x.id}` }} columns={[{ title: 'Unbilled charge', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Date of service', render: (_, x) => formatDate(x.on) }, { title: 'Status', render: (_, x) => <PickTag list="service_line_status" value={x.status} /> }]} />}
           {d.authorizations.length > 0 && <DataTable rowKey="id" size="small" pagination={false} dataSource={d.authorizations} opens={{ to: (x) => `/o/authorization/${x.id}` }} columns={[{ title: 'Authorization', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Status', render: (_, x) => <PickTag list="auth_status" value={x.status} /> }, { title: 'End date', render: (_, x) => formatDate(x.end) || 'No end date' }]} />}
-        </section>
-      </> }],
-      side: <>
-        <Side label="Member"><MemberLink id={String(r.member_id)} name={label(r, 'member_id')} /></Side><Side label="Change"><Kinds value={r.kinds} /></Side><Side label="Source"><PickTag list="coverage_change_source" value={r.source} /></Side>
-        <Side label="Found">{formatDate(r.found_on)}</Side><Side label="Date asked about">{formatDate(r.service_date)}</Side><Side label="Coverage ended">{formatDate(r.ended_on)}</Side><Side label="Plan the source names">{String(r.new_plan_name ?? '')}</Side>
-        {c && <Side label="Coverage on file">{[label(c, 'payer_id'), c.member_number_text].filter(Boolean).join(', ')}<div><Typography.Text type="secondary">{formatDate(c.effective_date) || 'No start date'} to {formatDate(c.end_date) || 'no end date'}</Typography.Text></div></Side>}
-        {newest && <Side label="New coverage">{newest}</Side>}
-        {d.check && <Side label="Eligibility check"><Typography.Link onClick={() => setCheck(d.check!.id)}>{d.check.number}</Typography.Link></Side>}
-        {d.visits > 0 && <Side label="Upcoming appointments"><Link to={`/calendar?member=${String(r.member_id)}`}>{d.visits}</Link></Side>}
-        <Side label="Owner">{r.owner_user_id ? personName(String(r.owner_user_id)) : <Tag color="gold">Unassigned</Tag>}</Side><Side label="Backup">{r.backup_user_id ? personName(String(r.backup_user_id)) : null}</Side><Side label="Escalated">{r.escalated_at ? formatDateTime(r.escalated_at) : null}</Side>
-        {r.status === 'resolved' && <Side label="Outcome"><PickTag list="coverage_change_outcome" value={r.outcome} />{r.resolved_by ? ` ${personName(String(r.resolved_by))},` : ''} {formatDate(r.resolved_on)}<div className="ss-longtext">{String(r.outcome_note ?? '')}</div></Side>}
-        {can('eligibility_check.view') && <CheckDrawer checkId={check} onClose={() => setCheck(null)} onOpenCheck={setCheck} />}
-      </>,
-    };
-  }}</CaseFrame>;
+        </Section>
+        <Folds><Fold title="Files" summary="Notices and screenshots"><RecordFiles object="coverage_change" id={r.id} label={number} /></Fold><Fold title="History" summary="Every edit, with who and when"><RecordHistory object="coverage_change" id={r.id} /></Fold></Folds>
+      </Columns>
+      {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}{can('eligibility_check.view') && <CheckDrawer checkId={check} onClose={() => setCheck(null)} onOpenCheck={setCheck} />}
+    </Page>
+  );
 }
