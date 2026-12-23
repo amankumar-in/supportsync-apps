@@ -103,10 +103,10 @@ export function WishesDialog({ wishes, templates, onClose, onSaved }: { wishes: 
 export interface NoteDraftProps {
   draft: Draft | null; /** What stops a draft, in the order it should be solved. */ stops: Stop[]; canMake: boolean; templates: Array<{ id: string; name: string }>; wishes?: Wishes; reasons: string[];
   /** Makes the first draft, or a new one with another template. */ make: (x: { template_form_id?: string | null; speakers?: Record<string, string> }) => Promise<unknown>; onChange: (d: Draft) => void; refresh: () => void; pathOf: (x: DraftPassage) => string | null;
-  group?: { speakers: string[]; members: Array<{ id: string; name: string }> } | null; /** The way to write it by hand. */ byHand?: ReactNode; /** At the right, under what was heard. */ side?: ReactNode;
+  group?: { speakers: string[]; members: Array<{ id: string; name: string }> } | null; /** The way to write it by hand. */ byHand?: ReactNode; /** At the right, under what was heard. */ side?: ReactNode; /** Something else comes first on the page, so no button here is solid. */ later?: boolean;
 }
 type Dialog = 'again' | 'template' | 'wishes' | 'discard' | 'speakers';
-export function NoteDraft({ draft, stops, canMake, templates, wishes, reasons, make, onChange, refresh, pathOf, group, byHand, side }: NoteDraftProps) {
+export function NoteDraft({ draft, stops, canMake, templates, wishes, reasons, make, onChange, refresh, pathOf, group, byHand, side, later }: NoteDraftProps) {
   const { message } = App.useApp(); const navigate = useNavigate(); const client = useQueryClient(); const p = usePlayback(); const [ask, setAsk] = useState<Dialog | null>(null); const [busy, setBusy] = useState(false); const [open, setOpen] = useState<string | null>(null); const [goals, setGoals] = useState<string[]>([]);
   const start = async (x: { template_form_id?: string | null; speakers?: Record<string, string> } = {}) => { setBusy(true); try { await make(x); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   const first = () => (group && group.speakers.length > 0 ? setAsk('speakers') : void start());
@@ -130,7 +130,7 @@ export function NoteDraft({ draft, stops, canMake, templates, wishes, reasons, m
     );
   }
   if (draft.status === 'making') return <Making draft={draft} refresh={refresh} />;
-  if (draft.status === 'failed') return <><Lead icon="error" tone="bad" title="The draft could not be written" actions={<>{byHand}<Button type="primary" loading={busy} onClick={first}>Try again</Button></>}>{draft.problem}</Lead>{dialogs}</>;
+  if (draft.status === 'failed') return <><Lead icon="error" tone="bad" title="The draft could not be written" actions={<>{byHand}<Button type={later ? 'default' : 'primary'} loading={busy} onClick={first}>Try again</Button></>}>{draft.problem}</Lead>{dialogs}</>;
   const c = draft.content; const locked = draft.status !== 'ready';
   if (locked) {
     return (
@@ -144,7 +144,7 @@ export function NoteDraft({ draft, stops, canMake, templates, wishes, reasons, m
   const items = [{ key: 'again', label: 'Write again', icon: <Icon name="repeat" />, onClick: () => setAsk('again') }, ...(templates.length ? [{ key: 'template', label: 'Use another template', icon: <Icon name="note" />, onClick: () => setAsk('template') }] : []), ...(wishes ? [{ key: 'wishes', label: 'How my drafts are written', icon: <Icon name="settings" />, onClick: () => setAsk('wishes') }] : []), { type: 'divider' as const }, { key: 'discard', label: 'Discard draft', icon: <Icon name="trash" />, danger: true, onClick: () => setAsk('discard') }];
   return (
     <>
-      <Lead icon="ai" tone="here" title="Check the draft of your note" actions={<><MoreActions items={items} /><Button type="primary" loading={busy} onClick={() => void approve()}>{c.people.length ? 'Put in the notes' : 'Put in my note'}</Button></>}><Status tone="warn">{draft.banner ?? 'AI draft, not reviewed'}</Status> {[draft.template?.name ?? 'No template', draft.expires_at && `deleted ${formatDate(draft.expires_at)} if not used`].filter(Boolean).join(', ')}. Press a sentence to see what was said.</Lead>
+      <Lead icon="ai" tone="here" title="Check the draft of your note" actions={<><MoreActions items={items} /><Button type={later ? 'default' : 'primary'} loading={busy} onClick={() => void approve()}>{c.people.length ? 'Put in the notes' : 'Put in my note'}</Button></>}><Status tone="warn">AI draft, not reviewed</Status> {[draft.banner?.split('. ').slice(1).join('. ').replace(/\.$/, ''), draft.template ? `template ${draft.template.name}` : 'no template', draft.expires_at && `deleted ${formatDate(draft.expires_at)} if not used`].filter(Boolean).join(', ')}. Press a sentence to see what was said.</Lead>
       <Columns side={<><Beside {...shared} goals={goals} setGoals={setGoals} />{side}</>}>
         {c.risks.length > 0 && <section className="vv-risk" aria-label="Risk statements"><h3><Icon name="warning" />Risk statements, word for word</h3><Evidence passages={c.passages} from={c.risks} p={p} pathOf={pathOf} /><p>{draft.safety}</p></section>}
         {draft.notice && <p className="vv-late">{draft.notice}</p>}

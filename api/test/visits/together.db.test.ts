@@ -95,6 +95,13 @@ describe.skipIf(!url)('together in a visit', () => {
     const media = await share.addWaitingMedia(h.admin, { name: 'garden.png', data: PNG }); expect((await h.app.inject({ method: 'GET', url: `/api/visits/media/${media.id}` })).headers['content-type']).toBe('image/png'); await expect(share.addWaitingMedia(h.ana, { name: 'garden.png', data: PNG })).rejects.toThrow();
   });
 
+  it('counts each person once in the attendance, with all their time, also after they came back', async () => {
+    const r = await h.inRoom(await h.member(), '2027-06-28T17:00:00Z'); h.setNow('2027-06-28T17:10:00Z'); r.guest.close(); await expect.poll(async () => (await h.kinds(r.id)).includes('disconnected')).toBe(true);
+    const again = await h.visits.publicJoin(r.room, { name: 'Zed R.' }); const back = await h.connect(again.ticket); r.host.send({ t: 'admit', seat: again.seatId }); await back.until((m) => m.t === 'welcome'); h.setNow('2027-06-28T17:15:00Z'); back.close();
+    await expect.poll(async () => (await h.visits.visitView(h.ana, r.id)).times.find((t) => t.role === 'member')?.inside).toBe(false); const { times } = await h.visits.visitView(h.ana, r.id);
+    expect(times.map((t) => t.role).sort()).toEqual(['host', 'member']); expect(times.find((t) => t.role === 'member')!.seconds).toBeGreaterThanOrEqual(900); expect(times.find((t) => t.role === 'member')!.seconds).toBeLessThan(960); r.host.close();
+  });
+
   it('puts a document to sign on the member’s own screen, only after staff confirmed who they are', async () => {
     const esign = await import('../../src/modules/documents/esign.js'); const m = await h.member(); const r = await h.inRoom(m, '2027-05-18T16:00:00Z');
     const request = await esign.createRequest(h.admin, { memberId: m, name: 'ZZTEST release', text: { title: 'ZZTEST release', body: 'ZZTEST I agree.', footer: 'ZZTEST' }, signers: [{ kind: 'member', name: 'Zztest Vega', member_id: m }] } as never); await esign.sendRequest(h.admin, request.id, { quiet: true });

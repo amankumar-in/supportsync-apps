@@ -31,7 +31,7 @@ function detailOf(e: LogEntry): string {
   if (e.how && ['joined', 'rejoined'].includes(e.kind)) say(e.how === 'audio_only' ? 'sound only' : 'video'); if (['joined', 'waiting'].includes(e.kind)) say(e.device);
   if (d.by) say(`by ${String(d.by)}`); say(d.guest); if (d.channel) say(d.channel === 'sms' ? 'by text' : 'by email'); for (const k of ['reasons', 'identifiers', 'people'] as const) if (Array.isArray(d[k]) && d[k].length) say(d[k].join(', '));
   if (d.state) say(`${String(d.state)}${d.outsideCalifornia ? ' (outside California)' : ''}`); if (e.kind === 'modality_changed') say(d.to === 'video' ? 'to video' : 'to sound only'); if (d.what) say(FALLBACK[String(d.what)] ?? d.what); if (d.language) say(d.language); if (d.title) say(d.title); if (d.minutes) say(`${String(d.minutes)} minutes`);
-  if (d.phone) say(d.phone); if (d.witness) say(`heard by ${String(d.witness)}`); if (d.outcome) say(OUTCOMES.find((o) => o.value === d.outcome)?.label ?? d.outcome); if (d.correction) say(`“${String(d.correction)}”`); if (d.note) say(d.note); if (d.reason) say(d.correction ? `Reason: ${String(d.reason)}` : d.reason);
+  if (d.phone) say(d.phone); if (d.witness) say(`heard by ${String(d.witness)}`); if (d.outcome) say(OUTCOMES.find((o) => o.value === d.outcome)?.label ?? d.outcome); if (d.correction) say(`“${String(d.correction)}”`); if (d.note) say(d.note); if (d.reason && d.reason !== 'stopped by the host') say(d.correction ? `Reason: ${String(d.reason)}` : d.reason);
   return out.join(', ');
 }
 

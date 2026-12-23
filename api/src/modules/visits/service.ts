@@ -169,7 +169,10 @@ export function timesOf(log: Array<Record<string, unknown>>): Array<{ seat: stri
     else if (was?.since && ['left', 'disconnected', 'removed'].includes(String(e.kind))) { was.seconds += Math.round((at - was.since) / 1000); was.since = null; was.inside = false; }
     else if (was && e.kind === 'renamed') was.name = String(e.label ?? was.name);
   }
-  return [...all.values()].map(({ since: _s, ...p }) => p);
+  // Somebody who came back with a new seat is still one person, with all their time.
+  const people = new Map<string, { seat: string; name: string; role: string | null; how: string | null; device: string | null; seconds: number; inside: boolean }>();
+  for (const { since: _s, ...p } of all.values()) { const key = `${p.role ?? ''}|${p.name}`; const was = people.get(key); people.set(key, was ? { ...p, seat: was.seat, seconds: was.seconds + p.seconds, inside: was.inside || p.inside } : p); }
+  return [...people.values()];
 }
 
 /** Everything the staff visit screen shows. */
@@ -185,7 +188,7 @@ export async function visitView(ctx: Ctx, id: string) {
   const consent = member && consentType ? await consentInForce(ctx.agency.id, String(member.id), consentType, today) : null;
   const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[visit.host_id, visit.outcome_by, visit.ended_by, slot.row.staff_id].filter(Boolean)])).map((u) => [u.id, u.name]));
   const seats = await seatsOf(visit.id);
-  const log = await query<Record<string, unknown>>(`select id, at, kind, label, role, user_id, how, device, detail, correction_of from visit_log where visit_id = $1 order by at, id`, [visit.id]);
+  const log = await query<Record<string, unknown>>(`select id, seat_id, at, kind, label, role, user_id, how, device, detail, correction_of from visit_log where visit_id = $1 order by at, id`, [visit.id]);
   const window = windowOf(slot.start, slot.end, settings, at);
   const provider = mediaProvider();
   return {

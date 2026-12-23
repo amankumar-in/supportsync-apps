@@ -81,6 +81,7 @@ p.vv-late { margin: 0; }
 .vv-draft { font-size: var(--ss-text-document); }
 .vv-draft h2 { margin: var(--ss-24) 0 var(--ss-8); font-size: var(--ss-text-lead); }
 .vv-part { padding: var(--ss-12) 0; border-top: 1px solid var(--ss-line); }
+.vv-part:first-child, header + .vv-part { border-top: 0; padding-top: 0; }
 .vv-part > header { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; min-height: var(--ss-32); }
 .vv-part h3, .vv-first h3, .vv-risk h3 { margin: 0; font-size: var(--ss-text-section); font-weight: 600; }
 .vv-part header small { color: var(--ss-none); }
@@ -125,7 +126,7 @@ p.vv-late { margin: 0; }
 .vv-preview > img, .vv-preview > video { width: 100%; height: 100%; object-fit: contain; }
 .vv-none, .vv-no-video { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--ss-8); }
 .vv-precall-toggles { position: absolute; inset-inline: 0; bottom: var(--ss-8); display: flex; justify-content: center; gap: var(--ss-8); }
-.vv-precall-toggles .vv-control { background: var(--vv-shade); }
+.vv-precall-toggles .vv-control { flex: none; background: var(--vv-shade); }
 .vv-level { width: 100%; height: var(--ss-8); appearance: none; overflow: hidden; border: 0; border-radius: var(--ss-4); background: var(--ss-surface-sunken); }
 .vv-level::-webkit-progress-bar { background: var(--ss-surface-sunken); }
 .vv-level::-webkit-progress-value { background: var(--ss-good); }
@@ -137,7 +138,7 @@ p.vv-late { margin: 0; }
 .vv-check-line .is-ok { color: var(--ss-good); }
 .vv-check-line .is-warn { color: var(--ss-warn); }
 .vv-check-line .is-bad { color: var(--ss-bad); }
-.vv-check-line .is-wait { color: var(--ss-none); }
+.vv-check-line .is-open { color: var(--ss-none); }
 .vv-steps { margin: var(--ss-4) 0 0; padding-inline-start: var(--ss-16); }
 .vv-devices { display: grid; gap: var(--ss-12); min-width: 0; }
 .vv-field { display: grid; gap: var(--ss-4); min-width: 0; }
@@ -188,6 +189,7 @@ p.vv-late { margin: 0; }
 .vv-question footer .ant-btn { min-height: var(--ss-touch); }
 .vv-controls { display: flex; flex: none; gap: var(--ss-4); justify-content: center; padding: var(--ss-8) var(--ss-16) calc(var(--ss-8) + env(safe-area-inset-bottom)); }
 .vv-control { display: grid; justify-items: center; align-content: center; gap: var(--ss-4); min-width: 76px; min-height: 56px; padding: var(--ss-4) var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--vv-text); font: inherit; font-size: var(--ss-text-small); cursor: pointer; }
+.vv-control > span:last-child { white-space: nowrap; }
 .vv-control .ant-badge { color: inherit; }
 .vv-control:hover { background: var(--vv-raised); }
 .vv-control:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -220,6 +222,7 @@ p.vv-late { margin: 0; }
 /* The page a member opens */
 .vv-public { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 100dvh; background: var(--ss-page); color: var(--ss-ink); }
 .vv-public > header { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-12); min-height: 56px; padding: 0 var(--ss-16); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
+.vv-public > header .vv-row { flex: none; flex-wrap: nowrap; }
 .vv-public > header img { max-width: 40vw; max-height: var(--ss-32); object-fit: contain; }
 .vv-public > main { display: grid; justify-items: center; align-content: start; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; padding: var(--ss-32) var(--ss-16); }
 .vv-public.is-wide > main { padding: var(--ss-16); }
@@ -256,6 +259,9 @@ p.vv-late { margin: 0; }
   .vv-strip { grid-auto-flow: column; grid-auto-columns: 132px; grid-auto-rows: 92px; overflow: auto hidden; }
   .vv-controls { gap: 0; justify-content: space-between; padding-inline: var(--ss-4); }
   .vv-control { flex: 1; min-width: 0; padding-inline: var(--ss-4); font-size: var(--ss-text-tag); }
+  .vv-control > span:last-child { white-space: normal; }
+  .vv-public > header { font-size: var(--ss-text-small); line-height: 1.3; }
+  .vv-top:empty { display: none; }
   .vv-log li { grid-template-columns: minmax(0, 1fr) auto; }
   .vv-log time { grid-column: 1 / -1; }
   .vv-half { grid-template-columns: minmax(0, 1fr); gap: 0; }

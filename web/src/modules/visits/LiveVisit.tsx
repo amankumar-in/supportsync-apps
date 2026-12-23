@@ -49,7 +49,7 @@ export function LiveVisit({ seat, media, now, onDone, onSpoken, ...tools }: Live
 
   const minutes = Math.max(0, Math.floor((now - new Date(v.startedAt ?? now).getTime()) / 60_000)); const endsIn = Math.ceil((new Date(v.appointment.end).getTime() - now) / 60_000);
   const tabs: SideTab[] = [
-    { key: 'checks', label: 'Checks', icon: 'shield', badge: openChecks(v), inBar: true, content: <Checks {...tools} onSpoken={onSpoken} /> }, { key: 'notes', label: 'Notes', icon: 'note', inBar: true, content: <Notes {...tools} beside /> }, { key: 'member', label: 'Member and safety', icon: 'firstAid', inBar: true, content: <MemberSafety {...tools} /> },
+    { key: 'checks', label: 'Checks', icon: 'shield', badge: openChecks(v), inBar: true, content: <Checks {...tools} onSpoken={onSpoken} /> }, { key: 'notes', label: 'Notes', icon: 'note', inBar: true, content: <Notes {...tools} beside /> }, { key: 'member', label: 'Safety', icon: 'firstAid', inBar: true, content: <MemberSafety {...tools} /> },
     { key: 'invite', label: 'Link and guests', icon: 'link', content: <Invite {...tools} onLocked={(on) => room.actions.tellLocked(on)} /> },
     ...(v.settings.features.recording ? [{ key: 'recordings', label: 'Recordings and words', icon: 'sound' as const, content: <div className="vv-stack"><RecordingRows {...tools} /><LiveWords v={v} live /></div> }] : []), { key: 'log', label: 'Visit log', icon: 'history', content: <VisitLog {...tools} /> },
   ];
@@ -78,7 +78,7 @@ export function MemberSafety({ v }: Pick<Tools, 'v'>) {
     <div className="vv-stack">
       <div className="vv-emergency"><b>Emergency: call 911</b><span>{place ? `The member is at ${place}.` : 'Where the member is now is not confirmed yet.'}</span><span>Mental health crisis: call or text 988</span></div>
       {m?.safetyHold && <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <a href={`/o/member/${m.id}?group=record`} target="_blank" rel="noreferrer">Safety instructions</a> }]} />}
-      {!m ? <p className="vv-quiet">No member on this appointment</p> : <><Facts items={[['Member', <a key="m" href={`/o/member/${m.id}`} target="_blank" rel="noreferrer">{m.name}</a>], ['Language', `${m.language ? option('language', m.language)?.label ?? m.language : 'Not recorded'}${m.interpreterNeeded ? ', interpreter needed' : ''}`], ['Number to call', v.checks.callback?.phone ? formatPhone(v.checks.callback.phone) : m.callbackPhone ? formatPhone(m.callbackPhone) : 'None on file'], ...(m.emergencyContacts.length ? m.emergencyContacts.map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]) : [['Emergency contact', 'None on file'] as [string, string]])]} /></>}
+      {!m ? <p className="vv-quiet">No member on this appointment</p> : <><Facts items={[['Language', `${m.language ? option('language', m.language)?.label ?? m.language : 'Not recorded'}${m.interpreterNeeded ? ', interpreter needed' : ''}`], ['Number to call', v.checks.callback?.phone ? formatPhone(v.checks.callback.phone) : m.callbackPhone ? formatPhone(m.callbackPhone) : 'None on file'], ...(m.emergencyContacts.length ? m.emergencyContacts.map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]) : [['Emergency contact', 'None on file'] as [string, string]])]} /></>}
     </div>
   );
 }

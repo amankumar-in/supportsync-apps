@@ -83,7 +83,7 @@ function Visit({ id }: { id: string }) {
   const side = (
     <>
       <Side title="Checks" extra={open > 0 && !ended ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} readOnly={ended} onSpoken={setSpoken} /></Side>
-      {ended ? <Side title="Outcome">{v.outcome ? <Facts items={[['Outcome', v.outcome.label], ['Set by', `${v.outcome.by ?? 'Staff'}, ${formatDateTime(v.outcome.at)}`], v.outcome.note && ['Comments', v.outcome.note]]} /> : <p className="vv-quiet">Not set</p>}</Side> : <>{video && <Side title="Link and guests"><Invite {...tools} /></Side>}<Side title="Member and safety"><MemberSafety v={v} /></Side></>}
+      {ended ? v.outcome && <Side title="Outcome"><Facts items={[['Outcome', v.outcome.label], ['Set by', `${v.outcome.by ?? 'Staff'}, ${formatDateTime(v.outcome.at)}`], v.outcome.note && ['Comments', v.outcome.note]]} /></Side> : <>{video && <Side title="Link and guests"><Invite {...tools} /></Side>}<Side title="Member and safety"><MemberSafety v={v} /></Side></>}
     </>
   );
   const pathOf = (x: DraftPassage) => (x.recording && recs.data?.recordings.find((r) => r.id === x.recording)?.has_audio ? `/api/visits/${id}/recordings/${x.recording}/audio` : null); const lines = words.data?.lines.length ?? 0; const count = recs.data?.recordings.length ?? 0;
@@ -95,7 +95,7 @@ function Visit({ id }: { id: string }) {
     </Folds>
   );
   const draftPart = ended && draft.data && held && !(v.note && v.note.status !== 'draft' && !draft.data.draft) && (draft.data.draft || draft.data.can_make || count > 0) ? (
-    <div id="visit-draft"><NoteDraft key={draft.data.draft?.id} draft={draft.data.draft} stops={draft.data.stops} canMake={draft.data.can_make} templates={draft.data.templates} wishes={draft.data.wishes} reasons={draft.data.reasons} onChange={setDraft} refresh={redraft} pathOf={pathOf} side={status === 'ready' ? side : undefined}
+    <div id="visit-draft"><NoteDraft later={!v.outcome} key={draft.data.draft?.id} draft={draft.data.draft} stops={draft.data.stops} canMake={draft.data.can_make} templates={draft.data.templates} wishes={draft.data.wishes} reasons={draft.data.reasons} onChange={setDraft} refresh={redraft} pathOf={pathOf} side={status === 'ready' ? side : undefined}
       group={draft.data.group ? { speakers: draft.data.speakers, members: draft.data.members } : null} make={async (x) => { await act('draft_session_note', { visit_id: id, ...x }); redraft(); }} byHand={noteReady && mayNote && <Button onClick={() => void writeNote()}>Write it myself</Button>} /></div>
   ) : null;
   const summary = ended && draft.data?.member_summary && v.can.host && held ? <MemberSummary visitId={id} spanish={v.member?.language === 'spanish'} canMake={!draft.data.stops.length} /> : null;
@@ -107,7 +107,7 @@ function Visit({ id }: { id: string }) {
       <Columns side={side}>
         {v.late && v.status === 'not_started' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<><Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}
-        {video ? <Section title="Your camera and sound"><Precall media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
+        {video ? <Section title="Your camera and sound"><Precall quiet media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
           : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} />
           : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <Button type="primary" onClick={() => setAsk('start')}>{v.place === 'phone' ? 'Start phone visit' : 'Start session'}</Button>}>{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'The checks are done.'}</Lead>}
         {v.member && <Section title="Before the session" extra={<Link to={`/o/member/${v.member.id}`}>Open member</Link>}><Brief memberId={v.member.id} /></Section>}

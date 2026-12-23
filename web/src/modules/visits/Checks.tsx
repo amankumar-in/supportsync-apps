@@ -61,7 +61,7 @@ export function Checks({ v, set, run, busy, readOnly, onSpoken }: Tools & { read
       {away && (
         <Check done={Boolean(c.callback)} title="Number to call if the connection drops">
           {c.callback ? <><span>{formatPhone(c.callback.phone)}</span>{by(c.callback)}</> : may ? (
-            <Form layout="vertical" requiredMark={false} size="small" initialValues={{ phone: v.member?.callbackPhone ?? '' }} onFinish={(x: { phone: string }) => void save({ callback: { phone: x.phone, confirmed: true } })}>
+            <Form layout="vertical" requiredMark={false} size="small" initialValues={{ phone: formatPhone(v.member?.callbackPhone ?? '') }} onFinish={(x: { phone: string }) => void save({ callback: { phone: x.phone, confirmed: true } })}>
               <div className="vv-row"><Form.Item name="phone" rules={neededText('Phone number')} noStyle><Input className="vv-phone" maxLength={40} inputMode="tel" aria-label="Phone number" placeholder="Phone number" /></Form.Item><Button size="small" htmlType="submit" disabled={busy}>Confirm number</Button></div>
             </Form>
           ) : <span>Not confirmed</span>}

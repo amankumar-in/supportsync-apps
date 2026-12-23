@@ -22,12 +22,12 @@ export function Video({ stream, muted, mirror, contain, speakerId, className, la
   return <video ref={ref} className={['vv-video', mirror ? 'vv-mirror' : '', contain ? 'vv-contain' : '', className ?? ''].filter(Boolean).join(' ')} autoPlay playsInline muted={muted} aria-label={label} />;
 }
 
-type Result = 'ok' | 'warn' | 'bad' | 'wait';
-const Mark = ({ state }: { state: Result }) => (state === 'wait' ? <Spin size="small" /> : <Icon name={state === 'ok' ? 'ok' : state === 'bad' ? 'failed' : 'warning'} className={`is-${state}`} />);
+type Result = 'ok' | 'warn' | 'bad' | 'wait' | /** Nothing runs; the person has not tried it yet. */ 'open';
+const Mark = ({ state }: { state: Result }) => (state === 'wait' ? <Spin size="small" /> : <Icon name={state === 'open' ? 'info' : state === 'ok' ? 'ok' : state === 'bad' ? 'failed' : 'warning'} className={`is-${state}`} />);
 const Line = ({ state, label, text, children }: { state: Result; label: string; text: string; children?: ReactNode }) => (
   <div className="vv-check-line">
     <Mark state={state} />
-    <div><b>{label}</b><p className={state === 'bad' ? 'vv-late' : 'vv-quiet'}>{text}</p>{children}</div>
+    <div><b>{label}</b>{text && <p className={state === 'bad' ? 'vv-late' : 'vv-quiet'}>{text}</p>}{children && <div>{children}</div>}</div>
   </div>
 );
 
@@ -47,7 +47,7 @@ export function DeviceChooser({ media, t }: { media: LocalMedia; t: VisitStrings
 
 /** Before joining: the person sees their own picture, checks camera, microphone, speaker and connection, each with a
  *  plain pass or fail, and chooses which device to use. What they switch off here stays off when they join. */
-export function Precall({ media, t, lang, iceServers, children, action }: { media: LocalMedia; t: VisitStrings; lang: Lang; iceServers: IceServer[]; children?: ReactNode; action: ReactNode }) {
+export function Precall({ media, t, lang, iceServers, children, action, quiet }: { /** The page already has a heading for this. */ quiet?: boolean; media: LocalMedia; t: VisitStrings; lang: Lang; iceServers: IceServer[]; children?: ReactNode; action: ReactNode }) {
   const [heard, setHeard] = useState<'unknown' | 'asking' | 'yes' | 'no'>('unknown');
   const [net, setNet] = useState<'checking' | 'direct' | 'local_only' | 'none'>('checking');
   const started = Boolean(media.stream) || Boolean(media.problem);
@@ -60,23 +60,23 @@ export function Precall({ media, t, lang, iceServers, children, action }: { medi
   }, []);
   const blocked = media.problem === 'blocked';
   const cam: [Result, string] = !started ? ['wait', t.checkIntro] : media.hasCam ? (media.cam ? ['ok', t.camOk] : ['warn', t.camOff]) : blocked ? ['bad', t.camBlocked] : ['warn', t.camNone];
-  const mic: [Result, string] = !started ? ['wait', t.checkIntro] : media.hasMic ? (media.mic ? [media.level > 8 ? 'ok' : 'wait', media.level > 8 ? t.micOk : t.micQuiet] : ['warn', t.micOff]) : blocked ? ['bad', t.micBlocked] : ['bad', t.micNone];
-  const speaker: [Result, string] = heard === 'yes' ? ['ok', t.speakerOk] : heard === 'no' ? ['bad', t.speakerBad] : ['wait', heard === 'asking' ? t.speakerAsk : ''];
+  const mic: [Result, string] = !started ? ['wait', t.checkIntro] : media.hasMic ? (media.mic ? [media.level > 8 ? 'ok' : 'open', media.level > 8 ? t.micOk : t.micQuiet] : ['warn', t.micOff]) : blocked ? ['bad', t.micBlocked] : ['bad', t.micNone];
+  const speaker: [Result, string] = heard === 'yes' ? ['ok', t.speakerOk] : heard === 'no' ? ['bad', t.speakerBad] : ['open', heard === 'asking' ? t.speakerAsk : ''];
   const connection: [Result, string] = net === 'checking' ? ['wait', t.netChecking] : net === 'direct' ? ['ok', t.netOk] : net === 'local_only' ? ['warn', t.netLocal] : ['bad', t.netBad];
   return (
     <div className="vv-precall">
       <div className="vv-precall-view">
         <div className="vv-self-preview">
-          {media.hasCam && media.cam ? <Video stream={media.stream} muted mirror label={t.you} /> : <div className="vv-no-video"><Icon name="videoOff" size={24} /><span>{started ? t.cameraOff : t.camera}</span></div>}
-          <div className="vv-precall-toggles">
+          {media.hasCam && media.cam ? <Video stream={media.stream} muted mirror label={t.you} /> : <div className="vv-no-video"><Icon name="videoOff" size={24} /><span>{t.cameraOff}</span></div>}
+          {started && <div className="vv-precall-toggles">
             <button type="button" className={`vv-control${media.mic ? '' : ' is-off'}`} disabled={!media.hasMic} aria-pressed={!media.mic} onClick={() => media.setMic(!media.mic)}><Icon name={media.mic ? 'mic' : 'micOff'} size={24} /><span>{media.mic ? t.mute : t.unmute}</span></button>
             <button type="button" className={`vv-control${media.cam ? '' : ' is-off'}`} disabled={!media.hasCam} aria-pressed={!media.cam} onClick={() => media.setCam(!media.cam)}><Icon name={media.cam ? 'video' : 'videoOff'} size={24} /><span>{media.cam ? t.stopVideo : t.startVideo}</span></button>
-          </div>
+          </div>}
         </div>
         {media.hasMic && <progress className="vv-level" max={100} value={media.level} aria-label={t.microphone} />}
       </div>
       <div className="vv-precall-side">
-        <h2>{t.checkTitle}</h2>
+        {!quiet && <h2>{t.checkTitle}</h2>}
         {children}
         {!started && <Button size="large" loading={media.asking} onClick={() => void media.start()}>{t.allow}</Button>}
         {media.problem === 'unsupported' && <Alert type="error" showIcon title={t.unsupported} />}

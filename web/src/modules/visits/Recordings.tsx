@@ -36,7 +36,7 @@ export function RecordingRows({ v, run, refresh }: Pick<Tools, 'v' | 'run' | 're
   return (
     <div className="vv-stack">
       {captures.map((c) => <div key={c.id} className="vv-choice"><span><b>{c.name}</b> took back the agreement {formatDateTime(c.at)}. Ask them what happens to the recorded part.</span><Button size="small" onClick={() => setChoice(c)}>Enter their choice</Button></div>)}
-      {!recordings.length && !captures.length && <p className="vv-quiet">Nothing was recorded.</p>}
+      {!recordings.length && !captures.length && <p className="vv-quiet">{v.endedAt ? 'Nothing was recorded.' : 'A recording appears here when it is stopped.'}</p>}
       {recordings.length > 0 && <ul className="vv-recs">{recordings.map((r) => (
         <li key={r.id}><Link to={`/visits/${v.id}/recordings/${r.id}`}><Icon name="sound" size={20} /><span><b>{formatDateTime(r.started_at ?? r.created_at)}</b><small>{[minutesOf(r.seconds), !r.has_audio && 'sound deleted', dueWords(r)].filter(Boolean).join(', ')}</small></span>{transcriptState(r)}<Icon name="next" /></Link>
           {r.waits_for_member && <p className="vv-late">Not opened until {r.withdrawn?.name ?? 'the member'} has chosen to keep or delete it.</p>}{r.transcript_status === 'failed' && <p className="vv-late">{r.transcript_error} <Button size="small" onClick={() => void run(() => api(`/api/visits/${v.id}/recordings/${r.id}/transcribe`, { json: {} })).then(again)}>Try again</Button></p>}</li>
