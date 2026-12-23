@@ -253,7 +253,7 @@ async def work(kind: str, audio: np.ndarray, language: Optional[str], max_wait: 
             (part, heard, model, device, compute), w, t = await engine.run(kind, wait, audio[begin:end], language, prompt)
             spoken = spoken or heard if part else spoken
             offset = begin / RATE
-            segments += [{"start": round(s["start"] + offset, 2), "end": round(s["end"] + offset, 2), "text": s["text"]} for s in part]
+            segments += [{"start": round(s["start"] + offset, 2), "end": round(s["end"] + offset, 2), "text": s["text"], "language": heard} for s in part]
             waited += w
             took += t
     return {"text": " ".join(s["text"] for s in segments), "segments": segments, "language": spoken, "seconds": round(seconds, 2),
@@ -269,6 +269,7 @@ def status() -> dict:
 async def collect(kinds: str) -> None:
     """Asks the app for work, does it, and posts the words back. Runs for as long as the service does."""
     import httpx
+    from urllib.parse import unquote
 
     headers = {"authorization": f"Bearer {TOKEN}", "user-agent": "supportsync-speech/1"}
     async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=10.0), headers=headers) as client:
@@ -283,12 +284,13 @@ async def collect(kinds: str) -> None:
                 job, kind = answer.headers["x-job-id"], answer.headers.get("x-job-kind", "live")
                 began = time.monotonic()
                 language = answer.headers.get("x-job-language", "auto")
+                prompt = unquote(answer.headers.get("x-job-prompt", ""))[:400]
                 try:
                     audio = await asyncio.to_thread(decode, answer.content, answer.headers.get("x-job-mime", "").lower())
                     if len(audio) / RATE < 0.2:
                         result = {"text": "", "segments": [], "language": None, "seconds": 0}
                     else:
-                        result = await work(kind, audio, None if language in ("", "auto") else language, 15.0 if kind == "live" else 3600.0)
+                        result = await work(kind, audio, None if language in ("", "auto") else language, 15.0 if kind == "live" else 3600.0, prompt)
                 except HTTPException as exc:
                     result = {"error": "busy" if exc.status_code == 429 else str(exc.detail)}
                 except Exception as exc:  # the sound could not be read, or no model could run

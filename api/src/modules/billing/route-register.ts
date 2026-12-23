@@ -12,6 +12,7 @@ import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { getPicklist } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 import { create, get, rows, twoPeopleRequired, update } from './store.js';
+import { rememberRoute } from './claim-hand.js';
 
 export type Transaction = 'claims_out' | 'ack_in' | 'remit_in' | 'claim_status' | 'eligibility' | 'authorization' | 'plan_forms';
 export type RouteType = 'portal' | 'paper' | 'fax' | 'secure_email' | 'phone' | 'invoice' | 'direct_edi' | 'clearinghouse';
@@ -42,6 +43,7 @@ export function approvalGaps(route: RecordRow): string[] {
   if (!route.backup_user_id) gaps.push('Name a backup for the owner.');
   if (route.owner_user_id && route.owner_user_id === route.backup_user_id) gaps.push('The backup must be a different person from the owner.');
   if (type === 'portal' && !(Array.isArray(route.portal_users) && route.portal_users.length)) gaps.push('Name the people who use the payer’s website. No sign-in details are stored.');
+  if (type === 'invoice' && !String(route.acceptance_evidence ?? '').trim()) gaps.push('The plan’s written confirmation that it accepts invoices is missing.');
   if (route.transaction === 'plan_forms') {
     if (!String(route.confirmation_reference ?? '').trim() || !route.confirmed_on) gaps.push('Record how the plan confirmed this way of sending, and when. A number printed on a form is not a confirmation.');
     if (['fax', 'secure_email', 'paper'].includes(type) && !String(route.destination ?? '').trim()) gaps.push(type === 'fax' ? 'The fax number is missing.' : 'The address is missing.');
@@ -86,7 +88,7 @@ export async function listRoutes(ctx: Ctx) {
   return { payers, routes: list.map(view), onboarding: ONBOARDING, allowed: ALLOWED, can_edit: ctx.can('payer_contract.edit'), can_approve: ctx.can('setup.agency') || ctx.can('billing.submit'), two_people: twoPeopleRequired(ctx) };
 }
 
-const EDITABLE = ['route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on', 'notes'];
+const EDITABLE = ['acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on', 'notes'];
 const SECRET = /pass(word|code|phrase)?\s*[:=]|pwd\s*[:=]|secret\s*[:=]/i;
 
 /** Saves a route's details. A change to how it travels or to its evidence takes an approval off: it has to be approved again. */
@@ -99,7 +101,10 @@ export async function saveRoute(ctx: Ctx, id: string, input: Record<string, unkn
   for (const value of Object.values(patch)) if (typeof value === 'string' && SECRET.test(value)) throw badRequest('Do not put a password or other sign-in secret here. SupportSync stores none; keep it in the agency’s own password manager.');
   if (patch.portal_users !== undefined) patch.portal_users = (Array.isArray(patch.portal_users) ? patch.portal_users : []).map((n) => String(n).trim().slice(0, 120)).filter(Boolean).slice(0, 20);
   if (patch.route_type !== undefined && patch.route_type !== route.route_type) fits(route.transaction, patch.route_type);
-  const material = ['route_type', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k] ?? null) !== JSON.stringify(route[k] ?? null));
+  if (patch.invoice_template) { const { checkTemplate } = await import('./claim-invoice.js'); patch.invoice_template = checkTemplate(patch.invoice_template); }
+  if (patch.printed_form !== undefined && !['not_confirmed', 'accepted', 'original_only'].includes(String(patch.printed_form))) throw badRequest('Choose whether the payer takes a claim printed by software.');
+  const material = ['acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k] ?? null) !== JSON.stringify(route[k] ?? null));
+  if (material) await rememberRoute(ctx, route);
   if (material) Object.assign(patch, { prepared_by: ctx.user.id, ...(route.status === 'approved' ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'Changed after approval: approve it again.' } : {}) });
   else if (!route.prepared_by) patch.prepared_by = ctx.user.id;
   return view(await update(ctx, 'billing_route', id, patch, material && route.status === 'approved' ? 'Route changed after approval' : 'Route saved'));
@@ -115,6 +120,7 @@ export async function setOnboardingStep(ctx: Ctx, id: string, input: { key: stri
   if (input.reference && SECRET.test(input.reference)) throw badRequest('Do not put a password here.');
   const onboarding = { ...((route.onboarding ?? {}) as Onboarding), [step.key]: { done: input.done, on: input.done ? input.on ?? agencyToday(ctx) : null, reference: input.done ? String(input.reference).trim().slice(0, 300) : null, by: input.done ? ctx.user.id : null } };
   const undone = !input.done && route.status === 'approved' && step.required;
+  if (undone) await rememberRoute(ctx, route);
   return view(await update(ctx, 'billing_route', id, { onboarding, prepared_by: ctx.user.id, ...(undone ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'An onboarding step was taken back.' } : {}) }, `Onboarding: ${step.label} ${input.done ? 'done' : 'taken back'}`));
 }
 
@@ -137,6 +143,7 @@ export async function setRouteStatus(ctx: Ctx, id: string, status: 'suspended' |
   if (status !== 'draft' && reason.trim().length < 3) throw badRequest('Say why.');
   const route = await get(ctx, 'billing_route', id);
   if (route.status === 'retired') throw conflict('This route is retired.');
+  await rememberRoute(ctx, route);
   return view(await update(ctx, 'billing_route', id, { status, status_reason: status === 'draft' ? null : reason.trim().slice(0, 300), ...(status !== 'draft' ? {} : { approved_by: null, approved_at: null }) }, `Route ${status === 'draft' ? 'reopened' : status}`));
 }
 

@@ -69,6 +69,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const prepareFrom = view.settings.prepare_days ?? 0;
     const typeName = new Map(types.map((t) => [t.id, t.name]));
     const waiting = await (await import('./waitlist.js')).waitingTypes(view);
+    const joinMinutes = (await import('../visits/settings.js')).visitSettings(view.agency).joinButtonMinutes;
     const rules = await episodeRules(view);
     const all = instances
       .filter((i) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(i.row.status) && rules.see('appointments', i.row.episode_id))
@@ -89,7 +90,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           offered: !past && row.status === 'requested' && Boolean(row.proposed_at),
           can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
           earlier: !past && oneOff && row.appointment_type_id ? (waiting.has(row.appointment_type_id) ? 'waiting' : 'can') : null,
-          again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - 10 * 60_000,
+          again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - joinMinutes * 60_000,
           prepare: !past && prepareFrom > 0 && i.start.getTime() - at.getTime() <= prepareFrom * 86_400_000, can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
@@ -102,7 +103,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
       if (!needed.has(type)) needed.set(type, Boolean(await visitConsentForm(view, type, view.lang === 'es' ? 'spanish' : 'english')));
       if (needed.get(type)) a.sign_first = type;
     }
-    return { available: true, upcoming: all.filter((a) => !a.past), past: all.filter((a) => a.past).reverse().slice(0, 20) };
+    return { available: true, join_minutes: joinMinutes, upcoming: all.filter((a) => !a.past), past: all.filter((a) => a.past).reverse().slice(0, 20) };
   });
 }
 
@@ -291,6 +292,17 @@ export async function listForms(view: View) {
       `select id, episode_id, form_name, due_date::text as due_date from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
     return rows.filter((r) => rules.see('todos', r.episode_id)).map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: true }));
   });
+}
+
+/** Opens one of the member's own waiting forms: a link for this sitting, to the same page a form link leads to. */
+export async function openForm(view: View, id: string) {
+  noPreview(view);
+  const form = (await listForms(view)).find((f) => f.id === id);
+  if (!form) throw neutral();
+  const { token, hash } = newToken();
+  await query(`update o_form_response set link_token_hash = $3, link_expires_at = $4, link_used_at = null where agency_id = $1 and id = $2 and status = 'draft'`, [view.agency.id, id, hash, new Date(now().getTime() + 2 * 3600_000)]);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'form_opened', detail: { form: id } });
+  return { path: `/form/${token}` };
 }
 
 export async function callMeAboutForm(view: View, id: string) {

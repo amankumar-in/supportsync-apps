@@ -8,24 +8,42 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../../env.js';
 import type { VisitSettings } from './settings.js';
 
-export interface Segment { at: number; speaker: string; text: string }
+/** One passage: where it starts and ends in the sound (seconds), who said it, in which language. */
+export interface Segment { at: number; end?: number; speaker: string; role?: string | null; language?: string | null; text: string }
 export interface SpeechAdapter {
   key: string; label: string; test: boolean;
-  transcribe(audio: Buffer, mime: string, seconds: number | null): Promise<Segment[]>;
+  transcribe(audio: Buffer, mime: string, seconds: number | null, options?: { vocabulary?: string[]; language?: string }): Promise<Segment[]>;
 }
 
 const SIMULATED = 'Simulated transcript. No speech-to-text service is connected, so this text does not come from the recording.';
+/** A made-up talk for trying the note draft: fictional people, marked in the first line, never what was said. */
+const TALK: Array<['staff' | 'member', string]> = [
+  ['staff', 'Thank you for making time today. How have you been since we last talked?'],
+  ['member', 'Better than last month. I am sleeping about six hours, but I still wake up worried about the rent.'],
+  ['staff', 'Did you hear back about the rental assistance application?'],
+  ['member', 'They called on Tuesday. They need my last two pay stubs and I only have one.'],
+  ['staff', 'I can help you ask your employer for the second one. Shall we write that request together this week?'],
+  ['member', 'Yes, please. Thursday works for me.'],
+  ['staff', 'How is it going with your blood pressure medicine?'],
+  ['member', 'I missed it twice this week. I forget when I leave early for work.'],
+  ['staff', 'Would a pill box next to your keys help? We could also set a reminder on your phone.'],
+  ['member', 'The pill box is a good idea. I will try that.'],
+  ['staff', 'And the ride to the clinic on the twelfth, is that arranged?'],
+  ['member', 'No, not yet. The bus takes almost two hours.'],
+  ['staff', 'I will call the health plan about a ride and tell you by Friday.'],
+  ['member', 'Thank you. That would take a lot off my mind.'],
+];
 export const simulator: SpeechAdapter = {
   key: 'simulator', label: 'Simulator (test text)', test: true,
-  transcribe: async (_audio, _mime, seconds) => [
-    { at: 0, speaker: 'Simulator', text: SIMULATED },
-    { at: Math.min(5, seconds ?? 5), speaker: 'Simulator', text: `The recording is ${seconds ?? 0} seconds long. Connect a speech-to-text service to get its words.` },
-  ],
+  transcribe: async (_audio, _mime, seconds) => { const step = Math.max(1, (seconds ?? 60) / (TALK.length + 1)); return [
+    { at: 0, end: Math.floor(step), speaker: 'Simulator', role: null, language: 'en', text: SIMULATED },
+    ...TALK.map(([role, text], i) => ({ at: Math.floor((i + 1) * step), end: Math.floor((i + 2) * step), speaker: role === 'staff' ? 'Staff' : 'Member', role, language: 'en', text })),
+  ]; },
 };
 
 // ---- Whisper on the agency's own hardware (speech/server.py). No outside service hears anything. ----
 
-interface WhisperAnswer { text: string; segments: Array<{ start: number; end: number; text: string }>; language: string | null; seconds: number; model: string | null; device: string | null; compute: string | null; waited_ms: number; took_ms: number }
+interface WhisperAnswer { text: string; segments: Array<{ start: number; end: number; text: string; language?: string | null }>; language: string | null; seconds: number; model: string | null; device: string | null; compute: string | null; waited_ms: number; took_ms: number }
 /** Set up when the server has the shared secret. The service is then reached directly (SPEECH_URL) or collects its work itself. */
 export const selfHostedConfigured = (): boolean => Boolean(env.SPEECH_TOKEN);
 
@@ -33,7 +51,7 @@ export const selfHostedConfigured = (): boolean => Boolean(env.SPEECH_TOKEN);
 // The machine with the GPU may not be reachable from this server (a different network, or a virtual machine cut off
 // from its host). Then the service connects out to this server instead: it asks for the next piece of sound, turns it
 // into words, and posts them back. Live captions are handed out before post-call transcripts.
-interface Job { id: string; kind: 'live' | 'final'; audio: Buffer; mime: string; language: string; holder: string | null; timer: NodeJS.Timeout; resolve: (answer: WhisperAnswer) => void; reject: (error: Error) => void }
+interface Job { id: string; kind: 'live' | 'final'; audio: Buffer; mime: string; language: string; prompt: string; holder: string | null; timer: NodeJS.Timeout; resolve: (answer: WhisperAnswer) => void; reject: (error: Error) => void }
 interface Waiter { holder: string; kinds: Set<string>; give: (job: Job | null) => void; timer: NodeJS.Timeout; gone: () => boolean }
 const jobs = new Map<string, Job>();
 const idle: Waiter[] = [];
@@ -53,12 +71,12 @@ function offer(job: Job): void {
   }
 }
 
-function enqueue(kind: 'live' | 'final', audio: Buffer, mime: string, language: string, timeoutMs: number): Promise<WhisperAnswer> {
+function enqueue(kind: 'live' | 'final', audio: Buffer, mime: string, language: string, prompt: string, timeoutMs: number): Promise<WhisperAnswer> {
   return new Promise<WhisperAnswer>((resolve, reject) => {
     const id = randomUUID();
     const timer = setTimeout(() => { jobs.delete(id); reject(kind === 'live' ? new SpeechBusy() : new Error('The speech service did not finish in time.')); }, timeoutMs);
     timer.unref();
-    const job: Job = { id, kind, audio, mime, language, holder: null, timer, resolve, reject };
+    const job: Job = { id, kind, audio, mime, language, prompt, holder: null, timer, resolve, reject };
     jobs.set(id, job);
     offer(job);
   });
@@ -69,12 +87,12 @@ function enqueue(kind: 'live' | 'final', audio: Buffer, mime: string, language: 
  * Each collector does one job at a time, so a collector that asks again while it still holds a job never received
  * it (the connection dropped on the way): that job goes back to the front.
  */
-export function nextJob(kinds: string[], status: Record<string, unknown>, waitMs: number, gone: () => boolean = () => false, onClose?: (stop: () => void) => void): Promise<{ id: string; kind: string; language: string; mime: string; audio: Buffer } | null> {
+export function nextJob(kinds: string[], status: Record<string, unknown>, waitMs: number, gone: () => boolean = () => false, onClose?: (stop: () => void) => void): Promise<{ id: string; kind: string; language: string; mime: string; prompt: string; audio: Buffer } | null> {
   worker = { seen: Date.now(), status };
   const want = new Set(kinds.length ? kinds : ['live', 'final']);
   const holder = [...want].sort().join(',');
   for (const job of jobs.values()) if (job.holder === holder) job.holder = null;
-  const out = (job: Job | null) => (job ? { id: job.id, kind: job.kind, language: job.language, mime: job.mime, audio: job.audio } : null);
+  const out = (job: Job | null) => (job ? { id: job.id, kind: job.kind, language: job.language, mime: job.mime, prompt: job.prompt, audio: job.audio } : null);
   const waiting = [...jobs.values()].filter((j) => !j.holder && want.has(j.kind));
   const first = waiting.find((j) => j.kind === 'live') ?? waiting[0];
   if (first) { first.holder = holder; return Promise.resolve(out(first)); }
@@ -97,16 +115,21 @@ export function finishJob(id: string, result: { error?: string } & Partial<Whisp
   return true;
 }
 
-async function whisper(kind: 'live' | 'final', audio: Buffer, mime: string, options: { language?: string; maxWaitSeconds: number; timeoutMs: number }): Promise<WhisperAnswer> {
+/** The agency's own words, as the hint a speech model reads before it listens. It takes about 400 letters. */
+const promptOf = (words: string[] | undefined): string => { let out = ''; for (const w of words ?? []) { if (out.length + w.length > 390) break; out += out ? `, ${w}` : w; } return out; };
+
+async function whisper(kind: 'live' | 'final', audio: Buffer, mime: string, options: { language?: string; vocabulary?: string[]; maxWaitSeconds: number; timeoutMs: number }): Promise<WhisperAnswer> {
   if (!selfHostedConfigured()) throw new Error('The speech service is not set up on this server.');
+  const prompt = promptOf(options.vocabulary);
   if (!env.SPEECH_URL) {
     if (!workerConnected()) throw new Error('The speech service is not connected.');
-    return enqueue(kind, audio, mime || 'application/octet-stream', options.language ?? 'auto', kind === 'live' ? 20_000 : options.timeoutMs);
+    return enqueue(kind, audio, mime || 'application/octet-stream', options.language ?? 'auto', prompt, kind === 'live' ? 20_000 : options.timeoutMs);
   }
   const address = new URL('/v1/transcribe', env.SPEECH_URL);
   address.searchParams.set('kind', kind);
   address.searchParams.set('language', options.language ?? 'auto');
   address.searchParams.set('max_wait', String(options.maxWaitSeconds));
+  if (prompt) address.searchParams.set('prompt', prompt);
   const response = await fetch(address, { method: 'POST', headers: { authorization: `Bearer ${env.SPEECH_TOKEN}`, 'content-type': mime || 'application/octet-stream' }, body: new Uint8Array(audio), signal: AbortSignal.timeout(options.timeoutMs) });
   if (response.status === 429) throw new SpeechBusy();
   if (!response.ok) throw new Error(`The speech service answered ${response.status}.`);
@@ -117,13 +140,13 @@ export class SpeechBusy extends Error { constructor() { super('The speech servic
 
 export const selfHosted: SpeechAdapter = {
   key: 'self_hosted', label: 'Self-hosted Whisper', test: false,
-  // A recording has every voice in one sound, so the lines carry no speaker name.
-  transcribe: async (audio, mime) => (await whisper('final', audio, mime, { maxWaitSeconds: 3600, timeoutMs: 4 * 3600_000 })).segments.map((s) => ({ at: Math.round(s.start), speaker: '', text: s.text })),
+  // A recording has every voice in one sound, so the lines carry no speaker name; `withSpeakers` adds the names from what each device heard.
+  transcribe: async (audio, mime, _seconds, options) => { const heard = await whisper('final', audio, mime, { ...options, maxWaitSeconds: 3600, timeoutMs: 4 * 3600_000 }); return heard.segments.map((s) => ({ at: Math.round(s.start), end: Math.round(s.end), speaker: '', language: s.language ?? heard.language, text: s.text })); },
 };
 
 /** One person's stretch of speech (16 kHz mono 16-bit PCM) into words, for live captions. Null when nothing was said. */
-export async function transcribeLive(pcm: Buffer, language: string): Promise<{ text: string; language: string | null; tookMs: number } | null> {
-  const answer = await whisper('live', pcm, 'audio/l16;rate=16000', { language, maxWaitSeconds: 8, timeoutMs: 30_000 });
+export async function transcribeLive(pcm: Buffer, language: string, vocabulary: string[] = []): Promise<{ text: string; language: string | null; tookMs: number } | null> {
+  const answer = await whisper('live', pcm, 'audio/l16;rate=16000', { language, vocabulary, maxWaitSeconds: 8, timeoutMs: 30_000 });
   const text = answer.text.trim();
   return text ? { text, language: answer.language, tookMs: answer.took_ms } : null;
 }

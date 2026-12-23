@@ -98,8 +98,8 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
 }
 
 export function App() {
-  // The member website has no appearance setting: it follows the member's device.
-  const [appearance, setAppearanceState] = useState<Appearance>(() => (localStorage.getItem(APPEARANCE_KEY) as Appearance) ?? (location.pathname.startsWith('/my') ? 'system' : 'light'));
+  // The member website and the signing page have no appearance setting: they follow the person's device.
+  const [appearance, setAppearanceState] = useState<Appearance>(() => (localStorage.getItem(APPEARANCE_KEY) as Appearance) ?? (/^\/(my|sign)(\/|$)/.test(location.pathname) ? 'system' : 'light'));
   const [compact, setCompactState] = useState(() => localStorage.getItem(DENSITY_KEY) === '1');
   const [brand, setBrand] = useState<string | undefined>();
   const systemDark = useSystemDark(); const size = useSize();

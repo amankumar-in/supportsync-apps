@@ -14,6 +14,7 @@ import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
+import { NewChargeDrawer } from './ChargeForm';
 import { billingPost, useAll, useBillingRefresh } from './data';
 import { count, errorText, FormDialog, FormError, LoadError, Money, paths, PickTag, placeError, ReasonField, required, usePhone } from './shared';
 
@@ -32,16 +33,17 @@ function useParam(key: string, start: string): [string, (v: string | null) => vo
 interface Missing {
   from: string; to: string; target_days: number; visits: Array<{ id: string; date: string; member_id: string; member: string; staff: string | null; title: string | null; note_id: string | null; note: string | null; note_status: string | null; billable: boolean | null }>;
   notes: Array<{ id: string; number: string; date: string; member_id: string; member: string; staff: string | null }>; late: Array<{ id: string; number: string; date: string; member_id: string; member: string; payer: string | null; charge: number | null; days: number }>;
+  classes: Array<{ id: string; event_id: string; date: string; member_id: string; member: string; title: string | null; units: number; attendance: string; program_id: string | null; payer_id: string | null; episode_id: string | null; staff_id: string | null; staff: string | null }>; classes_hidden: number;
 }
 export function MissingCharges() {
-  const { can } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const [days, setDays] = useParam('days', '90'); const [busy, setBusy] = useState<string | null>(null);
+  const { can } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const [days, setDays] = useParam('days', '90'); const [busy, setBusy] = useState<string | null>(null); const [charging, setCharging] = useState<Missing['classes'][number] | null>(null);
   const from = dayjs(agencyToday()).subtract(Number(days) || 90, 'day').format('YYYY-MM-DD'); const q = useQuery({ queryKey: ['billing', 'missing', from], queryFn: () => act<Missing>('get_missing_charges', { from, to: agencyToday() }) }); const d = q.data;
   const make = async (id: string) => { setBusy(id); try { const r = await billingPost<{ created: boolean; line?: { number: string }; reason?: string }>(`/charges/from-note/${id}`); if (r.created) message.success(`Charge ${r.line?.number ?? ''} made`); else message.warning(r.reason ?? 'No charge was made.'); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load missing charges" />;
   return (
     <>
       <div className="ss-list-toolbar"><Select className="bl-filter" aria-label="Period" value={days} onChange={setDays} options={[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['180', 'Last 6 months'], ['365', 'Last 12 months']].map(([value, label]) => ({ value: value!, label: label! }))} /></div>
-      {!d ? <Skeleton active /> : !d.visits.length && !d.notes.length && !d.late.length ? <Nothing title="Nothing is missing" /> : (
+      {!d ? <Skeleton active /> : !d.visits.length && !d.notes.length && !d.late.length && !d.classes.length && !d.classes_hidden ? <Nothing title="Nothing is missing" /> : (
         <>
           {d.visits.length > 0 && <Section title="Kept appointments without a charge" count={d.visits.length}>
             <DataTable rowKey="id" dataSource={d.visits} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Date', 'What is missing', 'Staff']} opens={{ to: (v) => (v.note_id ? `/notes/${v.note_id}` : `/calendar?date=${v.date}&event=${v.id}`) }} columns={[
@@ -54,6 +56,12 @@ export function MissingCharges() {
               { title: 'Member', render: (_, n) => <b>{n.member}</b> }, { title: 'Date', render: (_, n) => formatDate(n.date) }, { title: 'Note', dataIndex: 'number' }, { title: 'Staff', dataIndex: 'staff' }, ...(can('service_line.create') ? [{ title: '', key: 'do', render: (_: unknown, n: Missing['notes'][number]) => <Button size="small" loading={busy === n.id} onClick={() => void make(n.id)}>Make charge</Button> }] : []),
             ]} />
           </Section>}
+          {(d.classes.length > 0 || d.classes_hidden > 0) && <Section title="Classes on the county invoice without a charge" count={d.classes.length + d.classes_hidden}>
+            {d.classes.length > 0 && <DataTable rowKey="id" dataSource={d.classes} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Class', 'Date', 'Attendance', 'Units']} opens={{ to: (c) => `/calendar?date=${c.date}&event=${c.event_id}` }} columns={[
+              { title: 'Member', render: (_, c) => <b>{c.member}</b> }, { title: 'Date', render: (_, c) => formatDate(c.date) }, { title: 'Class', dataIndex: 'title' }, { title: 'Attendance', dataIndex: 'attendance' }, { title: 'Units', align: 'right', dataIndex: 'units' }, ...(can('service_line.create') ? [{ title: '', key: 'do', render: (_: unknown, c: Missing['classes'][number]) => <Button size="small" onClick={() => setCharging(c)}>Enter charge</Button> }] : []),
+            ]} />}
+            {d.classes_hidden > 0 && <p>{`${count(d.classes_hidden, 'class', 'classes')} of a protected group. Someone with access to these groups enters the charge.`}</p>}
+          </Section>}
           {d.late.length > 0 && <Section title={`Ready for more than ${count(d.target_days, 'day')}, on no claim`} count={d.late.length}>
             <DataTable rowKey="id" dataSource={d.late} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Member', 'Since the service', 'Payer']} opens={{ to: (c) => `${paths.charges}?tab=missing&charge=${c.id}` }} columns={[
               { title: 'Charge', render: (_, c) => <b>{c.number}</b> }, { title: 'Member', dataIndex: 'member' }, { title: 'Date', render: (_, c) => formatDate(c.date) }, { title: 'Since the service', render: (_, c) => count(c.days, 'day') }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Charge amount', align: 'right', render: (_, c) => <Money value={c.charge} /> },
@@ -61,6 +69,7 @@ export function MissingCharges() {
           </Section>}
         </>
       )}
+      {charging && <NewChargeDrawer open onClose={() => setCharging(null)} memberId={charging.member_id} visit={{ event_id: charging.event_id, values: Object.fromEntries(Object.entries({ service_date: charging.date, units: charging.units, payer_id: charging.payer_id, program_id: charging.program_id, episode_id: charging.episode_id, rendering_user_id: charging.staff_id }).filter(([, x]) => x)) }} />}
     </>
   );
 }

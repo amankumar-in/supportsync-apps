@@ -64,7 +64,7 @@ export function OptionsEditor({ options, onChange, spanish, exclusive, disabled,
           <span className="clb-option-tools">
             <Tooltip title="Move up"><Button type="text" size="small" disabled={disabled || index === 0} icon={<Icon name="up" />} aria-label="Move choice up" onClick={() => move(index, index - 1)} /></Tooltip>
             <Tooltip title="Move down"><Button type="text" size="small" disabled={disabled || index === options.length - 1} icon={<Icon name="down" />} aria-label="Move choice down" onClick={() => move(index, index + 1)} /></Tooltip>
-            <Tooltip title="Remove"><Button type="text" size="small" danger disabled={disabled} icon={<Icon name="trash" />} aria-label="Remove choice" onClick={() => onChange(options.filter((_, i) => i !== index))} /></Tooltip>
+            <Tooltip title="Remove"><Button type="text" size="small" disabled={disabled} icon={<Icon name="trash" />} aria-label="Remove choice" onClick={() => onChange(options.filter((_, i) => i !== index))} /></Tooltip>
           </span>
         </div>
       ))}
@@ -122,7 +122,7 @@ function ColumnsEditor({ columns, onChange, spanish, disabled }: { columns: Form
           {column.type === 'dropdown' && <Input disabled={disabled} aria-label={`Column ${index + 1} choices`} placeholder="Choices, separated by commas" value={(column.options ?? []).map((o) => text(o.label)).join(', ')} onChange={(e) => set(index, { options: e.target.value.split(',').map((s) => s.trim()).filter(Boolean).map((label) => ({ value: toKey(label, 'option'), label })) })} />}
           <span className="clb-column-tools">
             <Checkbox disabled={disabled} checked={Boolean(column.required)} onChange={(e) => set(index, { required: e.target.checked || undefined })}>Required</Checkbox>
-            <Button type="text" size="small" danger disabled={disabled || columns.length === 1} icon={<Icon name="trash" />} aria-label="Remove column" onClick={() => onChange(columns.filter((_, i) => i !== index))} />
+            <Button type="text" size="small" disabled={disabled || columns.length === 1} icon={<Icon name="trash" />} aria-label="Remove column" onClick={() => onChange(columns.filter((_, i) => i !== index))} />
           </span>
         </div>
       ))}
@@ -217,7 +217,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
             </Row>
             {!isStatic && <Row label="Number shown" help="For example 10a" htmlFor={id('number')}><Input id={id('number')} disabled={disabled} maxLength={8} value={field.number ?? ''} onChange={(e) => set((f) => { f.number = e.target.value || undefined; })} /></Row>}
           </div>
-          <Row label="Short name" htmlFor={id('key')} help={published ? 'Used in rules, scores and reports. Changing it on a published form starts a new history for this question.' : 'Used in rules, scores, formulas and exports. Lowercase letters, numbers and underscores.'}>
+          <Row label="Export key" htmlFor={id('key')} help={published ? 'Used in rules, scores and reports. Changing it on a published form starts a new history for this question.' : 'Used in rules, scores, formulas and exports. Lowercase letters, numbers and underscores.'}>
             <ShortName id={id('key')} disabled={disabled} value={field.key} taken={allFields(def).map((f) => f.key)} onCommit={(next) => { mutate((draft) => renameFieldKey(draft, field.key, next)); onRenamed(next); }} />
           </Row>
           {(field.type === 'signature' || field.type === 'initials') && <Row label="Signed by" htmlFor={id('signer')}><Select id={id('signer')} disabled={disabled} value={field.signer ?? 'member'} onChange={(v) => set((f) => { f.signer = v === 'member' ? undefined : v; })} options={[{ value: 'member', label: 'Member' }, { value: 'helper', label: 'Helper signing for the member' }, { value: 'staff', label: 'Staff' }]} /></Row>}
@@ -258,7 +258,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
                   <div key={index} className="clb-line">
                     <Input disabled={disabled} aria-label={`Line ${index + 1}`} placeholder="Statement" value={text(row.label)} onChange={(e) => set((f) => { f.rows![index]!.label = spanish && typeof row.label === 'object' ? { ...row.label, en: e.target.value } : e.target.value; })} />
                     {spanish && <Input disabled={disabled} lang="es" aria-label={`Line ${index + 1} in Spanish`} placeholder="Spanish text" value={typeof row.label === 'object' ? row.label.es ?? '' : ''} onChange={(e) => set((f) => { f.rows![index]!.label = e.target.value ? { en: text(row.label), es: e.target.value } : text(row.label); })} />}
-                    <Button type="text" size="small" danger disabled={disabled || (field.rows ?? []).length === 1} icon={<Icon name="trash" />} aria-label="Remove line" onClick={() => set((f) => { f.rows!.splice(index, 1); })} />
+                    <Button type="text" size="small" disabled={disabled || (field.rows ?? []).length === 1} icon={<Icon name="trash" />} aria-label="Remove line" onClick={() => set((f) => { f.rows!.splice(index, 1); })} />
                   </div>
                 ))}
                 {!disabled && <Button size="small" icon={<Icon name="plus" />} onClick={() => set((f) => { f.rows = [...(f.rows ?? []), { key: uniqueKey(`line_${(f.rows?.length ?? 0) + 1}`, (f.rows ?? []).map((r) => r.key)), label: '' }]; })}>Add a line</Button>}

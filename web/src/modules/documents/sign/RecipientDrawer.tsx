@@ -11,7 +11,9 @@ export function RecipientDrawer({ value, detail, identity, onClose, onSave }: { 
   const person = value.kind !== 'staff';
   const parts = detail.request.parts ?? [];
   const submit = async () => {
-    const { wanted, ...rest } = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
+    const { wanted, ...rest } = values;
     onSave({ ...value, ...rest, sees: rest.sees?.length && rest.sees.length < parts.length ? rest.sees : null, wants: (wanted ?? []).map((label) => value.wants?.find((w) => w.label === label) ?? { label, required: true }) });
   };
   return (

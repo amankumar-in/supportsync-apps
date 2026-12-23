@@ -2,18 +2,20 @@
 // (text only), with 4 or 12 diagnosis positions and a saved alignment per printer.
 // Follows Tebra's paper claim print queue and the benchmark EHR's batch and single-claim printing (parity M-075, M-093).
 // Text sits on the form's 10-characters-per-inch, 6-lines-per-inch grid; each printer gets its own offset after a test print.
-import { PrinterOutlined } from '@ant-design/icons';
-import { Alert, Button, Input, InputNumber, Segmented, Select, Skeleton, Space, Typography } from 'antd';
+import { Button, Form, InputNumber, Input, Modal, Select, Skeleton } from 'antd';
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { BillingPage, count, LoadError } from './shared';
+import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Head, Nothing, Notice, Page } from '../../ui/Page';
+import { count, LoadError, paths } from './shared';
 
 interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24_shaded'?: string; '24I_id_qualifier': string; '24J_rendering_npi': string; '24J_rendering_taxonomy': string }
 interface PrintData {
   insuranceType: string; insuredId: string; patientName: string; dob: string; sex: string; street: string; city: string; state: string; zip: string; phone: string; groupNumber: string; planName: string; otherPlan: boolean; note: string;
-  diagnoses: string[]; resubmission: string; originalRef: string; authorization: string; taxId: string; account: string; total: string; paid: string;
+  signature?: string; diagnoses: string[]; resubmission: string; originalRef: string; authorization: string; taxId: string; account: string; total: string; paid: string;
   provider: { name: string; street: string; cityStateZip: string; phone: string; npi: string; taxonomy: string }; carrier: { name: string; address: string };
 }
 interface Cms1500 { print: PrintData; lines: Line24[] }
@@ -76,6 +78,7 @@ function ClaimSheet({ data, page, pages, dxPositions }: { data: Cms1500; page: n
       <At r={20} c={53}>{p.dob}</At>{p.sex && <At r={20} c={p.sex === 'M' ? 68 : 75}>{X}</At>}
       <At r={24} c={50} w={29}>{p.planName}</At>
       <At r={26} c={p.otherPlan ? 52 : 57}>{X}</At>
+      {p.signature && <><At r={30} c={7} w={27}>{p.signature}</At><At r={30} c={56} w={22}>{p.signature}</At><At r={61} c={1} w={21}>{p.signature}</At></>}
       {p.note && <At r={36} c={1} w={47}>{p.note}</At>}
       <At r={36} c={57}>{X}</At>
       <At r={37} c={38}>0</At>
@@ -114,7 +117,8 @@ function ClaimSheet({ data, page, pages, dxPositions }: { data: Cms1500; page: n
 }
 
 interface Ub04Print { sheets: Array<Array<{ row: number; col: number; text: string; right?: boolean }>> }
-type Printed = { kind: 'cms1500'; data: Cms1500 } | { kind: 'ub04'; data: Ub04Print; account: string };
+type Printed = { /** A copy of a claim that was already sent. */ copy?: boolean } & ({ kind: 'cms1500'; data: Cms1500 } | { kind: 'ub04'; data: Ub04Print; account: string });
+const CopyMark = () => <span className="bl-copy-mark">Copy of submitted claim</span>;
 
 /** The UB-04 on plain paper: its rows named by form locator, so a plain copy can be read. */
 function Ub04Outline() {
@@ -137,15 +141,15 @@ function Ub04Outline() {
 export function ClaimPrintPage() {
   const [params] = useSearchParams();
   const ids = useMemo(() => (params.get('ids') ?? '').split(',').filter(Boolean).slice(0, 200), [params]);
+  const submission = params.get('submission');
   const [mode, setMode] = useState<'form' | 'plain'>(params.get('mode') === 'plain' ? 'plain' : 'form');
   const [dx, setDx] = useState<4 | 12>(12);
   const [profiles, setProfiles] = useState<Profile[]>(loadProfiles);
   const [profileName, setProfileName] = useState<string>(() => localStorage.getItem(`${PROFILES_KEY}-current`) ?? loadProfiles()[0]!.name);
-  const [newName, setNewName] = useState('');
+  const [aligning, setAligning] = useState(false);
   const profile = profiles.find((p) => p.name === profileName) ?? profiles[0]!;
-  const results = useQueries({ queries: ids.map((id) => ({ queryKey: ['billing', 'claim-print', id], queryFn: () => api<Printed>(`/api/billing/claims/${id}/print`) })) });
+  const results = useQueries({ queries: submission ? [{ queryKey: ['billing', 'submission-copy', submission], queryFn: () => api<Printed>(`/api/billing/submissions/${submission}/copy`) }] : ids.map((id) => ({ queryKey: ['billing', 'claim-print', id], queryFn: () => api<Printed>(`/api/billing/claims/${id}/print`) })) });
   useEffect(() => { localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles)); localStorage.setItem(`${PROFILES_KEY}-current`, profile.name); }, [profiles, profile.name]);
-  const setOffset = (key: 'x' | 'y', value: number | null) => setProfiles((all) => all.map((p) => (p.name === profile.name ? { ...p, [key]: value ?? 0 } : p)));
   const sheetsRef = (el: HTMLDivElement | null) => { if (el) { el.style.setProperty('--ox', `${profile.x}mm`); el.style.setProperty('--oy', `${profile.y}mm`); } };
   const loading = results.some((r) => r.isLoading);
   const failed = results.find((r) => r.error);
@@ -154,23 +158,16 @@ export function ClaimPrintPage() {
   const tooManyDx = results.some((r) => (r.data?.kind === 'cms1500' ? r.data.data.print.diagnoses.length : 0) > 4) && dx === 4;
 
   return (
-    <BillingPage
-      title={anyUb ? anyCms ? 'Print claims (CMS-1500 and UB-04)' : 'Print claims (UB-04)' : 'Print claims (CMS-1500)'} wide
-      about={ids.length ? count(ids.length, 'claim') : undefined}
-      actions={<Button type="primary" icon={<PrinterOutlined />} disabled={!ids.length || loading} onClick={() => window.print()}>Print</Button>}
-    >
-      <div className="bl-toolbar bl-no-print">
-        <Segmented value={mode} onChange={(v) => setMode(v as 'form' | 'plain')} options={[{ value: 'form', label: 'Red pre-printed form' }, { value: 'plain', label: 'Plain paper' }]} aria-label="Paper" />
-        {(anyCms || !anyUb) && <Segmented value={dx} onChange={(v) => setDx(v as 4 | 12)} options={[{ value: 12, label: '12 diagnoses' }, { value: 4, label: '4 diagnoses' }]} aria-label="Diagnosis positions" />}
-        <Space wrap>
-          <Select className="bl-filter" value={profile.name} onChange={setProfileName} aria-label="Printer" options={profiles.map((p) => ({ value: p.name, label: p.name }))} />
-          <span className="bl-hint">Horizontal offset</span><InputNumber size="small" value={profile.x} onChange={(v) => setOffset('x', v)} step={0.5} min={-20} max={20} suffix="mm" aria-label="Horizontal offset (mm)" />
-          <span className="bl-hint">Vertical offset</span><InputNumber size="small" value={profile.y} onChange={(v) => setOffset('y', v)} step={0.5} min={-20} max={20} suffix="mm" aria-label="Vertical offset (mm)" />
-          <Input size="small" className="bl-filter" placeholder="Printer name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New printer name" />
-          <Button size="small" disabled={!newName.trim() || profiles.some((p) => p.name === newName.trim())} onClick={() => { const name = newName.trim(); setProfiles((all) => [...all, { name, x: 0, y: 0 }]); setProfileName(name); setNewName(''); }}>Add printer</Button>
-        </Space>
+    <Page className="bl-print-page">
+      <Head title="Print claims" about={submission ? 'Copy of what was sent' : ids.length > 1 ? count(ids.length, 'claim') : undefined} back={{ to: ids.length === 1 ? paths.claim(ids[0]!) : paths.claims, label: ids.length === 1 ? 'Claim' : 'Claims' }}
+        actions={<><Button onClick={() => setAligning(true)}>Printer</Button><Button type="primary" icon={<Icon name="print" />} disabled={!results.length || loading} onClick={() => window.print()}>Print</Button></>} />
+      <div className="bl-no-print">
+        <Notice of={[tooManyDx && { tone: 'warn', title: 'Some claims have more than 4 diagnoses', why: 'The others are left out. Choose 12 diagnoses to print them all.' }]} />
+        <div className="ss-list-toolbar">
+          <Choose label="Paper" options={[{ value: 'form', label: 'Red form' }, { value: 'plain', label: 'Plain paper' }]} value={mode} onChange={setMode} />
+          {(anyCms || !anyUb) && <Choose label="Diagnoses" options={[{ value: 12, label: '12 diagnoses' }, { value: 4, label: '4 diagnoses' }]} value={dx} onChange={setDx} />}
+        </div>
       </div>
-      {tooManyDx && <Alert className="bl-no-print ss-gap-bottom" type="warning" showIcon title="Some claims have more than 4 diagnoses. Select 12 diagnoses to print them all." />}
       {failed && <LoadError error={failed.error} title="Could not load some claims" />}
       {loading ? <Skeleton active /> : (
         <div className={`bl-sheets${mode === 'plain' ? ' bl-sheets-plain' : ''}`} ref={sheetsRef}>
@@ -180,7 +177,7 @@ export function ClaimPrintPage() {
               const { data, account } = r.data;
               return data.sheets.map((cells, pg) => (
                 <div className="bl-sheet" key={`${ids[i]}-${pg}`} aria-label={`Claim ${account}, page ${pg + 1}`}>
-                  {mode === 'plain' && <Ub04Outline />}
+                  {mode === 'plain' && <Ub04Outline />}{r.data?.copy && <CopyMark />}
                   {cells.map((c, k) => (c.right ? <At key={k} r={c.row} c={c.col - 10} w={11} cls="bl-pright">{c.text}</At> : <At key={k} r={c.row} c={c.col}>{c.text}</At>))}
                 </div>
               ));
@@ -189,14 +186,32 @@ export function ClaimPrintPage() {
             const pages = Math.max(1, Math.ceil(form.lines.length / 6));
             return Array.from({ length: pages }, (_, pg) => (
               <div className="bl-sheet" key={`${ids[i]}-${pg}`} aria-label={`Claim ${form.print.account}, page ${pg + 1}`}>
-                {mode === 'plain' && <FormOutline />}
+                {mode === 'plain' && <FormOutline />}{r.data?.copy && <CopyMark />}
                 <ClaimSheet data={form} page={pg} pages={pages} dxPositions={dx} />
               </div>
             ));
           })}
         </div>
       )}
-      {!ids.length && <Typography.Text type="secondary">No claims selected</Typography.Text>}
-    </BillingPage>
+      {!results.length && <Nothing title="No claims chosen" />}
+      {aligning && <PrinterDialog profiles={profiles} current={profile} onChange={(all, name) => { setProfiles(all); setProfileName(name); }} onClose={() => setAligning(false)} />}
+    </Page>
   );
 }
+
+/** Each printer pulls paper in a little differently: its own shift, kept on this computer. */
+function PrinterDialog({ profiles, current, onChange, onClose }: { profiles: Profile[]; current: Profile; onChange: (all: Profile[], name: string) => void; onClose: () => void }) {
+  const [form] = Form.useForm<Profile>(); const [at, setAt] = useState<string>(current.name); const fresh = at === NEW;
+  const save = async () => { const v = await form.validateFields().catch(() => null); if (!v) return; const one = { name: v.name.trim(), x: v.x ?? 0, y: v.y ?? 0 }; onChange(fresh ? [...profiles, one] : profiles.map((p) => (p.name === at ? one : p)), one.name); onClose(); };
+  return (
+    <Modal open width={480} title="Printer" onCancel={onClose} destroyOnHidden footer={<div className="bl-dialog-foot"><span>{!fresh && profiles.length > 1 && <Button type="text" danger onClick={() => { const left = profiles.filter((p) => p.name !== at); onChange(left, left[0]!.name); onClose(); }}>Remove printer</Button>}</span><Button onClick={onClose}>Cancel</Button><Button type="primary" onClick={() => void save()}>Use this printer</Button></div>}>
+      <Form form={form} layout="vertical" initialValues={current} requiredMark="optional">
+        <Form.Item label="Printer" required><Select aria-label="Printer" value={at} onChange={(v: string) => { setAt(v); form.setFieldsValue(profiles.find((p) => p.name === v) ?? { name: '', x: 0, y: 0 }); }} options={[...profiles.map((p) => ({ value: p.name, label: p.name })), { value: NEW, label: 'Another printer' }]} /></Form.Item>
+        <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }, { validator: (_, v?: string) => (profiles.some((p) => p.name === v?.trim() && p.name !== at) ? Promise.reject(new Error('There is already a printer with this name.')) : Promise.resolve()) }]}><Input maxLength={60} /></Form.Item>
+        <div className="bl-two"><Form.Item name="x" label="Move right" required><InputNumber className="ss-full" step={0.5} min={-20} max={20} suffix="mm" /></Form.Item><Form.Item name="y" label="Move down" required extra="Less than 0 moves up."><InputNumber className="ss-full" step={0.5} min={-20} max={20} suffix="mm" /></Form.Item></div>
+      </Form>
+    </Modal>
+  );
+}
+const NEW = '+new';
+

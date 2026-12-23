@@ -17,3 +17,5 @@ docs/research/
 docs/reviews/
 web/.vite-cache/
 .probe/
+api/src/scripts/_*
+e2e/_*
