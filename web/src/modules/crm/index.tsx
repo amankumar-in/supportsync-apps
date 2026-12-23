@@ -1,17 +1,16 @@
 import { lazy } from 'react';
-import { registerBulkAction, registerListAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerBulkAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { AddToCampaign, CampaignPeople, CampaignResults, CampaignsOf } from './Campaign';
-import { ScanBusinessCard } from './ScanBusinessCard';
 import '../../styles/crm.css';
 import { RecordNotice, UndoMerges } from './Duplicates';
 import { HiddenLeads } from './HiddenLeads';
 import { leadHead } from './LeadHead';
 import { useDealNext, useLeadNext } from './next-activity';
-import { LeadEligibility, LeadScore } from './LeadSide';
+import { LeadEligibility } from './LeadSide';
 import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam } from './PartnerTabs';
 import { Relationships } from './Relationships';
 
-registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><LeadScore lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
+registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
 registerRecordExtras('organization', (record) => ({
   actions: <SendToCareTeam organizationId={record.id} organizationName={String(record._name ?? '')} />,
   tabs: [
@@ -54,8 +53,6 @@ registerListViews('opportunity', [
   { id: 'undated', name: 'No close date', config: { filters: [open, { field: 'close_date', op: 'is_empty' }] } },
 ]);
 
-registerListAction('contact', () => <ScanBusinessCard object="contact" />);
-registerListAction('lead', () => <ScanBusinessCard object="lead" />);
 
 registerModule({
   routes: [

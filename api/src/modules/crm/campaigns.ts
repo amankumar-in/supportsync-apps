@@ -109,7 +109,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'get_campaign_results', title: 'Get campaign results', effect: 'read', permission: ['campaign.view'], description: 'Who was reached, responses, leads, new partners, opportunities and referrals of a campaign, and its cost per response. Referrals are a range for whoever may not open them.', input: z.object({ campaign_id: campaignId }),
+  name: 'get_campaign_results', title: 'Get campaign results', effect: 'read', permission: ['campaign.view'], description: 'Who was reached, responses, leads, new partners, opportunities and referrals of a campaign. Referrals are a range for whoever may not open them.', input: z.object({ campaign_id: campaignId }),
   run: async (ctx, i) => {
     const campaign = await getRecord(ctx, 'campaign', i.campaign_id); const at = [ctx.agency.id, campaign.id]; const people = await peopleOf(ctx, campaign.id); const responses = people.filter((p) => RESPONSES.includes(p.status)).length; const reached = people.filter((p) => p.status !== 'added').length;
     const own = [{ field: 'campaign_id', op: 'eq', value: campaign.id }] as NonNullable<ListOptions['filters']>; const many = async (more: NonNullable<ListOptions['filters']> = []) => (ctx.can('lead.view') ? (await listRecords(ctx, 'lead', { filters: [...own, ...more], pageSize: 1 })).total : null);
@@ -125,8 +125,8 @@ defineAction({
       const rows = await query<{ id: string; started: boolean; result: string | null; amount: string | null }>(
         `select o.id, coalesce(o.campaign_id = $2, false) as started, o.result, o.amount from o_opportunity o where o.agency_id = $1 and o.deleted_at is null
             and (o.campaign_id = $2 or exists (select 1 from crm_campaign_person p where p.agency_id = $1 and p.campaign_id = $2 and p.object = 'contact' and p.record_id = o.contact_id and o.created_at >= p.added_at))`, at);
-      const seen = await visibleIds(ctx, 'opportunity', rows.map((r) => r.id)); const mine = rows.filter((r) => seen.has(r.id)); const won = mine.filter((r) => r.result === 'won');
-      opportunities = { started: mine.filter((r) => r.started).length, influenced: mine.filter((r) => !r.started).length, open: mine.filter((r) => r.result === 'open').length, won: won.length, won_amount: won.reduce((s, r) => s + Number(r.amount ?? 0), 0) };
+      const seen = await visibleIds(ctx, 'opportunity', rows.map((r) => r.id)); const mine = rows.filter((r) => seen.has(r.id)); const own = mine.filter((r) => r.started); const won = own.filter((r) => r.result === 'won'); // Open and won are of those the campaign started.
+      opportunities = { started: own.length, influenced: mine.length - own.length, open: own.filter((r) => r.result === 'open').length, won: won.length, won_amount: won.reduce((s, r) => s + Number(r.amount ?? 0), 0) };
     }
     const cost = campaign.actual_cost === null || campaign.actual_cost === undefined ? null : Number(campaign.actual_cost);
     return {
