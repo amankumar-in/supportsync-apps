@@ -1,3 +1,4 @@
+import { makeCalendar, rollToBusinessDay } from '../src/modules/workflow/calendar.js';
 import { describe, expect, it } from 'vitest';
 import { describeRule, formatRule, nextDue, parseRule } from '../src/modules/tasks/recurrence.js';
 
@@ -22,5 +23,15 @@ describe('repeating tasks', () => {
     // Completed three days late: a daily task comes back tomorrow, not overdue.
     expect(nextDue(parseRule('FREQ=DAILY')!, '2027-03-01', '2027-03-04')).toBe('2027-03-05');
     expect(nextDue(parseRule('FREQ=DAILY;UNTIL=2027-03-02')!, '2027-03-02', '2027-03-02')).toBeNull();
+  });
+
+  it('keeps the choice to move a day the agency is closed to the next business day', () => {
+    const r = parseRule('FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;SKIP=1')!;
+    expect(r.workdays).toBe(true);
+    expect(formatRule(r)).toContain('SKIP=1');
+    // The rule keeps Saturday; the calendar decides where that occurrence lands.
+    const due = nextDue(r, '2027-01-02', '2027-01-02')!;
+    expect(due).toBe('2027-01-09');
+    expect(rollToBusinessDay(due, makeCalendar({ workweek: [1, 2, 3, 4, 5], holidays: [{ date: '2027-01-11' }] }))).toBe('2027-01-12');
   });
 });

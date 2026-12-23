@@ -51,9 +51,11 @@ export function useWaiting(): Set<string> {
   return new Set(ids);
 }
 
-export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true }: {
+export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true, onAddBelow, selected, onSelect }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
   leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; canComplete?: boolean;
+  /** Enter on the row opens a new one under it; a click opens the task. */ onAddBelow?: () => void;
+  /** Ctrl or Command click, and Shift click, select rows. */ selected?: boolean; onSelect?: (how: 'one' | 'range') => void;
 }) {
   const { option, personName } = useMeta();
   const done = task.status === 'done';
@@ -64,14 +66,16 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   const category = task.type && task.type !== 'to_do' ? option('task_type', task.type) : null;
   const priority = task.priority && task.priority !== 'normal' ? option('priority', task.priority) : null;
   return (
-    <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}`} {...draggableProps}>
+    <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}${selected ? ' is-selected' : ''}`} {...draggableProps}>
       {leading}
       {canComplete ? (
         <Tooltip title={task.source === 'workflow' && !done ? 'Complete workflow step' : done ? 'Reopen' : 'Mark complete'}>
           <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
         </Tooltip>
       ) : <span className="tk-check-gap" aria-hidden />}
-      <button type="button" className="tk-main" onClick={() => onOpen(task.id)}>
+      <button type="button" className="tk-main" aria-pressed={selected}
+        onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
           {waiting && <span className="tk-waiting">Waiting on another task</span>}

@@ -2,7 +2,7 @@
 // see its history. A task made by a workflow shows its step: finishing the step (with its outcome and
 // evidence) finishes the task and moves the member's workflow on.
 import { DateInput } from '../../platform/FieldInput';
-import { ArrowDownOutlined, ArrowUpOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, RetweetOutlined } from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowUpOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, PrinterOutlined, RetweetOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Avatar, Button, Checkbox, Divider, Drawer, Dropdown, Empty, Input, InputNumber, Mentions, Modal, Popover, Radio, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { DatePicker, TimePicker } from '../../platform/pickers';
@@ -141,6 +141,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const number = t?.number ? String(t.number).replace(/^T-0*/, 'T-') : null;
   const menu = t ? [
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
+    { key: 'print', icon: <PrinterOutlined />, label: 'Print task' },
     ...(can('task.create') && !fromWorkflow ? [{ key: 'copy', icon: <Icon name="copy" />, label: 'Copy task' }] : []),
     ...(editable && can('task.delete') && !fromWorkflow ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, label: 'Delete task', danger: true }] : []),
   ] : [];
@@ -150,7 +151,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
     <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer" aria-label={t ? `Task: ${t.subject}` : 'Task'}
       extra={t ? (
         <Space>
-          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'copy') setCopying(true); else void remove(); } }}>
+          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'copy') setCopying(true); else void remove(); } }}>
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
           {editable && (
@@ -351,7 +352,7 @@ const PRESETS: Array<{ key: string; label: string; rule: string | null }> = [
 /** Repeat presets plus a custom rule: every N days/weeks/months on chosen weekdays, from the due date or from completion. */
 function RepeatPicker({ value, onChange, disabled }: { value: string | null; onChange: (rule: string | null) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<RepeatRule>(() => parseRepeat(value) ?? { freq: 'WEEKLY', interval: 1, byDay: [], byMonthDay: null, from: 'DUE', until: null });
+  const [draft, setDraft] = useState<RepeatRule>(() => parseRepeat(value) ?? { freq: 'WEEKLY', interval: 1, byDay: [], byMonthDay: null, from: 'DUE', until: null, workdays: false });
   const preset = PRESETS.find((p) => p.rule === value)?.key ?? (value ? 'custom' : 'none');
   const custom = (
     <div className="tk-repeat">
@@ -367,6 +368,7 @@ function RepeatPicker({ value, onChange, disabled }: { value: string | null; onC
       )}
       {draft.freq === 'MONTHLY' && draft.from === 'DUE' && <Space><span>On day</span><InputNumber size="small" min={1} max={31} value={draft.byMonthDay} placeholder="Same" onChange={(v) => setDraft({ ...draft, byMonthDay: v ? Number(v) : null })} aria-label="Day of the month" className="tk-number" /></Space>}
       <Radio.Group size="small" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} options={[{ value: 'DUE', label: 'From due date' }, { value: 'DONE', label: 'From completion date' }]} />
+      <Checkbox checked={draft.workdays} onChange={(e) => setDraft({ ...draft, workdays: e.target.checked })}>Move weekends and holidays to the next business day</Checkbox>
       <Space><span>Until</span><DatePicker size="small" value={draft.until ? dayjs(draft.until) : null} onChange={(d) => setDraft({ ...draft, until: d ? d.format('YYYY-MM-DD') : null })} placeholder="No end" aria-label="Repeat until" /></Space>
       <Space><Button size="small" onClick={() => setOpen(false)}>Cancel</Button><Button size="small" type="primary" onClick={() => { onChange(formatRepeat(draft)); setOpen(false); }}>Save</Button></Space>
     </div>

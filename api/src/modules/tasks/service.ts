@@ -12,7 +12,8 @@ import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord } fr
 import type { RecordRow } from '../../platform/types.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
-import { isSystem, systemCtx } from '../workflow/store.js';
+import { rollToBusinessDay } from '../workflow/calendar.js';
+import { agencySetup, isSystem, systemCtx } from '../workflow/store.js';
 import { nextDue, parseRule } from './recurrence.js';
 
 const CONTACT_TYPES = ['call', 'follow_up', 'outreach_attempt'];
@@ -111,8 +112,10 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
   const [made] = await query(`select 1 from o_task where agency_id = $1 and repeat_of = $2 limit 1`, [ctx.agency.id, String(t.id)]);
   if (made) return;
   const doneOn = dayIn(now(), ctx.agency.timezone);
-  const due = nextDue(rule, typeof t.due_date === 'string' ? t.due_date.slice(0, 10) : null, doneOn);
-  if (!due) return;
+  const planned = nextDue(rule, typeof t.due_date === 'string' ? t.due_date.slice(0, 10) : null, doneOn);
+  if (!planned) return;
+  // The task keeps its own day in the rule; only this occurrence moves off a weekend or holiday (TASK-038).
+  const due = rule.workdays ? rollToBusinessDay(planned, (await agencySetup(ctx.agency.id)).calendar) : planned;
   // A start date and a reminder keep their distance from the due date.
   let start: string | null = null;
   if (typeof t.start_date === 'string' && typeof t.due_date === 'string') {

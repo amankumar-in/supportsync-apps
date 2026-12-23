@@ -85,7 +85,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
 }
 
 // ----- Repeat rules -----
-export interface RepeatRule { freq: 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'; interval: number; byDay: number[]; byMonthDay: number | null; from: 'DUE' | 'DONE'; until: string | null }
+export interface RepeatRule { freq: 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'; interval: number; byDay: number[]; byMonthDay: number | null; from: 'DUE' | 'DONE'; until: string | null; workdays: boolean }
 const CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export function parseRepeat(text: string | null | undefined): RepeatRule | null {
@@ -93,10 +93,10 @@ export function parseRepeat(text: string | null | undefined): RepeatRule | null 
   const parts = Object.fromEntries(text.split(';').map((p) => p.split('=')).filter((p) => p.length === 2).map(([k, v]) => [k!.toUpperCase(), v!.toUpperCase()]));
   if (!['DAILY', 'WEEKDAYS', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(parts.FREQ ?? '')) return null;
   const md = Number(parts.BYMONTHDAY);
-  return { freq: parts.FREQ as RepeatRule['freq'], interval: Math.max(1, Number(parts.INTERVAL ?? 1) || 1), byDay: (parts.BYDAY ?? '').split(',').map((d) => CODES.indexOf(d)).filter((d) => d >= 0), byMonthDay: md >= 1 && md <= 31 ? md : null, from: parts.FROM === 'DONE' ? 'DONE' : 'DUE', until: parts.UNTIL ? parts.UNTIL.toLowerCase() : null };
+  return { freq: parts.FREQ as RepeatRule['freq'], interval: Math.max(1, Number(parts.INTERVAL ?? 1) || 1), byDay: (parts.BYDAY ?? '').split(',').map((d) => CODES.indexOf(d)).filter((d) => d >= 0), byMonthDay: md >= 1 && md <= 31 ? md : null, from: parts.FROM === 'DONE' ? 'DONE' : 'DUE', until: parts.UNTIL ? parts.UNTIL.toLowerCase() : null, workdays: parts.SKIP === '1' };
 }
 export function formatRepeat(r: RepeatRule): string {
-  return [`FREQ=${r.freq}`, `INTERVAL=${r.interval}`, r.freq === 'WEEKLY' && r.byDay.length ? `BYDAY=${r.byDay.map((d) => CODES[d]).join(',')}` : null, r.freq === 'MONTHLY' && r.byMonthDay ? `BYMONTHDAY=${r.byMonthDay}` : null, r.from === 'DONE' ? 'FROM=DONE' : null, r.until ? `UNTIL=${r.until}` : null].filter(Boolean).join(';');
+  return [`FREQ=${r.freq}`, `INTERVAL=${r.interval}`, r.freq === 'WEEKLY' && r.byDay.length ? `BYDAY=${r.byDay.map((d) => CODES[d]).join(',')}` : null, r.freq === 'MONTHLY' && r.byMonthDay ? `BYMONTHDAY=${r.byMonthDay}` : null, r.from === 'DONE' ? 'FROM=DONE' : null, r.until ? `UNTIL=${r.until}` : null, r.workdays ? 'SKIP=1' : null].filter(Boolean).join(';');
 }
 export function describeRepeat(text: string | null | undefined): string {
   const r = parseRepeat(text);
@@ -107,6 +107,7 @@ export function describeRepeat(text: string | null | undefined): string {
   if (r.freq === 'WEEKLY' && r.byDay.length) s += ` on ${r.byDay.map((d) => NAMES[d]!.slice(0, 3)).join(', ')}`;
   if (r.freq === 'MONTHLY' && r.byMonthDay) s += ` on day ${r.byMonthDay}`;
   if (r.until) s += ` until ${r.until}`;
+  if (r.workdays) s += ', on business days';
   return s;
 }
 export const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];

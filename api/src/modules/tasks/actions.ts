@@ -1,5 +1,6 @@
 // Task actions beyond saving one record. Copying follows Asana's "Duplicate task": choose what comes along
 // (TASK-019), and give each of several people their own copy that is completed on its own (TASK-011).
+import { audit } from '../../platform/audit.js';
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -93,4 +94,15 @@ defineAction({
   description: 'The note whose next step made this task.',
   input: z.object({ task_id: z.uuid().describe('The task.') }),
   run: stepNote,
+});
+
+defineAction({
+  name: 'record_task_print', title: 'Record a task print', effect: 'change', permission: ['task.view'],
+  description: 'Writes a print of a task or of a task list to the audit log. The screens call it when the person prints; it does not print anything.',
+  input: z.object({ task_id: z.uuid().optional().describe('The task, when one was printed. Left out for a list.') }),
+  run: async (ctx, i) => {
+    const task = i.task_id ? await getRecord(ctx, 'task', i.task_id) : null;
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: 'task', recordId: i.task_id ?? null, recordLabel: task ? String(task.number ?? '') : null, summary: task ? `Printed task ${String(task.number ?? '')}` : 'Printed a task list', ip: ctx.ip, userAgent: ctx.userAgent });
+    return { recorded: true };
+  },
 });
