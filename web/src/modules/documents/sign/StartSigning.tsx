@@ -1,7 +1,7 @@
 // Starts a signature request: for a document that is already on file, or from a template for a member.
 import { SignatureOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, Modal, Select, Spin, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Select, Spin, Tag, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
@@ -9,6 +9,8 @@ import { useMeta } from '../../../lib/meta';
 import type { ListResult } from '../../../lib/types';
 import { LookupInput } from '../../../platform/FieldInput';
 import { errorText } from '../api';
+import { searchBox } from '../../../ui/Choose';
+import { Notice } from '../../../ui/Page';
 import { KIND_LABEL, type Suggestion } from './types';
 import '../../../styles/documents-sign.css';
 
@@ -24,11 +26,14 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
   const [template, setTemplate] = useState<string | null>(null);
   const [member, setMember] = useState<string | null>(memberId ?? null);
   const [title, setTitle] = useState('');
+  // More files to sign together with the first; they are joined, and each keeps its name.
+  const [more, setMore] = useState<string[]>([]);
   const [picked, setPicked] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
 
-  useEffect(() => { if (open) { setMember(memberId ?? null); setTemplate(null); setTitle(''); setPicked(null); setProblem(null); } }, [open, memberId]);
+  useEffect(() => { if (open) { setMember(memberId ?? null); setTemplate(null); setTitle(''); setPicked(null); setProblem(null); setMore([]); setTried(false); } }, [open, memberId]);
 
   const templates = useQuery({
     queryKey: ['sign-templates'], enabled: open && !documentId && can('document_template.view'),
@@ -43,11 +48,11 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
   const signable = (templates.data?.records ?? []).filter((t) => t.kind === 'signable' || t.kind === 'letter');
 
   const start = async () => {
-    if (!documentId && !template) { setProblem('Template is required.'); return; }
+    if (!documentId && !template) { setTried(true); return; }
     setBusy(true); setProblem(null);
     try {
       const signers = options.filter((s) => chosen.includes(keyOf(s)) && !s.blocked).map((s, index) => ({ kind: s.kind, name: s.name, email: s.email ?? null, phone: s.phone ?? null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship ?? null, language: s.language === 'es' ? 'es' : 'en', position: index + 1 }));
-      const created = await api<{ id: string }>('/api/esign/requests', { json: { ...(documentId ? { document_id: documentId } : { template_id: template }), member_id: member, object: object ?? null, record_id: recordId ?? null, title: title.trim() || undefined, signers } });
+      const created = await api<{ id: string }>('/api/esign/requests', { json: { ...(documentId ? (more.length ? { document_ids: [documentId, ...more] } : { document_id: documentId }) : { template_id: template }), member_id: member, object: object ?? null, record_id: recordId ?? null, title: title.trim() || undefined, signers } });
       setOpen(false);
       message.success('Draft created.');
       navigate(`/documents/signing/${created.id}`);
@@ -58,13 +63,19 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
     <>
       <Button type={type} size={size} block={block} icon={<SignatureOutlined />} onClick={() => setOpen(true)}>{children ?? 'Send for signature'}</Button>
       <Modal open={open} title={documentId ? 'Send for signature' : 'Request signature'} onCancel={() => setOpen(false)} destroyOnHidden okText="Continue" confirmLoading={busy} onOk={() => void start()}>
-        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+        <Notice of={[problem && { tone: 'bad', title: problem }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign.' }]} />
         <Form layout="vertical">
           {!documentId && (
-            <Form.Item label="Template" required>
-              <Select showSearch={{ optionFilterProp: 'label' }} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template"
+            <Form.Item label="Template" required {...(tried && !template ? { validateStatus: 'error' as const, help: 'Template is required.' } : {})}>
+              <Select showSearch={searchBox(signable.length)} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template"
                 notFoundContent={templates.isLoading ? <Spin size="small" /> : 'No templates'}
                 options={signable.map((t) => ({ value: t.id, label: String(t.name) }))} />
+            </Form.Item>
+          )}
+          {documentId && (
+            <Form.Item label="Sign together with">
+              <LookupInput key={more.length} object="document" placeholder="Add a document" onChange={(id) => { if (id && id !== documentId) setMore((m) => (m.includes(id) || m.length >= 9 ? m : [...m, id])); }} />
+              {more.length > 0 && <Button type="link" size="small" onClick={() => setMore([])}>{more.length} added. Remove</Button>}
             </Form.Item>
           )}
           {!documentId && <Form.Item label="Member"><LookupInput object="member" value={member ?? undefined} onChange={(v) => { setMember(v); setPicked(null); }} /></Form.Item>}
@@ -72,7 +83,6 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
           <Form.Item label="Signers">
             {suggestions.isLoading ? <Spin size="small" /> : (
               <>
-                {suggestions.data?.safetyHold && <Alert type="warning" showIcon title="Safety hold: only the member may sign." className="ss-gap-bottom" />}
                 <Checkbox.Group className="ss-sig-suggest" value={chosen} onChange={(v) => setPicked(v as string[])}>
                   {options.map((s) => (
                     <Checkbox key={keyOf(s)} value={keyOf(s)} disabled={Boolean(s.blocked)}>

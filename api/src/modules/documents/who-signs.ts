@@ -5,7 +5,7 @@ import { yearsBetween } from '../clinical/forms-eval.js';
 
 export interface HelperFacts { may_sign: boolean | null; authority_basis?: string | null; valid_from?: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }
 export interface MemberFacts { date_of_birth?: unknown; is_minor_consent?: unknown; safety_hold?: unknown; [key: string]: unknown }
-export interface Authority { memberOnly: boolean; minor: boolean; /** Said to the sender before sending. */ why: string }
+export interface Authority { memberOnly: boolean; minor: boolean; /** The result in a few words. */ short: string; /** Why, said to the sender before sending. */ why: string }
 
 const PARENT = /parent|guardian|conservator|court|foster/i;
 const REPRESENTATIVE = /guardian|conservator|court|attorney|representative|surrogate|parent/i;
@@ -13,10 +13,10 @@ const day = (value: unknown) => (value instanceof Date ? value.toISOString().sli
 
 export function authorityFor(member: MemberFacts, today: string): Authority {
   const age = member.date_of_birth ? yearsBetween(day(member.date_of_birth), today) : null; const minor = age !== null && age < 18;
-  if (member.safety_hold) return { memberOnly: true, minor, why: 'Safety hold: only the member may sign.' };
-  if (member.is_minor_consent) return { memberOnly: true, minor, why: 'The member consented to this care as a minor. Only the member signs, and no parent is told.' };
-  if (minor) return { memberOnly: false, minor, why: 'The member is under 18. A parent or guardian with checked authority signs.' };
-  return { memberOnly: false, minor, why: 'The member is an adult and signs. A conservator or court-named person with checked authority may sign instead.' };
+  if (member.safety_hold) return { memberOnly: true, minor, short: 'Member only', why: 'Safety hold: only the member may sign.' };
+  if (member.is_minor_consent) return { memberOnly: true, minor, short: 'Member only', why: 'The member consented to this care as a minor. Only the member signs, and no parent is told.' };
+  if (minor) return { memberOnly: false, minor, short: 'Parent or guardian', why: 'The member is under 18. A parent or guardian with checked authority signs.' };
+  return { memberOnly: false, minor, short: 'Member', why: 'The member is an adult and signs. A conservator or court-named person with checked authority may sign instead.' };
 }
 
 export function helperProblem(helper: HelperFacts, today: string, authority: Authority): string | null {

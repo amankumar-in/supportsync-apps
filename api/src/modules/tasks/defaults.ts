@@ -40,12 +40,15 @@ export async function personFor(q: Query, agencyId: string, t: { episode_id?: un
   return free?.user_id ?? null;
 }
 
+/** Work whose date the plan has not published carries no date: an agency target there would read as a deadline. */
+export const NOT_PUBLISHED = 'Due date not published';
+
 /** Fills the due date and the person on a task as it is saved. */
 export async function taskDefaults(ctx: { agencyId: string; system?: boolean; query: Query }, next: Record<string, unknown>, existing: RecordRow | null): Promise<void> {
   const value = (key: string) => (next[key] !== undefined ? next[key] : existing?.[key]) ?? null;
   if (next.due_date && String(next.due_date).slice(0, 10) !== String(existing?.due_date ?? '').slice(0, 10) && next.due_date_basis === undefined) next.due_date_basis = null;
   if (!ctx.system || value('source') === 'person' || ['done', 'cancelled'].includes(String(value('status')))) return;
-  if (!value('due_date')) Object.assign(next, await targetDate(ctx.query, ctx.agencyId, value('priority')));
+  if (!value('due_date') && value('due_date_basis') !== NOT_PUBLISHED) Object.assign(next, await targetDate(ctx.query, ctx.agencyId, value('priority')));
   if (!value('assignee_id') && !value('queue_id')) next.assignee_id = await personFor(ctx.query, ctx.agencyId, { episode_id: value('episode_id'), member_id: value('member_id'), referral_id: value('referral_id') });
 }
 

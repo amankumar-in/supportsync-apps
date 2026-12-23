@@ -174,7 +174,7 @@ export async function libraryRoutes(app: FastifyInstance) {
         const { createDocument } = await import('./files.js');
         // Filed where the link points, as supplied by the other person; it waits there for staff to check it.
         const document = await createDocument(ctx, {
-          ...kept, name: file.name, mime: type.mime, source: link.member_id ? 'member_supplied' : 'file_request', description: `Sent in for: ${link.title}`, tags: link.member_id ? ['member-supplied'] : [],
+          ...kept, name: file.name, mime: type.mime, source: link.member_id ? 'member_supplied' : 'file_request', description: `Sent in for: ${link.title}`, tags: link.member_id ? ['member reported'] : [],
           ...(link.member_id ? { memberId: link.member_id, links: [{ object: 'member', recordId: link.member_id }] } : { folderId: link.target_id }),
         });
         await audit(link, document.id, request.ip);

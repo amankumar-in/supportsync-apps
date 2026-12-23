@@ -15,7 +15,7 @@ import { DEFAULT_SETTINGS, documentSettings } from './esign.js';
 import { faxAdapter } from './fax.js';
 import {
   addVersion, allFolders, assertRecordAccess, blockedFolderIds, documentActivity, documentLinks, getDocument, linkDocument, listDocuments, listVersions, logAccess,
-  memberChecklist, restoreDocument, restoreVersion, storageUsage, trashDocument, unlinkDocument, updateDocument, type DocumentRow, type ListQuery,
+  memberChecklist, restoreDocument, restoreVersion, storageUsage, trashDocument, unlinkDocument, updateDocument, type DocumentRow, type ListQuery, CURRENT_COPY,
 } from './files.js';
 import { ALLOWED_TYPES, cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, virusScanner, type Received } from './storage.js';
 import { canReadPdfText } from './text.js';
@@ -69,6 +69,12 @@ async function readUpload(request: FastifyRequest): Promise<Upload> {
 
 const dateField = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
 
+/** The copies a document took the place of, or the one that took its place, as far as this person may see them. */
+async function copies(ctx: Ctx, of: string | null, id: string | null) {
+  const ids = id ? [id] : of ? (await query<{ id: string }>(`select id from o_document where agency_id = $1 and superseded_by_id = $2 and deleted_at is null limit 50`, [ctx.agency.id, of])).map((r) => r.id) : [];
+  return ids.length ? (await listDocuments(ctx, { ids, sort: 'created_at' })).documents.map((d) => ({ id: d.id, number: d.number, name: d.name, created_at: d.created_at })) : [];
+}
+
 export async function fileRoutes(app: FastifyInstance) {
   // ----- Overview: folders, counts, limits -----
   app.get('/api/documents/overview', async (request) => {
@@ -76,7 +82,7 @@ export async function fileRoutes(app: FastifyInstance) {
     assertCan(ctx, 'document.view');
     const folders = await allFolders(ctx.agency.id);
     const blocked = blockedFolderIds(ctx, folders);
-    const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document where agency_id = $1 and deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} group by folder_id`, [ctx.agency.id]);
+    const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document d where agency_id = $1 and deleted_at is null and ${CURRENT_COPY} ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} group by folder_id`, [ctx.agency.id]);
     const byFolder = new Map(counts.map((c) => [c.folder_id, c.count]));
     const roles = await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 order by name`, [ctx.agency.id]);
     const teams = await query<{ id: string; name: string }>(`select id, name from team where agency_id = $1 order by name`, [ctx.agency.id]);
@@ -151,15 +157,16 @@ export async function fileRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/documents/:id', async (request) => {
     const ctx = await requireMember(request);
     const document = await getDocument(ctx, request.params.id, { deleted: true });
-    const [versions, links, requests, sends, drafts] = await Promise.all([
+    const [versions, links, requests, sends, drafts, earlier, newer] = await Promise.all([
       listVersions(ctx, document.id), documentLinks(ctx, document.id),
       ctx.can('signature_request.view') ? query(`select id, number, title, status, progress, sent_at, completed_at, signed_document_id from o_signature_request where agency_id = $1 and deleted_at is null and (document_id = $2 or signed_document_id = $2) order by created_at desc`, [ctx.agency.id, document.id]) : [],
       ctx.can('document_send.view') ? query(`select id, number, destination, route, status, sent_at, sent_by, ack_reference, document_version from o_document_send where agency_id = $1 and deleted_at is null and document_id = $2 order by sent_at desc`, [ctx.agency.id, document.id]) : [],
       query(`select id, version, status, template_id from doc_draft where agency_id = $1 and (document_id = $2 or final_document_id = $2) order by created_at desc limit 5`, [ctx.agency.id, document.id]),
+copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     ]);
     const [member] = document.member_id && ctx.can('member.view') ? await query<{ name: string }>(`select trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')) as name from o_member where id = $1 and agency_id = $2`, [document.member_id, ctx.agency.id]) : [];
     const level = document.deleted_at ? 'viewer' : (await openTarget(ctx, { type: 'file', id: document.id })).level;
-    return { document: { ...document, member_name: member?.name ?? null }, versions, links, requests, sends, drafts, lock: await lockOf(ctx, document.id), level };
+    return { document: { ...document, member_name: member?.name ?? null }, versions, links, requests, sends, drafts, earlier, newer: newer[0] ?? null, lock: await lockOf(ctx, document.id), level };
   });
 
   app.patch<{ Params: { id: string } }>('/api/documents/:id', async (request) => {

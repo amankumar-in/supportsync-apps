@@ -69,8 +69,8 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal open title="Registry settings" okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={560} destroyOnHidden>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ ...data.settings, enrolled_on: data.settings.enrolled_on ?? undefined }}>
-        <Form.Item name="on" label="Report vaccines to CAIR2" valuePropName="checked"><Switch /></Form.Item>
+      <Form form={form} layout="vertical" initialValues={{ ...data.settings, enrolled_on: data.settings.enrolled_on ?? undefined }}>
+        <Form.Item name="on" required label="Report vaccines to CAIR2" valuePropName="checked"><Switch /></Form.Item>
         <Form.Item name="enrolled_on" label="Enrollment date" rules={on ? [{ required: true, message: 'Enrollment date is required.' }] : []}><DateInput /></Form.Item>
         <Form.Item name="facility" label="Sending facility ID" rules={on ? [{ required: true, message: 'Sending facility ID is required.' }] : []}><Input maxLength={60} /></Form.Item>
         <div className="ir-orgs"><strong>Site</strong><strong>CAIR2 Org Code</strong>{places.map((s) => [<span key={`${s.id}a`}>{s.name}</span>, <Form.Item key={`${s.id}b`} name={['orgs', s.id]} noStyle><Input maxLength={60} aria-label={`CAIR2 Org Code of ${s.name}`} /></Form.Item>])}</div>

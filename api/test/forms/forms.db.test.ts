@@ -64,10 +64,85 @@ describe.skipIf(!url)('forms', () => {
     expect((await complete(two.id, { code: 'a-1' })).b.message).toMatch(/already used/);
     expect((await act('ana', 'correct_form_response', { response_id: one.id, answers: { code: 'A-2' }, reason: 'Wrong code' })).s).toBe(200);
     expect((await read('form_response', one.id)).history.at(-1)).toMatchObject({ reason: 'Wrong code', answers: { code: 'A-1' } });
+    expect((await db.query<{ changes: unknown }>(`select changes from audit_log where record_id = $1 and summary like 'Corrected an answer%'`, [one.id]))[0]?.changes).toEqual({ Code: { from: 'A-1', to: 'A-2' } });
     await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: true } });
     expect((await start(id)).b.message).toMatch(/once for each member/);
     await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: false, closesOn: '2020-01-01' } });
     expect((await start(id)).b.message).toMatch(/closed on/);
+  });
+
+  it('shows answers carried from last time only to a member who has shown who they are, and sends nothing they were not shown', async () => {
+    const id = await published([{ key: 'town', type: 'short_text', label: 'Town' }, { key: 'pet', type: 'short_text', label: 'Pet' }, { key: 'more', type: 'short_text', label: 'More' }]);
+    expect((await act('admin', 'save_form_rules', { form_id: id, rules: { carryForward: true } })).s).toBe(200);
+    const one = (await start(id)).b.response; expect((await complete(one.id, { town: 'Lompoc', pet: 'Cat' })).s).toBe(200);
+    // No check on the link: whoever holds it sees nothing from last time, and none of it is sent for them.
+    const two = (await start(id)).b.response; expect(two.answers.town).toBe('Lompoc');
+    const bare = await link(two.id);
+    const unseen = await open('GET', bare.token); expect(unseen.b.answers).toEqual({}); expect(unseen.b.carried).toEqual({});
+    expect((await open('POST', bare.token, { answers: { more: 'x' }, submit: true })).s).toBe(200);
+    expect((await read('form_response', two.id)).answers).toEqual({ more: 'x' });
+    expect((await act('admin', 'save_form_rules', { form_id: id, rules: { carryForward: true, linkCheck: 'dob' } })).s).toBe(200);
+    expect((await complete((await start(id)).b.response.id, { town: 'Lompoc', pet: 'Cat' })).s).toBe(200);
+    const three = (await start(id)).b.response; const sure = await link(three.id);
+    const proof = (await open('POST', `${sure.token}/identity`, { date_of_birth: '1980-01-31' })).b.proof;
+    const seen = await open('GET', sure.token, undefined, proof); expect(seen.b.carried).toEqual({ town: 'Lompoc', pet: 'Cat' });
+    expect((await open('POST', sure.token, { answers: seen.b.answers, confirmed: ['town'] }, proof)).s).toBe(200);
+    expect((await open('GET', sure.token, undefined, proof)).b.carried).toEqual({ pet: 'Cat' });
+    // Cleared by the member stays cleared.
+    expect((await open('POST', sure.token, { answers: { town: 'Lompoc' }, submit: true }, proof)).s).toBe(200);
+    expect((await read('form_response', three.id)).answers).toEqual({ town: 'Lompoc' });
+  });
+
+  it('creates an alert’s follow-up task when the member sends the form, and no second one when staff check it', async () => {
+    const id = await published([{ key: 'mood', type: 'single_choice', label: 'Mood', options: [{ value: 'good', label: 'Good' }, { value: 'bad', label: 'Bad' }] }],
+      { alerts: [{ key: 'low', when: { field: 'mood', op: 'eq', value: 'bad' }, severity: 'high', message: 'Today is bad.', task: { subject: 'ZZTEST call them', assignTo: 'author' } }] });
+    const one = (await start(id)).b.response; const { token } = await link(one.id);
+    const tasks = async () => db.query<{ assignee_id: string; status: string }>(`select assignee_id, status from o_task where agency_id = $1 and source_key = $2`, [agencyId, `form_response:${one.id}:low`]);
+    expect((await open('POST', token, { answers: { mood: 'bad' }, submit: true })).s).toBe(200);
+    expect(await tasks()).toEqual([{ assignee_id: people.ana!.id, status: 'open' }]);
+    const checked = await request('ana', 'POST', `/api/clinical/responses/${one.id}/verify`, { acceptFields: [] }); expect(checked.s, JSON.stringify(checked.b)).toBe(200);
+    expect(await tasks()).toHaveLength(1);
+  });
+
+  it('restricts the file to be signed when an answer in it is restricted', async () => {
+    const id = await published([{ key: 'worry', type: 'short_text', label: 'Worry', sensitive: true }, { key: 'sig', type: 'signature', label: 'Sign', signer: 'member' }]);
+    const one = (await start(id)).b.response; const done = await complete(one.id, { worry: 'money' }); expect(done.s, JSON.stringify(done.b)).toBe(200);
+    const [file] = await db.query<{ sensitive: boolean }>(`select d.sensitive from o_signature_request r join o_document d on d.id = r.document_id where r.id = $1`, [done.b.response.signature_request_id]);
+    expect(file?.sensitive).toBe(true);
+  });
+
+  it('shows nobody a record through a lookup question that their role does not let them see, and a member none at all', async () => {
+    const hidden = await make('member', { first_name: 'ZZTEST', last_name: 'Elsewhere', date_of_birth: '1970-02-02' });
+    const trainee = (await (await import('../../src/lib/agencies.js')).addUserToAgency({ agencyId, roleId: (await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'trainee'`, [agencyId]))[0]!.id, name: 'ZZTEST Toni', email: `toni-${Date.now()}@example.test`, password: PASS }));
+    const [who] = await db.query<{ email: string }>(`select email from "user" where id = $1`, [trainee]);
+    const signed = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: process.env.BETTER_AUTH_URL! }, payload: { email: who!.email, password: PASS } });
+    people.toni = { id: trainee, cookie: String([signed.headers['set-cookie']].flat()[0]).split(';')[0]! };
+    await db.query(`update o_member set care_manager_id = $2 where id = $1`, [member.id, trainee]);
+    const found = async (who: string) => (await request(who, 'GET', '/api/forms/lookup/member?q=ZZTEST')).b.options.map((o: { id: string }) => o.id);
+    expect(await found('admin')).toContain(hidden.id);
+    expect(await found('toni')).not.toContain(hidden.id);
+    expect((await request('toni', 'GET', '/api/forms/lookup/payer_claim')).s).toBe(404);
+
+    const id = await published([{ key: 'rel', type: 'lookup', label: 'Relative', lookup: { object: 'member' } }]);
+    const one = (await start(id)).b.response;
+    expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: hidden.id, name: 'x' } } })).s).toBe(400);
+    // The name comes from the record, never from what was sent.
+    const chosen = await request('ana', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: member.id, name: 'made up' } } });
+    expect(chosen.b.response.answers.rel.name).toContain('Formperson');
+    expect((await request('admin', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: hidden.id, name: '' } } })).s).toBe(200);
+    const seenBy = async (who: string) => (await request(who, 'GET', `/api/clinical/responses/${one.id}`)).b.response.answers.rel.name;
+    expect(await seenBy('toni')).toBe('Restricted');
+    expect(await seenBy('admin')).toContain('Elsewhere');
+    // Saving what they were shown leaves the choice as it was.
+    expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: '', name: 'Restricted' } } })).s).toBe(200);
+    expect((await read('form_response', one.id)).answers.rel.id).toBe(hidden.id);
+
+    // Through a link: no search, no record types, and nothing sent can name a record.
+    const two = (await start(id)).b.response; const { token } = await link(two.id);
+    const view = await open('GET', token); expect(JSON.stringify(view.b.definition)).not.toContain('"object"');
+    expect((await app.inject({ method: 'GET', url: '/api/forms/lookup/member?q=ZZ' })).statusCode).toBe(401);
+    expect((await open('POST', token, { answers: { rel: { id: hidden.id, name: 'x' } }, submit: true })).s).toBe(200);
+    expect((await read('form_response', two.id)).answers.rel).toBeUndefined();
   });
 
   it('asks for the date of birth, locks after five tries, takes a file and never a drawn signature', async () => {
