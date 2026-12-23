@@ -1,7 +1,7 @@
 /** Why a message to a member did not go out, in the words staff see. One list for every calendar screen. */
 const WHY: Record<string, string> = {
   no_permission: 'The member has not agreed to this kind of contact.', no_contact_details: 'No phone number or email on file.', safety_hold: 'The member is on a safety hold.', quiet_hours: 'The member’s quiet hours end too late.',
-  member_not_found: 'Member record not found.', call_only: 'Call this member. Appointment details are not sent by text or email.', template_incomplete: 'The template needs details this appointment does not have.', exempt: 'Reminders are off for this member.', safe_contact: 'Contact details need a safety check first.',
+  member_not_found: 'Member record not found.', call_only: 'Call this member. Appointment details are not sent by text or email.', template_incomplete: 'The template needs details this appointment does not have.', exempt: 'Reminders are off for this member.', text_details: 'This template tells the day or time, and the member has not agreed to details by text.', safe_contact: 'Contact details need a safety check first.',
   read_only: 'You can’t change this appointment.', started: 'Already started', failed: 'Could not be sent. Try again.',
 };
 export const notSentText = (reason: string | null | undefined) => WHY[reason ?? ''] ?? 'Not sent';

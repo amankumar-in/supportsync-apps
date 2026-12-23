@@ -27,7 +27,8 @@ function lineOf(line: string): LineNode {
   const lead = kind === 'text' || kind === 'strong' ? 0 : before.length; const content = [...(lead ? before : []), ...inline(rest)];
   return { type: 'line', attrs: { kind, indent, ...(lead ? { lead } : {}) }, ...(content.length ? { content } : {}) };
 }
-export const toDoc = (text: string): MergeDoc => ({ type: 'doc', content: text.replace(/\r\n?/g, '\n').replace(TAG, (t) => t.replace(/\n/g, ' ')).split('\n').map(lineOf) });
+/** `plain`: every line is text, whatever it begins with. */
+export const toDoc = (text: string, plain = false): MergeDoc => ({ type: 'doc', content: text.replace(/\r\n?/g, '\n').replace(TAG, (t) => t.replace(/\n/g, ' ')).split('\n').map(plain ? (line) => { const content = inline(line); return { type: 'line', attrs: { kind: 'text', indent: '' }, ...(content.length ? { content } : {}) }; } : lineOf) });
 
 export function toText(doc: { content?: unknown }): string {
   return ((doc.content ?? []) as LineNode[]).map((l) => {

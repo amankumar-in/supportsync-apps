@@ -2,6 +2,8 @@
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
+import '../modules/messaging/template-versions.js';
+import '../modules/messaging/text-details.js';
 import { copyShape } from '../modules/messaging/email-actions.js';
 import { receiveEmail } from '../modules/messaging/email-in.js';
 import { readAddress } from '../modules/messaging/email.js';
@@ -276,16 +278,6 @@ export async function messagingRoutes(app: FastifyInstance) {
     return { fields: mergeFieldsIn(body.text ?? ''), sms: smsSegments(body.text ?? '') };
   });
 
-  app.post<{ Params: { id: string } }>('/api/messaging/templates/:id/approve', async (request) => {
-    const ctx = await requireMember(request);
-    if (!ctx.can('setup.customize')) throw forbidden('Only someone who can customize the product may approve templates for sending outside the secure inbox.');
-    const body = z.object({ approved: z.boolean() }).parse(request.body);
-    const rows = await query<{ name: string }>(`update o_message_template set approved = $3, approved_by = $4, updated_at = $5 where id = $1 and agency_id = $2 and deleted_at is null returning name`, [request.params.id, ctx.agency.id, body.approved, body.approved ? ctx.user.id : null, now()]);
-    if (!rows[0]) throw notFound('Template');
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'message_template', recordId: request.params.id, recordLabel: rows[0].name, summary: body.approved ? 'Approved the template for texts and email' : 'Withdrew approval of the template', ip: ctx.ip });
-    return { ok: true };
-  });
-
   // ----- Rules for who gets new conversations -----
   app.get('/api/messaging/rules', async (request) => {
     const ctx = await requireMember(request);
@@ -344,7 +336,7 @@ export async function messagingRoutes(app: FastifyInstance) {
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
       capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
       responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
-      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'),
+      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
     }).parse(request.body);
     if (body.smsNumber) { const n = normalizeAddress('sms', body.smsNumber); if (!n) throw badRequest('Enter the agency’s texting number as a 10-digit US number.'); body.smsNumber = n; }
     if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);

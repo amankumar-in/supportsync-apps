@@ -635,6 +635,7 @@ const dropDraft = (ctx: Ctx, id: string) => query(`delete from msg_draft where i
 
 /** Says in plain words which merge fields have no value and where to fill them in. */
 export function missingText(missing: string[]): string {
+  if (missing.some((key) => key.startsWith('appointment.') || key === 'link.appointment')) return 'This template is for messages about an appointment, which are sent from the calendar. Choose another template.';
   const labels = missing.map((key) => MERGE_FIELDS.find((f) => f.key === key)?.label.toLowerCase() ?? key);
   const agency = missing.some((key) => key.startsWith('agency.') || key.startsWith('link.'));
   const personal = missing.some((key) => !key.startsWith('agency.') && !key.startsWith('link.'));
@@ -977,11 +978,14 @@ export async function applyKeyword(agency: AgencyRow, address: string, kind: 'st
   let reply: string;
   if (kind === 'stop') {
     const fresh = await query(`insert into msg_optout (agency_id, channel, address, opted_out_at, keyword, source) values ($1,'sms',$2,$3,$4,$5) on conflict do nothing returning address`, [agency.id, address, at, keyword, source]);
-    reply = stopConfirmation(settings.displayName);
+    reply = stopConfirmation(settings.displayName, settings.startRestores, settings.helpPhone);
     // Texts still waiting for this number are stopped now.
     const cancelled = await query<{ id: string }>(`update outbox_message set status = 'blocked', error = 'This phone number opted out by replying STOP.' where agency_id = $1 and channel = 'sms' and coalesce(to_address, "to") = $2 and status = 'queued' returning id`, [agency.id, address]);
     if (cancelled.length) await query(`update msg_message set status = 'blocked', reasons = $2 where outbox_id = any($1::uuid[])`, [cancelled.map((c) => c.id), JSON.stringify(['This phone number opted out by replying STOP.'])]);
     if (fresh.length) await queueSystemText(agency.id, address, reply, 'optout_confirmation');
+  } else if (kind === 'start' && by === null && !settings.startRestores) {
+    // Staff ask what the person agrees to and record it: that ends the opt-out (agreements.ts). Nothing is texted to a number that opted out.
+    reply = '';
   } else if (kind === 'start') {
     await query(`delete from msg_optout where agency_id = $1 and channel = 'sms' and address = $2`, [agency.id, address]);
     reply = startConfirmation(settings.displayName);
@@ -1017,9 +1021,11 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
       const meaning = classifyInbound(body);
       if (meaning.kind === 'stop' || meaning.kind === 'start' || meaning.kind === 'help') {
         const reply = await applyKeyword(agency, address, meaning.kind, meaning.keyword!, input.simulated ? 'simulator' : 'reply');
-        const open = await query<{ id: string }>(`select t.id from ${T} t join msg_participant p on p.thread_id = t.id where t.agency_id = $1 and p.phone = $2 and t.merged_into_id is null and t.deleted_at is null order by t.last_message_at desc nulls last limit 1`, [agencyId, address]);
+        const asks = meaning.kind === 'start' && !messagingSettings(agency).startRestores;
+        const open = asks ? [] : await query<{ id: string }>(`select t.id from ${T} t join msg_participant p on p.thread_id = t.id where t.agency_id = $1 and p.phone = $2 and t.merged_into_id is null and t.deleted_at is null order by t.last_message_at desc nulls last limit 1`, [agencyId, address]);
         if (open[0] && meaning.kind !== 'help') await addEvent(agencyId, open[0].id, meaning.kind === 'stop' ? `This phone number replied ${meaning.keyword}. Texts to it are stopped for everyone who uses the number.` : `This phone number replied ${meaning.keyword}. Texts to it are allowed again.`, null);
-        return { handled: meaning.kind, threadId: open[0]?.id ?? null, messageId: null, reply };
+        // START goes to the inbox like any message, so that somebody asks for a new agreement.
+        if (!asks) return { handled: meaning.kind, threadId: open[0]?.id ?? null, messageId: null, reply };
       }
     }
     const column = input.channel === 'sms' ? 'p.phone' : 'lower(p.email)';

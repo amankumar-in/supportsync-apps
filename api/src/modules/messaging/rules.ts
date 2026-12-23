@@ -110,7 +110,7 @@ export function businessDaysAfter(from: Date, days: number): Date {
   return out;
 }
 
-export const stopConfirmation = (agencyName: string) => `${agencyName}: You will not get more texts from us. Reply START to return.`;
+export const stopConfirmation = (agencyName: string, startRestores = false, phone?: string | null) => `${agencyName}: You will not get more texts from us.${startRestores ? ' Reply START to return.' : ` To get them again, call ${phone || 'our office'}.`}`;
 export const startConfirmation = (agencyName: string) => `${agencyName}: You will get texts from us again. Reply STOP to opt out.`;
 export const helpReply = (agencyName: string, phone: string | null | undefined) => `${agencyName}: For help${phone ? ` call ${phone}` : ' call our office'}. Reply STOP to opt out.`;
 
@@ -385,7 +385,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       }
       else if (recipient.agreement) fail('agreement', recipient.agreement);
       // 6. Opt-out applies to everyone who uses the number or address.
-      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out by replying STOP. Nobody on this number gets texts until someone replies START from it.' : 'This email address unsubscribed.');
+      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out by replying STOP. Nobody on this number gets texts until someone who uses it agrees again and staff record it.' : 'This email address unsubscribed.');
       // 7. Ownership.
       if (agency.requireVerified && recipient.address && !recipient.verified) fail('ownership', `Nobody has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
       // 8. Wording.

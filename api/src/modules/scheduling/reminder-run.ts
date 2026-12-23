@@ -31,7 +31,7 @@ export type ReminderAnswer = 'confirmed' | 'cancelled' | 'cannot_come' | 'waitin
 export interface ReminderLine {
   instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; staff_id: string | null; staff_name: string | null; appointment_type: string | null;
   /** Ready to send, or why not. */
-  state: 'ready' | 'already_reminded' | 'started' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'exempt' | 'member_not_found' | 'template_incomplete' | 'read_only';
+  state: 'ready' | 'already_reminded' | 'started' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'exempt' | 'member_not_found' | 'template_incomplete' | 'text_details' | 'read_only';
   channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es' | null; text: string | null; send_after: string | null;
   last_reminded_at: string | null; last_channel: string | null; delivery: string | null; answer: ReminderAnswer; answered_at: string | null;
 }

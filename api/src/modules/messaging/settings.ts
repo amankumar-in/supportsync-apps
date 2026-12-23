@@ -35,11 +35,15 @@ export interface MessagingSettings {
   defaultLanguage: string;
   /** Broadcasts to members and prospective members are off until the agency turns them on. Partners can always be chosen. */
   broadcastTo: Array<'member' | 'lead'>;
+  /** Whether a text to a member may tell the day, time or place of an appointment: "agreed" only after the warning about unencrypted texts, "all" for everybody. "all" is not confirmed: the agency's counsel decides. */
+  textDetails: 'agreed' | 'all';
+  /** START from a number that opted out turns texts on again by itself. Off and not confirmed: staff ask and record a new agreement. */
+  startRestores: boolean;
 }
 
 export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
   quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, givenTopics: ['appointments', 'care_notices', 'conversation'], freeTextSms: false, requireVerified: true, maxSmsLength: 320,
-  responseTargetMinutes: null, helpPhone: null, secureLink: null, smsNumber: null, inboundEmail: null, emailNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [],
+  responseTargetMinutes: null, helpPhone: null, secureLink: null, smsNumber: null, inboundEmail: null, emailNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false,
 };
 
 export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {

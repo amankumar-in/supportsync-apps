@@ -155,15 +155,14 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
-    return { settings: schedulingSettings(ctx.agency), merge_fields: ['first_name', 'date', 'time', 'staff', 'location', 'agency', 'link'], lists: ['appointment_status', 'appointment_cancel_reason', 'appointment_no_show_reason', 'appointment_reschedule_reason', 'schedule_override_reason', 'time_off_type', 'group_attendance', 'appointment_modality', 'schedule_resource_type'] };
+    return { settings: schedulingSettings(ctx.agency), lists: ['appointment_status', 'appointment_cancel_reason', 'appointment_no_show_reason', 'appointment_reschedule_reason', 'schedule_override_reason', 'time_off_type', 'group_attendance', 'appointment_modality', 'schedule_resource_type'] };
   });
   app.put('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const template = z.object({ sms: z.string().max(480).optional(), email_subject: z.string().max(200).optional(), email_body: z.string().max(5000).optional(), confirm_sms: z.string().max(480).optional() });
     const body = z.object({
       late_cancel_hours: z.number().min(0).max(720), time_off_needs_approval: z.boolean(), follow_up_task_on_no_show: z.boolean(), follow_up_task_on_late_cancel: z.boolean(), missing_note_days: z.number().int().min(0).max(365),
-      notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10), reminder_templates: z.record(z.string().max(40), template),
+      notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10),
       outside_detail: z.object({ allowed: z.boolean(), agreement: z.string().max(500).nullable().optional() }),
       locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(), map_links: z.boolean(),
       participation_evidence_required: z.boolean(), missed_alert_count: z.number().int().min(1).max(50).nullable(), missed_alert_days: z.number().int().min(1).max(730).nullable(), no_show_fee: z.number().min(0).max(1000).nullable(), late_cancel_fee: z.number().min(0).max(1000).nullable(),

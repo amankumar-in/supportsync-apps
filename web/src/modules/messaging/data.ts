@@ -43,9 +43,11 @@ export interface Connection { channel: 'sms' | 'email'; connected: boolean; mode
 export interface Settings {
   displayName: string; quietStart: string | null; quietEnd: string | null; capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean; givenTopics: string[]; freeTextSms: boolean; requireVerified: boolean; maxSmsLength: number | null;
   responseTargetMinutes: number | null; helpPhone: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; emailNotice: string | null; autoCloseDays: number | null; officeHours: OfficeHours | null; defaultLanguage: string;
+  broadcastTo: Array<'member' | 'lead'>; textDetails: 'agreed' | 'all'; startRestores: boolean;
 }
+export interface MergeField { key: string; label: string; group: 'person' | 'sender' | 'agency' | 'appointment' }
 export interface Bootstrap {
-  counts: Record<View | 'unread', number> & { queues: Record<string, number>; tags: Record<string, number> }; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: Array<{ key: string; label: string }>;
+  counts: Record<View | 'unread', number> & { queues: Record<string, number>; tags: Record<string, number> }; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: MergeField[]; /** What a list of members or leads may be chosen by. */ broadcastFields: Record<string, string[]>;
   me: { signature: string | null; signatureDoc: JSONContent | null; undoSeconds: number; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }; chatUnread: number; devTools: boolean;
 }
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
@@ -131,11 +133,11 @@ export const mentionParts = (text: string): Array<{ text: string; mention?: bool
 export const fileSize = (n?: number) => (!n ? '' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 const GSM = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà^{}\\[~]|€';
-export function smsCount(text: string): { length: number; segments: number } {
+export function smsCount(text: string): { length: number; segments: number; wide: boolean } {
   const wide = [...text].some((ch) => !GSM.includes(ch));
   const length = text.length;
   const single = wide ? 70 : 160; const multi = wide ? 67 : 153;
-  return { length, segments: length === 0 ? 0 : length <= single ? 1 : Math.ceil(length / multi) };
+  return { length, segments: length === 0 ? 0 : length <= single ? 1 : Math.ceil(length / multi), wide };
 }
 
 export async function uploadFile(file: File, scope: 'conversation' | 'chat', recordId?: string | null): Promise<Attachment> {

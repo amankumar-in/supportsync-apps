@@ -7,8 +7,10 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { composeOutside, pickVariant, renderTemplate as fillTemplate, sensitiveSms } from '../messaging/rules.js';
-import { DEFAULT_TEMPLATES, DEFAULT_TEMPLATES_ES, neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings } from './access.js';
+import { neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings } from './access.js';
 import type { EventRow } from './events.js';
+import { tellsDetails, wordsFor } from './member-words.js';
+import { detailsAllowed } from '../messaging/text-details.js';
 import { buildIcs, type IcsEvent } from './ics.js';
 import { queueOutbox } from './tables.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -30,7 +32,7 @@ export async function notifyUsers(agencyId: string, userIds: Array<string | null
 }
 
 export { formatWhen, messageLanguage } from './message-language.js';
-import { formatWhen, messageLanguage, requestWords, tidyStops, type RequestOutcome } from './message-language.js';
+import { formatWhen, messageLanguage, tidyStops, type RequestOutcome } from './message-language.js';
 
 export const renderTemplate = (template: string, fields: Record<string, string>) => tidyStops(template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in fields ? fields[key]! : whole)));
 
@@ -125,7 +127,7 @@ export const callUsWords = (agencyName: string, lang: 'en' | 'es', channel: 'sms
   ? { subject: null, body: lang === 'es' ? `${agencyName}: Por favor llámenos. Responda STOP para no recibir más mensajes.` : sensitiveSms(agencyName) }
   : { subject: lang === 'es' ? 'Nueva notificación' : 'New notification', body: lang === 'es' ? `Por favor llame a ${agencyName}.` : `Please call ${agencyName}.` });
 
-type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete' | 'safe_contact';
+type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete' | 'text_details' | 'safe_contact';
 export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: NotSent };
 export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled' | 'feedback' | RequestOutcome;
 export interface MemberMessageOptions {
@@ -173,71 +175,25 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
     if (purpose === 'slot_offer' || purpose === 'slot_filled' || purpose === 'request_proposed' || purpose === 'feedback') return { ok: false, reason: 'call_only' };
     return { ok: true, channel, to, language: lang, send_after: sendAfter, call_us: true, ...callUsWords(agency.name, lang, channel) };
   }
-  const settings = schedulingSettings(agency);
-  const templates = { ...(lang === 'es' ? DEFAULT_TEMPLATES_ES : DEFAULT_TEMPLATES), ...settings.reminder_templates[lang] };
   const link = options.link ?? `${publicBaseUrl()}/appointment/${row.confirm_token}`;
   const join = videoLink(row); const video = join && ['reminder', 'confirm', 'created', 'changed'].includes(purpose) ? (lang === 'es' ? `Para entrar a la visita por video: ${join}` : `To join the video visit: ${join}`) : null;
-  const fields = { first_name: member.preferred_name || member.first_name, date: when.date, time: when.time, agency: agency.name, link, staff: options.staffName ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' };
+  const details = channel === 'email' || await detailsAllowed(agency, memberId);
+  const person = { first_name: member.preferred_name || member.first_name, preferred_name: member.preferred_name || member.first_name };
+  const fill = (text: string) => { const r = fillTemplate(text, { person, member: person, agency: { name: agency.name, phone: agency.phone ?? '' }, me: {}, link: { appointment: link, video: join ?? '' }, appointment: { date: when.date, time: when.time, staff: options.staffName ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' } }); return { ...r, text: tidyStops(r.text) }; };
+  let chosen: { subject: string | null; body: string; lang: 'en' | 'es'; templateId: string | null };
   if (options.templateId) {
+    // The one that staff chose for this run of reminders.
     const all = await query<MessageTemplateRow>(`select id, language, variant_of_id, active, approved, subject, body from o_message_template where agency_id = $1 and deleted_at is null and approved = true`, [agency.id]);
-    const { template } = pickVariant(all, options.templateId, member.written_language);
-    if (!template) return { ok: false, reason: 'template_incomplete' };
-    const person = { first_name: member.first_name, preferred_name: member.preferred_name || member.first_name };
-    const data = { person, member: person, agency: { name: agency.name, phone: agency.phone ?? '' }, me: {}, link: { appointment: link, video: join ?? '' }, appointment: { date: when.date, time: when.time, staff: options.staffName ?? '' } };
-    const text = fillTemplate(template.body, data); const subject = fillTemplate(template.subject ?? '', data);
-    if (text.missing.length || subject.missing.length) return { ok: false, reason: 'template_incomplete' };
-    const made = composeOutside(channel, 'operational', video && !text.text.includes(join!) ? `${text.text}${channel === 'sms' ? ' ' : '\n\n'}${video}` : text.text, { agencyName: agency.name, subject: subject.text || null });
-    return { ok: true, channel, to, language: messageLanguage(template.language), send_after: sendAfter, ...made };
-  }
-  if (purpose === 'feedback') {
-    const line = lang === 'es' ? `¿cómo estuvo su visita? Cuéntenos aquí: ${link}` : `how was your visit? Tell us here: ${link}`;
-    const sentence = line.charAt(0) === '¿' ? `¿C${line.slice(2)}` : line.charAt(0).toUpperCase() + line.slice(1);
-    return { ok: true, channel, to, language: lang, send_after: sendAfter, subject: channel === 'email' ? (lang === 'es' ? `Su visita con ${agency.name}` : `Your visit with ${agency.name}`) : null,
-      body: channel === 'sms' ? `${agency.name}: ${line}` : lang === 'es' ? `Hola ${fields.first_name}:\n\n${sentence}\n\nGracias.` : `Hello ${fields.first_name},\n\n${sentence}\n\nThank you.` };
-  }
-  if (purpose === 'request_accepted' || purpose === 'request_proposed' || purpose === 'request_declined') {
-    const words = requestWords(purpose, lang, agency.name, when, link);
-    const sentence = words.line.charAt(0).toUpperCase() + words.line.slice(1);
-    return { ok: true, channel, to, language: lang, send_after: sendAfter, subject: channel === 'email' ? words.subject : null,
-      body: channel === 'sms' ? `${agency.name}: ${words.line}` : lang === 'es' ? `Hola ${fields.first_name}:\n\n${sentence}\n\nGracias.` : `Hello ${fields.first_name},\n\n${sentence}\n\nThank you.` };
-  }
-  const w = lang === 'es' ? {
-    created: 'Nueva cita', changed: 'Su cita cambió', cancelled: 'Su cita fue cancelada', slot_offer: 'Se abrió un horario para una cita', slot_filled: 'El horario ya fue tomado',
-    smsCancelled: `${agency.name}: su cita del ${when.date} a las ${when.time} fue cancelada. Llámenos para programar otra.`,
-    smsOffer: `${agency.name}: se abrió un horario el ${when.date} a las ${when.time}. Para tomarlo: ${link}`,
-    smsFilled: `${agency.name}: el horario del ${when.date} a las ${when.time} ya fue tomado. Sigue en nuestra lista de espera.`,
-    smsOther: (lead: string) => `${agency.name}: ${lead.toLowerCase()}: ${when.date} a las ${when.time}. Detalles: ${link}`,
-    hello: `Hola ${fields.first_name}:`, thanks: 'Gracias.',
-    mailCancelled: `Su cita con ${agency.name} del ${when.date} a las ${when.time} fue cancelada. Comuníquese con nosotros para programar otra.`,
-    mailFilled: `El horario del ${when.date} a las ${when.time} ya fue tomado por otra persona. Sigue en nuestra lista de espera y le avisaremos cuando se abra otro.`,
-    mailOffer: `Se abrió un horario con ${agency.name} el ${when.date} a las ${when.time}. La primera persona que lo acepte se lo queda.\n\nPara tomarlo, abra este enlace: ${link}`,
-    mailOther: (lead: string) => `${lead}: ${when.date} a las ${when.time} con ${agency.name}.\n\nPara confirmar o cancelar, abra este enlace: ${link}`,
-  } : {
-    created: 'New appointment', changed: 'Your appointment changed', cancelled: 'Your appointment was canceled', slot_offer: 'An appointment time has opened', slot_filled: 'The appointment time has been taken',
-    smsCancelled: `${agency.name}: your appointment on ${when.date} at ${when.time} was canceled. Please call us to rebook.`,
-    smsOffer: `${agency.name}: a time has opened on ${when.date} at ${when.time}. To take it: ${link}`,
-    smsFilled: `${agency.name}: the time on ${when.date} at ${when.time} has been taken. You are still on our waitlist.`,
-    smsOther: (lead: string) => `${agency.name}: ${lead.toLowerCase()}: ${when.date} at ${when.time}. Details: ${link}`,
-    hello: `Hello ${fields.first_name},`, thanks: 'Thank you.',
-    mailCancelled: `Your appointment with ${agency.name} on ${when.date} at ${when.time} was canceled. Please contact us to rebook.`,
-    mailFilled: `The appointment time on ${when.date} at ${when.time} has been taken by someone else. You are still on our waitlist and we will contact you when another time opens.`,
-    mailOffer: `An appointment time has opened with ${agency.name} on ${when.date} at ${when.time}. The first person to accept gets it.\n\nTo take it, open this link: ${link}`,
-    mailOther: (lead: string) => `${lead}: ${when.date} at ${when.time} with ${agency.name}.\n\nTo confirm or cancel, open this link: ${link}`,
-  };
-  const lead = purpose === 'created' ? w.created : purpose === 'changed' ? w.changed : purpose === 'cancelled' ? w.cancelled : purpose === 'slot_offer' ? w.slot_offer : purpose === 'slot_filled' ? w.slot_filled : null;
-  let subject: string | null = null;
-  let body: string;
-  if (channel === 'sms') {
-    body = purpose === 'reminder' ? renderTemplate(templates.sms, fields) : purpose === 'confirm' ? renderTemplate(templates.confirm_sms, fields)
-      : purpose === 'cancelled' ? w.smsCancelled : purpose === 'slot_offer' ? w.smsOffer : purpose === 'slot_filled' ? w.smsFilled : w.smsOther(lead ?? '');
-  } else {
-    subject = purpose === 'reminder' || purpose === 'confirm' ? renderTemplate(templates.email_subject, fields) : `${lead} — ${agency.name}`;
-    body = purpose === 'reminder' || purpose === 'confirm' ? renderTemplate(templates.email_body, fields)
-      : `${w.hello}\n\n${purpose === 'cancelled' ? w.mailCancelled : purpose === 'slot_filled' ? w.mailFilled : purpose === 'slot_offer' ? w.mailOffer : w.mailOther(lead ?? '')}\n\n${w.thanks}`;
-  }
+    const { template } = pickVariant(all, options.templateId, member.written_language); if (!template) return { ok: false, reason: 'template_incomplete' };
+    if (!details && tellsDetails(template.body)) return { ok: false, reason: 'text_details' };
+    chosen = { subject: template.subject, body: template.body, lang: messageLanguage(template.language), templateId: template.id };
+  } else chosen = await wordsFor(agency.id, purpose, channel, { lang, language: member.written_language }, details);
+  const body = fill(chosen.body); const subject = fill(chosen.subject ?? '');
+  if (body.missing.length || subject.missing.length) return { ok: false, reason: 'template_incomplete' };
   // The member's own link into a video visit stands in every message that tells its time.
-  if (video && !body.includes(join!)) body = channel === 'sms' ? `${body} ${video}` : body.replace(/\n\n([^\n]*)$/, (_m, last: string) => `\n\n${video}\n\n${last}`);
-  return { ok: true, channel, to, subject, body, language: lang, send_after: sendAfter };
+  const withVideo = !video || body.text.includes(join!) ? body.text : channel === 'sms' ? `${body.text} ${video}` : /\n\n[^\n]*$/.test(body.text) ? body.text.replace(/\n\n([^\n]*)$/, (_m, last: string) => `\n\n${video}\n\n${last}`) : `${body.text}\n\n${video}`;
+  const words = chosen.templateId ? composeOutside(channel, 'operational', withVideo, { agencyName: agency.name, subject: subject.text || null, lang: chosen.lang }) : { subject: channel === 'email' ? subject.text : null, body: withVideo };
+  return { ok: true, channel, to, language: chosen.lang, send_after: sendAfter, ...words };
 }
 interface MessageTemplateRow { id: string; language: string | null; variant_of_id: string | null; active: boolean | null; approved: boolean; subject: string | null; body: string }
 

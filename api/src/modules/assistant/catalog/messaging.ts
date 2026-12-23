@@ -24,7 +24,6 @@ route('POST /api/messaging/verify', 'set_contact_address_verified', 'Mark a phon
 route('POST /api/messaging/opt-out', 'record_message_opt_out', 'Record an opt-out or opt-in', 'final', 'Records that a person asked to stop or restart texts or email.', { fields: { address: 'phone number or email', optedOut: 'true to stop' } });
 
 route('POST /api/messaging/templates/render', 'get_message_template_preview', 'Preview a message template', 'read', 'Fills a message template for a person, or counts a text\'s length. Sends nothing.', { fields: { templateId: 'id of the template', person: 'object and id' } });
-route('POST /api/messaging/templates/:id/approve', 'approve_message_template', 'Approve a message template', 'final', 'Approves or withdraws a template for texts and email. Needs the permission to customize setup. id: the template.');
 route('GET /api/messaging/rules', 'list_inbox_rules', 'List inbox assignment rules', 'read', 'Lists rules that assign new conversations.');
 route('POST /api/messaging/rules', 'create_inbox_rule', 'Create an inbox rule', 'change', 'Adds a rule for who gets new conversations. Needs the permission to customize setup.', { fields: { when: 'conditions such as channels and keywords', then: 'assign, userId, queueId, priority, tags' } });
 route('PATCH /api/messaging/rules/:id', 'update_inbox_rule', 'Change an inbox rule', 'change', 'Changes or turns off a rule. id: the rule.');

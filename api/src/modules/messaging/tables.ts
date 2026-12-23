@@ -89,6 +89,17 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, position integer not null default 0,
      active boolean not null default true, "when" jsonb not null default '{}', "then" jsonb not null default '{}', matched_count integer not null default 0, last_matched_at timestamptz,
      created_by text, created_at timestamptz not null)`,
+  // Every wording a template has had, with who wrote, translated and approved it (template-versions.ts).
+  `create table if not exists msg_template_version (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, template_id uuid not null, number integer not null, state text not null, subject text, body text not null, purpose text not null,
+     written_by text, written_at timestamptz not null, decided_by text, decided_at timestamptz, note text, translator_name text, translator_qualification text, counsel_name text, offers_checked jsonb not null default '[]', longest integer)`,
+  `alter table msg_template_version add column if not exists told_at timestamptz`,
+  `create index if not exists msg_template_version_idx on msg_template_version (template_id, number)`,
+  // Members who were told that texts are not encrypted and want the details in them all the same (text-details.ts).
+  `create table if not exists msg_text_detail (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, how text not null, language text not null, words text not null, version_id uuid,
+     shown_at timestamptz not null, shown_by text, ended_at timestamptz, ended_by text, ended_why text)`,
+  `create index if not exists msg_text_detail_idx on msg_text_detail (agency_id, member_id) where ended_at is null`,
   // Messages from these numbers and addresses go straight to spam.
   `create table if not exists msg_blocked_sender (
      agency_id uuid not null references agency(id) on delete cascade, channel text not null, address text not null, blocked_by text, created_at timestamptz not null, primary key (agency_id, channel, address))`,

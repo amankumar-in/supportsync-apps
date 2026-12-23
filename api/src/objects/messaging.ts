@@ -2,8 +2,9 @@
 // The messages themselves, staff chat and the delivery queue live in tables owned by
 // modules/messaging (they are not edited as ordinary records).
 import { now } from '../lib/clock.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import { checkedHours } from '../modules/messaging/hours.js';
+import { healthFieldProblem } from '../modules/messaging/wording.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import { area, bool, datetime, email, json, num, pick, ref, tags, text, user } from './helpers.js';
 
@@ -17,6 +18,11 @@ list('message_purpose', 'Message purpose', [
 ], true);
 list('template_channel', 'Template channel', [c('any', 'Any channel'), c('secure', 'Secure message'), c('sms', 'Text message'), c('email', 'Email'), c('todo', 'Member to-do')], true);
 list('todo_kind', 'To-do type', [c('answer', 'Question'), c('upload', 'Upload'), c('confirm', 'Confirmation'), c('rsvp', 'Yes or no'), c('review', 'Information to read')], true);
+list('template_use', 'Automatic message', [
+  c('appointment_reminder', 'Appointment reminder'), c('appointment_confirm', 'Request to confirm an appointment'), c('appointment_created', 'Appointment booked'), c('appointment_changed', 'Appointment changed'), c('appointment_cancelled', 'Appointment canceled'),
+  c('appointment_offer', 'Time offered from the waitlist'), c('appointment_taken', 'Offered time taken'), c('appointment_accepted', 'Requested appointment booked'), c('appointment_proposed', 'Another time proposed'), c('appointment_declined', 'Requested time not available'),
+  c('appointment_feedback', 'Question after a visit'), c('text_warning', 'Warning about unencrypted texts'),
+], true);
 list('template_scope', 'Visibility', [c('team', 'Everyone at the agency'), c('personal', 'Private')], true);
 list('queue_assignment', 'Assignment method', [c('manual', 'Manual'), c('round_robin', 'Round robin'), c('least_busy', 'Least busy')], true);
 list('broadcast_status', 'Broadcast status', [c('draft', 'Draft', 'default'), c('scheduled', 'Scheduled', 'gold'), c('sending', 'Sending', 'blue'), c('sent', 'Sent', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
@@ -82,16 +88,13 @@ defineObject({
     pick('todo_kind', 'To-do type', 'todo_kind', { help: 'For member to-dos.' }), text('subject', 'Subject or title', { maxLength: 200 }), area('body', 'Message', { required: true, searchable: true }),
     text('shortcut', 'Shortcut', { maxLength: 30 }),
     bool('approved', 'Approved for external sending', { default: false, readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
+    pick('used_for', 'Sent for', 'template_use', { help: 'The product sends this template by itself for that event, in place of its own words.' }),
     bool('active', 'Active', { default: true }), num('use_count', 'Use count', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'shortcut', 'todo_kind', 'subject', 'body', 'approved', 'active'] }],
   listColumns: ['name', 'channel', 'purpose', 'language', 'folder', 'approved', 'active'],
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
-      // New wording has not been approved: changing the message or its purpose withdraws the approval.
-      if (existing?.approved === true && ((next.body !== undefined && next.body !== existing.body) || (next.purpose !== undefined && next.purpose !== existing.purpose) || (next.subject !== undefined && (next.subject ?? null) !== (existing.subject ?? null)))) {
-        next.approved = false; next.approved_by = null;
-      }
+    beforeSave: async (ctx, next, existing) => {
       const body = String(next.body ?? existing?.body ?? '');
       if ((next.channel ?? existing?.channel) === 'sms' && body.length > 600) throw badRequest('Text message templates can be at most 600 characters.');
       if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(member|record)\.(?!first_name|preferred_name)/.test(body)) {
@@ -103,8 +106,16 @@ defineObject({
         if (!(next.todo_kind ?? existing?.todo_kind)) throw badRequest('To-do type is required for a member to-do.');
         if (/\{\{/.test(title + body)) throw badRequest('A member to-do cannot use merge fields.');
       }
+      const health = ctx.system ? null : healthFieldProblem([body, next.subject === undefined ? existing?.subject as string | null : next.subject as string | null]); if (health) throw fieldError('body', health);
+      const use = next.used_for === undefined ? existing?.used_for : next.used_for; const active = (next.active ?? existing?.active) !== false;
+      if (use && !(next.variant_of_id ?? existing?.variant_of_id) && active && (!existing || next.used_for !== undefined || next.active !== undefined || next.channel !== undefined)) {
+        const [same] = await ctx.query<{ name: string }>(`select name from o_message_template where agency_id = $1 and used_for = $2 and channel = $3 and variant_of_id is null and coalesce(active, true) and deleted_at is null and ($4::uuid is null or id <> $4) limit 1`, [ctx.agencyId, use, next.channel ?? existing?.channel, existing?.id ?? null]);
+        if (same) throw fieldError('used_for', `“${same.name}” is already sent for this. Change that template, or take it out of use first.`);
+      }
+      await (await import('../modules/messaging/template-versions.js')).holdNewWording(ctx, next, existing);
     },
     afterSave: async (ctx, saved, existing) => {
+      await (await import('../modules/messaging/template-versions.js')).noteWording(ctx, saved, existing);
       // A translation is approved against the original's words. New words in the original need a new translation check.
       if (!existing || saved.variant_of_id || (saved.body === existing.body && (saved.subject ?? null) === (existing.subject ?? null))) return;
       await ctx.query(`update o_message_template set approved = false, approved_by = null, updated_at = $3 where agency_id = $1 and variant_of_id = $2 and approved = true and deleted_at is null`, [ctx.agencyId, saved.id, now()]);

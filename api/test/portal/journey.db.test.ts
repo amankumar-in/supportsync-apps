@@ -422,7 +422,7 @@ describe.skipIf(!url)('member app journey', () => {
     const send = async (over: Record<string, unknown> = {}) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: english.subject, question: english.body, template_id: id, ...over })).json().id as string;
     const shown = async (todo: string, lang = 'es') => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': lang })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === todo);
     expect(await shown(await send())).toMatchObject({ title: 'Your phone number', not_translated: true });
-    expect((await call('POST', `/api/messaging/templates/${es}/approve`, staff, { approved: true })).statusCode).toBe(200);
+    expect((await call('POST', '/api/actions/decide_message_template', staff, { template_id: es, decision: 'approve', translator_name: 'ZZTEST Translator', translator_qualification: 'ATA certified' })).statusCode).toBe(200);
     const sent = await send();
     expect(await shown(sent)).toMatchObject({ title: 'Su teléfono', question: '¿Cuál es el mejor teléfono para llamarle?', not_translated: false });
     expect(await shown(sent, 'en')).toMatchObject({ title: 'Your phone number', not_translated: false });

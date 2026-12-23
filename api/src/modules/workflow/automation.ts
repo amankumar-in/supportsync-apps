@@ -16,6 +16,7 @@ import { executeActions, type ActionEnv, type ActionResult } from './actions.js'
 import { addBusinessDays, addCalendarDays, dateInZone, timeInZone } from './calendar.js';
 import { evaluate, explain, loopCheck, matchesTrigger, type ChainLink, type EvalOptions, type Scope, type TriggerEvent } from './conditions.js';
 import { agencySetup, isSystem, loadAgency, systemCtxFor, SYSTEM_USER_ID } from './store.js';
+import { templateProblems } from './messages.js';
 import { messageProblems, ruleBodySchema, type Condition, type ConditionGroup, type RuleBody, type Trigger } from './types.js';
 
 export interface RuleRow {
@@ -64,7 +65,7 @@ export function checkRule(object: string, raw: unknown): RuleBody {
 }
 
 export async function saveRule(ctx: Ctx, id: string | null, input: { name: string; description?: string | null; object: string; category?: string; enabled?: boolean; body: unknown; seedKey?: string }): Promise<RuleRow> {
-  const body = checkRule(input.object, input.body);
+  const body = checkRule(input.object, input.body); const wording = (await templateProblems(ctx.agency.id, input.object, body.actions))[0]; if (wording) throw badRequest(wording);
   const at = now();
   let rule: RuleRow;
   if (id) {

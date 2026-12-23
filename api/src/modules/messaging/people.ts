@@ -130,10 +130,12 @@ export function mergeData(person: Person | null, extra: { agency: { name: string
   };
 }
 
-export const MERGE_FIELDS = [
-  { key: 'person.first_name', label: 'Their first name' }, { key: 'person.preferred_name', label: 'The name they go by' }, { key: 'person.last_name', label: 'Their last name' },
-  { key: 'member.first_name', label: 'Member’s first name' }, { key: 'agency.name', label: 'Your agency’s name' }, { key: 'agency.phone', label: 'Your agency’s phone' },
-  { key: 'me.first_name', label: 'Your first name' }, { key: 'me.name', label: 'Your full name' }, { key: 'me.title', label: 'Your job title' }, { key: 'link.secure', label: 'Link to the secure inbox' },
-  // Filled in only when the template is used for an appointment reminder.
-  { key: 'appointment.date', label: 'Appointment date (reminders)' }, { key: 'appointment.time', label: 'Appointment time (reminders)' }, { key: 'link.appointment', label: 'Link to confirm or cancel (reminders)' },
+export const MERGE_FIELDS: Array<{ key: string; label: string; group: 'person' | 'sender' | 'agency' | 'appointment' }> = [
+  { key: 'person.first_name', label: 'First name', group: 'person' }, { key: 'person.preferred_name', label: 'Preferred name', group: 'person' }, { key: 'person.last_name', label: 'Last name', group: 'person' },
+  { key: 'member.first_name', label: 'Member’s first name', group: 'person' }, { key: 'agency.name', label: 'Agency name', group: 'agency' }, { key: 'agency.phone', label: 'Agency phone', group: 'agency' },
+  { key: 'link.secure', label: 'Link to the member website', group: 'agency' },
+  { key: 'me.first_name', label: 'Sender’s first name', group: 'sender' }, { key: 'me.name', label: 'Sender’s full name', group: 'sender' }, { key: 'me.title', label: 'Sender’s job title', group: 'sender' },
+  // Filled in only by the messages about an appointment ("Sent for" on the template).
+  { key: 'appointment.date', label: 'Date', group: 'appointment' }, { key: 'appointment.time', label: 'Time', group: 'appointment' }, { key: 'appointment.staff', label: 'Staff member', group: 'appointment' }, { key: 'appointment.location', label: 'Place', group: 'appointment' },
+  { key: 'link.appointment', label: 'Link to the appointment', group: 'appointment' },
 ];

@@ -40,6 +40,11 @@ export async function addAgreement(agencyId: string, person: Who, input: NewAgre
     await q(`update msg_agreement set ended_at = $6, ended_by = $7, ended_why = $8 where agency_id = $1 and person_object = $2 and person_id = $3 and channel = $4 and address = $5 and ended_at is null`, [agencyId, person.object, person.id, input.channel, input.address, at, input.by, input.endWhy ?? 'Replaced']);
     const [r] = await q<{ id: string }>(`insert into msg_agreement (agency_id, person_object, person_id, member_id, channel, address, basis, topics, how, document_id, consent_id, note, agreed_on, recorded_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
       [agencyId, person.object, person.id, person.memberId, input.channel, input.address, input.basis, topics, input.how, input.documentId ?? null, input.consentId ?? null, input.note ?? null, input.agreedOn, input.by, at]);
+    // A new agreement for a number that opted out, given to staff, on paper or on the member website, ends the opt-out. A tick on the record alone does not: nobody may know there was one.
+    if (input.how !== 'record') {
+      const back = await q(`delete from msg_optout where agency_id = $1 and channel = $2 and address = $3 returning address`, [agencyId, input.channel, input.address]);
+      if (back.length) await q(`insert into msg_consent_log (agency_id, channel, address, action, keyword, people, applied_at, source, created_by, created_at) values ($1,$2,$3,'start',null,$4,$5,$6,$7,$5)`, [agencyId, input.channel, input.address, JSON.stringify([{ object: person.object, id: person.id }]), at, input.how, input.by]);
+    }
     return r!.id;
   });
 }

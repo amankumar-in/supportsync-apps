@@ -1,0 +1,60 @@
+// Writing a message template or its version in another language: one panel, the words with named fields, and a count of how many texts it takes.
+import { App, Button, Drawer, Form, Input, Select } from 'antd';
+import { useMemo, useState } from 'react';
+import { ApiError } from '../../lib/api';
+import { useMeta } from '../../lib/meta';
+import { useSaveRecord } from '../../lib/records';
+import { PicklistInput } from '../../platform/FieldInput';
+import { Choose } from '../../ui/Choose';
+import { Notice } from '../../ui/Page';
+import { errorText, type MergeField, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, smsCount } from './data';
+import { CHANNEL_NAME, type TemplateRow } from './templates';
+import { fieldGroups, WordsEditor } from './Words';
+
+/** `record`: change it. `variantOf`: another language of it. Neither: a new one. */
+export interface FormStart { record?: TemplateRow; variantOf?: TemplateRow; taken?: Array<string | null>; values?: Partial<Record<'name' | 'channel' | 'purpose' | 'used_for' | 'folder' | 'subject' | 'body' | 'todo_kind', string>> }
+const BODY_LABEL: Record<string, string> = { answer: 'Question', confirm: 'Confirmation', review: 'Text to read' };
+
+export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormStart; fields: MergeField[]; onClose: () => void; onSaved: (id: string) => void | Promise<void> }) {
+  const { message, modal } = App.useApp(); const { picklist, option } = useMeta(); const save = useSaveRecord('message_template'); const [form] = Form.useForm(); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const root = start.variantOf ?? null; const variant = Boolean(root || start.record?.variant_of_id);
+  const initial = useMemo(() => start.record ?? (root ? { channel: root.channel, purpose: root.purpose, todo_kind: root.todo_kind, used_for: root.used_for, subject: root.subject, body: root.body } : { language: 'english', scope: 'team', body: '', ...start.values }), [start, root]);
+  const v = { ...initial, ...(Form.useWatch([], form) ?? {}) } as Partial<TemplateRow>; const channel = v.channel ?? 'sms'; const toDo = channel === 'todo'; const label = toDo ? BODY_LABEL[v.todo_kind ?? ''] ?? 'Details' : 'Message';
+  const groups = useMemo(() => fieldGroups(fields, { appointment: Boolean(v.used_for?.startsWith('appointment_')) }), [fields, v.used_for]); const size = smsCount(v.body ?? '');
+  const close = () => { if (dirty) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
+  const submit = async (values: Record<string, unknown>) => {
+    setProblem(null); const { _purpose, ...rest } = values as Record<string, unknown> & { _purpose?: unknown }; void _purpose;
+    const input = Object.fromEntries(Object.entries(rest).map(([k, x]) => [k, x === undefined ? null : x]));
+    try {
+      const saved = await save.mutateAsync({ id: start.record?.id, values: root ? { ...input, name: root.name, channel: root.channel, purpose: root.purpose, todo_kind: root.todo_kind, folder: root.folder, scope: root.scope, variant_of_id: root.id, active: true } : start.record ? { ...input, _version: start.record.updated_at } : { ...input, active: true } });
+      message.success(root ? 'Language added' : start.record ? 'Template saved' : 'Template created'); onClose(); await onSaved(saved.id);
+    } catch (e) {
+      const known = e instanceof ApiError ? e.fields.filter((f) => f.path in form.getFieldsValue(true)) : []; if (known.length) { form.setFields(known.map((f) => ({ name: f.path, errors: [f.message] }))); form.scrollToField(known[0]!.path); } else setProblem(errorText(e, 'The template could not be saved.'));
+    }
+  };
+  const uses = (picklist('template_use')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  const action = root ? 'Add language' : start.record ? 'Save template' : 'Create template';
+  return (
+    <Drawer open size={720} className="ss-form-drawer" title={root ? `Add a language to ${root.name}` : start.record ? `Edit ${start.record.name}` : 'New template'} onClose={close} footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => form.submit()}>{action}</Button></div>}>
+      <Notice of={[problem && { tone: 'bad', title: problem }, start.record?.approved && { tone: 'info', title: 'New wording waits for approval', why: 'The approved wording stays in use until then.' }]} />
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={initial} onValuesChange={() => setDirty(true)} onFinish={(x) => void submit(x)} scrollToFirstError>
+        {variant ? <Form.Item name="language" label="Language" rules={[{ required: true, message: 'Language is required.' }]}><Select disabled={Boolean(start.record)} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" options={(picklist('language')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label, disabled: start.taken?.includes(o.value) }))} /></Form.Item> : <>
+          <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
+          <Form.Item name="channel" label="Channel" rules={[{ required: true, message: 'Channel is required.' }]}><Choose disabled={Boolean(start.record)} options={Object.entries(CHANNEL_NAME).map(([value, l]) => ({ value, label: l }))} /></Form.Item>
+          {(channel === 'sms' || channel === 'email') && <Form.Item name="used_for" label="Sent automatically for"><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Nothing" options={uses} /></Form.Item>}
+          {toDo ? <Form.Item name="todo_kind" label="Type" rules={[{ required: true, message: 'Type is required.' }]}><PicklistInput picklist="todo_kind" /></Form.Item>
+            : !v.used_for && <Form.Item name="purpose" label="Purpose" rules={[{ required: true, message: 'Purpose is required.' }]}><Choose options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((value) => ({ value, label: PURPOSE_LABELS[value], note: PURPOSE_HELP[value] }))} /></Form.Item>}
+          <Form.Item name="language" label="Language" rules={[{ required: true, message: 'Language is required.' }]}><PicklistInput picklist="language" /></Form.Item>
+        </>}
+        {root && <Form.Item label={`${option('language', root.language ?? 'english')?.label ?? 'English'} wording`}><div className="msg-letter is-page">{root.subject && <b>{root.subject}</b>}<WordsEditor disabled value={root.body} groups={groups} label="Original wording" /></div></Form.Item>}
+        {toDo && <Form.Item name="subject" label="Title" extra="It can show on a lock screen: no diagnosis or service name." rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} /></Form.Item>}
+        {(channel === 'email' || channel === 'any') && <Form.Item name="subject" label="Subject" extra="It can show on a lock screen: no diagnosis or service name." rules={channel === 'email' ? [{ required: true, whitespace: true, message: 'Subject is required.' }] : []}><Input maxLength={200} /></Form.Item>}
+        <Form.Item name="body" label={label} rules={[{ required: true, whitespace: true, message: `${label} is required.` }]} extra={!toDo && channel !== 'email' && channel !== 'secure' && size.length > 0 ? `${size.length} ${size.length === 1 ? 'character' : 'characters'}, ${size.segments} ${size.segments === 1 ? 'text' : 'texts'}, without the agency name and the way to opt out.${size.wide ? ' Letters such as á or í halve how much fits in one text.' : ''}` : undefined}>
+          {toDo ? <Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} maxLength={4000} /> : <WordsEditor groups={groups} label={label} />}
+        </Form.Item>
+        {!variant && !toDo && !v.used_for && <Form.Item name="shortcut" label="Shortcut" extra="Typed after / in a reply."><Input prefix="/" maxLength={30} /></Form.Item>}
+        {!variant && !v.used_for && <><Form.Item name="folder" label="Folder"><PicklistInput picklist="template_folder" /></Form.Item><Form.Item name="scope" label="Visibility"><PicklistInput picklist="template_scope" /></Form.Item></>}
+      </Form>
+    </Drawer>
+  );
+}

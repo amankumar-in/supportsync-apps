@@ -7,6 +7,8 @@ import { getRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import { loadPerson, peopleOnAddress, PERSON_OBJECTS, normalizeAddress, type PersonObject } from '../messaging/people.js';
 import { composeOutside, detectDetails, type MergeData } from '../messaging/rules.js';
+import { detailsAllowed } from '../messaging/text-details.js';
+import { datesIn, healthFieldProblem, isAboutMember } from '../messaging/wording.js';
 import { sendToPerson } from '../messaging/send.js';
 import { logBlocked, missingText, publicApiUrl, renderFor, templatesFor, unsubscribeToken, type TemplateRow } from '../messaging/service.js';
 import { loadAgency, messagingSettings } from '../messaging/settings.js';
@@ -57,10 +59,17 @@ async function dataFor(texts: string[], env: ActionEnv): Promise<MergeData> {
     const g = group!.toLowerCase(); const k = key!.toLowerCase(); if (out[g] && k in out[g]) continue;
     if (g === 'date' && k === 'today') { (out.date ??= {}).today = formatValue(env.options.today); continue; }
     const found = await related(env, g); if (!found) continue; const field = getObject(found.object)?.fields.find((f) => f.key === k); if (field?.sensitive) continue;
-    const label = (found.record._labels as Record<string, unknown> | undefined)?.[k]; const custom = found.record.custom as Record<string, unknown> | undefined;
+    const label = (found.record._labels as Record<string, unknown> | undefined)?.[k]; const custom = isAboutMember(found.object) ? undefined : found.record.custom as Record<string, unknown> | undefined;
     (out[g] ??= {})[k] = formatValue(label ?? found.record[k] ?? custom?.[k]);
   }
   return out;
+}
+
+/** What is wrong with the templates among these actions for this type of record: a message that a rule sends never holds health information. Asked when a rule, an approval or a workflow is saved. */
+export async function templateProblems(agencyId: string, object: string, actions: Action[] | undefined): Promise<string[]> {
+  const messages = (actions ?? []).filter((a): a is MessageAction => a.type === 'queue_message' && Boolean(a.templateId || a.templateName)); if (!messages.length) return [];
+  const all = await templatesFor(agencyId, null);
+  return messages.flatMap((a) => { const t = templateOf(all, a); if (!t) return []; const why = healthFieldProblem(all.filter((x) => x.id === t.id || x.variant_of_id === t.id).flatMap((x) => [x.body, x.subject]), object); return why ? [`“${t.name}”: ${why}`] : []; });
 }
 
 /** Sends one message, or says in words why it does not go. With `dryRun` nothing is queued. */
@@ -76,8 +85,11 @@ export async function sendWorkflowMessage(a: MessageAction, env: ActionEnv): Pro
   };
   const target = await targetOf(a, env); if ('none' in target) return await refuse(target.none);
   const versions = all.filter((t) => t.id === template.id || t.variant_of_id === template.id); const data = await dataFor(versions.flatMap((t) => [t.body, t.subject ?? '']), env);
+  const health = healthFieldProblem(versions.flatMap((t) => [t.body, t.subject]), env.object); if (health) return await refuse(health);
   const episodeId = env.object === 'episode' ? about.id : textOf(env.record.episode_id);
   if ('person' in target) {
+    // The day of something, such as a visit, goes by text only to a member who agreed to details by text.
+    if (a.channel === 'sms' && target.person.object === 'member' && datesIn(versions.map((t) => t.body), env.object).length && !(await detailsAllowed({ ...env.ctx.agency }, target.person.id))) return await refuse('This text tells a date, and the member has not agreed to details by text.', false, target.person);
     const r = await sendToPerson({ agencyId, userId: by, to: { person: target.person }, channel: a.channel, use: 'workflow_notice', templateId: template.id, data, about, episodeId, ask: env.dryRun === true });
     if (!r.sent) return await refuse(r.reasons.join(' '), r.checks.length > 0, target.person);
     return { status: 'done', detail: `${env.dryRun ? `Would send ${kind}` : `${a.channel === 'email' ? 'Email' : 'Text'} queued`} with the template “${template.name}”.${r.waits ? ` ${r.waits}` : ''}`, data: { sent: true, message_id: r.messageId, template_id: template.id } };

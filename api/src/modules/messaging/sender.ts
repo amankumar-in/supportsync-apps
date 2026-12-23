@@ -10,6 +10,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
+import { askApprovals } from './template-versions.js';
 import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
 import { copyProblems, senderOf, type Copy } from './email.js';
 import { fileBytes, filesById } from './files.js';
@@ -182,6 +183,7 @@ export async function recordDeliveryStatus(providerId: string, status: 'sent' | 
 /** Wakes snoozed conversations, warns before a reply is late, closes long-quiet conversations when the agency asks for that. */
 export async function housekeeping(): Promise<void> {
   const at = now();
+  await askApprovals();
   const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject`, [at]);
   for (const t of woke) {
     await addEvent(t.agency_id, t.id, 'The snooze ended.', null);
