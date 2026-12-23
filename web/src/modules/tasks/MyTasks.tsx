@@ -12,7 +12,7 @@ import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
 import { BulkBar } from './BulkBar';
-import { groupTasks, type Group, type GroupField } from './grouping';
+import { byOwn, groupFields, groupTasks, type Group, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
 import { MonthCalendar, Timeline } from './ScheduleViews';
 import { TaskRowView, useTaskActions } from './TaskRowView';
@@ -20,13 +20,13 @@ import { compareTasks, type TaskRow } from './taskUtils';
 
 export type MyLayout = 'list' | 'board' | 'calendar' | 'timeline';
 export type MyShow = 'incomplete' | 'completed' | 'all';
-export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'updated';
+export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'updated' | `own:${string}`;
 interface Section { id: string; name: string; builtin: string | null; position: number }
 interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number }>; today: string }
 
 const OVERDUE = 'overdue';
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
-const sorters: Record<Exclude<MySort, 'manual'>, (a: TaskRow, b: TaskRow) => number> = {
+const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, b: TaskRow) => number> = {
   due: compareTasks,
   priority: (a, b) => (PRIORITY_RANK[a.priority ?? 'normal'] ?? 2) - (PRIORITY_RANK[b.priority ?? 'normal'] ?? 2) || compareTasks(a, b),
   alpha: (a, b) => a.subject.localeCompare(b.subject),
@@ -36,7 +36,7 @@ const sorters: Record<Exclude<MySort, 'manual'>, (a: TaskRow, b: TaskRow) => num
 
 export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
 export function MyTasks({ layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay }: { layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
-  const { meta, option } = useMeta();
+  const { meta, option, object } = useMeta();
   const { message, modal } = App.useApp();
   const actions = useTaskActions(onOpen);
   const me = meta.user.id;
@@ -56,6 +56,9 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   // The row under which a new one is being written (Enter).
   const [below, setBelow] = useState<string | null>(null);
   const today = board.data?.today ?? agencyToday();
+  const fields = groupFields(object('task')?.fields ?? []);
+  const added = fields.find((f) => f.value === sort)?.field;
+  const inOrder: (a: TaskRow, b: TaskRow) => number = sort === 'manual' ? compareTasks : added ? byOwn(added, (list, value) => option(list, value)?.label ?? value) : sorters[sort as keyof typeof sorters] ?? compareTasks;
 
   const bySection = useMemo(() => {
     const term = filter.q.trim().toLowerCase();
@@ -85,7 +88,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       }
       for (const m of moving) map.set(m.to, [...(map.get(m.to) ?? []), m.task]);
     }
-    for (const [key, list] of map) map.set(key, [...list].sort(key === OVERDUE ? compareTasks : sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : sorters[sort]));
+    for (const [key, list] of map) map.set(key, [...list].sort(key === OVERDUE ? compareTasks : sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : inOrder));
     return map;
   }, [tasks.data, board.data, sort, filter, show]);
 
@@ -196,8 +199,8 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
             <section key={s.id} className={`tk-col${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
               <div className="tk-col-head"><Typography.Text strong>{s.name}</Typography.Text><span className="tk-col-count">{list.length}</span></div>
               {list.map((t) => (
-                <div key={t.id} className="tk-card" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)} role="button" tabIndex={0} aria-label={t.subject} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(t.id); } }}>
-                  <div className="tk-card-top"><div className="tk-card-title">{t.subject}</div><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
+                <div key={t.id} className="tk-card" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
+                  <div className="tk-card-top"><button type="button" className="tk-card-title" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
                   <div className="tk-meta">
                     {t.due_date && <span className={t.due_date < today && t.status !== 'done' ? 'tk-overdue' : undefined}><CalendarOutlined /> {dayjs(t.due_date).format('MMM D')}</span>}
                     {t.member_id && <span>{(t._labels as Record<string, string | null> | undefined)?.member_id ?? 'Member'}</span>}
@@ -216,7 +219,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   const total = [...bySection.values()].reduce((n, l) => n + l.length, 0);
   const all = [...bySection.values()].flat();
   const label = (list: string, value: string) => option(list, value)?.label ?? value;
-  const grouped = group ? groupTasks([...all].sort(sort === 'manual' ? compareTasks : sorters[sort]), group, then, today, label) : null;
+  const grouped = group ? groupTasks([...all].sort(inOrder), group, then, today, label, fields) : null;
   // Rows in the order they are on screen, for Shift-click.
   const shownRows = grouped ? grouped.flatMap((g) => (g.parts ? g.parts.flatMap((p) => p.rows) : g.rows)) : ordered.flatMap((s) => (collapsed.includes(s.id) ? [] : bySection.get(s.id) ?? []));
   const select = (id: string, how: 'one' | 'range') => {

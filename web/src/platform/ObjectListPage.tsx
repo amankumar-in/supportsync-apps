@@ -110,7 +110,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const seen = useRecent(object, urlState, 50).data; const [seenIds, setSeenIds] = useState<string[]>([]); useEffect(() => { if (seen) setSeenIds(seen.map((r) => r.id)); }, [seen]);
   const allViews = useMemo(() => [...(linked ? [{ id: 'linked', name: linked.name, config: {} as ViewConfig, shared: true, position: 0, standard: true }] : []), ...standardViews(def, Boolean(meta.membership.team_id)).map((v) => ({ ...v, shared: true, position: 0, standard: true })), ...(viewsQuery.data?.views ?? []).map((v) => ({ ...v, standard: false })), ...(seenIds.length ? [{ id: 'viewed', name: 'Recently viewed', config: { pageSize: 50 } as ViewConfig, shared: true, position: 0, standard: true }] : [])], [def, viewsQuery.data, linked, seenIds.length, meta.membership.team_id]);
   // The view this person starts with, kept with their account. A link to part of the list, or to a view, comes first.
-  const [firstViews = {}, setFirstViews] = usePreference<Record<string, string>>('default_views'); const firstView = (urlState && firstViews[object]) || 'all';
+  const [firstViews = {}, setFirstViews] = usePreference<Record<string, string>>('default_views'); const agencyFirst = viewsQuery.data?.views.find((v) => v.shared && v.config.forEveryone)?.id; const firstView = (urlState && (firstViews[object] || agencyFirst)) || 'all';
   const [viewId, setViewId] = useState<string>((linked ? 'linked' : urlState && (urlParams.get('view') || (urlParams.has('f') || urlParams.has('q') ? 'all' : firstView))) || 'all');
   const activeView = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
 
@@ -145,6 +145,14 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const [viewDialog, setViewDialog] = useState<'new' | 'copy' | 'edit' | null>(null);
   const [owned, setOwned] = useState<RecordRow | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+
+  // The agency's default arrives with the views, after the page has opened: taken once, unless a link asked for something.
+  const tookAgencyFirst = useRef(false);
+  useEffect(() => {
+    if (tookAgencyFirst.current || !viewsQuery.data) return; tookAgencyFirst.current = true;
+    if (urlState && agencyFirst && !linked && !firstViews[object] && !urlParams.get('view') && !urlParams.has('f') && !urlParams.has('q')) setViewId(agencyFirst);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewsQuery.data]);
 
   // Switching view (or record type) loads that view's settings.
   useEffect(() => {
@@ -191,7 +199,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.id === 'viewed' ? seenIds.length : 0, v.config.filters ?? [], v.config.match ?? 'and', v.config.within ?? []], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.id === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds }] : v.config.filters ?? [], match: v.config.match ?? 'and', within: v.config.within, pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' && v.id !== 'viewed' }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
 
   const dirty = JSON.stringify({ f: completeFilters, w: completeWithin, g: group, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], w: activeView.config.within ?? [], g: activeView.config.group ?? null, m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
-  const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}), sort, columns, layout, pageSize, ...(group ? { group } : {}), ...(layout === 'board' ? { boardField } : {}) });
+  const currentConfig = (): ViewConfig => ({ ...(saved?.config.forEveryone && viewDialog !== 'copy' ? { forEveryone: true } : {}), filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}), sort, columns, layout, pageSize, ...(group ? { group } : {}), ...(layout === 'board' ? { boardField } : {}) });
 
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
   const cardTitled = Boolean(!NAMES.some((p) => p.every((k) => columns.includes(k))) && columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
@@ -296,6 +304,11 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     catch (e) { message.error(e instanceof Error ? e.message : 'Could not save view.'); }
   };
 
+  const setForEveryone = async (on: boolean) => {
+    const { forEveryone: _was, ...config } = (activeView as SavedView).config;
+    try { await api(`/api/views/${activeView.id}`, { method: 'PATCH', json: { config: on ? { ...config, forEveryone: true } : config } }); message.success(on ? 'Everyone now starts with this view' : 'No longer everyone’s default'); await client.invalidateQueries({ queryKey: ['views', object] }); }
+    catch (e) { message.error(e instanceof Error ? e.message : 'Could not save view.'); }
+  };
   const setFirst = (id: string) => { const { [object]: _was, ...others } = firstViews; setFirstViews(id === 'all' ? others : { ...others, [object]: id }); };
   const deleteView = () => modal.confirm({
     title: `Delete view "${activeView.name}"?`, okText: 'Delete', okButtonProps: { danger: true },
@@ -314,7 +327,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
     ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }] : []),
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
-            ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : [])] : []),
+            ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(saved?.shared && can('setup.customize') ? [{ key: 'everyone', icon: <Icon name="pin" />, label: saved.config.forEveryone ? 'Remove as everyone’s default' : 'Make everyone’s default', onClick: () => void setForEveryone(!saved.config.forEveryone) }] : []), ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : [])] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
   // A list that is a tab of its own page keeps its actions; a list inside one record does not.
@@ -346,8 +359,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {def.stageField && !embedded && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
-      {layout === 'table' && <Drop end title="Columns" content={<ColumnChooser def={def} columns={columns} group={group} onGroup={inRecord ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
-        <Button icon={<Icon name="columns" />} aria-label="Choose columns" title="Choose columns" />
+      {<Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<ColumnChooser def={def} columns={columns} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
+        <Button icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />
       </Drop>}
       {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
       {embedded && more}
@@ -379,7 +392,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       ) : none ? (
         <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
-        <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} />
+        <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (
         <DataTable<RecordRow>
           rowKey="id"

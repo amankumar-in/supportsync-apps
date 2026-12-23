@@ -76,27 +76,28 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
           })}
         </div>
       ) : (
-        <div className="tk-wl-grid" role="table" aria-label="Workload by person and day">
-          <div className="tk-wl-row tk-wl-header" role="row">
-            <span role="columnheader">Person</span><span role="columnheader">Overdue</span>
-            {days.map((d) => <span key={d.toString()} role="columnheader" className={d.format('YYYY-MM-DD') === data.today ? 'is-today' : undefined}>{d.format('ddd D')}</span>)}
-            <span role="columnheader">No due date</span>
+        <div className="tk-wl-grid" role="group" aria-label="Workload by person and day">
+          <div className="tk-wl-row tk-wl-header">
+            <span>Person</span><span>Overdue</span>
+            {days.map((d) => <span key={d.toString()} className={d.format('YYYY-MM-DD') === data.today ? 'is-today' : undefined}>{d.format('ddd D')}</span>)}
+            <span>No due date</span>
           </div>
           {rows.map((r) => (
-            <div key={r.user_id} className="tk-wl-row" role="row">
-              <button type="button" className="tk-wl-person" onClick={() => onPerson(r.user_id)} aria-label={`All tasks for ${personName(r.user_id)}`}>{who(r.user_id)}</button>
-              <span role="cell" className={r.overdue ? 'tk-wl-overdue' : 'tk-wl-zero'}>{r.overdue || ''}</span>
+            <div key={r.user_id} className="tk-wl-row">
+              <button type="button" className="tk-wl-person" onClick={() => onPerson(r.user_id)} title={`All tasks for ${personName(r.user_id)}`}>{who(r.user_id)}</button>
+              <span className={r.overdue ? 'tk-wl-overdue' : 'tk-wl-zero'}>{r.overdue || ''}</span>
               {days.map((d) => {
                 const key = d.format('YYYY-MM-DD'); const day = r.days[key];
                 return (
-                  <button key={key} type="button" role="cell" className={`tk-wl-cell ${level(day)}${day?.off && day.off !== 'part' ? ' is-off' : ''}`} disabled={!day?.tasks} onClick={() => toDay(r.user_id, key)}
-                    aria-label={`${personName(r.user_id)}, ${d.format('dddd MMM D')}: ${words(day)}`} title={day ? words(day) : undefined}>
-                    {day?.tasks ? <span className={`tk-wl-bar w-${Math.min(4, Math.max(1, Math.ceil(day.load * 4)))}`} /> : null}
-                    <span className="tk-wl-n">{day?.off ? <span className="tk-wl-offword">{day.off === 'holiday' ? 'Holiday' : 'Off'}</span> : null}{day?.tasks || ''}</span>
+                  <button key={key} type="button" className={`tk-wl-cell ${level(day)}${day?.off && day.off !== 'part' ? ' is-off' : ''}`} disabled={!day?.tasks} onClick={() => toDay(r.user_id, key)}
+                    title={day ? words(day) : undefined}>
+                    <span className="ss-sr-only">{`${personName(r.user_id)}, ${d.format('dddd MMM D')}: ${words(day)}`}</span>
+                    <span aria-hidden="true" className="tk-wl-shown">{day?.tasks ? <span className={`tk-wl-bar w-${Math.min(4, Math.max(1, Math.ceil(day.load * 4)))}`} /> : null}
+                    <span className="tk-wl-n">{day?.off ? <span className="tk-wl-offword">{day.off === 'holiday' ? 'Holiday' : 'Off'}</span> : null}{day?.tasks || ''}</span></span>
                   </button>
                 );
               })}
-              <span role="cell" className={r.undated ? undefined : 'tk-wl-zero'}>{r.undated || ''}</span>
+              <span className={r.undated ? undefined : 'tk-wl-zero'}>{r.undated || ''}</span>
             </div>
           ))}
         </div>

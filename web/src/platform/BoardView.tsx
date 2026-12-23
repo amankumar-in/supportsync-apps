@@ -32,7 +32,7 @@ function Card({ record, def, fields, facts, moves, onMove, canEdit, ghost }: { r
       </header>
       {fields.map((f) => (record[f.key] === null || record[f.key] === undefined || record[f.key] === '' ? null : <div key={f.key} className="bd-fact">{f.type === 'currency' ? formatDollars(record[f.key]) : <FieldValue field={f} record={record} compact />}</div>))}
       <footer>
-        <span className={facts?.next?.overdue ? 'is-late' : undefined}>{facts?.next ? <>{facts.next.subject}{facts.next.on && `, ${facts.next.overdue ? 'due ' : ''}${formatDate(facts.next.on)}`}</> : facts ? 'Nothing planned' : ''}</span>
+        <span className={facts?.next?.overdue ? 'is-late' : undefined}>{facts?.next ? <>{facts.next.subject}{facts.next.on && `, ${facts.next.overdue ? 'due ' : ''}${formatDate(facts.next.on)}`}</> : facts && def.key !== 'task' ? 'Nothing planned' : ''}</span>
         {owner && <Avatar size={24} src={owner.image ?? undefined} className="bd-owner" alt={owner.name}>{initials(owner.name)}</Avatar>}
       </footer>
       {facts?.late && <p className="bd-quiet"><Icon name="late" />First response is late</p>}
@@ -51,7 +51,7 @@ function Column({ option, count, money, folded, onFold, children }: { option: Pi
   );
 }
 
-export function BoardView({ def, params, boardField, onBoardField }: { def: ObjectDef; params: ListParams; boardField: string; onBoardField?: (key: string) => void }) {
+export function BoardView({ def, params, boardField, onBoardField, fields: onCards }: { def: ObjectDef; params: ListParams; boardField: string; onBoardField?: (key: string) => void; /** The fields the person chose for the cards; left out, the list's first ones. */ fields?: string[] }) {
   const { picklist, can } = useMeta(); const { message } = App.useApp(); const phone = useSize() === 'phone'; const canEdit = can(`${def.key}.edit`); const store = `ss-board:${def.key}`;
   const [folded, setFolded] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(store) ?? '[]') as string[]; } catch { return []; } });
   const fold = (value: string) => { const next = folded.includes(value) ? folded.filter((x) => x !== value) : [...folded, value]; setFolded(next); localStorage.setItem(store, JSON.stringify(next)); };
@@ -69,7 +69,7 @@ export function BoardView({ def, params, boardField, onBoardField }: { def: Obje
     save.mutate({ id: record.id, values: { [boardField]: to.value } }, { onSuccess: () => message.success(`Moved to ${to.label}`), onError: (e) => message.error(e instanceof Error ? e.message : 'Could not move the record.') });
   };
   const amount = def.fields.find((f) => f.type === 'currency'); const chance = def.fields.find((f) => f.key === 'probability');
-  const cardFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && ![boardField, def.nameField, 'number', 'next_step_date', 'next_follow_up', 'probability', 'forecast', processField?.key].includes(f!.key) && !def.nameTemplate?.includes(`{${f!.key}}`)).slice(0, 3);
+  const cardFields = (onCards ?? def.listColumns).map((k) => def.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && ![boardField, def.nameField, 'number', 'next_step_date', 'next_follow_up', 'probability', 'forecast', processField?.key].includes(f!.key) && !def.nameTemplate?.includes(`{${f!.key}}`)).slice(0, onCards ? 6 : 3);
   const groupable = def.fields.filter((f) => f.type === 'picklist' && f.picklist && !f.readOnly && (picklist(f.picklist)?.options.length ?? 0) <= 20);
   const bar = (
     <div className="bd-bar">

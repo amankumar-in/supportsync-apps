@@ -79,12 +79,12 @@ export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Pro
     <div className="tk-cal">
       <Move unit="month" title={month.format('MMMM YYYY')} back={() => setMonth(month.subtract(1, 'month'))} forward={() => setMonth(month.add(1, 'month'))} reset={() => setMonth(dayjs(today).startOf('month'))} />
       <div className="tk-cal-wrap">
-        <div className="tk-cal-grid" role="grid" aria-label={month.format('MMMM YYYY')}>
-          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow" role="columnheader">{d}</div>)}
+        <div className="tk-cal-grid" role="group" aria-label={month.format('MMMM YYYY')}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow">{d}</div>)}
           {days.map((d) => {
             const key = iso(d); const list = on(tasks, key);
             return (
-              <div key={key} role="gridcell" className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} {...drop(key)}>
+              <div key={key} className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} {...drop(key)}>
                 {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add task on ${d.format('dddd, MMMM D')}`} title="Add task">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
                 {list.slice(0, 3).map((t) => <Piece key={t.id} t={t} day={key} today={today} onOpen={onOpen} label={key === runOf(t)!.from || d.day() === 0} />)}
                 {list.length > 3 && (
@@ -115,24 +115,24 @@ export function Timeline({ tasks, today, onOpen, actions }: Props) {
     <div className="tk-cal">
       <Move unit="week" title={`${days[0]!.format('MMM D')} to ${days[DAYS - 1]!.format('MMM D, YYYY')}`} back={() => setStart(start.subtract(1, 'week'))} forward={() => setStart(start.add(1, 'week'))} reset={() => setStart(from())} />
       <div className="tk-cal-wrap is-wide">
-        <div className="tk-tl" role="table" aria-label="Timeline">
-          <div className="tk-tl-row is-head" role="row">
-            <div className="tk-tl-name" role="columnheader">Task</div>
-            {days.map((d) => <div key={iso(d)} className={cell(d)} role="columnheader" aria-label={d.format('dddd, MMMM D')}>{(d.day() === 1 || d.date() === 1) && <small>{d.format('MMM')}</small>}<span>{d.date()}</span></div>)}
+        <div className="tk-tl" role="group" aria-label="Timeline">
+          <div className="tk-tl-row is-head">
+            <div className="tk-tl-name">Task</div>
+            {days.map((d) => <div key={iso(d)} className={cell(d)} title={d.format('dddd, MMMM D')}>{(d.day() === 1 || d.date() === 1) && <small>{d.format('MMM')}</small>}<span>{d.date()}</span></div>)}
           </div>
           {rows.map((t) => {
             const run = runOf(t)!;
             return (
-              <div key={t.id} className="tk-tl-row" role="row">
-                <div className="tk-tl-name" role="rowheader"><button type="button" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button></div>
-                {days.map((d) => { const key = iso(d); return <div key={key} className={cell(d)} role="cell" {...drop(key)}>{run.from <= key && key <= run.to && <Piece t={t} day={key} today={today} onOpen={onOpen} label={false} />}</div>; })}
+              <div key={t.id} className="tk-tl-row">
+                <div className="tk-tl-name"><button type="button" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button></div>
+                {days.map((d) => { const key = iso(d); return <div key={key} className={cell(d)} {...drop(key)}>{run.from <= key && key <= run.to && <Piece t={t} day={key} today={today} onOpen={onOpen} label={false} />}</div>; })}
               </div>
             );
           })}
           {/* An empty row, so that an undated task can be dropped on a day. */}
-          <div className="tk-tl-row" role="row">
-            <div className="tk-tl-name" role="rowheader">{rows.length === 0 ? 'No tasks in these weeks' : ''}</div>
-            {days.map((d) => <div key={iso(d)} className={cell(d)} role="cell" {...drop(iso(d))} />)}
+          <div className="tk-tl-row">
+            <div className="tk-tl-name">{rows.length === 0 ? 'No tasks in these weeks' : ''}</div>
+            {days.map((d) => <div key={iso(d)} className={cell(d)} {...drop(iso(d))} />)}
           </div>
         </div>
         <Undated tasks={tasks.filter((t) => !t.due_date)} onOpen={onOpen} />
