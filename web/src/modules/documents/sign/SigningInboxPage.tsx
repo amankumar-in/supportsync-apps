@@ -1,64 +1,92 @@
-// The signing inbox: what is waiting for my signature, what I am waiting on, drafts and what is finished.
-import { SearchOutlined } from '@ant-design/icons';
+// The signing inbox: what needs my signature, what I am waiting on, drafts and what is finished. Precedent: the DocuSign inbox.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Card, Empty, Input, Tabs, Tag, Typography, type TableColumnsType } from 'antd';
+import { App, Button, Input, Skeleton, Tabs, type TableColumnsType } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDateTime, fromNow } from '../../../lib/format';
+import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { DataTable } from '../../../platform/DataTable';
+import { LookupInput } from '../../../platform/FieldInput';
+import { Icon } from '../../../ui/Icon';
+import { Count, Head, MoreActions, Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
+import { MySignature, RequestStatus } from './parts';
+import { SendManyDrawer, SettingsDrawer } from './SigningDialogs';
 import { StartSigningButton } from './StartSigning';
 import type { Inbox, InboxRow } from './types';
-import { DataTable } from '../../../platform/DataTable';
 import '../../../styles/documents-sign.css';
 
+const TABS = [['mine', 'Needs my signature'], ['waiting', 'Waiting for others'], ['drafts', 'Drafts'], ['completed', 'Completed'], ['all', 'All']] as const;
+type Tab = (typeof TABS)[number][0];
+
 export function SigningInboxPage() {
-  const { can, option, personName } = useMeta();
+  const { can, personName } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['esign-inbox'], queryFn: () => api<Inbox>('/api/esign/inbox'), refetchInterval: 60_000 });
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<string | null>(null);
+  const [member, setMember] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  const [panel, setPanel] = useState<'many' | 'settings' | 'signature' | null>(null);
 
-  const match = (rows: InboxRow[] | undefined) => { const q = search.trim().toLowerCase(); return (rows ?? []).filter((r) => !q || `${r.number} ${r.title} ${(r.waiting_on ?? []).join(' ')} ${(r.signers ?? []).map((s) => s.name).join(' ')}`.toLowerCase().includes(q)); };
+  const all: InboxRow[] = data ? [...new Map([...data.waiting, ...data.drafts, ...data.completed, ...data.closed, ...data.mine].map((r) => [r.id, r])).values()] : [];
+  const rows: Record<Tab, InboxRow[]> = { mine: data?.mine ?? [], waiting: data?.waiting ?? [], drafts: data?.drafts ?? [], completed: data?.completed ?? [], all };
+  const q = search.trim().toLowerCase();
+  const match = (list: InboxRow[]) => list.filter((r) => (!member || r.member_id === member) && (!q || `${r.number} ${r.title} ${(r.waiting_on ?? []).join(' ')} ${(r.signers ?? []).map((s) => s.name).join(' ')}`.toLowerCase().includes(q)));
+  const asked = params.get('tab') as Tab | null;
+  const tab: Tab = asked && asked in rows ? asked : data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine';
+  // One solid button on the page: the request of mine that runs out first.
+  const next = [...rows.mine].filter((r) => r.my_turn).sort((a, b) => String(a.expires_at ?? '9').localeCompare(String(b.expires_at ?? '9')))[0]?.id;
   const sign = async (row: InboxRow) => {
     setOpening(row.id);
-    try { const link = await api<{ url: string }>(`/api/esign/requests/${row.id}/my-link`, { json: {} }); navigate(link.url); }
+    try { const link = await api<{ url: string }>(`/api/esign/requests/${row.id}/my-link`, { json: {} }); void navigate(link.url); }
     catch (e) { message.error(errorText(e)); } finally { setOpening(null); }
   };
-  const status = (value: string) => { const o = option('signature_status', value); return <Tag color={o?.color}>{o?.label ?? value}</Tag>; };
-  const name: TableColumnsType<InboxRow>[number] = { title: 'Signature request', key: 'title', render: (_, row) => <><Link className="ss-row-link" to={`/documents/signing/${row.id}`}>{row.title}</Link><br /><Typography.Text type="secondary">{row.number}</Typography.Text></> };
-  const people: TableColumnsType<InboxRow>[number] = { title: 'Pending signers', key: 'waiting', render: (_, row) => <div className="ss-sig-people">{(row.waiting_on ?? []).map((n) => <Tag key={n}>{n}</Tag>)}{row.signers?.some((s) => s.staff_explain_needed) && <Tag color="orange">Needs staff explanation</Tag>}</div> };
-  const sent: TableColumnsType<InboxRow>[number] = { title: 'Date sent', dataIndex: 'sent_at', render: (v: string | null) => (v ? <span title={formatDateTime(v)}>{fromNow(v)}</span> : '') };
-  const expires: TableColumnsType<InboxRow>[number] = { title: 'Expires', dataIndex: 'expires_at', render: (v: string | null) => (v ? formatDateTime(v) : 'None') };
+
+  const name: TableColumnsType<InboxRow>[number] = { title: 'Signature request', key: 'title', render: (_, r) => <div className="sg-name"><b>{r.title}</b><small>{r.number}</small></div> };
+  const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{(r.waiting_on ?? []).join(', ')}{r.signers?.some((s) => s.staff_explain_needed) && <> <Status tone="warn">Needs explanation</Status></>}</> };
+  const when = (title: string, key: 'sent_at' | 'expires_at' | 'completed_at'): TableColumnsType<InboxRow>[number] => ({ title, dataIndex: key, render: (v: string | null) => (v ? formatDate(v) : '') });
+  const status: TableColumnsType<InboxRow>[number] = { title: 'Status', dataIndex: 'status', render: (v: string) => <RequestStatus value={v} /> };
   const owner: TableColumnsType<InboxRow>[number] = { title: 'Sent by', dataIndex: 'owner_id', render: (v: string | null) => (v ? personName(v) : '') };
-  const table = (rows: InboxRow[], columns: TableColumnsType<InboxRow>, empty: string, action = false) => (
-    <DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey={(r) => `${r.id}:${r.signer_id ?? ''}`} size="middle" loading={isLoading} dataSource={rows} columns={columns} pagination={rows.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={search ? 'No results' : empty}>{action && !search && <StartSigningButton type="primary">Request signature</StartSigningButton>}</Empty> }} />
-  );
-  const mine = match(data?.mine), waiting = match(data?.waiting), drafts = match(data?.drafts), completed = match(data?.completed), closed = match(data?.closed);
-  const active = tab ?? (data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine');
+  const go: TableColumnsType<InboxRow>[number] = { title: '', key: 'go', align: 'right', render: (_, r) => (r.my_turn ? <Button type={r.id === next ? 'primary' : 'default'} loading={opening === r.id} onClick={() => void sign(r)}>Review and sign</Button> : <span>Waiting for {(r.waiting_on ?? []).join(', ')}</span>) };
+  const columns: Record<Tab, TableColumnsType<InboxRow>> = {
+    mine: [name, when('Sent', 'sent_at'), when('Expires', 'expires_at'), go],
+    waiting: [name, status, people, { title: 'Signed', dataIndex: 'progress' }, when('Sent', 'sent_at'), when('Expires', 'expires_at'), owner],
+    drafts: [name, owner],
+    completed: [name, when('Completed', 'completed_at'), owner],
+    all: [name, status, when('Sent', 'sent_at'), owner],
+  };
+  const empty: Record<Tab, string> = { mine: 'Nothing to sign', waiting: 'No pending requests', drafts: 'No drafts', completed: 'No completed requests', all: 'No signature requests' };
 
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div><Typography.Title level={3} className="ss-page-title">Signing</Typography.Title></div>
-        <StartSigningButton type="primary">Request signature</StartSigningButton>
-      </header>
-      {error && <Alert type="error" showIcon title={errorText(error)} action={<Button size="small" onClick={() => void refetch()}>Retry</Button>} className="ss-gap-bottom" />}
-      <Card>
-        <div className="ss-sig-toolbar"><Input className="ss-sig-search" allowClear prefix={<SearchOutlined />} placeholder="Search by title, number, or person" aria-label="Search signature requests" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-        <Tabs className="ss-sig-tabs" activeKey={active} onChange={setTab} items={[
-          { key: 'mine', label: <Badge count={data?.mine.length ?? 0} size="small" offset={[10, 0]}>To sign</Badge>, children: table(mine, [name, { title: 'Progress', dataIndex: 'progress' }, sent, expires,
-            { title: '', key: 'go', fixed: 'right', render: (_, row) => (row.my_turn ? <Button type="primary" loading={opening === row.id} onClick={() => void sign(row)}>Review and sign</Button> : <Typography.Text type="secondary">Pending: {(row.waiting_on ?? []).join(', ')}</Typography.Text>) }], 'No documents to sign') },
-          { key: 'waiting', label: <Badge count={data?.waiting.length ?? 0} size="small" color="blue" offset={[10, 0]}>Pending others</Badge>, children: table(waiting, [name, { title: 'Status', dataIndex: 'status', render: status }, { title: 'Progress', dataIndex: 'progress' }, people, sent, expires, owner], 'No pending requests', can('signature_request.create')) },
-          { key: 'drafts', label: `Drafts${data?.drafts.length ? ` (${data.drafts.length})` : ''}`, children: table(drafts, [name, owner], 'No drafts', can('signature_request.create')) },
-          { key: 'completed', label: 'Completed', children: table(completed, [name, { title: 'Progress', dataIndex: 'progress' }, { title: 'Date completed', dataIndex: 'completed_at', render: (v: string | null) => formatDateTime(v) }, owner], 'No completed requests') },
-          { key: 'closed', label: 'Declined, expired, or voided', children: table(closed, [name, { title: 'Status', dataIndex: 'status', render: status }, { title: 'Progress', dataIndex: 'progress' }, sent, owner], 'No declined, expired, or voided requests') },
+    <Page>
+      <Head title="Signing" tab="Signing" actions={<>
+        <MoreActions items={[
+          ...(can('signature_request.create') ? [{ key: 'many', label: 'Send to many', onClick: () => setPanel('many') }] : []),
+          ...(can('document_template.view') ? [{ key: 'templates', label: 'Templates', onClick: () => void navigate('/documents/templates') }] : []),
+          { key: 'reports', label: 'Reports', onClick: () => void navigate('/documents/signing/reports') },
+          { key: 'signature', label: 'My signature', onClick: () => setPanel('signature') },
+          ...(can('setup.customize') ? [{ key: 'settings', label: 'Signing settings', onClick: () => setPanel('settings') }] : []),
         ]} />
-      </Card>
-    </div>
+        <StartSigningButton type={next ? 'default' : 'primary'}>Request signature</StartSigningButton>
+      </>} />
+      {error ? <Nothing title="Signing could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing> : isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : (
+        <>
+          <Tabs activeKey={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} items={TABS.map(([key, label]) => ({ key, label: <>{label}<Count n={match(rows[key]).length} /></> }))} />
+          <div className="sg-filters">
+            <Input allowClear prefix={<Icon name="search" />} placeholder="Title, number, or person" aria-label="Search signature requests" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {can('member.view') && <LookupInput object="member" placeholder="Member" value={member ?? undefined} onChange={setMember} />}
+          </div>
+          {match(rows[tab]).length ? (
+            <DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" cards={tab === 'mine' ? ['Expires'] : tab === 'waiting' ? ['Status', 'Waiting for'] : ['Status']} dataSource={match(rows[tab])} columns={columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} />
+          ) : <Nothing title={q || member ? 'No results' : empty[tab]} />}
+        </>
+      )}
+      {panel === 'many' && <SendManyDrawer onClose={() => setPanel(null)} />}
+      {panel === 'settings' && <SettingsDrawer onClose={() => setPanel(null)} />}
+      {panel === 'signature' && <MySignature onClose={() => setPanel(null)} />}
+    </Page>
   );
 }

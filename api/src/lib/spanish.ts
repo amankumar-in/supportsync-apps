@@ -1,6 +1,7 @@
 // The sentences the server can answer a member, a signer or a person booking with, in Spanish. A page set to Spanish sends
 // x-language: es. A sentence that is not here is answered with a general Spanish sentence, never in English. Reviewed wording
 // for documents and consents is not kept here (modules/consents).
+import { usDays } from './words.js';
 const ES: Record<string, string> = {
   // Member app
   'Sign in to continue.': 'Inicie sesión para continuar.',
@@ -66,7 +67,10 @@ const ES: Record<string, string> = {
   // Signing
   'This request does not use a one-time code.': 'Esta solicitud no usa un código.',
   'A code was just sent. Wait a minute before asking for another.': 'Acabamos de enviar un código. Espere un minuto antes de pedir otro.',
-  'There is no email address or mobile number to send a code to. Call the person who sent you this link.': 'No hay correo ni teléfono para enviar un código. Llame a quien le envió este enlace.',
+  'You only receive a copy of this document.': 'Usted solo recibe una copia de este documento.',
+  'Choose what your signature means: author, reviewer or approver.': 'Elija qué significa su firma: autor, revisor o quien aprueba.',
+  'Only staff can use a saved signature. Members sign each time.': 'Solo el personal puede usar una firma guardada. Los miembros firman cada vez.',
+  'You have no saved signature.': 'No tiene una firma guardada.',
   'You already signed this document.': 'Usted ya firmó este documento.',
   'Please confirm who you are first.': 'Primero confirme quién es usted.',
   'Agree to use electronic records first.': 'Primero acepte usar documentos electrónicos.',
@@ -124,4 +128,4 @@ export function spanishFor(sentence: string): string | null {
   return null;
 }
 export const wantsSpanish = (headers: Record<string, unknown>) => headers['x-language'] === 'es';
-export const errorIn = (headers: Record<string, unknown>, sentence: string) => (wantsSpanish(headers) ? spanishFor(sentence) ?? 'No se pudo completar. Intente de nuevo o llámenos.' : sentence);
+export const errorIn = (headers: Record<string, unknown>, sentence: string) => (wantsSpanish(headers) ? spanishFor(sentence) ?? 'No se pudo completar. Intente de nuevo o llámenos.' : usDays(sentence));

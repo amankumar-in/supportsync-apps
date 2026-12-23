@@ -73,12 +73,12 @@ function StickyDialog({ memberId, note, onClose }: { memberId: string; note?: St
   };
   return (
     <Modal open title="Sticky note" okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={440} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ text: note?.text, category: note?.category ?? undefined, is_alert: note?.is_alert ?? false, visibility: note?.visibility ?? 'staff', show_until: note?.show_until?.slice(0, 10) }}>
+      <Form form={form} layout="vertical" initialValues={{ text: note?.text, category: note?.category ?? undefined, is_alert: note?.is_alert ?? false, visibility: note?.visibility ?? 'staff', show_until: note?.show_until?.slice(0, 10) }}>
         <Form.Item name="text" label="Text" rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea rows={3} maxLength={500} showCount autoFocus /></Form.Item>
-        <Form.Item name="category" label="Category (optional)"><Select allowClear options={picklist('sticky_note_category')?.options.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+        <Form.Item name="category" label="Category"><Select allowClear options={picklist('sticky_note_category')?.options.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item name="is_alert" valuePropName="checked"><Checkbox>Alert</Checkbox></Form.Item>
         <Form.Item name="visibility" label="Shown to"><Segmented options={[{ value: 'staff', label: 'All staff' }, { value: 'me', label: 'Only me' }]} /></Form.Item>
-        <Form.Item name="show_until" label="Show until (optional)"><DateInput /></Form.Item>
+        <Form.Item name="show_until" label="Show until"><DateInput /></Form.Item>
       </Form>
     </Modal>
   );

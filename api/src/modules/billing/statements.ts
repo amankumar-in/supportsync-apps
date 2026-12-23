@@ -11,7 +11,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
 import { faxAdapter } from '../documents/fax.js';
-import { queueOutbox } from '../scheduling/tables.js';
+import { notSent, sendToPerson } from '../messaging/send.js';
 import { AGING_BUCKETS, memberAccount, memberAccounts, memberBillingSettings, type AgingBucket } from './member-billing.js';
 import { carcText } from './reference.js';
 import { create, find, get, isoDate, n, round2, rows, today, update, type Row } from './store.js';
@@ -144,9 +144,12 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
   }
   if (how === 'email') {
     if (member.no_email_statements) throw badRequest('This member is never emailed a statement. Print it or put it on the member website.');
-    if (!member.ok_email || !member.email) throw badRequest('The member has not agreed to email, or has no email address on file.');
     // The email says a statement is ready and nothing else: no amount, no service, no date of service.
-    reference = await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: String(member.email), subject: `A statement from ${ctx.agency.name}`, body: `You have a new statement from ${ctx.agency.name}. Sign in to read it: ${memberLink(ctx.agency, '/bills')}\n\nOr call us${ctx.agency.phone ? ` at ${ctx.agency.phone}` : ''} and we will go through it with you.`, memberId: member.id, userId: ctx.user.id, kind: 'member_statement', at: now() });
+    const link = memberLink(ctx.agency, '/bills'); const phone = ctx.agency.phone ? String(ctx.agency.phone) : null;
+    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(member.id) }, channel: 'email', use: 'member_statement', about: { object: 'member_statement', id: String(statement.id) }, subject: { en: `A statement from ${ctx.agency.name}`, es: `Un estado de cuenta de ${ctx.agency.name}` },
+      words: { en: `You have a new statement. Sign in to read it: ${link}\n\nOr call us${phone ? ` at ${phone}` : ''} and we will go through it with you.`, es: `Tiene un nuevo estado de cuenta. Inicie sesión para leerlo: ${link}\n\nO llámenos${phone ? ` al ${phone}` : ''} y lo revisaremos con usted.` } });
+    if (!answer.sent) throw badRequest(`${notSent(answer)} Print it or put it on the member website.`);
+    reference = answer.messageId; note = answer.waits;
   }
   if (how === 'portal') note = 'Shown on the member website.';
   const deliveries = [...((statement.deliveries as Row[] | null) ?? []), { how, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, reference, note }];

@@ -178,6 +178,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **A field that keeps a list of people or records** is `json(key, label, { listOf: 'user' | '<record type>' })`; forms and pages then show a picker and names.
 - **Named action from a screen**: `act(name, input)`; when it can answer 409 `schedule_conflict`, call it with
   `cal('/api/actions/<name>')` inside `useCalActions().run`, which asks for the override reason and sends it again.
+- **Out of use**: an object with `outOfUse` (members: inactive, deceased) is left out of the list people start from (`current`) and of pickers until searched or filtered. A list of your own for choosing a member asks the same way.
+- **A member's numbers and addresses**: what may stand on paper or in a file is `memberReach` (`modules/members/contact-use.ts`; on screen `get_print_contact`); what to know before using a number
+  (do not call, no voicemail, confidential) is `phoneNotes` (`web/src/lib/phone-note.ts`), which `FieldValue` shows wherever a number appears. A head that states a field lists it in `shown`, so Key facts does not repeat it.
 - **Member record**: `registerRecordExtras('member', …)` adds a tab, an action or a banner, and
   `registerRecordLayout('member', …)` in `modules/members/index.tsx` says which group shows it. A tab in no group is
   hidden. What blocks the case belongs on the Case tab; what happened belongs on the timeline.
@@ -225,6 +228,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Work by hand with a plan** (`modules/planforms/hand.ts`, `methods.ts`): a plan's own blank is a row in `plan_form_blank` with its edition; a new edition is a new row and a form keeps the one it was made on. Staff send
   it themselves: the screen never says that SupportSync sent it, and whatever staff send (form, claim, authorization request, referral status) needs proof, asked for with `ProofFields`. Each kind of work goes its own way,
   set on the payer. An entry goes to the plan once, by hand or in a file, and changing the way is for the next ones: what is open finishes the way it went.
+- **Forms of health plans and the state** live in one library (`modules/planforms/library`, console > Plan forms): each edition by its fingerprint, the boxes read from the PDF, and a map a named person decided box by box and a
+  second one approved. The matcher only proposes (`matcher.ts`; its test is the quality floor). An active map never changes; a form keeps the map it was started on (`form_map_id`). What a box can be filled from is the closed list in `library/fields.ts`.
+  The way to a plan is the entry "Plan forms" of the route register (`planforms/routes-register.ts`), every send goes on the one list of sent documents (`planforms/steps.ts`, `ledger`), and a form worked by hand uses the same fields and steps.
+  A real agency gives a plan a completed copy or an electronic signature only with the plan's written word on the payer; until then it copies the values onto the plan's own form (`copy-sheet.ts`).
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
   its next version. The steps under a goal belong to its wording: after a rewording they are offered again (`clinical/goal-steps.ts`, `steps_to_review`). “No need” is recorded only from the

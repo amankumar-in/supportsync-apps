@@ -1,11 +1,12 @@
 // The whole-plan templates of the agency: program, who they fit, version, and whether a clinician reviewed them.
 import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Input, Select, Tag } from 'antd';
+import { Input, Select } from 'antd';
 import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { DataTable } from '../../../platform/DataTable';
-import { LoadError, PickTag, usePickLabel } from '../shared';
+import { Status } from '../../../ui/Page';
+import { LoadError, usePickLabel } from '../shared';
 import { queryRows } from './data';
 import type { PlanSet } from './StartPlanPage';
 
@@ -21,7 +22,7 @@ export function PlanSets() {
       </div>
       <DataTable<PlanSet> rowKey="id" loading={query.isLoading} dataSource={rows} opens={{ to: (t) => `/care-plans/templates/${t.id}` }} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: 'No plan templates' }} columns={[
         { title: 'Template', render: (_, t) => <strong>{t.name}</strong> }, { title: 'Program', render: (_, t) => label('program_type', t.program_type) }, { title: 'For', render: (_, t) => who(t) }, { title: 'Goals', align: 'right', width: 80, render: (_, t) => t.goals?.length ?? 0 }, { title: 'Version', align: 'right', width: 90, dataIndex: 'version' },
-        { title: 'Status', width: 120, render: (_, t) => <PickTag list="plan_set_status" value={t.status} /> }, { title: 'Clinical review', width: 190, render: (_, t) => (t.reviewed_on ? `${t.reviewed_by_name}, ${formatDate(t.reviewed_on)}` : <Tag color="gold">Not reviewed</Tag>) },
+        { title: 'Status', width: 120, render: (_, t) => <Status tone={t.status === 'active' ? 'good' : 'none'}>{label('plan_set_status', t.status)}</Status> }, { title: 'Clinical review', width: 190, render: (_, t) => (t.reviewed_on ? `${t.reviewed_by_name}, ${formatDate(t.reviewed_on)}` : <Status tone="warn">Not reviewed</Status>) },
       ]} />
     </>
   );

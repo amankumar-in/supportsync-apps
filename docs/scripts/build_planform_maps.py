@@ -39,6 +39,9 @@ GATES = {
     'FORM-DII-ES': {'needsAuth': True, 'step': 'g_draft', 'phase': 7, 'kind': 'care_plan', 'channel': 'As Form D continued'},
     'FORM-E': {'needsAuth': True, 'step': 'n_forme', 'phase': 14, 'kind': 'discontinuation', 'channel': 'Provider Portal before services are discontinued'},
 }
+# An edition in another language goes the same way as its first one: each says so in full, because it is read on its own.
+for other, first in {'REF-CHILD': 'REF-ADULT', 'FORM-C-ENES': 'FORM-C-EN', 'FORM-H-ENES': 'FORM-H-EN', 'FORM-D-ES': 'FORM-D-EN', 'FORM-DII-ES': 'FORM-DII-EN'}.items():
+    GATES[other]['channel'] = GATES[first]['channel']
 # Names that must not reach the product (a customer's name in the research), given at run time and never written here.
 NAMES = [n.strip() for n in os.environ.get('SCRUB_NAMES', '').split(',') if n.strip()]
 SCRUB = re.compile('|'.join(r'\b%s\b' % re.escape(n) for n in NAMES)) if NAMES else None

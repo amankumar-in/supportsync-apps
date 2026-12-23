@@ -50,7 +50,7 @@ function General({ s }: { s: Settings }) {
         {counted && <Form.Item name="period_start" label="Start date of any pay period" dependencies={['on']} rules={[({ getFieldValue }) => ({ required: Boolean(getFieldValue('on')), message: 'Pay period start date is required.' })]}><DateInput /></Form.Item>}
         <Form.Item name="week_start" label="Workweek starts on"><Select options={WEEK.map((d, i) => ({ value: i, label: d }))} /></Form.Item>
         <Form.Item name="max_hours" label="A clock-out is missing after"><InputNumber min={8} max={24} suffix="hours" className="ss-full" /></Form.Item>
-        <Form.Item name="late_minutes" label="A start is late after (optional)"><InputNumber min={0} max={240} suffix="minutes" className="ss-full" /></Form.Item>
+        <Form.Item name="late_minutes" label="A start is late after"><InputNumber min={0} max={240} suffix="minutes" className="ss-full" /></Form.Item>
         <Form.Item name="day_hours" label="Hours in a day of time off"><InputNumber min={1} max={24} step={0.5} suffix="hours" className="ss-full" /></Form.Item>
       </div>
       <Form.Item name="prompt" valuePropName="checked"><Checkbox>Ask staff to clock in when they sign in and to clock out when they sign out</Checkbox></Form.Item>

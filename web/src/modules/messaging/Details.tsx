@@ -10,6 +10,7 @@ import { formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { PicklistInput, UserInput } from '../../platform/FieldInput';
 import { recordPath } from '../../platform/FieldValue';
+import { type Agreement, AgreementLines } from './Agreements';
 import { type Bootstrap, errorText, type ThreadDetail } from './data';
 
 export interface CommunicationLog {
@@ -17,7 +18,8 @@ export interface CommunicationLog {
   other: Array<{ id: string; channel: string; to_address: string | null; subject: string | null; body: string; status: string; error: string | null; kind: string | null; scheduled_at: string | null; sent_at: string | null; created_at: string; simulated: string | null }>;
   consent: Array<{ id: string; channel: string; address: string; action: string; keyword: string | null; honor_by: string | null; applied_at: string | null; source: string | null; created_at: string }>;
   addresses: Array<{ channel: 'sms' | 'email'; address: string | null; permission: boolean | null; verified: boolean; optedOut: boolean; sharedWith: number }>;
-  person: { name: string; safetyHold: boolean; language: string | null; kind: string } | null;
+  agreements: Agreement[]; topics: Array<{ value: string; label: string; always_written: boolean }>; given_topics: string[]; numbers: Array<{ channel: 'sms' | 'email'; address: string; label: string }>;
+  person: { name: string; safetyHold: boolean; language: string | null; kind: string; memberId: string | null; unsafeToText: boolean } | null;
 }
 export const useCommunicationLog = (object: string | undefined, id: string | undefined, enabled = true) =>
   useQuery({ queryKey: ['messaging', 'log', object, id], queryFn: () => api<CommunicationLog>(`/api/messaging/log/${object}/${id}`), enabled: Boolean(object && id) && enabled });
@@ -50,6 +52,7 @@ export function ContactPermissions({ object, id, canEdit, onChanged }: { object:
             <div className="msg-permission-head"><strong>{word}</strong> <span className="msg-quiet">{a.address ? (a.channel === 'sms' ? formatPhone(a.address) : a.address) : `No ${a.channel === 'sms' ? 'phone number' : 'email address'} on file`}</span></div>
             {a.address && (
               <ul className="msg-permission-list">
+                {a.channel === 'sms' && data?.person?.unsafeToText && <li><No>Unsafe to text</No></li>}
                 <li>{a.permission ? <Yes>Agreed to {word.toLowerCase()}</Yes> : <No>Not agreed to {word.toLowerCase()}</No>}</li>
                 <li>{a.verified ? <Yes>Confirmed</Yes> : <No>Not confirmed</No>}
                   {canEdit && (a.verified ? <Button size="small" type="link" onClick={() => void verify(a.channel, false)}>Clear confirmation</Button> : <Button size="small" type="link" onClick={() => { setHow(''); setConfirming(a.channel); }}>Confirm</Button>)}</li>
@@ -58,6 +61,7 @@ export function ContactPermissions({ object, id, canEdit, onChanged }: { object:
                 {a.sharedWith > 0 && <li><Tag color="warning">Shared with {a.sharedWith} other {a.sharedWith === 1 ? 'record' : 'records'}</Tag></li>}
               </ul>
             )}
+            {data && (object === 'member' || object === 'member_contact') && <AgreementLines log={data} channel={a.channel} canEdit={canEdit} who={{ object, id }} onChanged={done} />}
           </div>
         );
       })}

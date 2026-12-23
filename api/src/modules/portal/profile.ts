@@ -1,13 +1,15 @@
 // The member's own details in the member app: what to call them, how to reach them, where they live and who to call in an
-// emergency. Precedent: MyChart (Personal Information). A change is saved on the member's record at once, marked as made by the
-// member, and staff get one follow-up a day that names what changed so the plan and any authorizations can be checked.
+// emergency. Precedent: MyChart (Personal Information). The name to use, pronouns and emergency contact are saved at once. Phone,
+// email and addresses wait for staff to verify them (changes.ts), because plan forms are filled from the record (PORT-088).
 import { query } from '../../db/client.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
 import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { checking, holdChange } from './changes.js';
 import { followUp, loadMember, logEvent, NEUTRAL, portalCtx, type View } from './service.js';
 
 export const PROFILE_FIELDS = ['preferred_name', 'pronouns', 'phone', 'email', 'street', 'unit', 'city', 'state', 'zip', 'mailing_street', 'mailing_unit', 'mailing_city', 'mailing_state', 'mailing_zip'] as const;
 type Field = (typeof PROFILE_FIELDS)[number];
+const HELD = new Set<string>(PROFILE_FIELDS.filter((f) => f !== 'preferred_name' && f !== 'pronouns'));
 const FIELD_NAMES: Record<Field, string> = { preferred_name: 'Preferred name', pronouns: 'Pronouns', phone: 'Phone', email: 'Email', street: 'Home address', unit: 'Home address', city: 'Home address', state: 'Home address', zip: 'Home address', mailing_street: 'Mailing address', mailing_unit: 'Mailing address', mailing_city: 'Mailing address', mailing_state: 'Mailing address', mailing_zip: 'Mailing address' };
 export interface EmergencyContact { first_name: string; last_name: string; relationship: string | null; phone: string }
 export type ProfileInput = Partial<Record<Field, string | null>> & { emergency?: EmergencyContact };
@@ -21,7 +23,9 @@ export async function getProfile(view: View) {
   const [[row], contact, pronouns, relationships] = await Promise.all([
     query<Record<Field, string | null>>(`select ${PROFILE_FIELDS.join(', ')} from o_member where agency_id = $1 and id = $2`, [view.agency.id, view.member.id]), contactOf(view), choices(view, 'pronouns'), choices(view, 'relationship'),
   ]);
-  return { name: `${view.member.first_name} ${view.member.last_name}`, date_of_birth: view.member.date_of_birth, ...row!, emergency: contact && { first_name: contact.first_name, last_name: contact.last_name, relationship: contact.relationship, phone: contact.phone }, choices: { pronouns, relationships } };
+  const waiting = await checking(view.agency.id, view.member.id);
+  // The member sees what they sent, marked as being checked.
+  return { name: `${view.member.first_name} ${view.member.last_name}`, date_of_birth: view.member.date_of_birth, ...row!, ...waiting.patch, checking: Object.keys(waiting.patch), declined: waiting.declined, emergency: contact && { first_name: contact.first_name, last_name: contact.last_name, relationship: contact.relationship, phone: contact.phone }, choices: { pronouns, relationships } };
 }
 
 const tidy = (value: string | null | undefined, max = 120) => (value ?? '').trim().slice(0, max) || null;
@@ -47,7 +51,10 @@ export async function saveProfile(view: View, input: ProfileInput) {
     if (!first || !last || !tidy(e.phone)) throw badRequest('Enter the first name, last name and phone number of your emergency contact.');
     person = { first_name: first, last_name: last, relationship: tidy(e.relationship), phone: tenDigits(e.phone) };
   }
-  if (Object.keys(patch).length) await updateRecord(ctx, 'member', view.member.id, patch, { system: true, reason });
+  const now_ = Object.fromEntries(Object.entries(patch).filter(([k]) => !HELD.has(k)));
+  const held = Object.fromEntries(Object.entries(patch).filter(([k]) => HELD.has(k))) as Record<string, string | null>;
+  if (Object.keys(now_).length) await updateRecord(ctx, 'member', view.member.id, now_, { system: true, reason });
+  const changeId = Object.keys(held).length ? await holdChange(view, held) : null;
   if (person) {
     const had = await contactOf(view); const same = had && had.first_name.toLowerCase() === person.first_name.toLowerCase() && had.last_name.toLowerCase() === person.last_name.toLowerCase();
     if (!same || had.phone?.replace(/\D/g, '').slice(-10) !== person.phone || had.relationship !== person.relationship) {
@@ -62,7 +69,7 @@ export async function saveProfile(view: View, input: ProfileInput) {
   }
   if (changed.size) {
     const what = [...changed].join(', ');
-    await followUp(view, 'Check the details the member changed', `Changed in the member website: ${what}. The record already shows the new details. Check whether the health plan needs them.`, 'follow_up', `profile_change:${view.member.id}:${view.today}:${what}`);
+    await followUp(view, 'Check the details the member changed', `Changed in the member website: ${what}. Phone, email and address wait on the member’s record until you verify them. Check whether the health plan needs the new details.`, 'follow_up', changeId ? `portal_change:${changeId}` : `profile_change:${view.member.id}:${view.today}:${what}`);
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'profile_changed', detail: { fields: [...changed] } });
   }
   return getProfile({ ...view, member: (await loadMember(view.agency.id, view.member.id))! });

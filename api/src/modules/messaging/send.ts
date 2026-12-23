@@ -4,7 +4,8 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, logFailure, notFound } from '../../lib/errors.js';
+import { callInstead } from './call-instead.js';
 import { loadPerson, type PersonObject } from './people.js';
 import { memberLink } from '../portal/links.js';
 import { itemWords, langOf, type Check, type MergeData } from './rules.js';
@@ -26,6 +27,7 @@ export interface SendToPerson {
   /** The same key is sent once, however often it is asked for. */ key?: string;
   attachments?: Array<{ filename: string; content_type: string; content: string }>;
   /** Only the answer: nothing is queued and nothing is logged. */ ask?: boolean;
+  /** The person asked for it a moment ago (a one-time code), with the reason: quiet hours do not hold it. */ urgent?: string;
 }
 export type SendAnswer =
   | { sent: true; channel: 'sms' | 'email'; messageId: string | null; /** When it leaves; null is now. */ at: Date | null; /** Why it waits. */ waits: string | null; again?: boolean }
@@ -57,14 +59,14 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     }
     const at = now(); const start = input.notBefore && input.notBefore > at ? input.notBefore : at; const use = rule;
     // The rules are read for the moment it would leave, so a message for tomorrow morning is not held for tonight's quiet hours.
-    const d = await decide(agency!, { person, channel, purpose: use.purpose, body, subject, fromApprovedTemplate: approved, at: start, use: input.use, episodeId: input.episodeId ?? null });
+    const d = await decide(agency!, { person, channel, purpose: use.purpose, body, subject, fromApprovedTemplate: approved, at: start, use: input.use, episodeId: input.episodeId ?? null, urgentReason: input.urgent ?? null });
     const reasons = [...(d.connectionReason ? [d.connectionReason] : []), ...(d.decision.outcome === 'block' ? d.decision.reasons : [])]; const leaves = d.decision.outcome === 'hold' ? d.decision.sendAt! : start; if (!reasons.length && input.notAfter && leaves > input.notAfter) reasons.push('It could only go out after the time it is for.');
     const log = { agencyId: agency!.id, channel, address: d.address, person, purpose: input.use, checks: d.decision.checks, userId: input.userId, about: input.about ?? null, templateId };
-    if (reasons.length) { if (!ask) await logBlocked({ ...log, outcome: 'blocked', reasons }); return { sent: false, reasons, checks: d.decision.checks }; }
+    if (reasons.length) { if (!ask) { await logBlocked({ ...log, outcome: 'blocked', reasons }); if (!d.connectionReason && input.channel !== 'either') await callInstead(agency!.id, person, input.use, d.decision.checks, reasons, input.about ?? null).catch(logFailure('Task to call the member')); } return { sent: false, reasons, checks: d.decision.checks }; }
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };
     const [row] = await query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, attachments, meta, scheduled_at, next_attempt_at, created_by, created_at) values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11,$12,$13,$13,$9,$14) returning id`,
       [agency!.id, channel, d.address, d.outside!.subject, d.outside!.body, input.about?.object ?? null, input.about?.id ?? null, person!.memberId, input.userId, input.use, JSON.stringify(input.attachments ?? []),
-        JSON.stringify({ recheck: true, use: input.use, episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: body, staff_subject: subject, from_template: approved, template_id: templateId, ...(input.key ? { key: input.key } : {}) }), later, at]);
+        JSON.stringify({ recheck: true, use: input.use, ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: body, staff_subject: subject, from_template: approved, template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
     if (waits) await logBlocked({ ...log, outcome: 'held', reasons: [waits], messageId: null }); if (templateId) await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
     return { sent: true, channel, messageId: row!.id, at: later, waits };
   }

@@ -1,7 +1,6 @@
 // What billing adds to other record pages: a Billing tab on a member, the charge status on a note,
 // units and charges on an authorization, and contracts and rates on a payer.
 import { RecordsCard } from './RecordsCard';
-import { CheckCircleFilled, DollarOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -12,34 +11,14 @@ import type { RecordRow } from '../../lib/types';
 import { billingPost, useAll, useBilling, useBillingRefresh, useReport } from './data';
 import { AuthFlags, UnitsBar, type AuthUseReport, type AuthUseRow } from './ReportMoney';
 import { Stats } from './reportShared';
-import { codeText, count, DeadlineTag, errorText, fixFor, label, levelMeta, LoadError, Money, NotConfirmedTag, NothingHere, paths, PickTag, usePickLabel } from './shared';
-import type { Charge, Claim, Finding } from './types';
+import { codeText, count, DeadlineTag, errorText, label, LoadError, Money, NotConfirmedTag, NothingHere, paths, PickTag, usePickLabel } from './shared';
+import type { Charge, Claim } from './types';
+import { Notice, type Situation } from '../../ui/Page';
+import { blocking, findingSituation, warningsOf } from './chargeShared';
 import { DataTable } from '../../platform/DataTable';
 
 const NoRole = ({ what }: { what: string }) => <Alert type="info" showIcon title={`Your role can’t see ${what}`} description="Ask an administrator for access." />;
 const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
-
-/** Each thing scrub found, with a link to where it is fixed. Never shows a rate or an amount. */
-function FindingList({ charge }: { charge: Charge }) {
-  const findings = (charge.check_results?.findings ?? []).filter((f) => !f.overridden);
-  if (!findings.length) return charge.hold_detail ? <span>{charge.hold_detail}</span> : null;
-  return (
-    <ul className="bl-ext-findings">
-      {findings.map((finding: Finding) => {
-        const fix = fixFor(finding, charge);
-        const level = levelMeta(finding.level);
-        return (
-          <li key={finding.code}>
-            <Tag color={level.color} variant="filled">{level.label}</Tag>
-            <span>{finding.message}</span>
-            {finding.owner && <span className="bl-hint"> Owner: {finding.owner}</span>}
-            {fix && <> <Link to={fix.to}>{fix.label}</Link></>}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 // ----- Member: Billing tab -----
 interface MemberBalance { balance: number; owed: number; unapplied: number; not_billable: number }
@@ -188,11 +167,9 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
 }
 
 // ----- Note: charge status -----
-const CHARGE_WORDS: Record<string, { type: 'success' | 'info' | 'warning' | 'error'; title: string }> = {
-  ready: { type: 'success', title: 'Ready to bill' }, encounter_only: { type: 'success', title: 'Ready to report' }, on_claim: { type: 'info', title: 'On claim' }, paid: { type: 'success', title: 'Paid' },
-  held: { type: 'warning', title: 'On hold' }, denied: { type: 'error', title: 'Denied' }, non_billable: { type: 'info', title: 'Not billable' }, written_off: { type: 'info', title: 'Written off' },
-};
+const CHARGE_WORDS: Record<string, string> = { ready: 'Ready to bill', encounter_only: 'Ready to report', on_claim: 'On a claim', paid: 'Paid', held: 'On hold', denied: 'Denied', non_billable: 'Not billable', written_off: 'Written off' };
 
+/** What billing has made of a note, in one notice: what to fix first, each with its place, else where the charge stands. No amounts. */
 export function NoteChargeBanner({ note }: { note: RecordRow }) {
   const { can } = useMeta();
   const { message } = App.useApp();
@@ -205,10 +182,7 @@ export function NoteChargeBanner({ note }: { note: RecordRow }) {
   if (!note.billable) return null;
 
   // People who do not work in billing see only that billing has the note; details stay with billing.
-  if (!seeCharges) {
-    if (!signed) return <Alert type="info" showIcon className="ss-gap-bottom" icon={<DollarOutlined />} title="Billable note" description="Billing receives it when it is signed." />;
-    return note.service_line_id ? <Alert type="success" showIcon className="ss-gap-bottom" icon={<CheckCircleFilled />} title="Sent to billing" description="You get a task if a fix is needed." /> : null;
-  }
+  if (!seeCharges) return note.service_line_id && signed ? <Notice of={[{ tone: 'info', title: 'Billing has this note', why: 'You get a task if something is to be fixed.' }]} /> : null;
   if (charges.isLoading) return <Skeleton active paragraph={{ rows: 1 }} title={false} className="ss-gap-bottom" />;
   if (charges.error) return <div className="ss-gap-bottom"><LoadError error={charges.error} onRetry={() => void charges.refetch()} title="Could not load charge" /></div>;
 
@@ -223,36 +197,12 @@ export function NoteChargeBanner({ note }: { note: RecordRow }) {
     finally { setBusy(false); }
   };
 
-  if (!rows.length) {
-    if (!signed) return <Alert type="info" showIcon className="ss-gap-bottom" icon={<DollarOutlined />} title="Billable note" description="A charge is created when the note is signed." />;
-    return (
-      <Alert
-        type="warning" showIcon className="ss-gap-bottom" title="No charge for this signed note" description={refused ?? 'Create the charge to bill this service.'}
-        action={can('service_line.create') ? <Button size="small" type="primary" loading={busy} onClick={() => void create()}>Create charge</Button> : undefined}
-      />
-    );
-  }
-  return (
-    <>
-      {rows.map((charge) => {
-        const words = CHARGE_WORDS[charge.status] ?? { type: 'info' as const, title: charge.status };
-        return (
-          <Alert
-            key={charge.id} type={words.type} showIcon className="ss-gap-bottom"
-            title={<span>Charge {charge.number} <span className="bl-code">{codeText(charge)}</span>: {words.title}</span>}
-            description={(
-              <div className="bl-stack-tight">
-                {charge.status === 'held' || charge.check_status === 'warn' ? <FindingList charge={charge} /> : null}
-                {charge.status === 'non_billable' && charge.non_billable_reason && <span>Reason: {charge.non_billable_reason}</span>}
-                <span className="bl-hint">{count(Number(charge.units), 'unit')}{charge.unit_rule_used ? ` · ${charge.unit_rule_used}` : ''}</span>
-              </div>
-            )}
-            action={<span className="bl-row"><Link to={`${paths.charges}?charge=${charge.id}`}>Open charge</Link>{charge.claim_id && <Link to={paths.claim(charge.claim_id)}>Open claim</Link>}</span>}
-          />
-        );
-      })}
-    </>
-  );
+  if (!rows.length) return signed ? <Notice of={[{ tone: 'warn', title: 'This signed note has no charge', why: refused ?? undefined, action: can('service_line.create') && <Button size="small" loading={busy} onClick={() => void create()}>Make charge</Button> }]} /> : null;
+  const open = (charge: Charge) => <Link className="ant-btn ant-btn-default ant-btn-sm" to={charge.claim_id ? paths.claim(charge.claim_id) : `${paths.charges}?charge=${charge.id}`}>{charge.claim_id ? 'Claim' : 'Charge'}</Link>;
+  return <Notice of={rows.flatMap((charge): Situation[] => {
+    const found = [...blocking(charge), ...warningsOf(charge)].map((f) => findingSituation(charge, f, { canCorrect: false, onCorrect: () => undefined })); const name = `Charge ${charge.number}, ${(CHARGE_WORDS[charge.status] ?? '').toLowerCase()}`;
+    return [...found, ...(found.length && charge.status === 'held' ? [] : [{ tone: charge.status === 'denied' ? 'warn' as const : 'info' as const, title: name, why: charge.status === 'non_billable' ? charge.non_billable_reason : undefined, action: open(charge) }])];
+  })} />;
 }
 
 // ----- Authorization: units and linked charges -----

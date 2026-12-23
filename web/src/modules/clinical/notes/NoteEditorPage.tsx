@@ -5,7 +5,7 @@ import { useRecords } from '../../../lib/records';
 import { BookOutlined, CheckCircleFilled, CheckOutlined, CloudSyncOutlined, DeleteOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, HistoryOutlined, LockOutlined, PrinterOutlined, RollbackOutlined, SafetyCertificateOutlined, TeamOutlined, SendOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Dropdown, Input, InputNumber, Select, Skeleton, Switch, Tooltip, Typography, ConfigProvider } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ApiError, api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -36,6 +36,9 @@ function SaveIndicator({ state, savedAt, error, onRetry }: { state: SaveState; s
   else body = <><CheckCircleFilled /> No changes</>;
   return <Tooltip title={state === 'error' || state === 'conflict' ? undefined : 'Ctrl+S or ⌘S saves now'}><span className={`cln-save cln-save-${state}`} role="status" aria-live="polite">{body}</span></Tooltip>;
 }
+
+/** The place on the screen of each field that a link can ask for. */
+const FIELD_IDS: Record<string, string> = { type: 'cln-type', service_date: 'cln-date', contact_method: 'cln-method', start_time: 'cln-start', end_time: 'cln-end', duration_minutes: 'cln-minutes', place_of_service: 'cln-place', episode_id: 'cln-episode', participants: 'cln-participants', service_code: 'cln-code', modifiers: 'cln-mod', units: 'cln-units', diagnosis_code: 'cln-dx', authorization_id: 'cln-auth' };
 
 function NoteEditor({ view, reload, tab, writing, stopped }: { view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string }) {
   const off = ConfigProvider.useConfig().componentDisabled === true;
@@ -120,6 +123,10 @@ function NoteEditor({ view, reload, tab, writing, stopped }: { view: NoteView; r
     if (s?.cosignNoteTypes.includes(note.type)) return { required: true, reason: 'This note type needs a co-signature.' };
     return { required: false, reason: null };
   }, [settings.data, meta, note.type]);
+
+  // A link may ask for one field (?field=duration_minutes), for example from a billing check.
+  const wanted = FIELD_IDS[useSearchParams()[0].get('field') ?? ''];
+  useEffect(() => { if (!wanted) return undefined; const t = window.setTimeout(() => focusId(wanted), 400); return () => window.clearTimeout(t); }, [wanted]);
 
   const problems = useMemo<SignProblem[]>(() => {
     const list: SignProblem[] = [];
