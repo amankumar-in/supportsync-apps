@@ -19,7 +19,7 @@ import { loadObjects, runReport } from './run.js';
 import type { CalcSpec, MeasureSpec, RelatedSpec, ReportDefinition, ReportFilter } from './types.js';
 
 export type Basis = 'law' | 'plan' | 'product' | 'agency';
-export const BASIS_LABEL: Record<Basis, string> = { law: 'Law', plan: 'Health plan', product: 'Product', agency: 'Agency-defined' };
+export const BASIS_LABEL: Record<Basis, string> = { law: 'Law', plan: 'Health plan', product: 'SupportSync', agency: 'Agency-defined' };
 export interface Metric {
   key: string; name: string; area: string; object: string; means: string; version: number; basis: Basis; source?: string;
   /** The measures in the order they are worked out; the last one is the metric. */

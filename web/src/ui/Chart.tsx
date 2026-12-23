@@ -78,7 +78,7 @@ export function Chart({ kind, points, height, words, short, order, whole = false
       const W = Math.max(40, width - gutter);
       if (flat) {
         const inRow = stacked ? 1 : series.length; const bar = inRow > 1 ? (labels ? 11 : Math.max(5, Math.min(9, 26 / inRow))) : cats.length < 4 ? Math.max(12, Math.min(32, (room - 24) / cats.length / 3)) : 12; const apart = labels && inRow > 1 ? 4 : 2; const few = cats.length < 4 && inRow === 1; const row = Math.max(Math.min((room - 24) / cats.length, few ? 104 : 56), 20 + (bar + apart) * inRow + 6);
-        const H = Math.ceil(row * cats.length); tall = Math.max(room, H + 24); const at = (v: number) => ((v - low) / (high - low)) * W; const seen = new Map<string, [number, number]>();
+        const H = Math.ceil(row * cats.length); tall = Math.max(Math.min(room, 140), H + 24); const at = (v: number) => ((v - low) / (high - low)) * W; const seen = new Map<string, [number, number]>();
         track = (_px, py) => { const i = Math.max(0, Math.min(cats.length - 1, Math.floor(py / row))); show(Math.min(W * 0.6, width - 200), row * i + row, cats[i]!); };
         // Few figures across a narrow plot: a tick whose words would touch the one before is left out.
         const written = ticks.reduce<number[]>((kept, t) => { const before = kept.at(-1); return before === undefined || at(t) - widthOf(short(t)) / 2 > at(before) + widthOf(short(before)) / 2 + 8 ? [...kept, t] : kept; }, []);

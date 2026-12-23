@@ -31,6 +31,7 @@ export const REPORT_DDL = [
   `create index if not exists report_version_idx on report_version (agency_id, report_id, version desc)`,
   `create table if not exists dashboard (${base}, name text not null, description text, definition jsonb not null default '{}', visibility text not null default 'private', shared_roles text[] not null default '{}',
      default_roles text[] not null default '{}', library_key text, owner_id text, created_by text, created_at timestamptz not null default now(), updated_by text, updated_at timestamptz not null default now(), deleted_at timestamptz)`,
+  `alter table dashboard add column if not exists official_at timestamptz`, `alter table dashboard add column if not exists official_by text`, `alter table dashboard add column if not exists archived_at timestamptz`,
   `create unique index if not exists dashboard_library_idx on dashboard (agency_id, library_key) where library_key is not null and deleted_at is null`,
   `create table if not exists report_favorite (agency_id uuid not null references agency(id) on delete cascade, user_id text not null, kind text not null, item_id uuid not null, created_at timestamptz not null default now(), primary key (agency_id, user_id, kind, item_id))`,
   `create table if not exists report_recent (agency_id uuid not null references agency(id) on delete cascade, user_id text not null, kind text not null, item_id uuid not null, at timestamptz not null default now(), primary key (agency_id, user_id, kind, item_id))`,
@@ -78,7 +79,7 @@ export interface SavedRow {
   owner_id: string | null; created_at: string; updated_at: string; updated_by: string | null;
 }
 export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; folder_id: string | null; definition: ReportDefinition & { items?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; hide_zeros: boolean; official_at: string | null; official_by: string | null; archived_at: string | null; version: number }
-export interface DashboardRow extends SavedRow { definition: DashboardDefinition; default_roles: string[] }
+export interface DashboardRow extends SavedRow { definition: DashboardDefinition; default_roles: string[]; official_at: string | null; archived_at: string | null }
 
 export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && (!row.shared_roles.length || row.shared_roles.includes(ctx.role.key) || ctx.can('setup.roles')));
 export const canChange = (ctx: Ctx, row: SavedRow) => ctx.can('reports.build') && (row.owner_id === ctx.user.id || row.visibility === 'shared');
@@ -97,9 +98,13 @@ function checkSharing(visibility: unknown, roles: unknown): { visibility: 'priva
 
 export async function listReports(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
-  const visible = visibleSql(ctx, params);
+  const visible = visibleSql(ctx, params); params.push(new Date(now().getTime() - 90 * 86_400_000));
   return query<Record<string, unknown>>(
     `select r.id, r.kind, r.name, r.description, r.folder_id, r.visibility, r.shared_roles, r.outside_sharing, r.audience, r.library_key, r.version, r.owner_id, u.name as owner_name, r.updated_at,
+            (select count(*)::int from report_recent x where x.agency_id = r.agency_id and x.kind = 'report' and x.item_id = r.id and x.at > $5) as people_90,
+            (select max(at) from report_recent x where x.agency_id = r.agency_id and x.kind = 'report' and x.item_id = r.id) as last_used_at,
+            (select count(*)::int from report_schedule s where s.agency_id = r.agency_id and s.target_id = r.id and s.deleted_at is null and not s.paused) as schedules,
+            r.archived_at, r.official_at,
             r.definition->>'object' as object, r.definition->'chart'->>'type' as chart_type,
             exists (select 1 from report_favorite f where f.agency_id = r.agency_id and f.user_id = $2 and f.kind = 'report' and f.item_id = r.id) as favorite,
             (select at from report_recent x where x.agency_id = r.agency_id and x.user_id = $2 and x.kind = 'report' and x.item_id = r.id) as opened_at
@@ -162,9 +167,9 @@ export async function updateReport(ctx: Ctx, id: string, patch: Partial<ReportIn
   const at = now();
   return transaction(async (q) => {
     const rows = await q<ReportRow>(
-      `update report set name = $3, description = $4, folder_id = $5, definition = $6, visibility = $7, shared_roles = $8, outside_sharing = $9, version = $10, updated_by = $11, updated_at = $12, audience = $13 where id = $1 and agency_id = $2 returning *`,
+      `update report set name = $3, description = $4, folder_id = $5, definition = $6, visibility = $7, shared_roles = $8, outside_sharing = $9, version = $10, updated_by = $11, updated_at = $12, audience = $13, official_at = case when $14 then null else official_at end where id = $1 and agency_id = $2 returning *`,
       [id, ctx.agency.id, patch.name?.trim() || existing.name, patch.description === undefined ? existing.description : patch.description?.trim() || null, folderId,
-        JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, audience === 'outside', version, ctx.user.id, at, audience],
+        JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, audience === 'outside', version, ctx.user.id, at, audience, definitionChanged],
     );
     const row = rows[0]!;
     if (version !== existing.version) {
@@ -226,9 +231,13 @@ export async function deleteFolder(ctx: Ctx, id: string): Promise<void> {
 
 export async function listDashboards(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
-  const visible = visibleSql(ctx, params, 'd');
+  const visible = visibleSql(ctx, params, 'd'); params.push(new Date(now().getTime() - 90 * 86_400_000));
   return query<Record<string, unknown>>(
     `select d.id, d.name, d.description, d.visibility, d.shared_roles, d.default_roles, d.library_key, d.owner_id, u.name as owner_name, d.updated_at, jsonb_array_length(coalesce(d.definition->'widgets', '[]'::jsonb)) as widget_count,
+            (select count(*)::int from report_recent x where x.agency_id = d.agency_id and x.kind = 'dashboard' and x.item_id = d.id and x.at > $5) as people_90,
+            (select max(at) from report_recent x where x.agency_id = d.agency_id and x.kind = 'dashboard' and x.item_id = d.id) as last_used_at,
+            (select count(*)::int from report_schedule s where s.agency_id = d.agency_id and s.target_id = d.id and s.deleted_at is null and not s.paused) as schedules,
+            d.archived_at, d.official_at,
             exists (select 1 from report_favorite f where f.agency_id = d.agency_id and f.user_id = $2 and f.kind = 'dashboard' and f.item_id = d.id) as favorite,
             (select at from report_recent x where x.agency_id = d.agency_id and x.user_id = $2 and x.kind = 'dashboard' and x.item_id = d.id) as opened_at,
             exists (select 1 from report_home h where h.agency_id = d.agency_id and h.user_id = $2 and h.dashboard_id = d.id) as is_home
@@ -272,8 +281,8 @@ export async function updateDashboard(ctx: Ctx, id: string, patch: Partial<Dashb
     // A role has one home dashboard: taking a role here removes it from the others.
     if (defaults.length) await q(`update dashboard set default_roles = array(select unnest(default_roles) except select unnest($3::text[])) where agency_id = $1 and id <> $2 and default_roles && $3::text[]`, [ctx.agency.id, id, defaults]);
     return q<DashboardRow>(
-      `update dashboard set name = $3, description = $4, definition = $5, visibility = $6, shared_roles = $7, default_roles = $8, updated_by = $9, updated_at = $10 where id = $1 and agency_id = $2 returning *`,
-      [id, ctx.agency.id, patch.name?.trim() || existing.name, patch.description === undefined ? existing.description : patch.description?.trim() || null, JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, defaults, ctx.user.id, now()],
+      `update dashboard set name = $3, description = $4, definition = $5, visibility = $6, shared_roles = $7, default_roles = $8, updated_by = $9, updated_at = $10, official_at = case when $11 then null else official_at end where id = $1 and agency_id = $2 returning *`,
+      [id, ctx.agency.id, patch.name?.trim() || existing.name, patch.description === undefined ? existing.description : patch.description?.trim() || null, JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, defaults, ctx.user.id, now(), patch.definition !== undefined && JSON.stringify(patch.definition) !== JSON.stringify(existing.definition)],
     );
   });
   return rows[0]!;
@@ -294,7 +303,7 @@ export async function homeDashboard(ctx: Ctx): Promise<DashboardRow | null> {
   const rows = await query<DashboardRow & { rank: number }>(
     `select d.*, case when h.dashboard_id is not null then 0 when $3 = any(d.default_roles) then 1 when d.library_key = 'home_general' then 2 else 3 end as rank
        from dashboard d left join report_home h on h.agency_id = d.agency_id and h.dashboard_id = d.id and h.user_id = $2
-      where d.agency_id = $1 and d.deleted_at is null and ${visible} order by rank, d.created_at limit 1`,
+      where d.agency_id = $1 and d.deleted_at is null and d.archived_at is null and ${visible} order by rank, d.created_at limit 1`,
     params,
   );
   return rows[0] && rows[0].rank < 3 ? rows[0] : null;

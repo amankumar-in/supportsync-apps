@@ -37,7 +37,7 @@ export interface MeasureSpec {
 }
 export interface ColumnSpec { field: FieldRef; label?: string }
 export interface Highlight { target: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; value2?: number; color: 'green' | 'gold' | 'red' | 'blue' }
-export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; showLabels?: boolean }
+export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; /** A target is something to reach, or not to go over. */ goal?: 'at_least' | 'at_most'; showLabels?: boolean }
 export type DashboardDimension = 'date' | 'program' | 'payer' | 'careManager';
 
 export interface ReportDefinition {

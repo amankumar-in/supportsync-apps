@@ -595,6 +595,15 @@ function dashboardFilterList(builder: Builder, filters: DashboardFilters | null 
   return out;
 }
 
+/** Periods that a reader may choose. Filters such as "past" or "next 90 days" say what the report is about and stay. */
+const OWN_PERIODS = new Set(['today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month', 'month_to_date', 'this_quarter', 'last_quarter', 'quarter_to_date', 'this_year', 'last_year', 'year_to_date', 'last_7_days', 'last_30_days', 'last_90_days', 'last_12_months']);
+/** A report that comes with a period of its own ("last 30 days") takes the one the reader chooses instead: both together would show only the days they share. */
+function withChosenPeriod(def: ReportDefinition, objects: Map<string, ResolvedObject>, root: ResolvedObject, date: DashboardFilters['date'], today: string, fiscalStart: number): ReportDefinition {
+  const range = resolveDateRange(date, today, fiscalStart); if (!range || (!range[0] && !range[1])) return def;
+  const field = dashboardField(objects, root, def, 'date'); if (!field) return def;
+  return { ...def, filters: (def.filters ?? []).map((x) => (x.field === field && ((x.op === 'relative' && OWN_PERIODS.has(String(x.value))) || x.op === 'between') ? { field, op: 'between', value: range } : x)) };
+}
+
 // ---------- Running ----------
 
 interface BuiltGroup { meta: GroupMeta; expr: string; val: Val; unnest: boolean }
@@ -658,7 +667,7 @@ function measureLabel(measure: MeasureSpec, val: Val | null, root: ResolvedObjec
 function pgFriendly(error: unknown): never {
   const code = (error as { code?: string }).code ?? '';
   if (error instanceof HttpError) throw error;
-  if (code === '57014') throw new HttpError(422, 'report_too_slow', 'This report takes too long. Choose a shorter period, remove a grouping or run it in the background.');
+  if (code === '57014') throw new HttpError(422, 'report_too_slow', 'This report takes too long. Choose a shorter period or remove a grouping.');
   if (code.startsWith('22') || code === '42883' || code === '42804' || code === '42846') throw badRequest('A filter value or formula does not fit the type of its field. Check numbers, dates and text.');
   throw error;
 }
@@ -681,6 +690,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
     return { ...emptyResult(def, fiscalStart), missing: { object: def.object, module, message: `This report needs the ${module} module, which is not switched on yet.` } };
   }
   if (!options.system && !mayRead(ctx, root.key)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
+  def = withChosenPeriod(def, objects, root, options.dashboard?.date, todayIn(ctx.agency.timezone, now()), fiscalStart);
   const picklists = await reportPicklists(ctx.agency.id, objects);
   const seconds = Math.min(Math.max(options.seconds ?? PATIENCE_SECONDS, 1), 1800);
   const threshold = options.suppress && options.suppress > 0 ? options.suppress : null;

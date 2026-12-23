@@ -201,7 +201,8 @@ export function filterWords(def: ReportDefinition, objects: Map<string, Resolved
       return /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(value)) ? 'a chosen record' : String(value);
     };
     const value = ['is_empty', 'is_not_empty', 'with', 'without'].includes(filter.op) ? '' : filter.op === 'between' && Array.isArray(filter.value) ? `${show(filter.value[0])} and ${show(filter.value[1])}` : Array.isArray(filter.value) ? filter.value.map(show).join(', ') : show(filter.value);
-    return `${labels.join(' › ')} ${OP_WORDS[filter.op] ?? filter.op} ${value}`.trim();
+    const one = Array.isArray(filter.value) && filter.value.length === 1; const op = one && filter.op === 'in' ? 'is' : one && filter.op === 'not_in' ? 'is not' : OP_WORDS[filter.op] ?? filter.op;
+    return `${labels.join(' › ')} ${op} ${value}`.trim();
   };
 }
 

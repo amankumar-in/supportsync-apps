@@ -66,4 +66,24 @@ describe.skipIf(!url)('figures of the ready-made reports', () => {
     await expect(read('record_access_by_user', manager)).rejects.toThrow(/does not allow you to see audit trail/); expect((await read('record_access_by_user', privacy)).rows.length).toBeGreaterThan(0);
     const { totalsProblem } = await import('../../src/modules/reports/audience.js'); const objects = await run.loadObjects(admin); expect(totalsProblem(library.LIBRARY_REPORTS.find((r) => r.key === 'exports_log')!.definition, objects)).toMatch(/can’t be in a report of agency totals/);
   });
+
+  it('takes the period the reader chooses instead of the report’s own, and keeps filters that say what the report is about', async () => {
+    const own = def({ object: 'referral', filters: [{ field: 'direction', op: 'ne', value: 'out' }, { field: 'received_at', op: 'relative', value: 'last_7_days' }], dashboardFields: { date: 'received_at' } });
+    const n = async (d: ReportDefinition, date?: [string, string]) => Number(total(await run.runReport(admin, d, { dashboard: date ? { date } : null, details: false })).v[0]);
+    const march = await n(own, ['2026-03-01', '2026-03-31']); expect(march).toBeGreaterThanOrEqual(9); expect(await n(own)).toBeLessThan(march); // as saved, the last seven days
+    const late = def({ object: 'referral', filters: [{ field: 'received_at', op: 'relative', value: 'past' }], dashboardFields: { date: 'received_at' } });
+    expect(await n(late, ['2099-01-01', '2099-12-31'])).toBe(0);
+  });
+
+  it('archives, marks as official, and puts a ready-made report back to how it came', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const act = (name: string, ctx: Ctx, input: Record<string, unknown>) => runAction(ctx, name, input) as Promise<any>;
+    await library.installLibrary(admin.agency.id, null); const find = async () => (await store.listReports(admin)).find((r) => r.library_key === 'referrals_by_source') as any; const before = await find(); const id = before.id as string;
+    await act('mark_report_official', admin, { kind: 'report', id, official: true }); expect((await find()).official_at).toBeTruthy();
+    await store.updateReport(admin, id, { definition: def({ object: 'referral' }) }); expect((await find()).official_at).toBeNull(); // another number under the same name is not the official one
+    await act('reset_library_report', admin, { id }); expect((await store.getReport(admin, id)).definition.rows).toEqual(library.libraryReport('referrals_by_source')!.definition.rows);
+    await db.query(`insert into report_schedule (agency_id, name, target_kind, target_id, spec, timezone, owner_id) values ($1, 'ZZTEST weekly', 'report', $2, '{"frequency":"weekly","time":"07:00"}', 'America/Los_Angeles', $3)`, [admin.agency.id, id, admin.user.id]);
+    expect((await act('archive_report', admin, { kind: 'report', id, archived: true })).paused).toBe(1); expect((await find()).archived_at).toBeTruthy(); await act('archive_report', admin, { kind: 'report', id, archived: false }); expect((await find()).archived_at).toBeNull();
+    await expect(act('archive_report', manager, { kind: 'report', id, archived: true })).rejects.toThrow(/permission/); const home = (await store.homeDashboard(manager))!; expect(home.default_roles.length).toBeGreaterThan(0);
+    await expect(act('archive_report', admin, { kind: 'dashboard', id: home.id, archived: true })).rejects.toThrow(/home page of a role/); expect((await store.homeDashboard(manager))!.id).toBe(home.id);
+  });
 });

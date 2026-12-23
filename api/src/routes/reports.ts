@@ -2,6 +2,7 @@
 // The contract for screens is in docs/api/reports.md.
 import '../modules/reports/required.js';
 import { decideRelease, releasedFile, releasesOf, requestRelease } from '../modules/reports/release.js';
+import '../modules/reports/shelf.js';
 import { howCounted } from '../modules/reports/metrics.js';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -68,7 +69,7 @@ const definitionSchema = z.object({
   showDetails: z.boolean().default(true),
   showSubtotals: z.boolean().default(true),
   showTotals: z.boolean().default(true),
-  chart: z.object({ type: chartType, measure: z.string().max(60).optional(), measure2: z.string().max(60).optional(), target: z.number().optional(), showLabels: z.boolean().optional() }).default({ type: 'table' }),
+  chart: z.object({ type: chartType, measure: z.string().max(60).optional(), measure2: z.string().max(60).optional(), target: z.number().optional(), goal: z.enum(['at_least', 'at_most']).optional(), showLabels: z.boolean().optional() }).default({ type: 'table' }),
   // A null value means "work it out automatically", the same as leaving the dimension out. Screens echo
   // back the resolved fields (null where none applies), so nulls are dropped here rather than refused.
   dashboardFields: z.preprocess(

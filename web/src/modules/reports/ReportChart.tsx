@@ -3,7 +3,7 @@ import { NoData } from './NoData';
 import { useMemo } from 'react';
 import { Chart, type ChartKind } from '../../ui/Chart';
 import type { ChartType, GridColumn, GridRow, ReportResult } from './api';
-import { formatCompact, formatMeasure } from './format';
+import { formatCompact, formatMeasure, isHidden } from './format';
 
 export interface DrillTarget { rows: Array<string | null>; cols: Array<string | null>; measure?: string; label: string }
 interface Point { x: string; y: number; series: string; row: GridRow; column: GridColumn | null; measure: string; y2?: number }
@@ -15,7 +15,7 @@ export function chartPoints(result: ReportResult, type: ChartType, measureId?: s
   const points: Point[] = [];
   const leafColumns = result.columns.filter((c) => !c.total);
   const totalColumn = result.columns.find((c) => c.id === 'total') ?? null;
-  const number = (row: GridRow, column: string, index: number) => { const cell = row.cells[column]; const v = cell && !cell.s ? cell.v[index] : null; return typeof v === 'number' ? v : null; };
+  const number = (row: GridRow, column: string, index: number) => { const cell = row.cells[column]; const v = cell && !isHidden(cell, index) ? cell.v[index] : null; return typeof v === 'number' ? v : null; };
   if (type === 'scatter') {
     const second = Math.max(0, result.measures.findIndex((m) => m.id === measure2Id));
     for (const row of rows) {

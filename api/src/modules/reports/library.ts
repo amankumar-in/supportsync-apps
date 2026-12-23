@@ -339,6 +339,8 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
   ], 'this_month'),
 ];
 
+export const libraryReport = (key: string) => LIBRARY_REPORTS.find((r) => r.key === key);
+
 /** What the library holds, for the "ready-made reports" list. */
 export function libraryCatalog() {
   return {

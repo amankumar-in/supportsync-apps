@@ -1,16 +1,18 @@
 // Shows a report result: the chart, the grouped table (also the pivot and heat map) and the records.
-import { NoData } from './NoData';
-import { ArrowDownOutlined, ArrowUpOutlined, EyeInvisibleOutlined } from '@ant-design/icons';
-import { Alert, Drawer, Empty, Progress, Result, Skeleton, Tag, Tooltip, Typography } from 'antd';
+// Precedent: Looker's Explore and Salesforce report results. A figure opens its records; a rate says what it is out of.
+import { Button, Drawer, Progress, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
-import { recordPath } from '../../platform/FieldValue';
-import { runDefinition, runSaved, type ChartType, type DashboardFilters, type GridCell, type GridRow, type Highlight, type ReportDefinition, type ReportFilter, type ReportResult } from './api';
-import type { DrillTarget } from './ReportChart';
-import { formatMeasure, formatValue, hiddenText, highlightClass } from './format';
 import { DataTable } from '../../platform/DataTable';
+import { recordPath } from '../../platform/FieldValue';
+import { Icon } from '../../ui/Icon';
+import { Nothing, Status } from '../../ui/Page';
+import { runDefinition, runSaved, type ChartType, type DashboardFilters, type GridCell, type GridRow, type Highlight, type ReportDefinition, type ReportFilter, type ReportResult } from './api';
+import { baseText, formatMeasure, formatValue, highlightClass, isHidden, NOT_SHOWN, NOT_SHOWN_NOTE } from './format';
+import { NoData } from './NoData';
+import type { DrillTarget } from './ReportChart';
 
 const ReportChart = lazy(() => import('./ReportChart'));
 export type { DrillTarget };
@@ -18,18 +20,10 @@ export type { DrillTarget };
 const CHARTS: ChartType[] = ['bar', 'column', 'stacked_bar', 'stacked_column', 'line', 'area', 'pie', 'donut', 'funnel', 'scatter'];
 export const isChart = (type: ChartType) => CHARTS.includes(type);
 
-export function MissingModule({ result }: { result: ReportResult }) {
-  return <Result status="info" title={result.missing?.message} />;
-}
-
-export function ResultNotes({ result }: { result: ReportResult }) {
-  return (
-    <>
-      {result.suppressed && <Alert className="ss-tight" type="info" showIcon icon={<EyeInvisibleOutlined />} title={`External release: counts from 1 to ${(result.threshold ?? 11) - 1} are suppressed. Record-level rows are not shown.`} />}
-      {result.warnings.map((warning) => <Alert key={warning} className="ss-tight" type="warning" showIcon title={warning} />)}
-    </>
-  );
-}
+/** A record type that the agency has not turned on, said once. */
+export const MissingModule = ({ result }: { result: ReportResult }) => <Nothing title={result.missing?.message} />;
+/** Under a table or a figure with numbers left out. */
+export const NotShownNote = ({ result }: { result: ReportResult }) => (result.hidden ? result.hidden.cells > 0 : result.suppressed) ? <p className="rp-note">{NOT_SHOWN_NOTE}</p> : null;
 
 // ---------- Single number and gauge ----------
 
@@ -37,24 +31,27 @@ function totalCell(result: ReportResult): GridCell | undefined {
   return result.rows.find((r) => r.total)?.cells.total;
 }
 
-export function MetricView({ result, measure, compact }: { result: ReportResult; measure?: string; compact?: boolean }) {
+export function MetricView({ result, measure, target, goal = 'at_least' }: { result: ReportResult; measure?: string; target?: number; goal?: 'at_least' | 'at_most' }) {
   const index = Math.max(0, result.measures.findIndex((m) => m.id === measure));
   const meta = result.measures[index];
-  const cell = totalCell(result);
-  const value = cell?.s ? null : cell?.v[index];
+  const cell = totalCell(result); const hidden = isHidden(cell, index);
+  const value = hidden ? null : cell?.v[index];
   const before = result.previous?.value;
   const change = typeof value === 'number' && typeof before === 'number' && before !== 0 ? ((value - before) / Math.abs(before)) * 100 : null;
+  const base = hidden ? null : baseText(cell, index, result);
+  // An average of nothing is not zero: only a count or a sum of nothing is.
+  const shown = hidden ? NOT_SHOWN : value === null || value === undefined ? (meta?.base ? 'No data' : formatMeasure(0, meta)) : formatMeasure(value, meta);
   return (
-    <div className={compact ? 'ss-metric ss-metric-compact' : 'ss-metric'}>
-      <span className={`ss-metric-value ss-num ${highlightClass([], meta?.id ?? '', value)}`}>{cell?.s ? hiddenText(result.threshold) : formatMeasure(value ?? 0, meta)}</span>
-      {!compact && <span className="ss-metric-label">{meta?.label}</span>}
+    <div className="ss-metric">
+      <span className={`ss-metric-value ss-num${hidden ? ' is-words' : ''}`}>{shown}</span>
+      <span className="ss-metric-label">{meta?.label}</span>
+      {base && <span className="ss-metric-base">{base}</span>}
+      {target !== undefined && typeof value === 'number' && <span className="ss-metric-target"><Status tone={(goal === 'at_least' ? value >= target : value <= target) ? 'good' : 'warn'}>{(goal === 'at_least' ? value >= target : value <= target) ? 'On target' : goal === 'at_least' ? 'Below target' : 'Over target'}</Status> {goal === 'at_least' ? 'At least' : 'At most'} {formatMeasure(target, meta)}</span>}
       {result.previous && (
         <span className="ss-metric-compare">
-          {change === null ? <Typography.Text type="secondary">{before === null || before === 0 ? 'No previous data' : 'No change'}</Typography.Text> : (
-            <Tooltip title={`${formatMeasure(before, meta)} from ${formatDate(result.previous.from)} to ${formatDate(result.previous.to)}`}>
-              <Tag variant="filled" color={change === 0 ? 'default' : 'blue'} icon={change > 0 ? <ArrowUpOutlined /> : change < 0 ? <ArrowDownOutlined /> : undefined}>{Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}% {change > 0 ? 'up' : change < 0 ? 'down' : ''} vs previous period</Tag>
-            </Tooltip>
-          )}
+          {change === null ? (before === null || before === 0 ? 'Nothing in the period before' : null)
+            : change === 0 ? `Same as ${formatDate(result.previous.from)} to ${formatDate(result.previous.to)}`
+              : <><Icon name={change > 0 ? 'rise' : 'fall'} size={12} label={change > 0 ? 'Up' : 'Down'} /> {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}% from {formatMeasure(before, meta)}</>}
         </span>
       )}
     </div>
@@ -65,15 +62,14 @@ export function GaugeView({ result, measure, target, size }: { result: ReportRes
   const index = Math.max(0, result.measures.findIndex((m) => m.id === measure));
   const meta = result.measures[index];
   const cell = totalCell(result);
-  const value = cell?.s ? null : cell?.v[index];
+  const value = isHidden(cell, index) ? null : cell?.v[index];
   const goal = target && target > 0 ? target : meta?.format === 'percent' ? 100 : null;
-  if (typeof value !== 'number') return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={cell?.s ? hiddenText(result.threshold) : 'No data'} />;
-  if (!goal) return <MetricView result={result} measure={measure} />;
+  if (typeof value !== 'number' || !goal) return <MetricView result={result} measure={measure} />;
   const percent = Math.max(0, Math.min(100, (value / goal) * 100));
   return (
     <div className="ss-gauge">
       <Progress type="dashboard" percent={Math.round(percent)} size={size} format={() => <span className="ss-gauge-value ss-num">{formatMeasure(value, meta)}</span>} status={percent >= 100 ? 'success' : 'normal'} aria-label={`${meta?.label}: ${formatMeasure(value, meta)} of ${formatMeasure(goal, meta)}`} />
-      <Typography.Text type="secondary">{meta?.label} · target {formatMeasure(goal, meta)}</Typography.Text>
+      <span className="ss-metric-label">{meta?.label}, target {formatMeasure(goal, meta)}</span>
     </div>
   );
 }
@@ -144,8 +140,8 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
                   const cell = row.cells[column.id];
                   const key = `${column.id}:${measure.id}`;
                   if (!showNumbers || !cell) return <td key={key} className="ss-rt-num" />;
-                  if (cell.s) return <td key={key} className="ss-rt-num ss-rt-hidden"><Tooltip title={hiddenText(result.threshold)}><span aria-label={hiddenText(result.threshold)}>•</span></Tooltip></td>;
-                  const value = cell.v[m];
+                  if (isHidden(cell, m)) return <td key={key} className="ss-rt-num ss-rt-hidden">{NOT_SHOWN}</td>;
+                  const value = cell.v[m]; const base = value === null || value === undefined ? null : baseText(cell, m, result);
                   const text = formatMeasure(value, measure);
                   const level = heat && m === heatIndex && row.leaf && (!column.total || !result.colGroups.length) && typeof value === 'number' && heatMax > 0 ? Math.max(1, Math.ceil((value / heatMax) * 5)) : 0;
                   const classes = `ss-rt-num ${highlightClass(definition.highlights, measure.id, value)}${level ? ` ss-heat-${level}` : ''}${column.total && head.length ? ' ss-rt-total-col' : ''}`;
@@ -155,6 +151,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
                       {drillable
                         ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show ${cell.n} records`}>{text}</button>
                         : text}
+                      {base && <small className="ss-rt-base">{base}</small>}
                     </td>
                   );
                 }))}
@@ -174,16 +171,16 @@ export function DetailTable({ result, highlights, onPage, loading, size }: { res
   if (!details) return null;
   const columns = details.columns.map((column, index) => ({
     key: column.id,
-    title: column.label,
+    title: column.broken ? `${column.label} (field removed)` : column.label,
     align: column.type === 'number' ? ('right' as const) : undefined,
     ellipsis: column.type === 'text',
     className: column.type === 'number' ? 'ss-num' : undefined,
     render: (_: unknown, row: (typeof details.rows)[number]) => {
       const value = row.values[index];
       const link = row.links[column.id];
-      if (value === null || value === undefined || value === '') return index === 0 ? <Link to={recordPath(result.object, row.id)} className="ss-row-link">Open</Link> : <span className="ss-empty">—</span>;
+      if (value === null || value === undefined || value === '') return index === 0 ? <Link to={recordPath(result.object, row.id)} className="ss-row-link">No {column.label.toLowerCase()}</Link> : null;
       const text = column.type === 'date' ? formatDate(value) : column.type === 'datetime' ? formatDateTime(value) : column.type === 'boolean' ? (value ? 'Yes' : 'No') : column.type === 'number' ? formatValue(value as number, column.format, column.decimals ?? (column.format === 'currency' ? 2 : 0)) : String(value);
-      if (link) return <Link to={recordPath(link.object, link.id)}>{text}</Link>;
+      if (link) return <Link to={recordPath(link.object, link.id)} className={index === 0 ? 'ss-row-link' : undefined}>{text}</Link>;
       if (index === 0) return <Link to={recordPath(result.object, row.id)} className="ss-row-link">{text}</Link>;
       const mark = highlightClass(highlights, column.field, value);
       return mark ? <span className={mark}>{text}</span> : text;
@@ -198,8 +195,8 @@ export function DetailTable({ result, highlights, onPage, loading, size }: { res
       dataSource={details.rows}
       columns={columns}
       scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`No ${result.objectPlural.toLowerCase()} match`} /> }}
-      pagination={onPage ? { current: details.page, pageSize: details.pageSize, total: details.total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 250], showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()}`, onChange: onPage } : false}
+      locale={{ emptyText: `No ${result.objectPlural.toLowerCase()}` }}
+      pagination={onPage ? { current: details.page, pageSize: details.pageSize, total: details.total, showSizeChanger: details.total > 25, pageSizeOptions: [25, 50, 100, 250], showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()}`, onChange: onPage } : false}
     />
   );
 }
@@ -210,10 +207,10 @@ export function ReportVisual({ result, definition, type, height, onDrill }: { re
   const kind = type ?? definition.chart.type;
   if (result.missing) return <MissingModule result={result} />;
   const grouped = result.rowGroups.length > 0;
-  if (kind === 'metric') return <MetricView result={result} measure={definition.chart.measure} />;
+  if (kind === 'metric') return <MetricView result={result} measure={definition.chart.measure} target={definition.chart.target} goal={definition.chart.goal} />;
   if (kind === 'gauge') return <GaugeView result={result} measure={definition.chart.measure} target={definition.chart.target} size={Math.max(100, Math.min(220, height - 40))} />;
   if (isChart(kind)) {
-    if (!grouped) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Group rows by a field to draw this chart." />;
+    if (!grouped) return <Nothing title="Nothing to draw yet">Group rows by a field to draw this chart.</Nothing>;
     if (!result.rows.some((r) => !r.total)) return <NoData result={result} />;
     return (
       <div className="ss-chart" role="img" aria-label={`${kind.replace('_', ' ')} chart of ${result.measures[0]?.label ?? 'values'} by ${result.rowGroups[0]?.label ?? ''}. The same numbers are in the table.`}>
@@ -241,12 +238,9 @@ export function DrillDrawer({ source, target, onClose }: { source: DrillSource; 
     retry: false,
   });
   return (
-    <Drawer open={Boolean(target)} onClose={() => { setPaging({ page: 1, pageSize: 50 }); onClose(); }} size="large" title={target ? `Records: ${target.label}` : 'Records'} destroyOnHidden>
-      {query.isLoading ? <Skeleton active /> : query.error ? <Alert type="error" showIcon title={(query.error as Error).message} /> : query.data?.details ? (
-        <>
-          <DetailTable result={query.data} loading={query.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} />
-        </>
-      ) : <Empty description="No records" />}
+    <Drawer open={Boolean(target)} onClose={() => { setPaging({ page: 1, pageSize: 50 }); onClose(); }} size={960} title={target?.label ?? 'Records'} destroyOnHidden>
+      {query.isLoading ? <Skeleton active /> : query.error ? <Nothing title="Could not load the records" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{(query.error as Error).message}</Nothing>
+        : query.data?.details ? <DetailTable result={query.data} loading={query.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} /> : <Nothing title="No records" />}
     </Drawer>
   );
 }

@@ -10,7 +10,7 @@ import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { emptyDefinition, useReportRun, useReportsHome, useSavedReport, type ReportDefinition, type SavedReport } from './api';
 import { FieldPanel, PropertiesPanel, ReportFilters } from './BuilderPanels';
-import { DetailTable, DrillDrawer, isChart, ReportVisual, ResultNotes, SummaryTable, type DrillTarget } from './ResultView';
+import { DetailTable, DrillDrawer, isChart, ReportVisual, NotShownNote, SummaryTable, type DrillTarget } from './ResultView';
 import { Back } from '../../ui/Page';
 
 interface SaveValues { name: string; description?: string | null; folderId?: string | null; visibility: 'private' | 'shared'; sharedRoles?: string[]; outsideSharing?: boolean; note?: string }
@@ -168,7 +168,7 @@ export function ReportBuilderPage() {
               : !result ? <Card size="small"><Skeleton active paragraph={{ rows: 6 }} /></Card>
                 : result.missing ? <Card size="small"><ReportVisual result={result} definition={definition} height={280} /></Card> : (
                   <div className={run.isFetching ? 'ss-rb-preview ss-widget-loading' : 'ss-rb-preview'}>
-                    <ResultNotes result={result} />
+                    <NotShownNote result={result} />
                     {chartFirst && <Card size="small" className="ss-rb-chart"><ReportVisual result={result} definition={definition} height={320} onDrill={setDrill} /></Card>}
                     {grouped && <Card size="small" title={chartFirst ? 'Summary' : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={setDrill} /></Card>}
                     {result.details && definition.showDetails !== false && (
