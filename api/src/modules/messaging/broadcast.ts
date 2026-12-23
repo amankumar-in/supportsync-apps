@@ -31,7 +31,7 @@ async function evaluateOne(agency: AgencyRow, templates: TemplateRow[], object: 
   if (!person) return { personId: id, name: 'Removed record', address: null, language: null, outcome: 'skip', reasons: ['This record no longer exists.'], body: '', subject: null, sendAt: null, fallback: false, purpose: 'operational', approved: false, checks: [], person: null, rawBody: '', rawSubject: null };
   const rendered = await renderFor(agency, templates, input.templateId, person, me);
   const purpose = rendered.template.purpose;
-  const built = await decide(agency, { person, channel: input.channel, purpose, body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId });
+  const built = await decide(agency, { person, channel: input.channel, purpose, topic: 'notices', body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId });
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...(rendered.missing.length ? [missingText(rendered.missing)] : [])];
   const skip = built.decision.outcome === 'block' || Boolean(built.connectionReason) || rendered.missing.length > 0;
   return {

@@ -61,7 +61,7 @@ export function AuthorizationsPage() {
       ) : <DataTable<Row> rowKey="id" size="middle" loading={work.isLoading} dataSource={rows} opens={{ to: (r) => `/o/authorization/${r.id}` }} columns={columns} cards={['Status', 'Authorization', show === 'waiting' ? 'Due' : 'End date']} rowSelection={can('task.create') ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]) } : undefined} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No authorizations" /> }} />}
       {clearing && <ClearDialog flag={clearing} onClose={() => setClearing(null)} />}{settings && <AuthorizationReminders days={d?.settings.alertDays ?? [30, 14, 7]} percent={d?.settings.unitPercent ?? 80} onClose={() => setSettings(false)} />}
       <Modal open={assigning} title="Add tasks" okText="Add tasks" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setAssigning(false)} destroyOnHidden>
-        <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void assign(v as { subject: string })}><Form.Item name="subject" label="Task" rules={[{ required: true, whitespace: true, message: 'Task is required.' }]}><Input maxLength={160} placeholder="Ask the plan for its decision" /></Form.Item><Form.Item name="due_on" label="Due date"><DateInput /></Form.Item><Form.Item name="assignee_id" label="Assigned to" extra="Left empty, each task goes to the care manager."><UserInput /></Form.Item></Form>
+        <Form form={form} layout="vertical" onFinish={(v) => void assign(v as { subject: string })}><Form.Item name="subject" label="Task" rules={[{ required: true, whitespace: true, message: 'Task is required.' }]}><Input maxLength={160} placeholder="Ask the plan for its decision" /></Form.Item><Form.Item name="due_on" label="Due date"><DateInput /></Form.Item><Form.Item name="assignee_id" label="Assigned to" extra="Left empty, each task goes to the care manager."><UserInput /></Form.Item></Form>
       </Modal>
     </Page>
   );
@@ -73,7 +73,7 @@ function ClearDialog({ flag, onClose }: { flag: Outside; onClose: () => void }) 
   return (
     <Modal open title="No authorization needed" okText="Clear flag" okButtonProps={{ loading: busy }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       <Notice of={[problem && { tone: 'bad', title: problem }]} /><p>{flag.member}, {formatDate(flag.on)}, charge {flag.charge}</p>
-      <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v as { basis: string; reference: string })}>
+      <Form form={form} layout="vertical" onFinish={(v) => void save(v as { basis: string; reference: string })}>
         <Form.Item name="basis" label="Basis" rules={[{ required: true, message: 'Basis is required.' }]}><Select options={(picklist('auth_flag_basis')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item name="reference" label="Reference" extra="The rule, or who at the plan said so and when." rules={[{ required: true, whitespace: true, message: 'Reference is required.' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
       </Form>

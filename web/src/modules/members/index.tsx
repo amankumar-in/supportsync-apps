@@ -1,4 +1,5 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
+import { DeathNotice } from './DeathNotice';
 import { lazy } from 'react';
 import { registerListColumn, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
@@ -12,9 +13,11 @@ import '../../styles/members.css';
 // Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
 registerModule({ routes: [
   { path: '/authorizations', element: lazy(() => import('./AuthorizationsPage').then((m) => ({ default: m.AuthorizationsPage }))) },
+  { path: '/member-todos', element: lazy(() => import('./TodoQueuePage').then((m) => ({ default: m.TodoQueuePage }))) },
   { path: '/member-groups', element: lazy(() => import('./GroupsPage').then((m) => ({ default: m.GroupsPage }))) },
   { path: '/member-groups/:id', element: lazy(() => import('./GroupsPage').then((m) => ({ default: m.GroupPage }))) },
   { path: '/o/member/:id/face-sheet', element: lazy(() => import('./FaceSheetPage').then((m) => ({ default: m.FaceSheetPage }))) },
+  { path: '/o/member/:id/notes-report', element: lazy(() => import('./NotesReportPage').then((m) => ({ default: m.NotesReportPage }))) },
   { path: '/o/:object/:id/activity-print', element: lazy(() => import('./ActivityPrintPage').then((m) => ({ default: m.ActivityPrintPage }))) },
   { path: '/closing/:episodeId', element: lazy(() => import('./ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
 
@@ -22,9 +25,9 @@ registerListColumn('member', { title: 'Next step', useValues: useNextStep });
 
 /** What the head, the sentence under it and the unit counts have said. Without an approval those counts are not there. */
 const SAID = (r: Record<string, unknown>) => ['number', 'member_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference', 'units_used', ...(r.status === 'denied' ? ['denial_reason', 'decision_on'] : []), ...(['approved', 'partial', 'expired'].includes(String(r.status)) ? ['start_date', 'end_date', 'units_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'amount_authorized'] : [])];
-registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, said: SAID(record), without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
+registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, shown: SAID(record), filledOnly: true, without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
 
-registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <StickyNotes memberId={record.id} />, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
+registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.

@@ -51,6 +51,38 @@ describe.skipIf(!url)('member record', () => {
     await expect(engine.updateRecord(admin, 'member', m.id, { date_of_death: '2027-02-20' })).rejects.toThrow('how the death was learned');
   });
 
+  it('keeps a CIN of the wrong length, and says so before an eligibility check', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Cin', cin: '9123 4567' }));
+    expect(m.cin).toBe('91234567');
+    await expect(engine.updateRecord(admin, 'member', m.id, { cin: '9123#567A' })).rejects.toThrow('letters and digits only');
+    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' });
+    await engine.createRecord(admin, 'coverage', { member_id: m.id, payer_id: payer.id, effective_date: '2027-01-01' });
+    const { runCheck } = await import('../../src/modules/eligibility/service.js');
+    await expect(runCheck(admin, { memberId: m.id })).rejects.toThrow('has 8 characters. A CIN has 9');
+  });
+
+  it('leaves inactive and deceased members out of the list and pickers until someone looks for them', async () => {
+    const gone = await engine.createRecord(admin, 'member', person({ last_name: 'Gonequist' }));
+    await engine.updateRecord(admin, 'member', gone.id, { status: 'inactive', inactive_reason: 'moved' });
+    const ids = async (o: Record<string, unknown>) => (await engine.listRecords(admin, 'member', { pageSize: 200, ...o })).records.map((r) => r.id);
+    expect(await ids({ current: true })).not.toContain(gone.id);
+    expect(await ids({ current: true, q: 'Gonequist' })).toContain(gone.id);
+    expect(await ids({ current: true, filters: [{ field: 'status', op: 'in', value: ['inactive'] }] })).toContain(gone.id);
+    expect((await engine.lookupSearch(admin, 'member', '', 50)).map((o) => o.id)).not.toContain(gone.id);
+    expect((await engine.lookupSearch(admin, 'member', 'Gonequist')).find((o) => o.id === gone.id)?.name).toContain('(inactive)');
+  });
+
+  it('keeps the date of death and the status together, and ends the calls still to be made', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Passed' }));
+    await expect(engine.updateRecord(admin, 'member', m.id, { status: 'deceased' })).rejects.toThrow('Give the date of death');
+    const call = await engine.createRecord(admin, 'task', { subject: 'Call the member back', type: 'call', status: 'open', member_id: m.id, assignee_id: admin.user.id });
+    const dead = await engine.updateRecord(admin, 'member', m.id, { date_of_death: '2027-02-20', death_source: 'family' });
+    expect(dead.status).toBe('deceased');
+    await expect.poll(async () => (await engine.getRecord(admin, 'task', call.id)).status).toBe('cancelled');
+    const undone = await engine.updateRecord(admin, 'member', m.id, { date_of_death: null });
+    expect(undone).toMatchObject({ status: 'active', reminders_exempt: false, death_source: null });
+  });
+
   it('finds a person by a former name, and matches on it', async () => {
     const m = await engine.createRecord(admin, 'member', person({ last_name: 'Valdez', former_names: 'Zztest Marquez' }));
     const found = await engine.listRecords(admin, 'member', { q: 'Marquez' });
@@ -76,6 +108,23 @@ describe.skipIf(!url)('member record', () => {
     const onForm = def.sections.flatMap((x) => x.fields);
     expect(onForm).not.toContain('ssn'); expect(onForm).not.toContain('occupation');
     expect(def.fields.map((f) => f.key)).toContain('ssn');
+  });
+
+  it('says why an address or number is confidential, and keeps who marked it', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Quiet', street: '1 Fictional Way' }));
+    await expect(engine.updateRecord(admin, 'member', m.id, { confidential_address: true })).rejects.toThrow('why it is confidential');
+    const marked = await engine.updateRecord(admin, 'member', m.id, { confidential_address: true, confidential_reason: 'Asked by the member' });
+    expect(marked).toMatchObject({ confidential_by: admin.user.id });
+    expect(marked.confidential_on).toBeTruthy();
+    const cleared = await engine.updateRecord(admin, 'member', m.id, { confidential_address: false });
+    expect(cleared).toMatchObject({ confidential_reason: null, confidential_by: null, confidential_on: null });
+  });
+
+  it('keeps the dates another address was used, in order', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Dates' }));
+    await expect(engine.createRecord(admin, 'member_address', { member_id: m.id, contact_name: 'ZZTEST Friend', used_from: '2027-02-01', used_until: '2027-01-01' })).rejects.toThrow('cannot be before');
+    const kept = await engine.createRecord(admin, 'member_address', { member_id: m.id, contact_name: 'ZZTEST Friend', used_from: '2027-01-01', ok_voicemail: false });
+    expect(kept).toMatchObject({ ok_voicemail: false });
   });
 
   it('takes an address’s person from Family and helpers, and follows a corrected phone', async () => {

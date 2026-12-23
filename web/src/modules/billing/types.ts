@@ -8,6 +8,7 @@ export interface FilingState { state?: string; deadline?: string | null; final_d
 export interface CheckResults { verdict?: string; findings?: Finding[]; checked_at?: string; filing?: FilingState }
 
 export interface Charge extends RecordRow {
+  approved_at?: string | null; held_at?: string | null; service_to?: string | null; line_note?: string | null; claim_form?: string | null; start_time?: string | null; end_time?: string | null; non_billable_at?: string | null; charge_label?: string | null; site_id?: string | null; referring_provider_id?: string | null; outreach_attempt_id?: string | null;
   ndc?: string | null; ndc_quantity?: number | null; ndc_unit?: string | null; manual_hold?: { reason: string; label: string; note: string | null; by_name: string } | null;
   self_pay?: boolean | null; financial_class?: string | null; copay_due?: number | null; supervising_user_id?: string | null;
   number: string; member_id: string; note_id: string | null; payer_id: string | null; coverage_id: string | null; contract_id: string | null; rate_id: string | null; authorization_id: string | null; program_id: string | null;
@@ -77,13 +78,13 @@ export interface Transport { key: string; label: string; ok: boolean; message: s
 export interface SinglePersonException { status: 'off' | 'requested' | 'on'; reason: string | null; requestedBy: string | null; requestedByName: string | null; requestedAt: string | null; approvedBy: string | null; approvedByName: string | null; approvedAt: string | null }
 export interface BillingSettings {
   separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; denialCategoryMap: Record<string, string>; chargePolicy: 'contract' | 'fee_schedule'; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'service_date' | 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
-  filingWarnDays: number; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; facility: FacilityValues; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
+  filingWarnDays: number; holdEscalationDays: number; claimTargetDays: number; chargeApproval: boolean; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; facility: FacilityValues; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
   edi: { senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null; usageIndicator: 'T' | 'P'; transport: string };
 }
 export interface SettingsResponse { settings: BillingSettings; transports: Transport[]; unitRules: string[] }
 
 export interface HoldRow { reason: string; charges: number; amount: number; oldest_service: string | null; held_since: string | null; oldestDays: number | null }
-export interface Queue { asOf: string; charges: { ready: number; encounter_only: number; held: number; deadline_risk: number; ready_amount: number; held_amount: number }; claims: Array<{ status: string; count: number; amount: number }>; holds: HoldRow[] }
+export interface Queue { asOf: string; charges: { ready: number; /** Waiting for a person's approval, where the agency asks for one. */ to_approve: number; encounter_only: number; held: number; deadline_risk: number; ready_amount: number; held_amount: number }; claims: Array<{ status: string; count: number; amount: number }>; holds: HoldRow[] }
 export type AgingKey = '0_30' | '31_60' | '61_90' | '91_120' | 'over_120';
 export type Aging = Record<AgingKey | 'total', number>;
 export interface Dashboard {

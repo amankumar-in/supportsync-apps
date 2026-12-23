@@ -2,7 +2,7 @@
 // next version, so plans that were started from it keep what they had.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Drawer, Empty, Form, Input, Select, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Empty, Form, Input, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -12,7 +12,9 @@ import { DataTable } from '../../../platform/DataTable';
 import { PicklistInput } from '../../../platform/FieldInput';
 import { act } from '../../cards/data';
 import { errorText } from '../api';
-import { LoadError, PageHead, PickTag, usePickLabel } from '../shared';
+import '../../../styles/careplan.css';
+import { Head, MoreActions, Page, Status } from '../../../ui/Page';
+import { LoadError, usePickLabel } from '../shared';
 import { cleanGoal, GoalFields, type GoalDraft } from './GoalFields';
 import { queryRows, type TemplateRow } from './data';
 import type { PlanSet } from './StartPlanPage';
@@ -27,7 +29,7 @@ export function PlanSetPage() {
 function Goals({ goals, onOpen, onRemove }: { goals: GoalDraft[]; onOpen?: (i: number) => void; onRemove?: (i: number) => void }) {
   const label = usePickLabel();
   return <DataTable<GoalDraft & { i: number }> rowKey="i" pagination={false} dataSource={goals.map((g, i) => ({ ...g, i }))} opens={onOpen ? { run: (g) => onOpen(g.i) } : null} scroll={{ x: 720 }} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No goals" /> }}
-    expandable={onOpen ? undefined : { expandedRowRender: (g) => <div className="clp-form-grid"><div><Typography.Text strong>Objectives</Typography.Text><ul>{g.objectives?.map((o) => <li key={o.text}>{o.text}{o.days ? ` (${o.days} days)` : ''}</li>)}</ul></div><div><Typography.Text strong>Interventions</Typography.Text><ul>{g.interventions?.map((a) => <li key={a.description}>{a.description} <Typography.Text type="secondary">{[label('responsible_type', a.responsible_type ?? 'staff'), a.frequency].filter(Boolean).join(', ')}</Typography.Text></li>)}</ul></div></div> }}
+    expandable={onOpen ? undefined : { expandedRowRender: (g) => <div className="clp-form-grid"><div><Typography.Text strong>Objectives</Typography.Text><ul>{g.objectives?.map((o) => <li key={o.text}>{o.text}{o.days ? ` (${o.days} days)` : ''}</li>)}</ul></div><div><Typography.Text strong>Actions</Typography.Text><ul>{g.interventions?.map((a) => <li key={a.description}>{a.description} <Typography.Text type="secondary">{[label('responsible_type', a.responsible_type ?? 'staff'), a.frequency].filter(Boolean).join(', ')}</Typography.Text></li>)}</ul></div></div> }}
     columns={[{ title: 'Goal', render: (_, g) => <div><strong>{g.title || g.text}</strong>{g.title && <div>{g.text}</div>}</div> }, { title: 'Care domain', width: 200, render: (_, g) => label('care_domain', g.domain) }, { title: 'Measure', render: (_, g) => g.measurable }, { title: 'Target', width: 100, render: (_, g) => (g.target_days ? `${g.target_days} days` : '') },
       ...(onRemove ? [{ title: '', width: 56, render: (_: unknown, g: GoalDraft & { i: number }) => <Button type="text" danger size="small" icon={<DeleteOutlined />} aria-label={`Remove ${g.title || g.text}`} onClick={() => onRemove(g.i)} /> }] : [])]} />;
 }
@@ -38,16 +40,16 @@ function Template({ set }: { set: PlanSet }) {
   const step = async (s: 'publish' | 'review' | 'retire', done: string) => { setBusy(true); try { await act('set_care_plan_template_status', { id: set.id, step: s }); void message.success(done); await client.invalidateQueries(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   if (editing) return <Editor set={set} onClose={() => setEditing(false)} />;
   return (
-    <div className="ss-page">
-      <PageHead kind="Care plan template" back="/care-plans/library?tab=plans" title={`${set.name}, v${set.version}`} tags={<PickTag list="plan_set_status" value={set.status} />} sub={[label('program_type', set.program_type), set.population ? label('ecm_population', set.population) : null, set.condition].filter(Boolean).join(' · ')}
-        extra={edit && <Space wrap>{set.status !== 'retired' && <Button onClick={() => modal.confirm({ title: 'Retire this template?', content: 'It can no longer be used to start a plan. Plans that use it do not change.', okText: 'Retire', onOk: () => step('retire', 'Template retired') })}>Retire</Button>}{set.status !== 'retired' && can('notes.cosign') && !set.reviewed_on && <Button loading={busy} onClick={() => void step('review', 'Review recorded')}>Record clinical review</Button>}{set.status !== 'retired' && !(set.status === 'active' && draft) && <Button type={set.status === 'draft' ? 'default' : 'primary'} onClick={() => setEditing(true)}>Edit</Button>}{set.status === 'draft' && <Button type="primary" loading={busy} onClick={() => void step('publish', 'Template published')}>Publish</Button>}</Space>} />
+    <Page>
+      <Head back={{ to: '/care-plans/library?tab=plans', label: 'Care plan library' }} title={set.name} status={<Status tone={set.status === 'active' ? 'good' : 'none'}>{label('plan_set_status', set.status)}</Status>} about={<span className="pg-who">{['Care plan template', `Version ${set.version}`, label('program_type', set.program_type), set.population ? label('ecm_population', set.population) : null, set.condition].filter(Boolean).map((x) => <span key={String(x)}>{x}</span>)}</span>}
+        actions={edit && set.status !== 'retired' ? <><MoreActions items={[{ key: 'r', label: 'Retire', onClick: () => void modal.confirm({ title: 'Retire this template?', content: 'It can no longer be used to start a plan. Plans that use it do not change.', okText: 'Retire', onOk: () => step('retire', 'Template retired') }) }]}>{can('notes.cosign') && !set.reviewed_on && <Button loading={busy} onClick={() => void step('review', 'Review recorded')}>Record clinical review</Button>}{set.status === 'draft' && <Button onClick={() => setEditing(true)}>Edit</Button>}</MoreActions>{set.status === 'draft' ? <Button type="primary" loading={busy} onClick={() => void step('publish', 'Template published')}>Publish</Button> : !draft && <Button type="primary" onClick={() => setEditing(true)}>Edit</Button>}</> : undefined} />
       {set.status === 'active' && draft && <Alert className="ss-gap-bottom" type="info" showIcon title={`Version ${draft.version} is a draft`} action={<Link to={`/care-plans/templates/${draft.id}`}><Button size="small">Open draft</Button></Link>} />}
-      <Card className="cl-card ss-gap-bottom"><dl className="cl-print-rows">
-        {([['Summary', set.summary], ['Source', set.source], ['Clinical review', set.reviewed_on ? `${set.reviewed_by_name}, ${formatDate(set.reviewed_on)}` : <Tag key="n" color="gold">Not reviewed</Tag>], ['Areas to ask about', (set.consider ?? []).map((d) => label('care_domain', d)).join(', ')], ['What changed', set.change_note]] as const).filter(([, v]) => v).map(([k, v]) => <div key={k} className="cl-print-row"><dt>{k}</dt><dd>{v}</dd></div>)}
-      </dl></Card>
+      <dl className="pl-about">
+        {([['Summary', set.summary], ['Source', set.source], ['Clinical review', set.reviewed_on ? `${set.reviewed_by_name}, ${formatDate(set.reviewed_on)}` : <Status key="n" tone="warn">Not reviewed</Status>], ['Areas to ask about', (set.consider ?? []).map((d) => label('care_domain', d)).join(', ')], ['What changed', set.change_note]] as const).filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
       <Goals goals={set.goals ?? []} />
-      {(versions.data?.length ?? 0) > 1 && <><Typography.Title level={5} className="clp-form-title">Versions</Typography.Title><DataTable<PlanSet> rowKey="id" pagination={false} dataSource={versions.data} opens={{ to: (v) => `/care-plans/templates/${v.id}` }} columns={[{ title: 'Version', render: (_, v) => <strong>v{v.version}</strong> }, { title: 'Status', render: (_, v) => <PickTag list="plan_set_status" value={v.status} /> }, { title: 'Published', render: (_, v) => formatDate(v.published_on) }, { title: 'Retired', render: (_, v) => formatDate(v.retired_on) }, { title: 'What changed', dataIndex: 'change_note' }]} /></>}
-    </div>
+      {(versions.data?.length ?? 0) > 1 && <><Typography.Title level={5} className="clp-form-title">Versions</Typography.Title><DataTable<PlanSet> rowKey="id" pagination={false} dataSource={versions.data} opens={{ to: (v) => `/care-plans/templates/${v.id}` }} columns={[{ title: 'Version', render: (_, v) => <strong>v{v.version}</strong> }, { title: 'Status', render: (_, v) => label('plan_set_status', v.status) }, { title: 'Published', render: (_, v) => formatDate(v.published_on) }, { title: 'Retired', render: (_, v) => formatDate(v.retired_on) }, { title: 'What changed', dataIndex: 'change_note' }]} /></>}
+    </Page>
   );
 }
 
@@ -58,16 +60,16 @@ function Editor({ set, onClose }: { set: PlanSet | null; onClose?: () => void })
   const saveGoal = async () => { const v = await goalForm.validateFields().catch(() => null); if (!v) return; const g = cleanGoal(v); setGoals(open === 'new' ? [...goals, g] : goals.map((x, i) => (i === open ? g : x))); setOpen(null); };
   const save = async () => { const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null); try { const r = await act<{ id: string }>('save_care_plan_template', { ...v, id: set?.id ?? null, goals: goals.map(cleanGoal) }); await client.invalidateQueries({ queryKey: ['records'] }); void message.success('Draft saved'); onClose?.(); navigate(`/care-plans/templates/${r.id}`, { replace: true }); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
   return (
-    <div className="ss-page">
-      <PageHead kind="Care plan template" back={onClose ?? '/care-plans/library?tab=plans'} title={set ? `Edit ${set.name}` : 'New plan template'} extra={<Button type="primary" loading={busy} onClick={() => void save()}>{set?.status === 'active' ? `Save as version ${set.version + 1}` : 'Save draft'}</Button>} />
+    <Page>
+      <Head back={onClose ? { label: set?.name ?? 'Template', onBack: onClose } : { to: '/care-plans/library?tab=plans', label: 'Care plan library' }} title={set ? `Edit ${set.name}` : 'New plan template'} actions={<Button type="primary" loading={busy} onClick={() => void save()}>{set?.status === 'active' ? `Save as version ${set.version + 1}` : 'Save draft'}</Button>} />
       {error && <Alert className="ss-gap-bottom" type="error" showIcon title={error} />}
-      <Card className="cl-card ss-gap-bottom"><Form form={form} layout="vertical" requiredMark="optional" initialValues={set ? { ...set, change_note: set.status === 'draft' ? set.change_note : null } : {}}>
+      <div className="pl-form ss-gap-bottom"><Form form={form} layout="vertical" requiredMark="optional" initialValues={set ? { ...set, change_note: set.status === 'draft' ? set.change_note : null } : {}}>
         <div className="clp-form-grid"><Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={160} /></Form.Item><Form.Item name="program_type" label="Program"><PicklistInput picklist="program_type" /></Form.Item><Form.Item name="population" label="Population of focus"><PicklistInput picklist="ecm_population" /></Form.Item><Form.Item name="condition" label="Condition"><Input maxLength={160} /></Form.Item></div>
         <Form.Item name="summary" label="Summary"><Input maxLength={300} /></Form.Item><Form.Item name="source" label="Source"><Input maxLength={400} /></Form.Item>{set && <Form.Item name="change_note" label="What changed"><Input maxLength={400} /></Form.Item>}
-      </Form></Card>
+      </Form></div>
       <div className="cl-toolbar"><Select className="cl-toolbar-search" showSearch={{ optionFilterProp: 'label' }} value={null} placeholder="Add goal from library" aria-label="Add goal from library" loading={library.isLoading} options={(library.data ?? []).map((t) => ({ value: t.id, label: t.title }))} onChange={(v) => { const t = library.data?.find((x) => x.id === v); if (t) setGoals([...goals, cleanGoal(t as unknown as GoalDraft)]); }} /><Button icon={<PlusOutlined />} onClick={() => show('new')}>Add goal</Button></div>
       <Goals goals={goals} onOpen={show} onRemove={(i) => setGoals(goals.filter((_, k) => k !== i))} />
       <Drawer open={open !== null} onClose={() => setOpen(null)} size={640} title={open === 'new' ? 'Add goal' : 'Edit goal'} footer={<div className="clp-drawer-foot"><Button onClick={() => setOpen(null)}>Cancel</Button><Button type="primary" onClick={() => void saveGoal()}>Done</Button></div>}><Form form={goalForm} layout="vertical" requiredMark="optional"><GoalFields kind="goal" /></Form></Drawer>
-    </div>
+    </Page>
   );
 }

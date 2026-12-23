@@ -1,9 +1,12 @@
 // One filled-in form: fill it page by page with autosave, see scores and alerts as answers come in,
 // complete it, sign it, send it to the member, verify what a member sent, amend it after signing,
 // submit it for review, and reassess. Nothing is sent or signed without a person pressing a button.
-import { CheckCircleOutlined, EditOutlined, ExclamationCircleOutlined, FileDoneOutlined, HistoryOutlined, LinkOutlined, PrinterOutlined, ReloadOutlined, SendOutlined, WarningOutlined } from '@ant-design/icons';
+import { download, api } from '../../../lib/api';
+import { Icon } from '../../../ui/Icon';
+import { Head, MoreActions, Notice, Page, Status, type Tone } from '../../../ui/Page';
+import { Comments, SendDialog } from './ResponseParts';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Descriptions, Divider, Dropdown, Input, List, Modal, Progress, Radio, Segmented, Select, Space, Steps, Tag, Timeline, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Descriptions, Input, List, Modal, Progress, Radio, Segmented, Select, Space, Steps, Timeline, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -13,19 +16,19 @@ import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
 import { Phrases } from '../notes/phrases';
 import { FormRenderer, focusFormField, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { tr, type Answers, type Lang } from '../forms-eval';
-import { LoadError, MemberLink, PageHead, SeverityTag, useAsk } from '../shared';
+import { LoadError, MemberLink, SeverityTag, useAsk } from '../shared';
 import { openQuestions, unansweredWords, type Unanswered } from '../forms-eval';
 import { OpenQuestions } from './OpenQuestions';
 import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 
-const STATUS: Record<string, { label: string; color?: string }> = { draft: { label: 'In progress', color: 'gold' }, completed: { label: 'Completed', color: 'blue' }, signed: { label: 'Signed', color: 'green' }, amended: { label: 'Amended', color: 'purple' } };
+const STATUS: Record<string, { label: string; tone: Tone }> = { draft: { label: 'In progress', tone: 'warn' }, completed: { label: 'Completed', tone: 'info' }, signed: { label: 'Signed', tone: 'good' }, amended: { label: 'Amended', tone: 'good' } };
 
 export function ResponsePage() {
   const { id } = useParams();
   const query = useClinical<ResponseView>(['response', id], id ? `/responses/${id}` : null);
   const { can, meta } = useMeta(); const writes = query.data?.response.status === 'draft' && can('form_response.edit'); const pen = useDocumentPen('form_response', id ?? '', writes, query.refetch, query.data?.response.updated_at);
-  if (query.isLoading) return <div className="ss-page"><Card loading /></div>;
-  if (query.error || !query.data) return <div className="ss-page"><LoadError page error={query.error} onRetry={() => void query.refetch()} /></div>;
+  if (query.isLoading) return <Page><Card loading /></Page>;
+  if (query.error || !query.data) return <Page><LoadError page error={query.error} onRetry={() => void query.refetch()} /></Page>;
   return <DocumentPage pen={pen} me={meta.user.id}><ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} reading={pen.reading} /></DocumentPage>;
 }
 
@@ -40,7 +43,11 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
   const [view, setView] = useState<ResponseView>(initial);
   const r = view.response;
   const def = view.definition;
-  const editable = r.status === 'draft' && can('form_response.edit') && !reading;
+  const [correcting, setCorrecting] = useState(false);
+  const drafting = r.status === 'draft' && can('form_response.edit') && !reading;
+  const editable = drafting || correcting;
+  const extra = r as unknown as { signature_status?: string | null; signature_request_id?: string | null; answer_source?: string | null };
+  const correctable = (view as unknown as { correctable?: boolean }).correctable && can('form_response.edit');
   const [answers, setAnswers] = useState<Answers>(r.answers ?? {});
   const [lang, setLang] = useState<Lang>((r.language as Lang) ?? 'en');
   const [pageIndex, setPageIndex] = useState(0);
@@ -76,6 +83,8 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
   }, [r.id, message]);
   const onChange = (next: Answers) => {
     setAnswers(next);
+    // A correction is saved as one step, with its reason.
+    if (correcting) return;
     pending.current = next;
     setSaveState('unsaved');
     window.clearTimeout(timer.current);
@@ -127,7 +136,7 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     if (result && 'tasks' in result && result.tasks?.length) void message.info(`${result.tasks.length} follow-up ${result.tasks.length === 1 ? 'task' : 'tasks'} created`);
   };
   const sign = () => modal.confirm({
-    title: 'Sign form?', icon: <FileDoneOutlined />, okText: 'Sign form',
+    title: 'Sign form?', okText: 'Sign form',
     content: <span>Signing as <strong>{meta.user.name}</strong>. After signing, changes require an amendment.</span>,
     onOk: () => act('sign', () => cPost<ResponseView>(`/responses/${r.id}/sign`), 'Signed'),
   });
@@ -149,50 +158,86 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     await act('decide', async () => { await cPost(`/responses/${r.id}/review`, { decision, comment }); return cGet<ResponseView>(`/responses/${r.id}`); }, decision === 'approved' ? 'Approved' : 'Returned');
   };
 
+  const saveCorrection = async () => {
+    const reason = await ask({ title: 'Save correction', label: 'Reason', required: true, okText: 'Save correction' });
+    if (!reason) return;
+    const done = await act('correct', async () => { await api('/api/actions/correct_form_response', { json: { response_id: r.id, answers, reason } }); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Correction saved');
+    if (done) setCorrecting(false);
+  };
+  const remove = async () => {
+    const reason = await ask({ title: 'Delete this response?', label: 'Reason', required: true, okText: 'Delete response', danger: true, intro: 'It is removed from the member’s record.' });
+    if (!reason) return;
+    try { await api('/api/actions/delete_form_response', { json: { response_id: r.id, reason } }); refresh(); void message.success('Response deleted'); navigate('/forms/responses'); }
+    catch (e) { void message.error(errorText(e)); }
+  };
+  const signHere = async () => {
+    try { const x = await api<{ url: string }>('/api/actions/sign_form_in_person', { json: { response_id: r.id } }); window.location.assign(x.url); }
+    catch (e) { void message.error(errorText(e)); }
+  };
   const written = useAssistantAnswers('form_response', r.status === 'signed' ? undefined : r.id, r.updated_at as string);
-  const marks = Object.fromEntries([...written].map((k) => [k, ASSISTANT_MARK]));
+  const carried = (r as unknown as { carried?: { from: string; values: Answers } | null }).carried;
+  // Carried from the member's last copy: marked until someone confirms or changes it.
+  const [toConfirm, setToConfirm] = useState<string[]>([]);
+  useEffect(() => {
+    if (!toConfirm.length) return;
+    setToConfirm([]);
+    void act('confirm', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, confirmed: toConfirm, version: versionRef.current }));
+    // Runs once for each press.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toConfirm]);
+  const stillCarried = Object.entries(carried?.values ?? {}).filter(([k, v]) => JSON.stringify(answers[k] ?? null) === JSON.stringify(v)).map(([k]) => k);
+  const marks = Object.fromEntries([
+    ...stillCarried.map((k) => [k, <span key={k}>Carried from {carried!.from}{drafting && <Button type="link" size="small" onClick={() => setToConfirm([k])}>Confirm</Button>}</span>] as const),
+    ...[...written].map((k) => [k, ASSISTANT_MARK] as const),
+  ]);
   const isMemberReported = r.fill_source === 'member' && !r.verified && r.status !== 'draft';
+  const waiting = extra.signature_status === 'waiting';
+  const main = drafting ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>
+    : correcting ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button>
+      : r.status === 'completed' && view.needsSignature !== false && can('notes.sign') ? <Button type="primary" icon={<Icon name="signature" />} loading={busy === 'sign'} onClick={sign}>Sign form</Button> : null;
+  const menu = [
+    { key: 'pdf', label: 'Download PDF', onClick: () => void download(`/api/forms/responses/${r.id}/pdf`).catch((e: unknown) => void message.error(errorText(e))) },
+    { key: 'print', label: 'Print', onClick: () => navigate(`/forms/responses/${r.id}/print`) },
+    ...(drafting && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
+    ...(correctable && !correcting ? [{ key: 'correct', label: 'Correct answers', onClick: () => setCorrecting(true) }] : []),
+    ...(r.status !== 'draft' && r.review_status !== 'pending' ? [{ key: 'review', label: 'Submit for review', onClick: () => void submitReview() }] : []),
+    ...(r.review_status === 'pending' && can('notes.cosign') ? [{ key: 'approve', label: 'Approve', onClick: () => void decide('approved') }, { key: 'return', label: 'Return', onClick: () => void decide('returned') }] : []),
+    ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', label: 'Amend form', onClick: () => void amend() }] : []),
+    ...(r.status !== 'draft' ? [{ key: 'reassess', label: 'Reassess', onClick: () => void reassess() }] : []),
+    { key: 'history', label: 'Audit trail', onClick: () => navigate(`/o/form_response/${r.id}`) },
+    ...(!['signed', 'amended'].includes(r.status) && extra.signature_status !== 'signed' && can('form_response.delete') ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete response', danger: true, onClick: () => void remove() }] : []),
+  ];
   const actions = (
-    <Space wrap>
-      <Typography.Text type="secondary" className="cl-save-state" role="status" aria-live="polite">{editable ? { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState] : ''}</Typography.Text>
-      {def.languages.length > 1 && <Segmented size="small" value={lang} onChange={(v) => setLang(v as Lang)} options={def.languages.map((l) => ({ value: l, label: l === 'es' ? 'Español' : 'English' }))} aria-label="Language" />}
-      {editable && <Button icon={<SendOutlined />} onClick={() => setLinkOpen(true)}>Send to member</Button>}
-      {editable && <Button type="primary" icon={<CheckCircleOutlined />} loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>}
-      {r.status === 'completed' && (view.needsSignature !== false) && can('notes.sign') && <Button type="primary" icon={<FileDoneOutlined />} loading={busy === 'sign'} onClick={sign}>Sign form</Button>}
-      <Dropdown trigger={['click']} menu={{ items: [
-        { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
-        ...(r.status !== 'draft' && r.review_status !== 'pending' ? [{ key: 'review', icon: <SendOutlined />, label: 'Submit for review' }] : []),
-        ...(r.review_status === 'pending' && can('notes.cosign') ? [{ key: 'approve', label: 'Approve' }, { key: 'return', label: 'Return' }] : []),
-        ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', icon: <EditOutlined />, label: 'Amend form' }] : []),
-        ...(r.status !== 'draft' ? [{ key: 'reassess', icon: <ReloadOutlined />, label: 'Reassess' }] : []),
-        { key: 'history', icon: <HistoryOutlined />, label: 'Audit trail' },
-      ], onClick: ({ key }) => {
-        if (key === 'print') navigate(`/forms/responses/${r.id}/print`);
-        else if (key === 'review') void submitReview();
-        else if (key === 'approve') void decide('approved');
-        else if (key === 'return') void decide('returned');
-        else if (key === 'amend') void amend();
-        else if (key === 'reassess') void reassess();
-        else if (key === 'history') navigate(`/o/form_response/${r.id}`);
-      } }}><Button>More</Button></Dropdown>
-    </Space>
+    <>
+      {def.languages.length > 1 && <Segmented value={lang} onChange={(v) => setLang(v as Lang)} options={def.languages.map((l) => ({ value: l, label: l === 'es' ? 'Español' : 'English' }))} aria-label="Language" />}
+      {correcting && <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); }}>Cancel</Button>}
+      <MoreActions items={menu} />
+      {main}
+    </>
   );
 
   const words = new Map(((r.unanswered as Unanswered[] | null) ?? []).map((u) => [u.field, unansweredWords(u)]));
   const memberName = (r._labels as Record<string, string> | undefined)?.member_id;
   return (
-    <div className="ss-page cl-response">
-      {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
-      <PageHead
-        kind={<span>{r.number} · <MemberLink id={r.member_id} name={memberName} /></span>}
+    <Page className="cl-response">
+      {drafting && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
+      <Head
+        back={{ to: '/forms/responses', label: 'Form responses' }}
         title={tr(def.title, lang) || r.form_name}
-        tags={<><Tag color={STATUS[r.status]?.color}>{STATUS[r.status]?.label}</Tag>{r.version && <Tag>v{r.version}</Tag>}{r.practice_mode && <Tag color="orange">Practice</Tag>}{r.review_status === 'pending' && <Tag color="gold">Pending review</Tag>}{r.review_status === 'returned' && <Tag color="red">Returned</Tag>}</>}
-        sub={<span>Administered {formatDate(r.administered_on)}{r.signed_at ? ` · Signed ${formatDateTime(r.signed_at)} · ${r.signer_name}${r.signer_credentials ? `, ${r.signer_credentials}` : ''}` : ''}</span>}
-        back="/forms/responses" extra={actions}
+        status={<Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label}</Status>}
+        about={<><span>{r.number} · <MemberLink id={r.member_id} name={memberName} /></span><span>Administered {formatDate(r.administered_on)}{r.version ? ` · Version ${r.version}` : ''}{r.signed_at ? ` · Signed ${formatDateTime(r.signed_at)} by ${r.signer_name}${r.signer_credentials ? `, ${r.signer_credentials}` : ''}` : ''}</span>{drafting && <span role="status" aria-live="polite">{{ saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState]}</span>}</>}
+        actions={<div className="pg-actions cl-no-print">{actions}</div>}
       />
-      {view.watermark && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${view.watermark}: practice mode until the agency is designated to use this tool for referrals.`} />}
-      {r.review_status === 'returned' && r.review_comment && <Alert type="error" showIcon className="ss-gap-bottom" title="Returned" description={r.review_comment} />}
-      {isMemberReported && <VerifyBanner view={view} onDone={(next) => { setView(next); refresh(); }} />}
+      <Notice of={[
+        evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: evaluation.stop.message },
+        r.review_status === 'returned' && r.review_comment && { tone: 'bad', title: 'Returned', why: r.review_comment },
+        isMemberReported && { tone: 'warn', title: 'Member-reported answers. Check them before use.', action: <VerifyButton view={view} onDone={(next) => { setView(next); refresh(); }} /> },
+        drafting && stillCarried.length > 0 && { tone: 'warn', title: `${stillCarried.length} answer${stillCarried.length === 1 ? ' is' : 's are'} carried from ${carried!.from}`, action: <Button onClick={() => setToConfirm(stillCarried)}>Confirm all</Button> },
+        waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button onClick={() => void signHere()}>Sign in person</Button> <Button type="link" onClick={() => navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
+        extra.signature_status === 'declined' && { tone: 'bad', title: 'The signature was declined' },
+        r.review_status === 'pending' && { tone: 'info', title: 'Pending review' },
+        view.watermark && { tone: 'info', title: view.watermark, why: 'Practice mode until the agency is designated to use this tool for referrals.' },
+      ]} />
       <div className="cl-response-grid">
         <div className="cl-response-main">
           {reachable.length > 1 && editable && (
@@ -217,9 +262,8 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
           )}
         </div>
         <aside className="cl-response-side">
-          {evaluation?.stop && <Alert type="error" showIcon icon={<WarningOutlined />} title="Stopped early" description={evaluation.stop.message} />}
           {(evaluation?.alerts.length ?? 0) > 0 && (
-            <Card size="small" title={<span><ExclamationCircleOutlined /> Alerts</span>}>
+            <Card size="small" title="Alerts">
               <List size="small" dataSource={evaluation!.alerts} renderItem={(a) => <List.Item><Space orientation="vertical" size={2}><SeverityTag severity={a.severity} /><span>{a.message}</span>{a.task && <Typography.Text type="secondary" className="cl-muted">Creates a follow-up task on completion</Typography.Text>}</Space></List.Item>} />
             </Card>
           )}
@@ -230,6 +274,8 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
           )}
           <Trend memberId={r.member_id} formKey={r.form_key} current={r.id} />
           {r.form_key?.startsWith('dhcs_8765') && r.status !== 'draft' && <ScreeningOverride responseId={r.id} override={r.override} onDone={(next) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); }} />}
+          {drafting && r.fill_source === 'staff_assisted' && <Card size="small" title="Answers given"><Select className="ss-full" aria-label="Answers given" allowClear placeholder="Select" value={extra.answer_source ?? undefined} options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }, { value: 'video', label: 'By video' }, { value: 'paper', label: 'From paper' }]} onChange={(answerSource) => void act('source', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, answerSource: answerSource ?? null, version: versionRef.current }))} /></Card>}
+          <Comments responseId={r.id} />
           <Card size="small" title="Form details">
             <Descriptions size="small" column={1} items={[
               { key: 'by', label: 'Completed by', children: r.fill_source === 'member' ? 'Member' : r.fill_source === 'staff_assisted' ? 'Staff with member' : 'Staff' },
@@ -243,9 +289,8 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
           </Card>
         </aside>
       </div>
-      {linkOpen && <MemberLinkDialog responseId={r.id} onClose={() => { setLinkOpen(false); if (params.get('send')) { params.delete('send'); setParams(params, { replace: true }); } void client.invalidateQueries({ queryKey: ['clinical', 'response', r.id] }); }} />}
-      <Divider className="cl-no-print" />
-    </div>
+      {linkOpen && <SendDialog responseId={r.id} onClose={() => { setLinkOpen(false); if (params.get('send')) { params.delete('send'); setParams(params, { replace: true }); } void client.invalidateQueries({ queryKey: ['clinical', 'response', r.id] }); }} />}
+    </Page>
   );
 }
 
@@ -269,14 +314,14 @@ function Trend({ memberId, formKey, current }: { memberId: string; formKey: stri
 }
 
 /** A form the member filled in through a link: staff check each answer before it counts or updates the record. */
-function VerifyBanner({ view, onDone }: { view: ResponseView; onDone: (next: ResponseView) => void }) {
+function VerifyButton({ view, onDone }: { view: ResponseView; onDone: (next: ResponseView) => void }) {
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
   const fields = view.definition.pages.flatMap((p) => p.sections.flatMap((s) => s.fields)).filter((f) => view.response.answers?.[f.key] !== undefined && !['heading', 'instructions', 'calculated', 'score'].includes(f.type));
   const [accept, setAccept] = useState<string[]>(fields.map((f) => f.key));
   return (
     <>
-      <Alert type="warning" showIcon className="ss-gap-bottom" title="Member-reported answers. Verify them before use." action={<Button size="small" type="primary" onClick={() => setOpen(true)}>Verify answers</Button>} />
+      <Button onClick={() => setOpen(true)}>Check answers</Button>
       <Modal open={open} title="Verify member answers" okText="Confirm verified answers" onCancel={() => setOpen(false)} width={640} destroyOnHidden
         onOk={async () => { try { onDone(await cPost<ResponseView>(`/responses/${view.response.id}/verify`, { acceptFields: accept })); setOpen(false); void message.success('Answers verified'); } catch (e) { void message.error(errorText(e)); } }}>
         <Typography.Paragraph type="secondary">Only selected answers update the member record. Others stay member-reported.</Typography.Paragraph>
@@ -285,27 +330,6 @@ function VerifyBanner({ view, onDone }: { view: ResponseView; onDone: (next: Res
         </Checkbox.Group>
       </Modal>
     </>
-  );
-}
-
-/** A single-use link for the member to fill the form on their own phone or computer. */
-function MemberLinkDialog({ responseId, onClose }: { responseId: string; onClose: () => void }) {
-  const { message } = App.useApp();
-  const [days, setDays] = useState(7);
-  const [link, setLink] = useState<{ path: string; expiresAt: string } | null>(null);
-  const make = async () => { try { setLink(await cPost(`/responses/${responseId}/member-link`, { days })); } catch (e) { void message.error(errorText(e)); } };
-  const url = link ? `${location.origin}${link.path}` : '';
-  return (
-    <Modal open title="Send form to member" onCancel={onClose} footer={<Button onClick={onClose}>Done</Button>} destroyOnHidden>
-      <Typography.Paragraph type="secondary">Single-use link, no sign-in. Answers are marked member-reported until verified.</Typography.Paragraph>
-      <Space><span>Link expires in</span><Select value={days} onChange={setDays} options={[1, 3, 7, 14, 30].map((d) => ({ value: d, label: `${d} ${d === 1 ? 'day' : 'days'}` }))} aria-label="Link expiry" /><Button type="primary" icon={<LinkOutlined />} onClick={() => void make()}>Create link</Button></Space>
-      {link && (
-        <div className="ss-gap-top">
-          <Input.Search readOnly value={url} enterButton="Copy" onSearch={() => { void navigator.clipboard.writeText(url); void message.success('Link copied'); }} aria-label="Member link" />
-          <Typography.Text type="secondary">Expires {formatDateTime(link.expiresAt)}. The link is shown once.</Typography.Text>
-        </div>
-      )}
-    </Modal>
   );
 }
 

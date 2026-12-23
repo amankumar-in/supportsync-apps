@@ -56,18 +56,18 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
         history.error && { tone: 'warn', title: 'Coverage could not be loaded', why: errorText(history.error, '') },
         none && { tone: 'warn', title: 'This member has no coverage on file', why: 'Add it, or choose a payer to ask with the Medi-Cal ID.', action: can('coverage.create') ? <Button size="small" onClick={() => setAddCoverage(true)}>Add coverage</Button> : undefined },
       ]} />
-      <Form layout="vertical" onFinish={() => void run()} disabled={!canRun || busy} requiredMark={false} className="elig-ask">
-        <Form.Item label="Member" htmlFor="elig-member" className="is-wide">
+      <Form layout="vertical" onFinish={() => void run()} disabled={!canRun || busy} className="elig-ask">
+        <Form.Item required label="Member" htmlFor="elig-member" className="is-wide">
           {linked && member.isLoading ? <Skeleton.Input active block /> : <LookupInput key={linked ? memberName || 'linked' : 'member'} id="elig-member" object="member" value={memberId ?? undefined} initialLabel={linked ? memberName || undefined : undefined} placeholder="Name, Medi-Cal ID or phone" onChange={(next) => { setMemberId(next); setCoverageId(null); setPayerId(null); setResult(null); setProblem(null); }} />}
         </Form.Item>
         {memberId && history.isLoading && <Skeleton.Input active block />}
         {memberId && coverages.length > 0 && (
-          <Form.Item label="Coverage" htmlFor="elig-coverage" className="is-wide" extra={chosen && shown?.check.coverage_id !== chosen.id ? (chosen.last_verified_on ? `Last checked ${formatDate(chosen.last_verified_on)}: ${chosen.last_verified_result ?? 'no result'}` : 'Never checked') : undefined}>
+          <Form.Item required label="Coverage" htmlFor="elig-coverage" className="is-wide" extra={chosen && shown?.check.coverage_id !== chosen.id ? (chosen.last_verified_on ? `Last checked ${formatDate(chosen.last_verified_on)}: ${chosen.last_verified_result ?? 'no result'}` : 'Never checked') : undefined}>
             <Select id="elig-coverage" showSearch={searchBox(coverages.length)} value={coverageId ?? undefined} onChange={(next) => { setCoverageId(next); setResult(null); }} options={coverages.map((c) => ({ value: c.id, label: [c.payer_name ?? 'No payer', rankLabel(c.rank), c.member_number_text && `ID ${c.member_number_text}`, !coverageIsCurrent(c, date) && 'Not in force on this date'].filter(Boolean).join(' · ') }))} />
           </Form.Item>
         )}
-        {none && <Form.Item label="Payer" htmlFor="elig-payer" className="is-wide"><Select id="elig-payer" allowClear showSearch={searchBox(payers.length)} placeholder="Select payer" value={payerId ?? undefined} onChange={(next) => setPayerId(next ?? null)} options={payers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
-        <Form.Item label="Date of service" htmlFor="elig-date"><DateInput id="elig-date" value={date || undefined} onChange={(next) => { setServiceDate(next); setResult(null); }} /></Form.Item>
+        {none && <Form.Item required label="Payer" htmlFor="elig-payer" className="is-wide"><Select id="elig-payer" allowClear showSearch={searchBox(payers.length)} placeholder="Select payer" value={payerId ?? undefined} onChange={(next) => setPayerId(next ?? null)} options={payers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
+        <Form.Item required label="Date of service" htmlFor="elig-date"><DateInput id="elig-date" value={date || undefined} onChange={(next) => { setServiceDate(next); setResult(null); }} /></Form.Item>
         {!payer?.manual && <Form.Item label="Service type" htmlFor="elig-types"><Select id="elig-types" mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" value={types} onChange={(next) => { setServiceTypes(next); setResult(null); }} options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>}
         {/* While the answer to this question stands below, asking again is the answer's own button. */}
         {(!shown || payer?.manual) && <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button></Form.Item>}

@@ -17,7 +17,7 @@ export function ParseTool({ open, onClose }: { open: boolean; onClose: () => voi
   const close = () => { setText(''); setResult(null); setProblem(null); onClose(); };
   return (
     <Drawer open={open} onClose={close} size={960} destroyOnHidden title="Read a payer message" footer={<div className="ss-drawer-footer"><Button onClick={close}>Close</Button><Button type="primary" loading={busy} onClick={() => void read()}>Read message</Button></div>}>
-      <Form layout="vertical"><Form.Item label="Message" htmlFor="elig-paste" validateStatus={problem ? 'error' : undefined} help={problem ?? undefined}>
+      <Form layout="vertical"><Form.Item required label="Message" htmlFor="elig-paste" validateStatus={problem ? 'error' : undefined} help={problem ?? undefined}>
         <Input.TextArea id="elig-paste" className="elig-paste" autoSize={{ minRows: 5, maxRows: 14 }} maxLength={500000} spellCheck={false} placeholder="ISA*00*" value={text} onChange={(e) => { setText(e.target.value); setProblem(null); }} />
       </Form.Item></Form>
       {result && parsed && <>

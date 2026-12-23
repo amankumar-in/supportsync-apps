@@ -2,11 +2,12 @@
 // the top bar has the name, download, print and details, arrows step through the other files in
 // the list, and Escape closes it. PDFs show every page with zoom; images zoom and rotate; text,
 // audio and video play in place. Each open is recorded by the server.
-import { CloseOutlined, DownloadOutlined, InfoCircleOutlined, LeftOutlined, MinusOutlined, PlusOutlined, PrinterOutlined, RightOutlined, RotateRightOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Space, Spin, Tooltip, Typography } from 'antd';
+import { App, Button, Spin, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { contentPath, errorText, fetchBytes, formatBytes, previewKind, saveBytes, type DocumentRow } from '../api';
+import { api } from '../../../lib/api';
+import { Icon } from '../../../ui/Icon';
+import { contentPath, errorText, fetchBytes, formatBytes, previewKind, isOffice, saveBytes, type DocumentRow } from '../api';
 import { PdfPages } from '../PdfPages';
 import { fileTypeLabel, needsReason } from './data';
 import { FileIcon } from './FileIcon';
@@ -23,15 +24,23 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
   const [zoom, setZoom] = useState(1);
   const [rotate, setRotate] = useState(0);
   const [reason, setReason] = useState<string | undefined>(undefined);
-  const kind = previewKind(doc);
+  const kind = isOffice(doc) ? 'office' as const : previewKind(doc);
+  const [html, setHtml] = useState<string | null>(null);
+  const [find, setFind] = useState('');
 
   useEffect(() => {
     let cancelled = false;
     let url = '';
-    setFile(null); setProblem(null); setZoom(1); setRotate(0);
+    setFile(null); setProblem(null); setZoom(1); setRotate(0); setHtml(null); setFind('');
     if (kind === 'none') return undefined;
     const load = async (why?: string) => {
       try {
+        // Word, Excel, and CSV files are turned into plain safe text and tables by our own server.
+        if (kind === 'office') {
+          const view = await api<{ html: string }>(`/api/documents/${doc.id}/view${why ? `?reason=${encodeURIComponent(why)}` : ''}`);
+          if (!cancelled) setHtml(view.html);
+          return;
+        }
         const got = await fetchBytes(contentPath(doc.id, { reason: why }));
         if (cancelled) return;
         url = URL.createObjectURL(new Blob([got.data], { type: got.type }));
@@ -84,55 +93,60 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
   const zoomable = kind === 'pdf' || kind === 'image';
   const zoomIndex = ZOOMS.indexOf(zoom);
   const body = useMemo(() => {
-    if (problem) return <Alert type="warning" showIcon title={problem} className="dx-preview-alert" />;
+    if (problem) return <p className="dx-preview-none" role="alert">{problem}</p>;
     if (kind === 'none') {
       return (
         <div className="dx-preview-none">
           <FileIcon doc={doc} size="large" />
-          <Typography.Title level={4}>Preview not available</Typography.Title>
-          <Typography.Text>{fileTypeLabel(doc)} · {formatBytes(doc.size)}</Typography.Text>
-          <Button type="primary" icon={<DownloadOutlined />} onClick={() => void download()}>Download</Button>
+          <h2>No preview for this file type</h2>
+          <p>{fileTypeLabel(doc)} · {formatBytes(doc.size)}</p>
+          <Button type="primary" icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>
         </div>
       );
     }
+    if (kind === 'office') return html === null ? <div className="dx-preview-loading"><Spin size="large" /></div> : <div className="dx-preview-office" dangerouslySetInnerHTML={{ __html: html }} />;
     if (!file) return <div className="dx-preview-loading"><Spin size="large" /></div>;
-    if (kind === 'pdf') return <PdfPages data={file.data} zoom={zoom} className="dx-preview-pdf" />;
+    if (kind === 'pdf') return <PdfPages data={file.data} zoom={zoom} className={`dx-preview-pdf dx-rotate-pages-${rotate}`} />;
     if (kind === 'image') return <div className="dx-preview-image"><img src={file.url} alt={doc.name} className={`dx-zoom-${Math.round(zoom * 100)} dx-rotate-${rotate}`} /></div>;
     if (kind === 'text') return <pre className="dx-preview-text">{file.text}</pre>;
     if (kind === 'audio') return <div className="dx-preview-media"><audio controls src={file.url} aria-label={doc.name} /></div>;
     return <div className="dx-preview-media"><video controls src={file.url} aria-label={doc.name} className="dx-preview-video" /></div>;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [problem, kind, file, zoom, rotate, doc]);
+  }, [problem, kind, file, zoom, rotate, doc, html]);
+
+  const full = () => { const el = document.querySelector('.dx-preview'); if (document.fullscreenElement) void document.exitFullscreen(); else void el?.requestFullscreen?.(); };
+  const tool = (label: string, icon: Parameters<typeof Icon>[0]['name'], run: () => void, disabled?: boolean) => <Tooltip title={label}><Button type="text" className="dx-preview-btn" aria-label={label} icon={<Icon name={icon} size={20} />} disabled={disabled} onClick={run} /></Tooltip>;
 
   return createPortal(
     <div className="dx-preview" role="dialog" aria-modal="true" aria-label={`Preview of ${doc.name}`}>
       <header className="dx-preview-bar">
-        <Space size={10} className="dx-preview-title">
-          <Button type="text" className="dx-preview-btn" aria-label="Close preview" icon={<CloseOutlined />} onClick={onClose} />
-          <FileIcon doc={doc} />
-          <div className="dx-preview-name">
-            <Typography.Text strong ellipsis className="dx-preview-text-light">{doc.name}</Typography.Text>
-            <Typography.Text className="dx-preview-sub">{doc.number} · version {doc.version}{doc.member_name ? ` · ${doc.member_name}` : ''}</Typography.Text>
-          </div>
-        </Space>
-        <Space size={2}>
+        <span className="dx-preview-title">
+          {tool('Close preview', 'close', onClose)}
+          <span className="dx-preview-name">
+            <b>{doc.name}</b>
+            <small>{doc.number} · version {doc.version}{doc.member_name ? ` · ${doc.member_name}` : ''}</small>
+          </span>
+        </span>
+        <span className="dx-preview-tools">
+          {kind === 'text' && <input className="dx-preview-find" type="search" value={find} placeholder="Find" aria-label="Find in document" onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && find) (window as unknown as { find?: (s: string, a?: boolean, b?: boolean, c?: boolean) => boolean }).find?.(find, false, e.shiftKey, true); }} />}
           {zoomable && (
             <>
-              <Tooltip title="Zoom out"><Button type="text" className="dx-preview-btn" aria-label="Zoom out" icon={<MinusOutlined />} disabled={zoomIndex <= 0} onClick={() => setZoom(ZOOMS[zoomIndex - 1]!)} /></Tooltip>
-              <Typography.Text className="dx-preview-text-light dx-preview-zoom">{Math.round(zoom * 100)}%</Typography.Text>
-              <Tooltip title="Zoom in"><Button type="text" className="dx-preview-btn" aria-label="Zoom in" icon={<PlusOutlined />} disabled={zoomIndex >= ZOOMS.length - 1} onClick={() => setZoom(ZOOMS[zoomIndex + 1]!)} /></Tooltip>
+              <Button type="text" className="dx-preview-btn" aria-label="Zoom out" disabled={zoomIndex <= 0} onClick={() => setZoom(ZOOMS[zoomIndex - 1]!)}>−</Button>
+              <span className="dx-preview-zoom">{Math.round(zoom * 100)}%</span>
+              {tool('Zoom in', 'plus', () => setZoom(ZOOMS[zoomIndex + 1]!), zoomIndex >= ZOOMS.length - 1)}
+              {tool('Rotate', 'refresh', () => setRotate((rotate + 90) % 360))}
             </>
           )}
-          {kind === 'image' && <Tooltip title="Rotate"><Button type="text" className="dx-preview-btn" aria-label="Rotate" icon={<RotateRightOutlined />} onClick={() => setRotate((rotate + 90) % 360)} /></Tooltip>}
-          {(kind === 'pdf' || kind === 'image' || kind === 'text') && <Tooltip title="Print"><Button type="text" className="dx-preview-btn" aria-label="Print" icon={<PrinterOutlined />} disabled={!file} onClick={() => void print()} /></Tooltip>}
-          <Tooltip title="Download"><Button type="text" className="dx-preview-btn" aria-label="Download" icon={<DownloadOutlined />} onClick={() => void download()} /></Tooltip>
-          {onDetails && <Tooltip title="Details"><Button type="text" className="dx-preview-btn" aria-label="Details" icon={<InfoCircleOutlined />} onClick={() => onDetails(doc)} /></Tooltip>}
-        </Space>
+          <Button type="text" className="dx-preview-btn dx-preview-full" onClick={full}>Full screen</Button>
+          {(kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
+          {tool('Download', 'download', () => void download())}
+          {onDetails && tool('Details', 'info', () => onDetails(doc))}
+        </span>
       </header>
       <div className="dx-preview-stage" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        {index > 0 && <Button shape="circle" size="large" className="dx-preview-nav dx-prev" aria-label="Previous document" icon={<LeftOutlined />} onClick={() => onIndex(index - 1)} />}
+        {index > 0 && <Button shape="circle" size="large" className="dx-preview-nav dx-prev" aria-label="Previous document" icon={<Icon name="left" size={20} />} onClick={() => onIndex(index - 1)} />}
         <div className="dx-preview-content">{body}</div>
-        {index < docs.length - 1 && <Button shape="circle" size="large" className="dx-preview-nav dx-next" aria-label="Next document" icon={<RightOutlined />} onClick={() => onIndex(index + 1)} />}
+        {index < docs.length - 1 && <Button shape="circle" size="large" className="dx-preview-nav dx-next" aria-label="Next document" icon={<Icon name="right" size={20} />} onClick={() => onIndex(index + 1)} />}
       </div>
       <footer className="dx-preview-foot">{index + 1} of {docs.length}</footer>
       {reasonDialog}

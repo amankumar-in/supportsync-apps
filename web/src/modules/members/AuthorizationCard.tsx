@@ -137,7 +137,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         onOk={() => void sendForm.validateFields().then((v: { route: string; requestedOn: Dayjs; expedited?: boolean; unitsRequested?: number; reference?: string; proof?: ProofFile; overrideReason?: string }) => run(() => api(`/api/members/${memberId}/authorization/request`, { json: { planFormId: d.sent_form?.id ?? null, route: v.route, requestedOn: iso(v.requestedOn), expedited: v.expedited === true, unitsRequested: v.unitsRequested ?? null, reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null, overrideReason: v.overrideReason?.trim() || null } }), 'Submission recorded.'))}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         {d.sent_form && <p>From <Link to={`/plan-forms/${d.sent_form.id}`}>{d.sent_form.title} {d.sent_form.number}</Link></p>}
-        <Form form={sendForm} layout="vertical" requiredMark={false} initialValues={{ route: d.sent_form?.via ?? d.payer?.route ?? 'portal', requestedOn: d.sent_form?.on ? dayjs(d.sent_form.on) : agencyDay(), reference: d.sent_form?.reference ?? undefined, expedited: false }}>
+        <Form form={sendForm} layout="vertical" initialValues={{ route: d.sent_form?.via ?? d.payer?.route ?? 'portal', requestedOn: d.sent_form?.on ? dayjs(d.sent_form.on) : agencyDay(), reference: d.sent_form?.reference ?? undefined, expedited: false }}>
           <Form.Item name="route" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES.filter((r) => r.value !== 'x12_278')} /></Form.Item>
           <Form.Item name="requestedOn" label="Date submitted" rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <Form.Item name="expedited" valuePropName="checked" extra="Expedited requests are decided in 72 hours; routine in up to 5 business days."><Checkbox>Expedited</Checkbox></Form.Item>
@@ -150,7 +150,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       <Modal open={dialog === 'info'} title="Record information request" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void infoForm.validateFields().then((v: { what: string; askedOn: Dayjs; dueOn: Dayjs }) => run(() => api(`/api/authorizations/${a!.id}/info-request`, { json: { what: v.what, askedOn: iso(v.askedOn), dueOn: iso(v.dueOn) } }), 'Information request recorded.'))}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
-        <Form form={infoForm} layout="vertical" requiredMark={false} initialValues={{ askedOn: agencyDay() }}>
+        <Form form={infoForm} layout="vertical" initialValues={{ askedOn: agencyDay() }}>
           <Form.Item name="what" label="Information requested" rules={[{ required: true, whitespace: true, message: 'Information requested is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
           <Form.Item name="askedOn" label="Date requested" rules={[{ required: true, message: 'Date requested is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <Form.Item name="dueOn" label="Reply due" rules={[{ required: true, message: 'Reply due is required.' }]}><DatePicker format={DATE_FORMATS} className="cs-wide" /></Form.Item>
@@ -160,7 +160,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       <Modal open={dialog === 'reply'} title="Record reply" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void replyForm.validateFields().then((v: { repliedOn: Dayjs; reference?: string; proof?: ProofFile }) => run(() => api(`/api/authorizations/${a!.id}/info-reply`, { json: { repliedOn: iso(v.repliedOn), reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null } }), 'Reply recorded.'))}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
-        <Form form={replyForm} layout="vertical" requiredMark={false} initialValues={{ repliedOn: agencyDay() }}>
+        <Form form={replyForm} layout="vertical" initialValues={{ repliedOn: agencyDay() }}>
           <Form.Item name="repliedOn" label="Date replied" rules={[{ required: true, message: 'Date replied is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <ProofFields object="member" record={memberId} />
         </Form>
@@ -169,8 +169,8 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       <Modal open={dialog === 'decision'} title="Record decision" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void decisionForm.validateFields().then((v: { decision: 'approved' | 'partial' | 'denied'; decisionOn: Dayjs; planReference?: string; period?: [Dayjs, Dayjs]; unitsAuthorized?: number; reason?: string; evidenceSource?: string }) => run(() => api(`/api/authorizations/${a!.id}/decision`, { json: { decision: v.decision, decisionOn: iso(v.decisionOn), planReference: v.planReference?.trim() || null, startDate: iso(v.period?.[0]), endDate: iso(v.period?.[1]), unitsAuthorized: v.unitsAuthorized ?? null, evidenceSource: v.evidenceSource ?? null, reason: v.reason?.trim() || null } }), v.decision === 'denied' ? 'Denial recorded. A follow-up task was created.' : 'Approval recorded. Assessment and care plan due dates run from the decision date.'))}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
-        <Form form={decisionForm} layout="vertical" requiredMark={false} initialValues={{ decision: 'approved', decisionOn: agencyDay() }}>
-          <Form.Item name="decision" label="Decision"><Radio.Group options={[{ value: 'approved', label: 'Approved' }, { value: 'partial', label: 'Partially approved' }, { value: 'denied', label: 'Denied' }]} /></Form.Item>
+        <Form form={decisionForm} layout="vertical" initialValues={{ decision: 'approved', decisionOn: agencyDay() }}>
+          <Form.Item required name="decision" label="Decision"><Radio.Group options={[{ value: 'approved', label: 'Approved' }, { value: 'partial', label: 'Partially approved' }, { value: 'denied', label: 'Denied' }]} /></Form.Item>
           <Form.Item name="decisionOn" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           {decisionKind !== 'denied' && (
             <>

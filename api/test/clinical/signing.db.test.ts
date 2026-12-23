@@ -36,6 +36,12 @@ describe.skipIf(!url)('signing notes', () => {
     const empty = await draft('ana', { narrative: null, core_services: [] }); expect((await sign('ana', empty.id)).s).toBe(400); expect((await sign('ana', two.id)).s).toBe(200);
   });
 
+  it('one check serves one signature, also when several are sent at the same moment, and a lock counts guesses sent together', async () => {
+    const notes = await Promise.all([draft(), draft(), draft()]); expect((await check('ana', PASS)).s).toBe(200); const answers = await Promise.all(notes.map((x) => sign('ana', x.id))); expect(answers.map((r) => r.s).sort()).toEqual([200, 403, 403]);
+    expect((await Promise.all(notes.map((x) => read('note', x.id)))).filter((x) => x.status === 'signed')).toHaveLength(1);
+    const guesses = await Promise.all(Array.from({ length: 12 }, (_, i) => check('sol', `no-${i}`))); expect(guesses.filter((r) => r.s === 400).length).toBeLessThanOrEqual(5); expect((await check('sol', PASS)).b.code).toBe('signing_locked'); await db.query(`delete from signing_try where user_id = $1`, [people.sol!.id]);
+  });
+
   it('locks signing after five wrong entries, not the account', async () => {
     for (let i = 0; i < 5; i += 1) expect((await check('ben', `no-${i}`)).s).toBe(400); expect((await check('ben', PASS)).b.code).toBe('signing_locked'); expect((await request('ben', 'GET', '/api/security/signing')).s).toBe(200);
   });

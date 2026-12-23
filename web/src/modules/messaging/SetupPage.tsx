@@ -2,7 +2,7 @@
 // agency's sending rules, team inboxes with their reply targets, who gets new conversations, and opt-outs.
 import { CheckCircleFilled, CopyOutlined, DeleteOutlined, ExclamationCircleFilled, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Popconfirm, Result, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Popconfirm, Result, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -17,7 +17,7 @@ import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
 interface SettingsData {
-  settings: Settings; canManage: boolean; connections: Connection[]; webhooks: { smsInbound: string; smsStatus: string; emailInbound: string; emailSigned: boolean }; push: { configured: boolean };
+  settings: Settings; topics: Array<{ value: string; label: string; always_written: boolean }>; canManage: boolean; connections: Connection[]; webhooks: { smsInbound: string; smsStatus: string; emailInbound: string; emailSigned: boolean }; push: { configured: boolean };
   outbox: Array<{ status: string; count: number }>; optOuts: Array<{ channel: string; address: string; opted_out_at: string; keyword: string | null; source: string | null }>;
 }
 interface Rule { id: string; name: string; position: number; active: boolean; when: { channels?: string[]; categories?: string[]; languages?: string[]; keywords?: string[]; hasMember?: boolean | null; unmatched?: boolean | null }; then: { assign?: 'care_manager' | 'user' | 'queue' | null; userId?: string | null; queueId?: string | null; priority?: string | null; tags?: string[] }; matched_count: number; last_matched_at: string | null }
@@ -95,8 +95,11 @@ function Rules({ data, onSaved }: { data: SettingsData; onSaved: () => void }) {
           <Form.Item name="capPerWeek" label="Weekly text limit"><InputNumber min={0} max={200} /></Form.Item>
           <Form.Item name="maxSmsLength" label="Maximum text length"><InputNumber min={70} max={1600} /></Form.Item>
         </Space>
-        <Form.Item name="capsConfirmed" valuePropName="checked" label="Counsel reviewed hours and limits"><Switch /></Form.Item>
+        <Form.Item name="capsConfirmed" valuePropName="checked" label="Counsel reviewed the hours, limits and texts without an agreement"><Switch /></Form.Item>
         <Typography.Paragraph type="secondary">A person’s own quiet hours on their record override these.</Typography.Paragraph>
+      </Card>
+      <Card title="Texts without a written agreement" className="ss-gap-top" extra={!s.capsConfirmed && <Tag color="warning" variant="filled">Not confirmed</Tag>}>
+        <Form.Item name="givenTopics" label="May go to a number the person gave for their care" extra="All other texts need a written agreement that names them. Payments always do."><Checkbox.Group className="msg-topics" options={data.topics.filter((t) => !t.always_written)} /></Form.Item>
       </Card>
       <Card title="Wording" className="ss-gap-top">
         <Form.Item name="freeTextSms" valuePropName="checked" label="Allow free-text texts" extra="When off, texts use approved templates only."><Switch /></Form.Item>

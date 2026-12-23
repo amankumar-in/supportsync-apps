@@ -62,9 +62,9 @@ export function SendTestCheckButton({ payer }: { payer: RecordRow }) {
       <Modal title="Send test check" open={open} onCancel={close} width={result ? 960 : 480} destroyOnHidden footer={result ? <Button onClick={close}>Close</Button> : [<Button key="c" onClick={close}>Cancel</Button>, <Button key="s" type="primary" loading={busy} disabled={manual} onClick={() => void send()}>Send test check</Button>]}>
         {result ? <ResultCard named data={result} onRecheck={() => void send(true)} rechecking={busy} /> : <>
           <Notice of={[problem && { tone: 'bad', title: problem }, manual ? { tone: 'info', title: 'This payer is asked by hand', why: 'There is no connection to test.' } : option?.simulated ? { tone: 'info', title: 'Nothing is sent to the payer', why: 'Answers are simulated for this agency.' } : payer.eligibility_test_mode ? { tone: 'info', title: 'Sent as a test message', why: 'It verifies no coverage.' } : { tone: 'warn', title: 'This asks the payer about a real member', why: 'The check is kept in the member’s history.' }]} />
-          <Form layout="vertical" requiredMark={false} onFinish={() => void send()} disabled={busy}>
-            <Form.Item label="Member" htmlFor="elig-test-member"><LookupInput id="elig-test-member" object="member" value={memberId ?? undefined} onChange={setMemberId} disabled={manual} /></Form.Item>
-            <Form.Item label="Date of service" htmlFor="elig-test-date"><DateInput id="elig-test-date" value={date ?? options.data?.today} onChange={setDate} disabled={manual} /></Form.Item>
+          <Form layout="vertical" onFinish={() => void send()} disabled={busy}>
+            <Form.Item required label="Member" htmlFor="elig-test-member"><LookupInput id="elig-test-member" object="member" value={memberId ?? undefined} onChange={setMemberId} disabled={manual} /></Form.Item>
+            <Form.Item required label="Date of service" htmlFor="elig-test-date"><DateInput id="elig-test-date" value={date ?? options.data?.today} onChange={setDate} disabled={manual} /></Form.Item>
           </Form></>}
       </Modal>
     </>
