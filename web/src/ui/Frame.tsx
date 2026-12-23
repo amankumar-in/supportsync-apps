@@ -5,6 +5,7 @@ import { Drawer, Dropdown } from 'antd';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
+import { Notices } from './Notices';
 import { Icon, type IconName } from './Icon';
 import '../styles/frame.css';
 
@@ -127,6 +128,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
           <div className="fr-tools">{tools}</div>
           {create && <div className="fr-create">{create}</div>}
         </header>
+        <Notices />
         <main id={mainId} className="ss-content" tabIndex={-1}><BarSlot value={slot}>{children}</BarSlot></main>
       </div>
       {beside}
