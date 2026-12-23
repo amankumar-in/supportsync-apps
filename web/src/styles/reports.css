@@ -124,56 +124,58 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .ss-filters-inline .ss-filter-builder { width: 100%; max-width: 100%; }
 .ss-filters-inline .ss-filter-row { flex-wrap: wrap; }
 
-/* ----- Report builder ----- */
-.ss-rb-head { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
-.ss-rb-dirty.ant-tag { margin-inline-start: 10px; vertical-align: middle; font-weight: 400; }
-.ss-rb-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
-.ss-rb-side.ant-card { position: sticky; top: 76px; max-height: calc(100vh - 92px); display: flex; flex-direction: column; }
-.ss-rb-side > .ant-card-body { overflow-y: auto; min-height: 0; padding: 10px; }
-.ss-rb-side-right > .ant-card-body { padding: 4px 6px 10px; }
-.ss-rb-center { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
-.ss-rb-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; transition: opacity 0.2s; }
-.ss-rb-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ss-rb-asof { font-size: 12px; }
-.ss-rb-filters { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--ant-color-border-secondary); display: grid; gap: 10px; }
-.ss-rb-filter-group { display: grid; gap: 6px; }
-.ss-rb-link-select { width: 240px; }
-.ss-rb-logic { width: 300px; max-width: 100%; }
-.ss-rb-label { display: block; font-size: 12px; color: var(--ant-color-text-secondary); margin-bottom: 4px; }
-.ss-rb-search { margin: 10px 0 6px; }
-.ss-rb-tree { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); padding: 4px 0; min-height: 120px; }
-.ss-rb-tree .ant-tree { background: transparent; }
-.ss-rb-node { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ss-rb-node-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ss-rb-kind { font-size: 10px; color: var(--ant-color-text-quaternary); text-transform: uppercase; letter-spacing: 0.04em; flex: none; }
-.ss-rb-used { width: 6px; height: 6px; border-radius: 50%; background: var(--ant-color-primary); flex: none; }
-.ss-rb-add { display: grid; gap: 6px; margin-top: 10px; }
-.ss-rb-selected { overflow-wrap: anywhere; }
-.ss-rb-selected-kind { font-size: 12px; }
-.ss-rb-props .ant-collapse-header { font-weight: 600; }
-.ss-rb-props .ant-collapse-content-box { display: grid; gap: 6px; }
-.ss-rb-block { display: grid; gap: 6px; margin-bottom: 8px; }
-.ss-rb-block-head { display: flex; justify-content: space-between; align-items: baseline; }
-.ss-rb-item { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.ss-rb-item-main { flex: 1; min-width: 0; display: flex; gap: 4px; align-items: center; overflow: hidden; }
-.ss-rb-item-main .ant-select { min-width: 0; }
-.ss-rb-grain { width: 96px; flex: none; }
-.ss-rb-mover { display: inline-flex; flex: none; }
-.ss-rb-measure { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
-.ss-rb-decimals { width: 64px; flex: none; }
-.ss-rb-op { width: 110px; flex: none; }
-.ss-rb-color { width: 100px; flex: none; }
-.ss-rb-format { width: 140px; }
-.ss-rb-id { font-size: 12px; flex: 1; }
-.ss-rb-hint { font-size: 12px; display: block; }
-.ss-rb-adder { margin-top: 2px; }
-.ss-rb-check { margin-inline-start: 0 !important; }
-.ss-rb-formula { font-family: var(--ant-font-family-code); font-size: 12px; }
-.ss-rb-formula-help { max-width: 420px; max-height: 50vh; overflow-y: auto; }
-.ss-rb-formula-help ul { padding-inline-start: 18px; margin: 0; }
-.ss-rb-formula-help code { font-size: 12px; white-space: normal; }
-.ss-rb-range { display: flex; }
-@media (max-width: 1199px) { .ss-rb-layout { grid-template-columns: minmax(0, 1fr); } }
+/* ----- Report builder: settings beside the report ----- */
+.rb-layout { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: var(--ss-32); align-items: start; }
+.rb-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100vh - var(--ss-top) - var(--ss-32)); overflow-y: auto; padding-inline-end: var(--ss-24); border-inline-end: 1px solid var(--ss-line); }
+.rb-switch.ant-segmented { display: none; }
+.rb-tabs > .ant-tabs-nav { position: sticky; top: 0; z-index: 2; background: var(--ant-color-bg-container); }
+.rb-part { display: grid; gap: var(--ss-8); padding-bottom: var(--ss-24); }
+.rb-part > header { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); }
+.rb-part > header h3 { margin: 0; font-size: var(--ss-text-body); font-weight: 600; color: var(--ss-ink); }
+.rb-part > .ant-btn { justify-self: start; }
+.rb-entries { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ss-line); }
+.rb-entries > li { border-bottom: 1px solid var(--ss-line); }
+.rb-entries > li.is-over { box-shadow: inset 0 2px 0 var(--ant-color-primary); }
+.rb-entry { display: flex; align-items: center; gap: var(--ss-4); min-height: 40px; }
+.rb-grip { display: inline-flex; padding: var(--ss-4); color: var(--ant-color-text-tertiary); cursor: grab; touch-action: none; }
+.rb-entry-name { flex: 1; min-width: 0; display: grid; gap: 2px; padding: var(--ss-8) var(--ss-4); border: 0; background: none; font: inherit; color: inherit; text-align: start; }
+button.rb-entry-name { cursor: pointer; border-radius: var(--ss-radius); }
+button.rb-entry-name:hover b { color: var(--ant-color-link); }
+.rb-entry-name b { font-weight: 500; overflow-wrap: anywhere; }
+.rb-entry-name small, .rb-field small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.rb-settings { display: grid; gap: var(--ss-8); padding: var(--ss-4) 0 var(--ss-16); }
+.rb-wrong { margin: 0 0 var(--ss-8); color: var(--ss-bad); font-size: var(--ss-text-small); }
+.rb-line { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--ss-8); align-items: center; }
+.rb-line.is-tall { align-items: start; }
+.rb-line > label { color: var(--ant-color-text-secondary); }
+.rb-line > :nth-child(3) { grid-column: 2; }
+.rb-pair { display: flex; gap: var(--ss-8); min-width: 0; }
+.rb-pair > * { flex: 1; min-width: 0; }
+.rb-field { display: grid; white-space: normal; }
+.rb-field b { font-weight: 500; }
+.rb-filters { display: grid; gap: var(--ss-12); min-width: 0; }
+.rb-filter { display: flex; gap: var(--ss-8); min-width: 0; }
+.rb-filter > div { flex: 1; min-width: 0; display: grid; gap: var(--ss-4); }
+.rb-number { flex: none; line-height: 32px; color: var(--ant-color-text-secondary); }
+.rb-filter-value { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--ss-4); }
+.rb-filter-value > .ss-filter-value { min-width: 0; width: 100%; }
+.rb-short { width: 10rem; }
+.rb-formula { font-family: var(--ant-font-family-code); }
+.rb-formula-help { max-width: 420px; max-height: 50vh; overflow-y: auto; }
+.rb-formula-help ul { padding-inline-start: 18px; margin: 0; }
+.rb-formula-help code { white-space: normal; }
+.rb-ranges { display: grid; gap: var(--ss-8); }
+.rb-ranges > .ant-btn { justify-self: start; }
+.rb-range { display: grid; grid-template-columns: minmax(0, 1fr) 7rem 7rem auto; gap: var(--ss-8); }
+.is-listed .rb-range { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto; }
+.rb-range .ant-form-item { margin: 0; }
+.rb-range.is-head { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+@media (max-width: 1100px) {
+  .rb-switch.ant-segmented { display: block; margin-bottom: var(--ss-16); }
+  .rb-layout { grid-template-columns: minmax(0, 1fr); }
+  .rb-layout.is-settings .rb-main, .rb-layout.is-report .rb-side { display: none; }
+  .rb-side { position: static; max-height: none; overflow: visible; padding: 0; border: 0; }
+}
 
 /* ----- Schedules, ECM summary ----- */
 .ss-sched-days { min-width: 260px; }
@@ -192,7 +194,6 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
   .ss-dash-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .ss-rt th, .ss-rt td { padding: 6px 8px; }
   .ss-rt .ss-rt-label { max-width: 160px; }
-  .ss-rb-logic, .ss-rb-link-select { width: 100%; }
 }
 
 /* ----- Print: the report alone, on white, without the app around it ----- */

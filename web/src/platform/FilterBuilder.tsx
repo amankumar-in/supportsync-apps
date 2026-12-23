@@ -4,7 +4,7 @@ import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import type { FieldDef, Filter, FilterOp, ObjectDef } from '../lib/types';
 import { DateInput, LookupInput, PicklistInput, UserInput } from './FieldInput';
 
-const OPS: Record<string, Array<{ value: FilterOp; label: string }>> = {
+export const OPS: Record<string, Array<{ value: FilterOp; label: string }>> = {
   text: [{ value: 'contains', label: 'contains' }, { value: 'not_contains', label: 'does not contain' }, { value: 'eq', label: 'equals' }, { value: 'ne', label: 'does not equal' }, { value: 'starts_with', label: 'starts with' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],
   number: [{ value: 'eq', label: 'equals' }, { value: 'ne', label: 'does not equal' }, { value: 'gt', label: 'is greater than' }, { value: 'gte', label: 'is at least' }, { value: 'lt', label: 'is less than' }, { value: 'lte', label: 'is at most' }, { value: 'between', label: 'is between' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],
   date: [{ value: 'relative', label: 'is in' }, { value: 'eq', label: 'is on' }, { value: 'lt', label: 'is before' }, { value: 'gt', label: 'is after' }, { value: 'between', label: 'is between' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],
@@ -32,7 +32,7 @@ export function filterableFields(def: ObjectDef): FieldDef[] {
     ...(def.key === 'member' || def.fields.some((f) => f.key === 'member_id' && f.ref === 'member') ? [SYSTEM_FIELDS.member_group!] : [])];
 }
 
-function ValueInput({ field, filter, onChange }: { field: FieldDef; filter: Filter; onChange: (value: unknown) => void }) {
+export function ValueInput({ field, filter, onChange }: { field: FieldDef; filter: Filter; onChange: (value: unknown) => void }) {
   if (filter.op === 'is_empty' || filter.op === 'is_not_empty') return null;
   const kind = opKind(field);
   if (kind === 'boolean') return <Select className="ss-filter-value" value={filter.value as boolean} onChange={onChange} options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />;

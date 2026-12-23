@@ -27,7 +27,7 @@ export function reportFields(def: ObjectDef): FieldDef[] {
 }
 
 /** What a field name means: its label, kind and definition. Returns null for a name that no longer exists. */
-export function pathInfo(getObject: GetObject, definition: Pick<ReportDefinition, 'object' | 'calcs' | 'buckets'>, ref: string): PathInfo | null {
+export function pathInfo(getObject: GetObject, definition: Pick<ReportDefinition, 'object' | 'calcs' | 'buckets' | 'related'>, ref: string): PathInfo | null {
   if (ref.startsWith('calc:')) {
     const calc = definition.calcs.find((c) => c.id === ref.slice(5));
     return calc ? { label: calc.label, shortLabel: calc.label, kind: calc.format === 'text' ? 'text' : 'number' } : null;
@@ -35,6 +35,11 @@ export function pathInfo(getObject: GetObject, definition: Pick<ReportDefinition
   if (ref.startsWith('bucket:')) {
     const bucket = definition.buckets.find((b) => b.id === ref.slice(7));
     return bucket ? { label: bucket.label, shortLabel: bucket.label, kind: 'bucket' } : null;
+  }
+  if (ref.startsWith('rel:')) {
+    const related = definition.related?.find((r) => r.id === ref.slice(4)); if (!related) return null;
+    const of = related.field && ['min', 'max'].includes(related.fn) ? pathInfo(getObject, { object: related.object, calcs: [], buckets: [] }, related.field)?.kind : undefined;
+    return { label: related.label, shortLabel: related.label, kind: of === 'date' ? 'date' : 'number' };
   }
   let object = getObject(definition.object);
   const labels: string[] = [];
@@ -55,7 +60,7 @@ export function pathInfo(getObject: GetObject, definition: Pick<ReportDefinition
   return null;
 }
 
-export interface FieldNode { key: string; title: string; kind: ValueKind; help?: string; selectable: boolean; children?: FieldNode[]; isLeaf: boolean; search: string }
+export interface FieldNode { key: string; title: string; kind: ValueKind; help?: string; children?: FieldNode[] }
 
 /** The tree of fields a report on `rootKey` can use: its own fields, then fields of linked records two links deep. */
 export function fieldTree(getObject: GetObject, can: (permission: string) => boolean, rootKey: string, canSensitive: boolean): FieldNode[] {
@@ -65,17 +70,15 @@ export function fieldTree(getObject: GetObject, can: (permission: string) => boo
       .map((field) => {
         const key = `${prefix}${field.key}`;
         const label = trail ? `${trail} › ${field.label}` : field.label;
-        const node: FieldNode = { key, title: field.label, kind: kindOf(field), help: field.help, selectable: true, isLeaf: true, search: label.toLowerCase() };
+        const node: FieldNode = { key, title: field.label, kind: kindOf(field), help: field.help };
         if (field.type === 'user') {
-          node.isLeaf = false;
           node.children = [
-            { key: `${key}.name`, title: 'Name', kind: 'text', selectable: true, isLeaf: true, search: `${label} name`.toLowerCase() },
-            { key: `${key}.team`, title: 'Team', kind: 'text', selectable: true, isLeaf: true, search: `${label} team`.toLowerCase() },
+            { key: `${key}.name`, title: 'Name', kind: 'text' },
+            { key: `${key}.team`, title: 'Team', kind: 'text' },
           ];
         } else if (field.type === 'lookup' && field.ref && depth < 2) {
           const target = getObject(field.ref);
           if (target && can(`${target.key}.view`)) {
-            node.isLeaf = false;
             node.children = build(target, `${key}.`, label, depth + 1);
           }
         }
@@ -85,16 +88,15 @@ export function fieldTree(getObject: GetObject, can: (permission: string) => boo
   return root ? build(root, '', '', 0) : [];
 }
 
-export function filterTree(nodes: FieldNode[], text: string): FieldNode[] {
-  const q = text.trim().toLowerCase();
-  if (!q) return nodes;
-  const walk = (list: FieldNode[]): FieldNode[] =>
-    list.flatMap((node) => {
-      const kids = node.children ? walk(node.children) : [];
-      if (node.search.includes(q) || kids.length) return [{ ...node, children: kids.length ? kids : node.search.includes(q) ? undefined : [], isLeaf: !kids.length }];
-      return [];
-    });
-  return walk(nodes);
-}
-
 export const KIND_WORDS: Record<ValueKind, string> = { text: 'Text', number: 'Number', date: 'Date', yesno: 'Checkbox', choice: 'Picklist', record: 'Lookup', person: 'User', bucket: 'Ranges', other: 'Other' };
+
+export interface FieldChoice { value: string; label: string; kind: ValueKind; help?: string }
+/** Every field a report can use, in one list: "Member › County". Its own calculated columns, ranges and values of related records come first. */
+export function fieldChoices(getObject: GetObject, can: (permission: string) => boolean, definition: Pick<ReportDefinition, 'object' | 'calcs' | 'buckets' | 'related'>): FieldChoice[] {
+  const out: FieldChoice[] = [];
+  for (const c of definition.calcs) out.push({ value: `calc:${c.id}`, label: c.label, kind: c.format === 'text' ? 'text' : 'number', help: 'Calculated column' });
+  for (const b of definition.buckets) out.push({ value: `bucket:${b.id}`, label: b.label, kind: 'bucket', help: 'Ranges' });
+  for (const r of definition.related ?? []) out.push({ value: `rel:${r.id}`, label: r.label, kind: pathInfo(getObject, definition, `rel:${r.id}`)?.kind ?? 'number', help: 'Related records' });
+  const walk = (nodes: FieldNode[], trail: string) => nodes.forEach((n) => { const label = trail ? `${trail} › ${n.title}` : n.title; out.push({ value: n.key, label, kind: n.kind, help: n.help }); if (n.children) walk(n.children, label); });
+  walk(fieldTree(getObject, can, definition.object, can('phi.sensitive')), ''); return out;
+}

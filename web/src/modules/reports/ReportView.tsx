@@ -16,7 +16,7 @@ import { DashboardFilterBar } from './FilterBar';
 import { HowCounted } from './HowCounted';
 import { PackActions, PackBody } from './PackPage';
 import { usePrintRecord } from './print';
-import { SaveReportDialog } from './ReportBuilder';
+import { SaveReportDialog } from './build/forms';
 import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
 import { ScheduleDialog } from './Schedules';
 import { useShelf } from './shelf';
