@@ -28,9 +28,9 @@ describe.skipIf(!url)('required reports', () => {
     admin = await user('agency_admin', 'Avery Admin'); second = await user('agency_admin', 'Sam Second');
     ecm = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }); other = await make('program', { name: 'ZZTEST Supports', type: 'cs', status: 'active' }); plan = await make('payer', { name: 'ZZTEST Plan' }); plan2 = await make('payer', { name: 'ZZTEST Second Plan' });
 
-    // A: enrolled Jan 10. Two services, one in person with the member. Not services: supervision, a no-show, a draft, a contact before enrollment and one after the quarter.
-    await kase({ enrolled_on: '2026-01-10' }, [['2026-01-10', { contact_method: 'in_person' }], ['2026-02-02'], ['2026-02-03', { type: 'supervision' }], ['2026-02-04', { encounter_status: 'no_show' }], ['2026-02-05', { status: 'draft' }], ['2026-01-05'], ['2026-04-02']]);
-    // B: enrolled last year, closed Feb 15. One service in person with a relative only; a note after the closing.
+    // A: enrolled Jan 10. Two services, one in person with the member. Not services: supervision, a no-show, a draft, a contact before enrollment that is not billed and one after the quarter.
+    await kase({ enrolled_on: '2026-01-10' }, [['2026-01-10', { contact_method: 'in_person' }], ['2026-02-02'], ['2026-02-03', { type: 'supervision' }], ['2026-02-04', { encounter_status: 'no_show' }], ['2026-02-05', { status: 'draft' }], ['2026-01-05', { billable: false }], ['2026-04-02']]);
+    // B: enrolled last year, closed Feb 15. One visit with a relative only, which is no service with the member; a note after the closing.
     await kase({ enrolled_on: '2025-06-01', closed_on: '2026-02-15', stage: 'closed', closure_reason: '1' }, [['2026-02-10', { contact_method: 'in_person', member_present: false }], ['2026-03-01']]);
     // C: enrolled, no service. D: closed before the quarter. E: another plan. F: not ECM.
     await kase({ enrolled_on: '2026-03-31' }); await kase({ enrolled_on: '2025-01-01', closed_on: '2025-12-31', stage: 'closed', closure_reason: '1' }, [['2025-12-01']]);
@@ -44,8 +44,8 @@ describe.skipIf(!url)('required reports', () => {
   afterAll(async () => { await db?.pool.end(); });
 
   it('counts ECM services like a person with the charts would', async () => {
-    expect(await figures.figuresFor(admin, 'services', { ...Q1, payerId: plan.id })).toEqual({ members: 3, served: 2, contacts: 3, in_person: 1, closed: 1 });
-    expect(await figures.figuresFor(admin, 'services', { ...Q1, payerId: null })).toEqual({ members: 4, served: 3, contacts: 4, in_person: 1, closed: 1 });
+    expect(await figures.figuresFor(admin, 'services', { ...Q1, payerId: plan.id })).toEqual({ members: 3, served: 1, contacts: 2, in_person: 1, closed: 1 });
+    expect(await figures.figuresFor(admin, 'services', { ...Q1, payerId: null })).toEqual({ members: 4, served: 2, contacts: 3, in_person: 1, closed: 1 });
     // The note that is not signed is named as open work, the supervision note is not.
     expect(await figures.gapsFor(admin, 'services', { ...Q1, payerId: plan.id })).toMatchObject([{ text: '1 note is not signed' }]);
   });
@@ -74,7 +74,7 @@ describe.skipIf(!url)('required reports', () => {
     const { id } = await act('save_required_report', { name: 'ZZTEST Quarter', goes_to: 'ZZTEST Plan', payer_id: plan.id, figures: 'services', every: 'quarter', due: { kind: 'days_after', days: 30 }, confirmed: false, sections: [{ key: 'summary', label: 'Summary' }], starts_on: '2026-01-01' });
     const [p] = await db.query<{ id: string }>(`select id from required_report_period where report_id = $1 and period_start = '2026-01-01'`, [id]); await expect(act('send_required_report_for_approval', { id: p!.id })).rejects.toThrow(/Summary is empty/);
     await act('save_required_report_text', { id: p!.id, section: 'summary', text: 'We served {{served}} members.' }); await act('send_required_report_for_approval', { id: p!.id });
-    await kase({ enrolled_on: '2026-01-03' }, [['2026-01-04']]); expect((await act('get_required_report', { id: p!.id })).figures.rows.find((x: any) => x.key === 'served').now).toBe(2);
+    await kase({ enrolled_on: '2026-01-03' }, [['2026-01-04']]); expect((await act('get_required_report', { id: p!.id })).figures.rows.find((x: any) => x.key === 'served').now).toBe(1);
     await expect(act('decide_required_report', { id: p!.id, approve: true })).rejects.toThrow(/someone else/); await act('decide_required_report', { id: p!.id, approve: true }, second);
     await expect(act('record_required_report_sent', { id: p!.id, sent_on: '2026-04-20', how: 'portal' })).rejects.toThrow(/Proof is required/); await act('record_required_report_sent', { id: p!.id, sent_on: '2026-04-20', how: 'portal', reference: 'ZZ-100' }); expect((await act('list_required_reports', {})).sent.find((x: any) => x.key === p!.id)).toMatchObject({ sent_on: '2026-04-20', status: { text: 'Sent' } });
     // The fixed copy of the approved version is on the page.

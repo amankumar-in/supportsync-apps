@@ -206,6 +206,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Referral status for the plan**: what a health plan hears about a referral is one dated entry per status (`modules/intake/loop.ts`), by a named person,
   after the plan's decision. Work on file only suggests the next one. `loop_status` on the referral is a copy of the last entry; nothing else writes it.
 - **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
+  What counts as a contact with the member, and which ECM cases make one row, is `exchange/contacts.ts`, for the file and for its comparison with billing.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Open balances** are defined once (`billing/open-balance.ts`): only what a payer has, or what is billed to the member. **The next step** of a member is `lead` of the case overview, on the page and in the assistant.

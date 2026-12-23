@@ -8,8 +8,8 @@ import { sendGate } from '../platform-console/send-gate.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { closeTask } from '../clinical/common.js';
 import { count } from '../../lib/words.js';
-import { SAME_CONTACT } from '../billing/lines.js';
-import { entriesOf, entriesToReport, firstService, markReported, type StatusEntry } from '../intake/loop.js';
+import { isEcmSql } from '../casework/program-rules.js';
+import { entriesOf, entriesToReport, markReported, type StatusEntry } from '../intake/loop.js';
 import { query } from '../../db/client.js';
 import { enrollmentGaps } from '../casework/gates.js';
 import { now } from '../../lib/clock.js';
@@ -18,6 +18,7 @@ import { badRequest, conflict, forbidden, notFound, HttpError } from '../../lib/
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { BEGINS_ON, contactsOf, ecmCases } from './contacts.js';
 import { checkProfile, fileNameFor, isoToStatewide, packagingOf, writePlanFile, type Profile } from './packaging.js';
 import { NOT_CONFIRMED_WARNING, requireProfile, toProfile } from './profiles.js';
 import { codesOf, col, columnsOf, FILE_NAMES, SCHEMA_VERSION, type FileKind } from './schema.js';
@@ -113,17 +114,19 @@ async function extrasFor(b: BuildContext, kind: OutboundKind, e: Record<string, 
   return out;
 }
 
-const EPISODE_SQL = (programType: string) => `
-  select e.id, e.number, e.stage, e.engagement_status, e.engagement_status_date, e.populations_confirmed, e.enrolled_on, e.benefit_start, e.benefit_end, e.closing_started_on, e.closed_on, e.closure_reason, e.not_enrolled_reason, e.cs_discontinue_code, e.tr_household_code, e.tr_pof_code,
+const EPISODE_SQL = (program: string) => `
+  select e.id, ${BEGINS_ON} as begins_on, e.number, e.stage, e.engagement_status, e.engagement_status_date, e.populations_confirmed, e.enrolled_on, e.benefit_start, e.benefit_end, e.closing_started_on, e.closed_on, e.closure_reason, e.not_enrolled_reason, e.cs_discontinue_code, e.tr_household_code, e.tr_pof_code,
          e.care_manager_id, e.referral_id, e.program_id, e.custom as e_custom, p.name as program_name,
          m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.state, m.safety_hold, m.confidential_address, m.confidential_phone, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
          u.name as cm_name, u.email as cm_email, (select sa.phone from staff_account sa where sa.agency_id = m.agency_id and sa.user_id = u.id limit 1) as cm_phone,
          (select a.plan_reference from o_authorization a where a.member_id = m.id and a.payer_id = e.payer_id and a.deleted_at is null and a.plan_reference is not null order by a.start_date desc nulls last limit 1) as auth_reference
     from o_episode e join o_member m on m.id = e.member_id join o_program p on p.id = e.program_id
     left join "user" u on u.id = e.care_manager_id
-   where e.agency_id = $1 and e.deleted_at is null and m.deleted_at is null and p.type = '${programType}' and e.payer_id = $2
-     and (e.closed_on is null or e.closed_on >= $3::date) and coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)) <= $4::date
+   where e.agency_id = $1 and e.deleted_at is null and m.deleted_at is null and ${program} and e.payer_id = $2
+     and (e.closed_on is null or e.closed_on >= $3::date) and ${BEGINS_ON} <= $4::date
    order by m.last_name, m.first_name, e.created_at`;
+/** The ECM cases a file of this period is about, one per row. */
+export const ecmCasesFor = async (agencyId: string, payerId: string, from: string, to: string) => ecmCases(agencyId, await query<Record<string, unknown>>(EPISODE_SQL(isEcmSql('p')), [agencyId, payerId, from, to]));
 
 /** Members the plan assigned in its member files who have no ECM episode yet: DHCS wants a row for every assigned
  *  member, including those still waiting for outreach (engagement 1) and those the plan marked Termed in the period. */
@@ -153,7 +156,7 @@ const ASSIGNED_SQL = `
    -- A member Termed in this period gets their final row; one Termed before it is gone. (Someone the plan marks Termed who
    -- was never assigned here is not set up at all, so never appears.)
    where (l.record_type is distinct from 'Termed' or coalesce(l.period_end, $3::date) >= $3::date)
-     and not exists (select 1 from o_episode e join o_program p on p.id = e.program_id where e.member_id = m.id and e.payer_id = $2 and e.deleted_at is null and p.type = 'ecm'
+     and not exists (select 1 from o_episode e join o_program p on p.id = e.program_id where e.member_id = m.id and e.payer_id = $2 and e.deleted_at is null and ${isEcmSql('p')}
                        and (e.closed_on is null or e.closed_on >= $3::date))
    order by m.last_name, m.first_name`;
 
@@ -171,26 +174,17 @@ const heldFingerprint = (m: Record<string, unknown>, address: boolean, phone: bo
 
 async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
   const tzName = b.ctx.agency.timezone || 'America/Los_Angeles';
+  const cases = await ecmCasesFor(b.ctx.agency.id, String(b.payer.id), b.periodStart, b.periodEnd); const caseOf = new Map(cases.map((c) => [String(c.episode.id), c]));
   const episodes = [
-    ...await query<Record<string, unknown>>(EPISODE_SQL('ecm'), [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd]),
+    ...cases.map((c) => c.episode),
     ...await query<Record<string, unknown>>(ASSIGNED_SQL, [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd, col('MIF', 'ECM Member Record: New/Continuing/Returned/Termed (final report)')]),
   ].sort((x, y) => `${String(x.last_name)} ${String(x.first_name)}`.localeCompare(`${String(y.last_name)} ${String(y.first_name)}`));
-  const ids = episodes.filter((e) => e.id).map((e) => String(e.id));
-  const tz = tzName;
-  const notes = ids.length ? await query<{ episode_id: string; contact_method: string | null; n: number }>(
-    `select episode_id, contact_method, count(*)::int as n from o_note where agency_id = $1 and episode_id = any($2::uuid[]) and deleted_at is null and status in ('signed','amended') and coalesce(encounter_status, 'completed') = 'completed' and service_date between $3::date and $4::date group by 1, 2`,
-    [b.ctx.agency.id, ids, b.periodStart, b.periodEnd]) : [];
-  const attempts = ids.length ? await query<{ episode_id: string; method: string; n: number }>(
-    `select o.episode_id, o.method, count(*)::int as n from o_outreach_attempt o where o.agency_id = $1 and o.episode_id = any($2::uuid[]) and o.deleted_at is null and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and coalesce(o.method, '') <> 'mass'
-        and (o.attempted_at at time zone $5)::date between $3::date and $4::date
-        and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)
-        -- One contact is counted once: an attempt that billing found to be the same contact as a signed note is the note's interaction, not a second one.
-        and not exists (select 1 from o_service_line l where l.outreach_attempt_id = o.id and l.deleted_at is null and l.status = 'non_billable' and l.non_billable_reason like $6)
-      group by 1, 2`,
-    [b.ctx.agency.id, ids, b.periodStart, b.periodEnd, tz, `${SAME_CONTACT}%`]) : [];
+  const contacts = await contactsOf(b.ctx.agency.id, tzName, cases, b.periodStart, b.periodEnd);
   const mif = await latestMifRows(b);
-  const statuses = await entriesToReport(b.ctx.agency.id, episodes.flatMap((e) => (e.referral_id ? [String(e.referral_id)] : [])), b.periodEnd, { kind: 'ECM_RTF', payerId: String(b.payer.id), periodStart: b.periodStart });
-  const served = await firstService(b.ctx.agency.id, ids);
+  const referrals = episodes.flatMap((e) => { const all = caseOf.get(String(e.id))?.referrals ?? []; return all.length ? all : e.referral_id ? [String(e.referral_id)] : []; });
+  const statuses = await entriesToReport(b.ctx.agency.id, [...new Set(referrals)], b.periodEnd, { kind: 'ECM_RTF', payerId: String(b.payer.id), periodStart: b.periodStart });
+  // Two cases in one row bring the statuses of both referrals, in the order of their dates.
+  for (const c of cases) if (c.referrals.length > 1) statuses.set(String(c.episode.referral_id), c.referrals.flatMap((id) => statuses.get(id) ?? []).sort((x, y) => x.on_date.localeCompare(y.on_date)));
   const moved = await changedContact(b, episodes.map((e) => String(e.member_id)));
   const x = b.settings.crosswalks;
   const out: Built[] = [];
@@ -239,7 +233,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
 
     const enrolled = Boolean(e.enrolled_on);
     // The first billable ECM service, from the signed record. A start date entered before this agency's records began is kept.
-    const first = served.get(String(e.id)) ?? ''; const entered = day(e.benefit_start); const start = entered && (!first || entered < first) ? entered : first;
+    const of = caseOf.get(String(e.id)); const start = of?.benefitStart ?? '';
     values[R('ECM Benefit Start Date (MM/DD/YYYY)')] = isoToStatewide(start);
     let engagement = '';
     if (e.stage === 'closed') {
@@ -271,13 +265,20 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
 
     const interaction = x.interactionMethod as Record<string, string>;
     const outreach = x.outreachMethod as Record<string, string>;
-    const noteCount = (kind: string) => String(notes.filter((n) => n.episode_id === e.id && interaction[n.contact_method ?? ''] === kind).reduce((n, r) => n + r.n, 0));
-    const attemptCount = (kind: string) => String(attempts.filter((t) => t.episode_id === e.id && outreach[t.method] === kind).reduce((n, r) => n + r.n, 0));
+    const mine = of ? contacts.filter((c) => of.ids.includes(c.episode_id)) : []; const counted = mine.filter((c) => !c.why);
+    const noteCount = (kind: string) => String(counted.filter((c) => c.kind === 'note' && interaction[c.method ?? ''] === kind).length);
+    const attemptCount = (kind: string) => String(counted.filter((c) => c.kind === 'attempt' && outreach[c.method ?? ''] === kind).length);
     values[R('Number of ECM interactions the Member received during the reporting period: ECM In Person')] = noteCount('in_person');
     values[R('Number of ECM interactions the Member received during the reporting period: ECM Phone/Telehealth')] = noteCount('remote');
     values[R('Number of ECM interactions the Member received during the reporting period: ECM Outreach In Person')] = attemptCount('In-Person');
     values[R('Number of ECM interactions the Member received during the reporting period: ECM Outreach Telephonic/Electronic')] = attemptCount('Telephonic/electronic');
-    const uncounted = notes.filter((n) => n.episode_id === e.id && !interaction[n.contact_method ?? '']).reduce((n, r) => n + r.n, 0) + attempts.filter((a) => a.episode_id === e.id && !outreach[a.method]).reduce((n, r) => n + r.n, 0);
+    const uncounted = counted.filter((c) => !(c.kind === 'note' ? interaction : outreach)[c.method ?? '']).length;
+    // Outreach is counted from the attempts. An outreach note without an attempt beside it is in no count: staff can still record the attempt.
+    const early = mine.filter((c) => c.kind === 'note' && (c.why === 'outreach' || c.why === 'before_start') && !mine.some((o) => o.kind === 'attempt' && o.date === c.date)); const late = mine.filter((c) => c.why === 'after_end');
+    const name = (cs: typeof mine) => cs.map((c) => (c.number ? `${c.number} on ${isoToStatewide(c.date)}` : isoToStatewide(c.date))).join(', ');
+    if (early.length) extraNotes.push({ row: 0, column: null, label: null, level: 'warning', code: 'outreach_not_recorded', message: `${count(early.length, 'note')} (${name(early)}) ${early.length === 1 ? 'is outreach (the contact came before ECM started) and has' : 'are outreach (the contacts came before ECM started) and have'} no outreach attempt, so ${early.length === 1 ? 'it is' : 'they are'} not counted. Record the attempt on the case.`, fix: episodeLink });
+    if (late.length) extraNotes.push({ row: 0, column: null, label: null, level: 'warning', code: 'after_end', message: `${count(late.length, 'contact')} (${name(late)}) ${late.length === 1 ? 'is' : 'are'} dated after ECM ended and not counted. Check the closing date or the date of the contact.`, fix: episodeLink });
+    if (of?.alsoOpen.length) extraNotes.push({ row: 0, column: null, label: null, level: 'warning', code: 'two_cases', message: `This member has ${of.alsoOpen.length + 1} open ECM cases (${[e, ...of.alsoOpen].map((x) => String(x.number ?? '')).join(', ')}). The plan gets one row with the contacts of all. Close the case that is not needed.`, fix: { object: 'episode', id: String(of.alsoOpen[0]!.id), label: `Open episode ${String(of.alsoOpen[0]!.number ?? '')}`.trim() } });
     // A member reported as enrolled must have what enrollment needs on file (the same gate as the episode's stage):
     // the file reflects verified facts only.
     if (['enrolled', 'closing'].includes(String(e.stage)) && e.id) {
@@ -302,7 +303,7 @@ async function buildOutreach(b: BuildContext): Promise<Built[]> {
     `select o.id, o.method, o.staff_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as attempted_on, e.id as episode_id, e.number as episode_number,
             m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, u.name as staff_name, sa.staff_classification as classification
        from o_outreach_attempt o join o_episode e on e.id = o.episode_id join o_program p on p.id = e.program_id join o_member m on m.id = o.member_id left join "user" u on u.id = o.staff_id left join staff_account sa on sa.user_id = o.staff_id and sa.agency_id = o.agency_id
-      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and p.type = 'ecm' and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent'
+      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and ${isEcmSql('p')} and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent'
         and (o.attempted_at at time zone $5)::date between $3::date and $4::date
         and (e.enrolled_on is null or (o.attempted_at at time zone $5)::date <= e.enrolled_on)
         and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)
@@ -329,7 +330,7 @@ async function buildOutreach(b: BuildContext): Promise<Built[]> {
 }
 
 async function buildCsRtf(b: BuildContext): Promise<Built[]> {
-  const episodes = await query<Record<string, unknown>>(EPISODE_SQL('cs'), [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd]);
+  const episodes = await query<Record<string, unknown>>(EPISODE_SQL("p.type = 'cs'"), [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd]);
   const serviceColumns = columnsOf('CS_RTF').filter((c) => c.format === 'ind1');
   const statuses = await entriesToReport(b.ctx.agency.id, episodes.flatMap((e) => (e.referral_id ? [String(e.referral_id)] : [])), b.periodEnd, { kind: 'CS_RTF', payerId: String(b.payer.id), periodStart: b.periodStart });
   const x = b.settings.crosswalks;
