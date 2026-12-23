@@ -1,6 +1,7 @@
 // What the report library reads of billing and grants besides record types: money of payers on no charge, disputes and appeals, the costs of a grant, and the days between a claim and
 // its money. Each is a view with the columns that every record type has, so filters, groups, exports and schedules work on it. Nobody writes to it.
 // Precedents: revenue cycle analytics (credit balances, appeal success, payer turnaround) and the cost ledger of a grant that an auditor asks for.
+import './denials.js'; import './payer-credit.js'; // they make denial_step and payer_credit, which two views below read
 import { registerDdl } from '../../platform/ddl.js';
 import type { FieldDef, ObjectDef } from '../../platform/types.js';
 

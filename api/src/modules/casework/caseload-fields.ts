@@ -1,6 +1,7 @@
 // What a caseload list shows and filters by that is not typed on the case: the last contact, the next task, when the
 // approval ends, the days a contact is overdue and the flags. Worked out when read, so it is never out of date
 // (MEMB-173, TASK-224 and TASK-225). The overdue rule is here once: lists, the member's head and My Work read it.
+import { programNameSql } from '../../platform/program-name.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { date, num, pick, text, user } from '../../objects/helpers.js';
@@ -48,7 +49,7 @@ const openCases = (m: string, column: string, join = '') => `(select ${column} f
 export const memberListFields: FieldDef[] = [
   worked(text('primary_payer', 'Primary payer'), (m) => `(select py.name from o_coverage cv join o_payer py on py.agency_id = cv.agency_id and py.id = cv.payer_id where cv.agency_id = ${m}.agency_id and cv.member_id = ${m}.id and cv.deleted_at is null
     and (cv.end_date is null or cv.end_date >= ${todaySql(m)}) order by cv.effective_date desc nulls last, cv.created_at desc limit 1)`),
-  worked(text('programs', 'Programs'), (m) => openCases(m, "string_agg(distinct mp.name, ', ' order by mp.name)", 'join o_program mp on mp.agency_id = me.agency_id and mp.id = me.program_id')),
+  worked(text('programs', 'Programs'), (m) => openCases(m, `string_agg(distinct ${programNameSql('mp', 'me.member_id', 'me')}, ', ')`, 'join o_program mp on mp.agency_id = me.agency_id and mp.id = me.program_id')),
   worked(text('case_stages', 'Case stage'), (m) => openCases(m, "string_agg(distinct initcap(coalesce(me.stage, 'referral')), ', ')")),
 ];
 
