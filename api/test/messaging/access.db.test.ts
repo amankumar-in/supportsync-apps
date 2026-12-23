@@ -128,4 +128,49 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(out).toContain('color:crimson');
     expect(out).not.toContain('url(');
   });
+
+  it('sends a secure email as a link only, opens it with the password, and ends it when withdrawn', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
+    const secure = await import('../../src/modules/messaging/secure-email.js'); const { runAction } = await import('../../src/platform/actions.js');
+    const admin = await ctxOf('agency_admin');
+    const email = `zz.secure.${Date.now()}@example.test`;
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Secure', date_of_birth: '1981-01-01', status: 'active', email, ok_email: true });
+    await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, email, member.id]);
+    const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST secure' });
+    const sent = await svc.sendMessage(admin, thread.id, { channel: 'email', subject: 'ZZTEST results', body: 'Your diabetes result is here.', secure: { days: 7, password: 'harbor-42' } });
+    expect(sent.reasons).toEqual([]);
+    const [out] = await db.query<{ body: string; subject: string }>(`select body, subject from outbox_message where id = $1`, [sent.message!.outbox_id]);
+    expect(`${out!.subject} ${out!.body}`).not.toContain('diabetes');
+    const token = /\/secure\/([\w-]+)/.exec(out!.body)![1]!;
+    expect(await secure.openSecureEmail(token, undefined, '', false)).toMatchObject({ locked: true });
+    await expect(secure.openSecureEmail(token, 'wrong-one', '', false)).rejects.toMatchObject({ statusCode: 401 });
+    expect(await secure.openSecureEmail(token, 'harbor-42', '', true)).toMatchObject({ locked: false, body: 'Your diabetes result is here.' });
+    await runAction(admin, 'withdraw_secure_email', { message_id: sent.message!.id });
+    await expect(secure.openSecureEmail(token, 'harbor-42', '', false)).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('answers once by email while the assignee is away, with the reply signature on a later email', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
+    const settings = await import('../../src/modules/messaging/settings.js');
+    const admin = await ctxOf('agency_admin');
+    const email = `zz.away.${Date.now()}@example.test`;
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Away', date_of_birth: '1982-01-01', status: 'active', email, ok_email: true });
+    await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, email, member.id]);
+    const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST away' });
+    const para = (text: string) => ({ type: 'doc' as const, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    await settings.saveUserSetting(agencyId, people.agency_admin!, { signature_doc: para('Main sign'), signature: 'Main sign', reply_signature_doc: para('Short sign') });
+    const first = await svc.sendMessage(admin, thread.id, { channel: 'email', subject: 'ZZTEST', body: 'Hello.' });
+    const second = await svc.sendMessage(admin, thread.id, { channel: 'email', subject: 'ZZTEST', body: 'Hello again.' });
+    const words = async (id: string) => (await db.query<{ body: string }>(`select body from outbox_message where id = $1`, [id]))[0]!.body;
+    expect(await words(first.message!.outbox_id!)).toContain('Main sign');
+    expect(await words(second.message!.outbox_id!)).toContain('Short sign');
+    await settings.saveUserSetting(agencyId, people.agency_admin!, { out_of_office: { from: '2020-01-01T00:00:00Z', until: null, autoReply: 'I am away until Monday.' } });
+    expect((await settings.userSetting(agencyId, people.agency_admin!)).out_of_office.autoReply).toBe('I am away until Monday.');
+    await db.query(`update o_conversation set assignee_id = $2 where id = $1`, [thread.id, people.agency_admin]);
+    for (const body of ['Are you there?', 'Hello?']) await svc.receiveInbound(agencyId, { channel: 'email', from: email, body, threadId: thread.id });
+    const sent = await db.query<{ body: string }>(`select body from outbox_message where agency_id = $1 and kind = 'away_reply' and related_id = $2`, [agencyId, thread.id]);
+    expect(sent.length).toBe(1);
+    expect(sent[0]!.body).toContain('I am away until Monday.');
+    await settings.saveUserSetting(agencyId, people.agency_admin!, { out_of_office: { from: null, until: null } });
+  });
 });

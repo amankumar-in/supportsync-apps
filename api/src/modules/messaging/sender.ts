@@ -44,7 +44,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   // A password reset link is a key to the account: once the email has gone (or failed for good), do not keep it.
   // The same for a sign-in code, whether it went or not.
   if ((row.kind === 'password_reset' && good) || row.kind === 'booking_code' || row.meta.secret === true) {
-    await query(`update outbox_message set body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
+    await query(`update outbox_message set body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true && row.kind === 'conversation' ? 'Secure email link (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
   }
   const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
   if (messageId) {
@@ -210,10 +210,10 @@ async function deliveryStatus(providerId: string, status: 'sent' | 'delivered' |
 export async function housekeeping(): Promise<void> {
   const at = now();
   await askApprovals();
-  const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject`, [at]);
+  const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string; unanswered: boolean }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject, (last_inbound_at is null or last_inbound_at < last_message_at) as unanswered`, [at]);
   for (const t of woke) await inAgency(t.agency_id, async () => {
     await addEvent(t.agency_id, t.id, 'The snooze ended.', null);
-    await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: `Back in your inbox: ${t.subject}`, link: `/inbox?c=${t.id}` });
+    await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: `${t.unanswered ? 'No reply yet' : 'Back in your inbox'}: ${t.subject}`, link: `/inbox?c=${t.id}` });
   });
   const waiting = await query<{ id: string; agency_id: string; assignee_id: string | null; queue_id: string | null; member_id: string | null; subject: string; waiting_since: Date; first_response_due_at: Date; notified: string | null; notified_for: string | null; waiting_key: string }>(
     `select id, agency_id, assignee_id, queue_id, member_id, subject, waiting_since, first_response_due_at, custom->>'sla_notified' as notified, custom->>'sla_notified_for' as notified_for, waiting_since::text as waiting_key from o_conversation

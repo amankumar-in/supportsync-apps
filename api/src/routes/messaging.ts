@@ -6,6 +6,7 @@ import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js'
 import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
 import '../modules/messaging/member-files.js';
+import { openSecureEmail, secureFile, secureShape } from '../modules/messaging/secure-email.js';
 import { textNumbers } from '../modules/messaging/numbers.js';
 import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';
 import '../modules/messaging/template-versions.js';
@@ -22,7 +23,7 @@ import { enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
-import { badRequest, fieldError, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, fieldError, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch, visibleIds } from '../platform/engine.js';
 import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
@@ -57,7 +58,7 @@ const listSchema = z.object({
 });
 const sendSchema = z.object({
   channel: channelEnum, body: z.string().max(20000).optional(), subject: z.string().max(200).nullable().optional(), templateId: uuid.nullable().optional(), purpose: purposeEnum.optional(), participantId: uuid.nullable().optional(),
-  urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
+  urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), secure: secureShape.optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
   promptBy: z.enum(['auto', 'sms', 'email']).nullable().optional(), dryRun: z.boolean().optional(), doc: z.unknown().optional(), cc: z.array(copyShape).max(20).optional(), bcc: z.array(copyShape).max(20).optional(), filesChecked: z.boolean().optional(), undo: z.boolean().optional(), draftId: uuid.nullable().optional(),
 });
 
@@ -82,7 +83,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     ]);
     return {
       counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
-      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, me: { signature: mine.signature, signatureDoc: mine.signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
+      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, me: { signature: mine.signature, signatureDoc: mine.signature_doc, replySignatureDoc: mine.reply_signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
 
@@ -377,23 +378,36 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.get('/api/messaging/me', async (request) => {
     const ctx = await requireMember(request);
     const s = await userSetting(ctx.agency.id, ctx.user.id);
-    return { signature: s.signature, signatureDoc: s.signature_doc, undoSeconds: s.undo_seconds, outOfOffice: s.out_of_office };
+    return { signature: s.signature, signatureDoc: s.signature_doc, replySignatureDoc: s.reply_signature_doc, undoSeconds: s.undo_seconds, outOfOffice: s.out_of_office };
   });
   app.patch('/api/messaging/me', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({
-      signature: z.string().max(1000).nullable().optional(), signatureDoc: z.unknown().optional(), undoSeconds: z.union(UNDO_CHOICES.map((n) => z.literal(n))).optional(),
-      outOfOffice: z.object({ from: z.string().nullable(), until: z.string().nullable(), coverUserId: z.string().nullable().optional(), coverQueueId: uuid.nullable().optional(), note: z.string().max(300).nullable().optional() }).optional(),
+      signature: z.string().max(1000).nullable().optional(), signatureDoc: z.unknown().optional(), replySignatureDoc: z.unknown().optional(), undoSeconds: z.union(UNDO_CHOICES.map((n) => z.literal(n))).optional(),
+      outOfOffice: z.object({ from: z.string().nullable(), until: z.string().nullable(), coverUserId: z.string().nullable().optional(), coverQueueId: uuid.nullable().optional(), note: z.string().max(300).nullable().optional(), autoReply: z.string().max(1000).nullable().optional() }).optional(),
     }).parse(request.body);
     if (body.outOfOffice?.from && body.outOfOffice.until && new Date(body.outOfOffice.until) < new Date(body.outOfOffice.from)) throw badRequest('The return date is before the first day away.');
     if (body.outOfOffice?.coverUserId === ctx.user.id) throw badRequest('Choose someone else to cover for you.');
     // The plain words of a formatted signature are made from it, so that both always say the same.
     const doc = cleanDoc(body.signatureDoc); const signature = body.signatureDoc !== undefined ? { signature_doc: doc, signature: doc ? docText(doc).slice(0, 1000) : null } : body.signature !== undefined ? { signature: body.signature, signature_doc: null } : {};
-    await saveUserSetting(ctx.agency.id, ctx.user.id, { ...signature, ...(body.undoSeconds !== undefined ? { undo_seconds: body.undoSeconds } : {}), ...(body.outOfOffice ? { out_of_office: body.outOfOffice } : {}) });
+    await saveUserSetting(ctx.agency.id, ctx.user.id, { ...signature, ...(body.replySignatureDoc !== undefined ? { reply_signature_doc: cleanDoc(body.replySignatureDoc) } : {}), ...(body.undoSeconds !== undefined ? { undo_seconds: body.undoSeconds } : {}), ...(body.outOfOffice ? { out_of_office: body.outOfOffice } : {}) });
     return { ok: true };
   });
 
   // ----- Files shared in conversations and chat -----
+  /** For the person who got a secure email: no sign-in, the link and the password. */
+  const secureHits = new Map<string, number[]>();
+  const secureLimit = (ip: string) => {
+    const at = Date.now(); const recent = (secureHits.get(ip) ?? []).filter((t) => at - t < 60_000);
+    if (recent.length >= 30) throw new HttpError(429, 'too_many_requests', 'Too many requests. Please wait a minute and try again.');
+    recent.push(at); secureHits.set(ip, recent);
+  };
+  const asked = z.object({ password: z.string().max(100).optional(), file_id: z.string().uuid().optional() });
+  app.post<{ Params: { token: string } }>('/api/public/secure-email/:token', async (request) => (secureLimit(request.ip), openSecureEmail(request.params.token, asked.parse(request.body ?? {}).password, request.ip, true)));
+  app.post<{ Params: { token: string } }>('/api/public/secure-email/:token/file', async (request, reply) => {
+    secureLimit(request.ip); const i = asked.parse(request.body ?? {}); return sendUpload(reply, await secureFile(request.params.token, i.password ?? '', i.file_id ?? '', request.ip));
+  });
+
   app.post('/api/messaging/files', async (request, reply) => {
     const ctx = await requireMember(request);
     if (!ctx.can('conversation.edit') && !ctx.can('conversation.view')) throw forbidden();

@@ -15,7 +15,7 @@ import { type Bootstrap, type Channel, type ChannelOption, type Copy, errorText,
 import { SnoozeDialog } from './Dialogs';
 import { EmailEditor } from './EmailEditor';
 import { docOf, wordsOf } from './rich';
-import { AttachButton, CopyField, type Draft, DraftState, FileChips, forgotFile, useAfterSend, useDraft, useFiles, type Words } from './writing';
+import { AttachButton, CopyField, SecureFields, type SecureChoice, type Draft, DraftState, FileChips, forgotFile, useAfterSend, useDraft, useFiles, type Words } from './writing';
 
 interface Rendered { templateId: string; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[]; language: string | null }
 interface Options { options: ChannelOption[]; care_warning?: string | null; person: { name: string; language: string | null; safetyHold: boolean } | null }
@@ -35,6 +35,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
   const [topic, setTopic] = useState(start?.topic ?? '');
   const [body, setBody] = useState(start?.body ?? ''); const [doc, setDoc] = useState<JSONContent | null>(start?.doc ?? (start?.body ? docOf(start.body) : null));
   const [cc, setCc] = useState<Copy[]>(start?.cc ?? []); const [bcc, setBcc] = useState<Copy[]>(start?.bcc ?? []); const [copies, setCopies] = useState(Boolean(start?.cc?.length || start?.bcc?.length));
+  const [secure, setSecure] = useState<SecureChoice>(null);
   const [purpose, setPurpose] = useState<Purpose>(start?.purpose ?? 'operational');
   const [template, setTemplate] = useState<Rendered | null>(null);
   const files = useFiles(null, start?.files);
@@ -96,7 +97,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
       const r = await api<{ id: string | null; result: SendResult | null }>('/api/messaging/threads', {
         json: {
           person: to === 'person' ? recipient : { address: address.trim() }, subject: topic.trim() || undefined, queueId, category, priority, sensitive,
-          message: { channel, body, subject: channel === 'email' ? subject || null : null, templateId: template?.templateId ?? null, ...(outside ? { purpose: sensitive ? 'sensitive' : purpose } : {}), attachments: channel === 'sms' ? [] : files.files, filesChecked: files.checked, undo: true, draftId, ...(channel === 'email' && !neutral ? { doc, cc, bcc } : {}), ...(thenStatus ? { thenStatus } : {}), ...(at ? { scheduledAt: at } : {}) },
+          message: { channel, body, subject: channel === 'email' ? subject || null : null, templateId: template?.templateId ?? null, ...(outside ? { purpose: sensitive ? 'sensitive' : purpose } : {}), attachments: channel === 'sms' ? [] : files.files, filesChecked: files.checked, undo: true, draftId, ...(channel === 'email' && !neutral ? { doc, cc: secure ? [] : cc, bcc: secure ? [] : bcc, ...(secure ? { secure } : {}) } : {}), ...(thenStatus ? { thenStatus } : {}), ...(at ? { scheduledAt: at } : {}) },
         },
       });
       if (!r.id || r.result?.outcome === 'blocked') { setRefused(r.result?.reasons ?? ['The message was not sent.']); return; }
@@ -142,12 +143,13 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           )}
           {outside && option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
           {outside && option?.note && option.holdUntil && <div className="msg-hint msg-hint-info"><span>{option.note}</span></div>}
-          {channel === 'email' && !neutral && <Input variant="borderless" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Email subject" maxLength={200} className="msg-compose-subject" aria-label="Email subject" suffix={<span>{!copies && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}</span>} />}
-          {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Cc" value={cc} onChange={setCc} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
+          {channel === 'email' && !neutral && <Input variant="borderless" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Email subject" maxLength={200} className="msg-compose-subject" aria-label="Email subject" suffix={<span>{!copies && !secure && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}{!secure && <Button type="link" size="small" onClick={() => { setSecure({ days: 30, password: '' }); setCc([]); setBcc([]); setCopies(false); }}>Secure</Button>}</span>} />}
+          {channel === 'email' && !neutral && secure && <SecureFields value={secure} onChange={setSecure} />}
+      {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Cc" value={cc} onChange={setCc} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
           <div className="msg-compose-tools">
             <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" disabled={!channel} placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select"
               value={template?.templateId} onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
-            {outside && !sensitive && <Select<Purpose> size="small" value={purpose} onChange={setPurpose} className="msg-purpose-select" aria-label="Purpose" options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />}
+            {outside && !sensitive && !secure && <Select<Purpose> size="small" value={purpose} onChange={setPurpose} className="msg-purpose-select" aria-label="Purpose" options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />}
           </div>
           {template && (template.usedFallback || !template.approved || template.missing.length > 0) && (
             <div className="msg-template-notes">
@@ -159,7 +161,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           <div className="msg-compose-text">
             {neutral
               ? <Alert type="info" title={sensitive || purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} />
-              : channel === 'email' ? <EmailEditor label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder="Write an email. No health details." onSend={() => void send()} onFiles={files.add} />
+              : channel === 'email' ? <EmailEditor label="Message" doc={doc} onChange={(tree, text) => write(text, tree)} readOnly={lockedToTemplate} placeholder={secure ? 'Write the email. It is read only on our page.' : 'Write an email. No health details.'} onSend={() => void send()} onFiles={files.add} />
               : <Input.TextArea value={body} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} variant="borderless" autoSize={{ minRows: size === 'max' ? 14 : 6, maxRows: size === 'max' ? 30 : 12 }} aria-label="Message"
                   onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } }}
                   placeholder={!recipient ? 'Select a recipient first' : !channel ? (optionsQuery.isFetching ? 'Checking channels…' : 'No channel available') : lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Write a text'} />}

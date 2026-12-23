@@ -40,13 +40,13 @@ defineObject({
     json('member_ids', 'Members'), pick('assignment_method', 'Assignment method', 'queue_assignment', { default: 'manual' }),
     num('first_response_minutes', 'First response target (minutes)', { min: 1, max: 43200 }),
     num('max_open_per_person', 'Maximum open per user', { min: 1, max: 500 }),
-    email('email_address', 'Email address', { help: 'Email to this address comes to this inbox, and answers go back to it.' }), text('from_name', 'Sender name', { maxLength: 60, help: 'Shown as the sender of email from this inbox.' }),
+    email('email_address', 'Email address', { help: 'Email to this address comes to this inbox, and answers go back to it.' }), area('email_signature', 'Email signature', { maxLength: 1000, help: 'Added to email from this inbox instead of the writer’s own signature.' }), text('from_name', 'Sender name', { maxLength: 60, help: 'Shown as the sender of email from this inbox.' }),
     json('office_hours', 'Office hours'), ref('after_hours_template_id', 'After-hours reply', 'message_template'),
     multiCategories(), bool('is_default', 'Default inbox'), bool('active', 'Active', { default: true }),
     text('rr_last_user_id', 'Last assigned user', { readOnly: true }),
   ],
   hooks: { beforeSave: async (ctx, next) => { if (next.office_hours !== undefined) next.office_hours = checkedHours(next.office_hours); if (next.after_hours_template_id) await (await import('../modules/messaging/after-hours.js')).checkTemplate(ctx.agencyId, String(next.after_hours_template_id)); } },
-  sections: [{ key: 'main', label: 'Team inbox', columns: 2, fields: ['name', 'description', 'assignment_method', 'first_response_minutes', 'max_open_per_person', 'email_address', 'from_name', 'categories', 'is_default', 'active'] }],
+  sections: [{ key: 'main', label: 'Team inbox', columns: 2, fields: ['name', 'description', 'assignment_method', 'first_response_minutes', 'max_open_per_person', 'email_address', 'from_name', 'email_signature', 'categories', 'is_default', 'active'] }],
   listColumns: ['name', 'assignment_method', 'first_response_minutes', 'is_default', 'active'],
 });
 

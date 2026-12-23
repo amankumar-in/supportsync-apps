@@ -5,6 +5,7 @@ import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select } f
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../../lib/api';
+import { zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { PicklistInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
@@ -81,3 +82,21 @@ function ForwardForm({ detail, m, onClose, onDone, setBusy, may, about }: { deta
     </Form>
   );
 }
+
+/** What became of a secure email, and the way to end it. */
+export function SecureLine({ m, canEdit, onChanged }: { m: Message; canEdit: boolean; onChanged: () => void }) {
+  const { modal, message } = App.useApp();
+  const [opened] = useState(() => Date.now());
+  const secure = m.meta.secure as { ends: string; withdrawn: boolean } | undefined;
+  if (!secure) return null;
+  const ended = new Date(secure.ends).getTime() < opened;
+  const end = () => modal.confirm({ title: 'Withdraw this secure email?', content: 'The link stops working at once. This cannot be undone.', okText: 'Withdraw', okButtonProps: { danger: true },
+    onOk: () => act('withdraw_secure_email', { message_id: m.id }).then(() => { void message.success('Withdrawn'); onChanged(); }).catch((e) => void message.error(errorText(e))) });
+  return (
+    <p className="msg-secure-line">
+      Secure email. {secure.withdrawn ? 'Withdrawn.' : ended ? 'Ended.' : `Readable until ${zoned(secure.ends).format('MMM D, YYYY')}.`}
+      {canEdit && !secure.withdrawn && !ended && <Button type="link" size="small" onClick={end}>Withdraw</Button>}
+    </p>
+  );
+}
+

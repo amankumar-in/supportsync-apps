@@ -511,7 +511,7 @@ export function matchAssignRule(rules: AssignRule[], facts: AssignFacts): Assign
   return null;
 }
 
-export interface OutOfOffice { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null }
+export interface OutOfOffice { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null; /** Sent once to a person who emails while this user is away. */ autoReply?: string | null }
 export const isAway = (ooo: OutOfOffice | null | undefined, at: Date): boolean => {
   if (!ooo || (!ooo.from && !ooo.until)) return false;
   const t = at.getTime();

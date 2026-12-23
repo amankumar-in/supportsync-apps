@@ -2,7 +2,7 @@
 // Precedents: Gmail (undo, schedule, autosave), Front (shared drafts).
 import type { JSONContent } from '@tiptap/core';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Modal, Select, Spin, Tag, Upload } from 'antd';
+import { App, Button, Checkbox, Dropdown, Modal, Select, Spin, Tag, Upload, Input } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { zoned } from '../../lib/format';
@@ -137,4 +137,17 @@ export function useAfterSend(onTakenBack?: (threadId: string) => void) {
       if (r.noNotice?.length) notification.warning({ title: 'Secure message sent. Notice not sent', description: <ul className="msg-reasons">{r.noNotice.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
     };
   }, [message, notification, refresh, onTakenBack]);
+}
+
+export type SecureChoice = { days: number; password: string } | null;
+/** Secure email: the words stay with us, the email carries a link that ends, and the password goes another way. */
+export function SecureFields({ value, onChange }: { value: NonNullable<SecureChoice>; onChange: (next: SecureChoice) => void }) {
+  return (
+    <div className="msg-secure">
+      <Select aria-label="Link ends after" value={value.days} onChange={(days) => onChange({ ...value, days })} popupMatchSelectWidth={false} options={[1, 7, 30, 90].map((d) => ({ value: d, label: d === 1 ? 'Ends in 1 day' : `Ends in ${d} days` }))} />
+      <Input aria-label="Password for the reader" placeholder="Password for the reader" value={value.password} maxLength={100} autoComplete="off" onChange={(e) => onChange({ ...value, password: e.target.value })} />
+      <Button type="link" size="small" onClick={() => onChange(null)}>Not secure</Button>
+      <p>The email only carries a link. Tell the reader the password by phone.</p>
+    </div>
+  );
 }

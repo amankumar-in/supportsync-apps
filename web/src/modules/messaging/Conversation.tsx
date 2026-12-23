@@ -20,7 +20,7 @@ import { Composer, type ComposerHandle } from './Composer';
 import { act } from '../cards/data';
 import { API_URL } from '../../config';
 import { activeAgency } from '../../lib/api';
-import { ForwardPanel, MessageFiles } from './MessageParts';
+import { ForwardPanel, MessageFiles, SecureLine } from './MessageParts';
 import { RichText } from './rich';
 import { Icon } from '../../ui/Icon';
 import { DetailsDrawer } from './Details';
@@ -83,6 +83,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
           {m.quoted && <button type="button" className="msg-quoted-toggle" aria-expanded={quoted} aria-label={quoted ? 'Hide earlier messages' : 'Show earlier messages'} onClick={() => setQuoted(!quoted)}><Icon name="more" /></button>}
           {m.quoted && quoted && <div className="msg-quoted"><RichText doc={m.quoted} /></div>}
           <MessageFiles m={m} canSave={canFile} onChanged={onChanged} />
+          <SecureLine m={m} canEdit={canEdit} onChanged={onChanged} />
         </div>
         {warnings.length > 0 && <div className="msg-why" role="note"><strong>Check this email before you act on it</strong><ul className="msg-reasons">{warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}
         {m.direction === 'out' && outsideChannel && m.outside_body && m.body && m.outside_body !== m.body && !m.outside_body.includes(m.body) ? <div className="msg-inner-note">Written by staff (not sent): “{m.body}”</div> : null}

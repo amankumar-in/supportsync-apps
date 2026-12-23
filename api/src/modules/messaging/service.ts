@@ -2,6 +2,7 @@
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
 import { memberContentSql } from './member-content.js';
+import { keepSecureEmail, newSecureEmail, type SecureInput } from './secure-email.js';
 import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from './rich-text.js';
 import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
@@ -705,7 +706,7 @@ export function missingText(missing: string[]): string {
 }
 
 export interface SendInputBody {
-  channel: Channel; body?: string; /** The words with their formatting (email). The plain words are made from it. */ doc?: unknown; cc?: CopyInput[]; bcc?: CopyInput[]; /** Staff looked: the files hold no health or identity details. Asked for when a file goes by email about a member. */ filesChecked?: boolean;
+  /** Email only: the words and files stay here; the email carries a link. */ secure?: SecureInput; channel: Channel; body?: string; /** The words with their formatting (email). The plain words are made from it. */ doc?: unknown; cc?: CopyInput[]; bcc?: CopyInput[]; /** Staff looked: the files hold no health or identity details. Asked for when a file goes by email about a member. */ filesChecked?: boolean;
   /** Waits the few seconds in which the person can take the message back. */ undo?: boolean; /** Leaves the conversation as it stands (a forward answers nobody). */ keepState?: boolean; draftId?: string | null; subject?: string | null; templateId?: string | null; purpose?: Purpose; participantId?: string | null; urgentReason?: string | null;
   attachments?: MessageRow['attachments']; scheduledAt?: string | null; thenStatus?: 'open' | 'pending' | 'closed' | null; /** Tells the person that a secure message waits. 'auto' uses what they agreed to: a text, else an email. */ promptBy?: 'auto' | 'sms' | 'email' | null; dryRun?: boolean;
 }
@@ -747,7 +748,11 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   // What a helper would read about a sensitive matter is refused on every channel (COMM-115).
   if (thread.sensitive && input.channel !== 'note' && (input.channel !== 'secure' || person?.kind === 'helper')) purpose = 'sensitive';
 
-  const files = await filesFor(ctx, threadId, input, person, aboutMember(thread, person), purpose);
+  const secure = input.channel === 'email' ? input.secure : undefined;
+  if (secure && ((input.cc?.length ?? 0) > 0 || (input.bcc?.length ?? 0) > 0)) throw badRequest('A secure email goes to one person. Take the copies out.');
+  // The files of a secure email are read on our page, so they are checked like any file, not like files that travel by email.
+  if (secure) purpose = 'secure_prompt';
+  const files = await filesFor(ctx, threadId, secure ? { ...input, channel: 'secure' } : input, person, aboutMember(thread, person), secure ? 'operational' : purpose);
 
   // ----- Internal note -----
   if (input.channel === 'note') {
@@ -773,13 +778,19 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   }
 
   if (thread.status === 'closed' && !input.dryRun) await query(`update ${T} set status = 'open', closed_at = null where id = $1`, [threadId]);
-  const signature = input.channel === 'email' ? mine.signature : null; const signatureDoc = input.channel === 'email' ? mine.signature_doc : null;
+  // The shared inbox's signature, else the writer's own: the one for replies when the conversation already has an email.
+  const [inbox] = input.channel === 'email' && thread.queue_id ? await query<{ email_signature: string | null }>(`select email_signature from o_message_queue where id = $1 and agency_id = $2 and deleted_at is null`, [thread.queue_id, ctx.agency.id]) : [];
+  const replying = input.channel === 'email' && mine.reply_signature_doc && (await query(`select 1 from msg_message where thread_id = $1 and channel = 'email' and status not in ('cancelled','blocked') limit 1`, [threadId])).length > 0;
+  const signatureDoc = input.channel !== 'email' ? null : inbox?.email_signature?.trim() ? textDoc(inbox.email_signature.trim()) : replying ? mine.reply_signature_doc : mine.signature_doc;
+  const signature = input.channel !== 'email' ? null : signatureDoc ? docText(signatureDoc).slice(0, 1000) : mine.signature;
   const cc = input.channel === 'email' ? await findCopies(ctx, input.cc ?? []) : NO_COPIES; const bcc = input.channel === 'email' ? await findCopies(ctx, (input.bcc ?? [])) : NO_COPIES; const copies = [...cc.copies, ...bcc.copies];
   const answer = input.channel !== 'secure' && await isAnswer(ctx.agency.id, threadId, at);
   // An answer without a subject keeps the one of the email it answers, so that it stays in the other person's thread too.
   if (input.channel === 'email' && !subject && purpose === 'operational') subject = answerSubject((await query<{ subject: string }>(`select subject from msg_message where thread_id = $1 and channel = 'email' and subject is not null and status <> 'cancelled' and deleted_at is null order by created_at desc limit 1`, [threadId]))[0]?.subject);
-  const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body, subject, fromApprovedTemplate, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
+  const made = secure ? newSecureEmail(secure, messagingSettings(ctx.agency).displayName, ctx.agency.timezone, at) : null;
+  const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body: made ? '' : body, subject: made ? null : subject, fromApprovedTemplate, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
   const copyReasons = [...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email only says that something waits. Take the copies out.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
+  if (made && built.outside) built.outside = { subject: made.outside.subject, body: made.outside.body };
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...copyReasons];
   const blocked = built.decision.outcome === 'block' || Boolean(built.connectionReason) || copyReasons.length > 0;
   const scheduled = input.scheduledAt ? new Date(input.scheduledAt) : null;
@@ -797,20 +808,21 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
       `insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, recipient_participant_id, to_address, subject, body, outside_body, status, purpose, urgent_reason, reasons,
                                 attachments, template_id, meta, scheduled_at, sent_at, created_at, cc, bcc, doc)
        values ($1,$2,'out',$3,'staff',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) returning *`,
-      [ctx.agency.id, threadId, input.channel, ctx.user.id, ctx.user.name, participant!.id, built.address, built.outside?.subject ?? subject, body, built.outside?.body ?? null, status, purpose,
+      [ctx.agency.id, threadId, input.channel, ctx.user.id, ctx.user.name, participant!.id, built.address, made ? subject : built.outside?.subject ?? subject, body, built.outside?.body ?? null, status, purpose,
         built.decision.urgentOverride ? input.urgentReason : null, JSON.stringify(reasons), JSON.stringify(files), templateId,
-        JSON.stringify({ shared_phone: built.sharedWith > 0, held_for_quiet_hours: built.decision.outcome === 'hold', language_fallback: usedFallbackLanguage, ...(outsideChannel && !blocked ? { before, undo_until: undoUntil } : {}), ...(files.length && input.filesChecked ? { files_checked_by: ctx.user.id } : {}) }), sendAt, status === 'sent' ? at : null, at,
+        JSON.stringify({ ...(made ? { secure: { ends: made.expires, withdrawn: false } } : {}), shared_phone: built.sharedWith > 0, held_for_quiet_hours: built.decision.outcome === 'hold', language_fallback: usedFallbackLanguage, ...(outsideChannel && !blocked ? { before, undo_until: undoUntil } : {}), ...(files.length && input.filesChecked ? { files_checked_by: ctx.user.id } : {}) }), sendAt, status === 'sent' ? at : null, at,
         JSON.stringify(cc.copies), JSON.stringify(bcc.copies), doc ? JSON.stringify(doc) : null]);
     if (outsideChannel && !blocked) {
       const [outbox] = await q<{ id: string }>(
         `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, meta, scheduled_at, next_attempt_at, created_by, created_at, cc, bcc, html)
          values ($1,$2,$3,$3,$4,$5,'queued','conversation',$6,$7,$8,'conversation',$9,$10,$11,$8,$12,$13,$14,$15) returning id`,
         [ctx.agency.id, input.channel, built.address, built.outside!.subject, built.outside!.body, threadId, person?.memberId ?? thread.member_id, ctx.user.id,
-          JSON.stringify({ message_id: row!.id, thread_id: threadId, person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: body, staff_subject: subject, from_template: fromApprovedTemplate,
-            urgent_reason: built.decision.urgentOverride ? input.urgentReason : undefined, signature, recheck: true, ...(answer ? { answer: true } : {}), ...(doc ? { doc } : {}), ...(signatureDoc ? { signature_doc: signatureDoc } : {}), ...(files.length ? { files: files.map((f) => f.id) } : {}) }), sendAt, sendAt ?? undoUntil, at,
+          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: made ? built.outside!.body : body, staff_subject: made ? built.outside!.subject : subject, from_template: fromApprovedTemplate,
+            urgent_reason: built.decision.urgentOverride ? input.urgentReason : undefined, signature, recheck: true, ...(answer ? { answer: true } : {}), ...(doc ? { doc } : {}), ...(signatureDoc ? { signature_doc: signatureDoc } : {}), ...(files.length && !made ? { files: files.map((f) => f.id) } : {}) }), sendAt, sendAt ?? undoUntil, at,
           JSON.stringify(cc.copies), JSON.stringify(bcc.copies), built.outside!.html ?? null]);
       await q(`update msg_message set outbox_id = $2 where id = $1`, [row!.id, outbox!.id]);
       row!.outbox_id = outbox!.id;
+      if (made) await keepSecureEmail(q, ctx.agency.id, row!.id, made, secure!.password, at);
     }
     return row!;
   });
@@ -1216,6 +1228,7 @@ async function received(agencyId: string, input: Inbound): Promise<InboundResult
   if (!thread.assignee_id) await autoAssign(agencyId, thread, { channel: input.channel, body, language: person?.language, careManagerId: person?.careManagerId });
   else {
     const away = isAway((await userSetting(agencyId, thread.assignee_id)).out_of_office, at);
+    if (away) await awayReply(agencyId, thread, input.channel, person).catch(logFailure('Automatic reply while away'));
     if (away) await assignThread(agencyId, thread, { assigneeId: thread.assignee_id }, null, 'new reply while away');
     else await notify(agencyId, thread.assignee_id, { event: 'message.reply', kind: 'message', title: `New ${input.channel === 'sms' ? 'text' : input.channel === 'email' ? 'email' : 'secure message'}: ${thread.subject}`, link: `/inbox?c=${thread.id}` });
   }
@@ -1232,6 +1245,16 @@ async function received(agencyId: string, input: Inbound): Promise<InboundResult
     else await addEvent(agencyId, thread.id, `Replied ${meaning.keyword}, but no single reminder is waiting on this number. Nothing was changed. Read it and answer.`, null);
   }
   return { handled: 'message', threadId: thread.id, messageId: message!.id, reply };
+}
+
+/** The away user's own words, by email, once to each conversation in each time away. Every sending rule applies; an automatic message is never answered. */
+async function awayReply(agencyId: string, thread: ThreadRow, channel: string, person: Person | null): Promise<void> {
+  if (channel !== 'email' || !person || !thread.assignee_id) return;
+  const ooo = (await userSetting(agencyId, thread.assignee_id)).out_of_office; const words = ooo.autoReply?.trim(); if (!words) return;
+  const { sendToPerson } = await import('./send.js');
+  const answer = await sendToPerson({ agencyId, userId: null, to: { person: { object: person.object, id: person.id } }, channel: 'email', use: 'away_reply', words, subject: { en: 'Automatic reply', es: 'Respuesta automática' }, about: { object: 'conversation', id: thread.id }, key: `${thread.id}:away:${ooo.from ?? ''}:${ooo.until ?? ''}`,
+    ...(person.quietStart ? {} : { urgent: 'Answer to a message that came in a moment ago' }) });
+  await addEvent(agencyId, thread.id, answer.sent ? (answer.again ? 'The automatic reply was already sent.' : `Automatic reply sent: “${words}”`) : `No automatic reply. ${answer.reasons.join(' ')}`, null);
 }
 
 // ---------- A member's communication log ----------

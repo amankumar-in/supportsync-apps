@@ -41,6 +41,7 @@ const CheckInPublicPage = lazy(() => import('./modules/calendar/public/CheckInPu
 const FeedbackPublicPage = lazy(() => import('./modules/calendar/public/FeedbackPublicPage').then((m) => ({ default: m.FeedbackPublicPage })));
 const ConnectPage = lazy(() => import('./pages/ConnectPage').then((m) => ({ default: m.ConnectPage })));
 const SharedRecordPage = lazy(() => import('./pages/SharedRecordPage').then((m) => ({ default: m.SharedRecordPage })));
+const SecureEmailPage = lazy(() => import('./modules/messaging/public/SecureEmailPage').then((m) => ({ default: m.SecureEmailPage })));
 const PayPage = lazy(() => import('./modules/billing/public/PayPage').then((m) => ({ default: m.PayPage })));
 const ClassInvitePublicPage = lazy(() => import('./modules/calendar/public/ClassInvitePublicPage').then((m) => ({ default: m.ClassInvitePublicPage })));
 const OnboardingPublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.OnboardingPublicPage })));
@@ -144,6 +145,7 @@ export function App() {
             <Route path="/offer/:token" element={<OfferPublicPage />} />
             <Route path="/class/:token" element={<ClassInvitePublicPage />} />
             <Route path="/pay/:token" element={<PayPage />} />
+            <Route path="/secure/:token" element={<SecureEmailPage />} />
             <Route path="/onboarding/:token" element={<OnboardingPublicPage />} />
             <Route path="/questionnaire/:token" element={<QuestionnairePublicPage />} />
             <Route path="/connect/:id" element={<ConnectPage />} />
