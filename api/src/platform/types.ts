@@ -143,6 +143,8 @@ export interface ObjectDef {
   hidden?: boolean;
   /** One record per real person or event: offering a copy would only make a duplicate. */
   noClone?: boolean;
+  /** Written by the product's own steps and kept as it is: the general screens offer no new, edit, copy, import or delete. The save hook refuses them too. */
+  kept?: boolean;
   /** Dedicated screen that replaces the generic list page, e.g. "/calendar". */
   route?: string;
   hooks?: ObjectHooks;

@@ -40,7 +40,7 @@ export const roleTemplates: RoleTemplate[] = [
     objects: { foster_rate: 'full', foster_statement: 'edit', foster_placement: 'view', foster_absence: 'view', foster_home: 'view', note: 'none', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', member_contact: 'none' }, special: ['foster.pay', 'billing.submit', 'billing.post', 'eligibility.run', 'data.export', 'reports.view', 'reports.build'] },
   { key: 'privacy_officer', name: 'Privacy Officer', description: 'Approves sensitive access and helper grants, handles records requests, disclosures and incidents, reviews the audit trail.', recordAccess: 'all',
     groups: { crm: 'view', care: 'view', work: 'full', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'none', compliance: 'full', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'edit', reports: 'view', foster: 'view' },
-    objects: { member_contact: 'full' }, special: ['phi.sensitive', 'phi.break_glass', 'audit.view', 'data.export', 'data.restore', 'reports.view', 'compliance.manage', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold'] },
+    objects: { member_contact: 'full', disclosure: 'edit' }, special: ['phi.sensitive', 'phi.break_glass', 'audit.view', 'data.export', 'data.restore', 'reports.view', 'compliance.manage', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold'] },
   { key: 'trainee', name: 'Trainee', description: 'Supervised. Works only assigned members; every note waits for a supervisor’s co-signature. No export or billing.', recordAccess: 'own',
     groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, objects: { grievance: 'edit', incident_report: 'edit' }, special: ['scheduling.reschedule', 'scheduling.cancel'] },
   { key: 'auditor', name: 'Auditor (read-only)', description: 'Time-limited read-only access for outside reviewers.', recordAccess: 'all',
@@ -82,4 +82,5 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   { version: 3, role: 'agency_admin', permissions: ['workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage'], why: 'The agency admin manages staff records, credentialing and training.' },
   { version: 3, role: 'supervisor', permissions: ['training.manage'], why: 'Supervisors verify the training of the people they supervise.' },
   ...STAFF_ROLES.map((role) => ({ version: 4, role, permissions: OWN_TIME, why: 'Every staff member sees their own time cards, staff time and expenses.' })),
+  { version: 5, role: 'privacy_officer', permissions: ['disclosure.create', 'disclosure.edit'], why: 'The privacy officer releases records and keeps the disclosure log.' },
 ];

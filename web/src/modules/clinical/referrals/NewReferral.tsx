@@ -9,6 +9,7 @@ import type { RecordRow } from '../../../lib/types';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useClinicalSettings, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
 import { checkSharing, type ShareCheck } from '../consents/data';
+import { Part2Notice } from '../consents/Part2Notice';
 import { ShareDecisions } from '../consents/ShareCheck';
 import { Facts, usePickLabel } from '../shared';
 
@@ -60,6 +61,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
   }, [open, key]);
 
   const followDays = settings.data?.settings.referralFollowUpDays;
+  const part2 = Boolean(check?.decisions.some((d) => d.category === 'sud_part2' && d.allowed && d.consent_id)); const [noticeSent, setNoticeSent] = useState(false);
   const blockedKinds = check ? check.decisions.filter((d) => !d.allowed) : [];
   // A task to offer the member the sharing form. The blocked kinds are unticked so the referral can go on meanwhile.
   const askMember = async () => {
@@ -82,6 +84,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
     if (at === 1 && !draft.organization_id && !draft.organization_name.trim()) out.push('Organization is required.');
     if (at === 2) {
       if (blockedKinds.length) out.push('Some selected information cannot be shared. Clear it or obtain consent.');
+      if (part2 && !noticeSent) out.push('Confirm that the notice page goes with the substance use treatment records.');
       if (!draft.sent_on) out.push('Date sent is required.');
       else if (draft.sent_on > today) out.push('Date sent cannot be in the future.');
       if (!draft.shared.length && !draft.consent_basis) out.push('Sharing basis is required.');
@@ -108,7 +111,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
         what_was_sent: draft.what_was_sent.trim() || null, route: draft.route, sent_on: draft.sent_on, ...(draft.consent_basis ? { consent_basis: draft.consent_basis } : {}),
         ...(draft.follow_up_date ? { follow_up_date: draft.follow_up_date } : {}), follow_up_owner_id: draft.follow_up_owner_id, plan_tracked: draft.plan_tracked,
         authorization_decision_on: draft.plan_tracked ? draft.authorization_decision_on : null, plan_denied: draft.plan_tracked ? draft.plan_denied : false,
-        ...(draft.shared.length ? { shared_categories: draft.shared } : {}), ...(from?.goalId ? { goal_id: from.goalId } : {}), ...(from?.noteId ? { note_id: from.noteId } : {}),
+        ...(draft.shared.length ? { shared_categories: draft.shared, part2_notice: part2 && noticeSent } : {}), ...(from?.goalId ? { goal_id: from.goalId } : {}), ...(from?.noteId ? { note_id: from.noteId } : {}),
       });
       message.success(`Referral ${result.referral.number ?? ''} created${draft.shared.length ? ' · disclosure logged' : ''}`);
       refresh(); onClose(); onCreated?.(result.referral);
@@ -160,6 +163,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 <Checkbox.Group className="clc-category-grid" value={draft.shared} onChange={(v) => set({ shared: v as string[] })} options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
               </Form.Item>
               {check && <div className="ss-gap-bottom"><Typography.Text strong>Consent check</Typography.Text><ShareDecisions check={check} /></div>}
+              {part2 && draft.member_id && <div className="ss-gap-bottom"><Part2Notice memberId={draft.member_id} recipientName={draft.organization_name} organizationId={draft.organization_id} purpose="care_coordination" value={noticeSent} onChange={setNoticeSent} /></div>}
               {blockedKinds.length > 0 && (
                 <Alert className="ss-gap-bottom" type="warning" showIcon title="Member consent required for some information"
                   description="The referral can proceed without the blocked information."

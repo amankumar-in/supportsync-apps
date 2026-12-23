@@ -111,10 +111,12 @@ function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow
   );
 }
 
+/** A kept record is only read: what it does not hold is left out. */
+const blank = (v: unknown) => v === null || v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length);
 function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
   const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field]) || (record[field.key] !== null && record[field.key] !== undefined);
   const sections = def.sections
-    .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))
+    .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!) && !(def.kept && blank(record[f!.key]))) }))
     .filter((s) => s.fields.length);
   return (
     <Collapse
@@ -197,8 +199,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     );
   }
 
-  const canEdit = can(`${object}.edit`);
-  const canDelete = can(`${object}.delete`);
+  const canEdit = can(`${object}.edit`) && !def.kept;
+  const canDelete = can(`${object}.delete`) && !def.kept;
   const parts = [...extrasFor(object).map((fn) => fn(record, def, can)), ...(extras ? [extras(record, def)] : [])];
   const extra: RecordPageExtras = {
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,
@@ -239,7 +241,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   });
 
   // Any record about a person, a partner or money can hold files, the way Salesforce records have Files.
-  const filesTab = can('document.view') && ['care', 'crm', 'billing', 'clinical'].includes(def.group ?? '') && !['document', 'member'].includes(object) && !(def.related ?? []).some((rel) => rel.object === 'document') && !def.hidden;
+  const filesTab = can('document.view') && ['care', 'crm', 'billing', 'clinical'].includes(def.group ?? '') && !['document', 'member'].includes(object) && !(def.related ?? []).some((rel) => rel.object === 'document') && !def.hidden && !def.kept;
 
   // On a tab with work of its own, nobody comes to edit the record: Edit stands in the menu there.
   const toMenu = Boolean(extra.tabs?.find((t) => t.key === tabKey)?.ownWork);
@@ -247,14 +249,14 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     <div className="ss-page ss-record">
       <Head
         back={{ to: listPath(def), label: def.plural }} title={record._name || 'Untitled'} photo={own?.photo} status={own?.status}
-        about={own?.about ?? (number && number !== record._name ? `${def.label} ${number}` : def.label)}
+        about={own?.about ?? (number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
         actions={(
           <>
             <MoreActions
               folded={own && <>{own.folded}{extra.actions}</>}
               items={[
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
-                ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(can(`${object}.create`) && !def.noClone && !def.kept ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
                 { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
                 ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),

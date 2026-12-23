@@ -32,7 +32,7 @@ const GROUP: Record<string, string> = { care: 'core', setup: 'core', work: 'core
 const OBJECT: Record<string, string> = {
   organization: 'core', contact: 'core', payer: 'core', legacy_record: 'core', legacy_claim: 'core', legacy_open_item: 'core', agency_holiday: 'core', care_team_member: 'core', staff_profile: 'core', staff_emergency_contact: 'core',
   coverage: 'eligibility', coverage_change: 'eligibility', authorization: 'eligibility', auth_flag: 'eligibility', eligibility_check: 'eligibility', eligibility_batch: 'eligibility', plan_form: 'documents',
-  consent: 'safety', disclosure: 'safety', records_request: 'safety', legal_hold: 'safety', privacy_incident: 'safety', grievance: 'safety', incident_report: 'safety', access_review: 'safety', retention_rule: 'safety', corrective_action: 'safety', compliance_duty: 'safety', plan_requirement: 'safety',
+  consent: 'safety', disclosure: 'safety', disclosure_refusal: 'safety', records_request: 'safety', legal_hold: 'safety', privacy_incident: 'safety', grievance: 'safety', incident_report: 'safety', access_review: 'safety', retention_rule: 'safety', corrective_action: 'safety', compliance_duty: 'safety', plan_requirement: 'safety',
 };
 const PERMISSION: Array<[RegExp, string]> = [[/^scheduling\./, 'scheduling'], [/^(notes|meds|orders|forms)\./, 'clinical'], [/^billing\./, 'billing'], [/^eligibility\./, 'eligibility'], [/^reports\./, 'reports'], [/^(workforce|time|credentialing|training|grants)\./, 'workforce'], [/^foster\./, 'foster']];
 

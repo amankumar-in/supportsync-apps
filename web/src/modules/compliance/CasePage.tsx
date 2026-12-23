@@ -68,7 +68,7 @@ export function CasePage() {
   const { slug, id } = useParams(); const object = SLUG[slug ?? '']; const [params, setParams] = useSearchParams();
   const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp();
   const { object: getObject, option, picklist } = useMeta();
-  const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false); const [adding, setAdding] = useState(false);
+  const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false); const [adding, setAdding] = useState(false); const [allSteps, setAllSteps] = useState(false);
   const key = ['compliance', 'case', object, id];
   const q = useQuery({ queryKey: key, queryFn: () => api<CaseDetail>(`/api/compliance/case/${object}/${id}`), enabled: Boolean(object && id) });
   const def = object ? getObject(object) : undefined; const d = q.data; const r = d?.record; const number = r?.number ? String(r.number) : '';
@@ -91,8 +91,11 @@ export function CasePage() {
     },
   });
   const next = d.steps.find((s) => s.primary && !s.danger); const privacy = object === 'privacy_incident';
-  // While members still wait for their notice, sending it is the next step and the review waits in the menu.
-  const unsent = privacy && r.decision === 'breach' && (d.affected ?? []).some((a) => !a.sent_on); const main = unsent ? undefined : next;
+  // Of the notices still to send, the one due first is the next step; the review waits in the menu.
+  const waiting = privacy && r.decision === 'breach' && (d.affected ?? []).some((a) => !a.sent_on);
+  const firstOut = privacy && d.steps.some((s) => s.key === 'outside') ? (d.outside ?? []).filter((n) => !n.sent_on && n.required && n.due).sort((a, b) => a.due!.localeCompare(b.due!))[0] : undefined;
+  const outFirst = firstOut && (!waiting || !r.notice_due || firstOut.due! <= String(r.notice_due).slice(0, 10)) && ['notices', 'review'].includes(String(r.stage)) || (firstOut && firstOut.due! < agencyToday()) ? firstOut : undefined;
+  const unsent = waiting && !outFirst; const main = unsent || outFirst ? undefined : next;
   const step: StepButton = (k, label, initial) => { const s = d.steps.find((x) => x.key === k); return s && s !== main ? <Button size="small" onClick={() => start(s, label, initial)}>{label ?? s.label}</Button> : null; };
   const others = d.steps.filter((s) => s !== main && !(privacy && PLACED.has(s.key)));
   const field = (k: string): FieldDef | undefined => def.fields.find((f) => f.key === k); const filled = (k: string) => hasValue(r, k);
@@ -112,7 +115,7 @@ export function CasePage() {
   const situations: Array<Situation | false | null | undefined> = [
     privacy && r.ongoing === true && !closed && { tone: 'bad', title: 'Information is still exposed', why: 'Record what stopped it as soon as it is contained.' },
     membersLate && { tone: 'bad', title: 'Member notices are late', why: `They were due ${formatDate(r.notice_due)}.` },
-    ...overdue.map((n): Situation => ({ tone: 'bad', title: `Notice to ${noticeName(n, option('privacy_notice_to', n.to)?.label)} is late`, why: `It was due ${n.at ? formatDateTime(n.at) : formatDate(n.due)}.`, action: step('outside', 'Record notice', { line: n.key }) })),
+    ...overdue.map((n): Situation => ({ tone: 'bad', title: `Notice to ${noticeName(n, option('privacy_notice_to', n.to)?.label)} is late`, why: `It was due ${n.at ? formatDateTime(n.at) : formatDate(n.due)}.` })),
     ...late.map((x): Situation => ({ tone: 'bad', title: `${x.f.label.replace(/ due$| date$/i, '')} is late`, why: `It was due ${x.f.type === 'datetime' ? formatDateTime(x.on) : formatDate(x.on)}.` })),
     d.problem ? { tone: 'warn', title: d.problem } : null,
     r.status === 'returned' && r.return_reason ? { tone: 'warn', title: 'Returned for changes', why: String(r.return_reason) } : null,
@@ -159,7 +162,7 @@ export function CasePage() {
       <Head title={`${kind} ${number}`} back={{ to: `/compliance?tab=${slug}`, label: def.plural }}
         status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>}</>}
         about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}
-        actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Send member notices</Button>}</>} />
+        actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Send member notices</Button>}</>} />
       <Notice of={situations} />
       <Columns side={<>
         {(dates.some((x) => !x.met) || (d.clocks?.length ?? 0) > 0) && <Side title="Deadlines"><dl className="cp-clocks">
@@ -170,7 +173,7 @@ export function CasePage() {
           person && [person.label, r.assigned_to ? <FieldValue key="a" field={person} record={r} /> : 'Unassigned'], Boolean(r.created_by) && ['Entered by', r._labels?.created_by ?? <FieldValue key="c" field={{ key: 'created_by', label: '', type: 'user' }} record={r} />],
           d.runbook && ['Runbook', <Link key="r" to={recordPath('policy', d.runbook.id)}>{d.runbook.name}</Link>],
         ]} /></Side>
-        {lines.length > 0 && <Side title="Steps taken"><ol className="cp-steps">{lines.map((l) => <li key={l.at}><b>{l.label}</b><small>{l.by_name}, {formatDateTime(l.at)}</small>{l.note && <p>{l.note}</p>}</li>)}</ol></Side>}
+        {lines.length > 0 && <Side title="Steps taken"><ol className="cp-steps">{(allSteps ? lines : lines.slice(0, 1)).map((l) => <li key={l.at}><b>{l.label}</b><small>{l.by_name}, {formatDateTime(l.at)}</small>{l.note && <p>{l.note}</p>}</li>)}</ol>{!allSteps && lines.length > 1 && <Button type="link" size="small" className="cp-more" onClick={() => setAllSteps(true)}>Show {lines.length - 1} earlier</Button>}</Side>}
       </>}>
         {stages && <Stages label="Status" items={stages.items} at={stages.at} />}
         <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={tabs} />

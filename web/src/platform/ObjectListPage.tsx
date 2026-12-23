@@ -187,7 +187,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
   const cardTitled = Boolean(!NAMES.some((p) => p.every((k) => columns.includes(k))) && columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
   // Records that belong to a member (notes, episodes, authorizations…) are titled with the member's name; others with their own name.
-  const cardTitle = (record: RecordRow) => record._labels?.member_id || record._name;
+  // A record named by its number alone has no second title.
+  const cardTitle = (record: RecordRow) => { const title = record._labels?.member_id || record._name; return title === String(record[columns[0]!] ?? '') ? null : title; };
   // A person is one column, the name in bold with the record's number under it, not three.
   const pair = NAMES.find((p) => p.every((k) => columns.includes(k)));
   const shown = pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : columns;
@@ -213,7 +214,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       width: index === 0 && wide ? 220 : undefined,
       fixed: index === 0 && wide ? 'left' : undefined,
       // The column name rides on each cell so phones can show every row as a labelled card.
-      onCell: () => ({ 'data-label': field.label, className: index === 0 ? (cardTitled ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
+      onCell: (record: RecordRow) => ({ 'data-label': field.label, className: index === 0 ? (cardTitled && cardTitle(record) ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : cardTitled && key === 'member_id' && cardTitle(record) === record._labels?.member_id ? 'ss-card-repeat' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
       render: (_: unknown, record: RecordRow) =>
         index === 0 && field.type !== 'lookup'
           ? <>
@@ -227,8 +228,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   if (own && values && !embedded) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: 'ls-wide', onCell: () => ({ 'data-label': own.title, className: 'ls-wide' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
-  const canEdit = can(`${object}.edit`);
-  const canDelete = can(`${object}.delete`);
+  const canEdit = can(`${object}.edit`) && !def.kept;
+  const canDelete = can(`${object}.delete`) && !def.kept;
   tableColumns.push({
     key: '__actions', title: <span className="ss-sr-only">Actions</span>, width: 48, fixed: wide ? 'right' : undefined,
     onCell: () => ({ className: 'ss-cell-actions' }),
@@ -311,12 +312,12 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
     ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }] : []),
-            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
+            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
             ...(!isStandard && urlState ? [{ type: 'divider' as const }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
   const more = <MoreActions items={items}>{!noCreate && listActionFor(object)}</MoreActions>;
-  const create = !noCreate && can(`${object}.create`) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
+  const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
   const toolbar = (
     <div className="ss-list-toolbar">
       <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />

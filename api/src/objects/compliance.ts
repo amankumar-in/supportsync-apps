@@ -292,3 +292,17 @@ defineObject({
   listColumns: ['number', 'started_on', 'reviewer_id', 'people_count', 'change_count', 'signed_at'], defaultSort: { field: 'started_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('privacy.access_review') ? null : 'false'), writePermission: 'privacy.access_review', hooks: viaSteps('access review', (r) => Boolean(r.signed_at)),
 });
+
+// ----- Refused disclosures -----
+defineObject({
+  key: 'disclosure_refusal', label: 'Refused disclosure', plural: 'Refused disclosures', group: 'compliance', icon: 'stop', hidden: true, kept: true, route: '/compliance/disclosures', phi: true, dateField: 'tried_at', description: 'Tries to share information that the sharing check stopped',
+  nameTemplate: '{place} {recipient_name}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true, readOnly: true }), text('recipient_name', 'Recipient', { readOnly: true, searchable: true }), multi('categories', 'Information categories', 'disclosure_category', { readOnly: true }), pick('purpose', 'Purpose', 'disclosure_purpose', { readOnly: true }),
+    area('reason', 'Reason', { required: true, readOnly: true }), text('place', 'Tried from', { required: true, readOnly: true }), user('tried_by', 'Tried by', { readOnly: true }), datetime('tried_at', 'Last tried', { required: true, readOnly: true }), num('tries', 'Tries', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Refused disclosure', columns: 2, fields: ['member_id', 'recipient_name', 'categories', 'purpose', 'reason', 'place', 'tried_by', 'tried_at', 'tries'] }],
+  listColumns: ['tried_at', 'member_id', 'recipient_name', 'categories', 'reason', 'place', 'tried_by', 'tries'], defaultSort: { field: 'tried_at', dir: 'desc' },
+  ownAccessRule: true, rowFilter: (ctx) => (ctx.can('compliance.manage') ? null : 'false'),
+  hooks: { beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Refused disclosures are written by the sharing check and cannot be changed.'); }, beforeDelete: () => { throw badRequest('Refused disclosures are kept and cannot be deleted.'); } },
+});

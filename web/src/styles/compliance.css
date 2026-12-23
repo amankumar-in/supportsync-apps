@@ -6,7 +6,7 @@
 .cp-part > .ant-typography:first-child { margin: 0 0 8px; }
 .cp-report-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .cp-report-head .ant-typography { margin: 0; }
-.cp-inline { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.cp-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cp-side { margin: 0; display: grid; gap: 12px; }
 .cp-side dt { font-size: 12px; color: var(--ant-color-text-tertiary); }
 .cp-side dd { margin: 2px 0 0; }
@@ -55,3 +55,16 @@ p.cp-quiet { padding: var(--ss-12) 0; }
   .cp-lines li { flex-direction: column; }
   .cp-line-end { justify-content: flex-start; max-width: 100%; }
 }
+
+/* Disclosure log */
+
+.cp-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.cp-kinds.ant-checkbox-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; align-items: start; }
+.cp-wrap { white-space: normal; max-width: 280px; }
+.cp-dates { justify-content: flex-start; }
+.cp-dates > :not(button) { width: 160px; }
+.cp-problem { color: var(--ant-color-error); margin: 0; }
+.cp-part2 { display: grid; gap: 8px; justify-items: start; padding: 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
+.cp-part2 > div { display: grid; gap: 2px; }
+@media (max-width: 575px) { .cp-pair { grid-template-columns: 1fr; } .cp-kinds.ant-checkbox-group { grid-template-columns: 1fr; } .cp-dates > :not(button) { width: calc(50% - 4px); } }
+.cp-kinds .ant-checkbox-wrapper { align-items: flex-start; }

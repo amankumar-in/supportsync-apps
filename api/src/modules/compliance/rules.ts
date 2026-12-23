@@ -101,7 +101,7 @@ export function breachClocks(f: BreachFacts, s: ComplianceSettings, calendar: Bu
   const paused = f.delay?.until && today <= f.delay.until ? f.delay.until : null; const out: BreachClock[] = [];
   out.push({ key: 'federal', label: 'Member notices, federal limit', due: delayed(addCalendarDays(f.discovered, s.breach_days), f.delay), basis: `${s.breach_days} days from discovery, 45 CFR 164.404(b)`, source: 'law', confirmed: true, paused_until: paused });
   // Until a person has answered, the shorter limit is shown and marked, so that nobody finds out about it too late.
-  if (f.california !== 'no') out.push({ key: 'california', label: 'Member notices, California limit', due: delayed(addCalendarDays(f.discovered, BREACH_LAW.california_days), f.delay), basis: `${BREACH_LAW.california_days} days from discovery, Civil Code 1798.82(a)`, source: 'law', confirmed: f.california === 'yes', paused_until: paused });
+  if (f.california !== 'no') out.push({ key: 'california', label: 'Member notices, California limit', due: delayed(addCalendarDays(f.discovered, BREACH_LAW.california_days), f.delay), basis: `${BREACH_LAW.california_days} calendar days from discovery, Civil Code 1798.82(a)(2)`, source: 'law', confirmed: f.california === 'yes', paused_until: paused });
   if (s.licensed_facility) {
     // This law has its own limits for a delay: 60 days when written, 30 when spoken, and the notice follows within 15 business days after it ends.
     const cap = f.delay?.until && f.delay.stated_on ? earlier(f.delay.until, addCalendarDays(f.delay.stated_on, f.delay.written ? BREACH_LAW.facility_written_delay_days : BREACH_LAW.oral_delay_days)) : null;
@@ -138,7 +138,7 @@ export function breachLines(f: { affected: number; discovered: string; notice_du
 export const NOTICE_PARTS = ['What happened', 'What information was involved', 'What we are doing', 'What you can do', 'For more information'] as const;
 /** What a letter still lacks before it can be filed as sent. */
 export function noticeProblem(letter: string): string | null {
-  if (/\[[A-Z][^\]]+\]/.test(letter)) return 'Replace the text in square brackets before you save the letter.';
+  const open = [...new Set(letter.match(/\[[A-Z][^\]]+\]/g) ?? [])]; if (open.length) return `Still to write in the letter: ${open.map((x) => x.slice(1, -1).replace(/\.$/, '')).join('; ')}.`;
   const parts = letter.split(/^##\s*/m).slice(1).map((x) => { const at = x.indexOf('\n'); return { title: (at < 0 ? x : x.slice(0, at)).trim().toLowerCase().replace(/\?$/, ''), text: at < 0 ? '' : x.slice(at).trim() }; });
   const missing = NOTICE_PARTS.filter((p) => !parts.some((x) => x.title === p.toLowerCase() && x.text));
   return missing.length ? `The notice must say: ${missing.join(', ')} (45 CFR 164.404(c)).` : null;

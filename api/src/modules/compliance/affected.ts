@@ -1,4 +1,5 @@
 // The members affected by a privacy incident, reported, chosen by hand, or found in the audit trail and the disclosure log.
+import { CURRENT } from './disclosures.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -60,7 +61,7 @@ export async function findAffected(ctx: Ctx, input: Search): Promise<Array<{ mem
      ), linked as (${joins}), hits as (
        select s.record_id::text as member_id, s.at from seen s where s.object = 'member'
        union all select k.member_id::text, s.at from seen s join linked k on k.id::text = s.record_id::text where s.object <> 'member'
-       union all select d.member_id::text, d.disclosed_at from o_disclosure d where d.agency_id = $1 and $5::text is null and coalesce($6, 'disclosure') = 'disclosure' and ($2::text is null or d.disclosed_by = $2) and d.deleted_at is null and agency_day($1, d.disclosed_at) between $3::date and $4::date
+       union all select d.member_id::text, d.disclosed_at from o_disclosure d where d.agency_id = $1 and $5::text is null and coalesce($6, 'disclosure') = 'disclosure' and ($2::text is null or d.disclosed_by = $2) and d.deleted_at is null and ${CURRENT} and agency_day($1, d.disclosed_at) between $3::date and $4::date
      ) select m.id as member_id, m.number, concat_ws(' ', m.first_name, m.last_name) as name, count(*)::int as times, max(h.at) as last_at from hits h join o_member m on m.id::text = h.member_id and m.agency_id = $1 group by m.id, m.number, m.first_name, m.last_name order by max(h.at) desc limit 2000`,
     [ctx.agency.id, input.user_id || null, input.from, input.to, input.ip?.trim() || null, input.object || null]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'privacy_incident', summary: `Searched the audit trail for members affected (${rows.length} found)`, ip: ctx.ip, userAgent: ctx.userAgent });

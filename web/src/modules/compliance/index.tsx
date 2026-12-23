@@ -1,6 +1,7 @@
 // Compliance screens: registers with a case page each, the program, and what other screens show from them.
 import { lazy } from 'react';
-import { registerListAction, registerModule, registerRecordExtras } from '../registry';
+import { registerListAction, registerListColumn, registerModule, registerRecordExtras } from '../registry';
+import { DisclosureActions, DisclosureNotice, useEntryStates } from './Disclosures';
 import { LogAttempts } from './LogAttempts';
 import { DutyHistory, PolicyAcks, ProgramActions, ReviewPeople } from './ProgramActions';
 import { MemberActions, MemberTab } from './MemberCompliance';
@@ -8,11 +9,14 @@ import '../../styles/compliance.css';
 
 const Page = lazy(() => import('./CompliancePage').then((m) => ({ default: m.CompliancePage })));
 registerModule({ routes: [
+  { path: '/compliance/disclosures', element: lazy(() => import('./Disclosures').then((m) => ({ default: m.DisclosuresPage }))) },
   { path: '/compliance', element: Page }, { path: '/compliance/:slug', element: Page },
   { path: '/compliance/:slug/:id', element: lazy(() => import('./CasePage').then((m) => ({ default: m.CasePage }))) },
   { path: '/admin/compliance', element: lazy(() => import('./SettingsPage').then((m) => ({ default: m.SettingsPage }))) },
 ] });
 
+registerRecordExtras('disclosure', (record) => ({ actions: <DisclosureActions record={record} />, banner: <DisclosureNotice record={record} /> }));
+registerListColumn('disclosure', { title: 'Status', useValues: useEntryStates });
 registerListAction('privacy_incident', () => <LogAttempts />);
 registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: can('compliance.manage') ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
 for (const object of ['compliance_duty', 'policy', 'corrective_action', 'legal_hold', 'retention_rule', 'access_review']) {

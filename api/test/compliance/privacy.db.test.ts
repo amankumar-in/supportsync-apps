@@ -80,7 +80,7 @@ describe.skipIf(!url)('privacy incidents', () => {
     const list = await affected.affectedOf(officer, id); const row = (last: string) => list.find((a) => a.name.endsWith(last))!;
     expect(row('Cruz')).toMatchObject({ mail_to: null, safe: 'Safety hold' }); expect(row('Ives').mail_to).toBe('1 Example St, Goleta, CA 93117');
     const draft = notices.noticeDraft(officer, await f.get(PI, id)); const good = letter(draft); const by = { method: 'mail', sent_on: '2026-12-22' };
-    await expect(notices.sendMemberNotices(officer, id, { ...by, row_ids: [row('Hale').id], letter: draft })).rejects.toThrow(/square brackets/);
+    await expect(notices.sendMemberNotices(officer, id, { ...by, row_ids: [row('Hale').id], letter: draft })).rejects.toThrow(/Still to write in the letter: Describe what happened/);
     await expect(notices.sendMemberNotices(officer, id, { ...by, row_ids: [row('Hale').id], letter: 'Dear Zztest, what happened.' })).rejects.toThrow(/must say: What happened/);
     await expect(notices.sendMemberNotices(officer, id, { ...by, row_ids: [row('Hale').id, row('Ives').id], letter: `${good}\nMedi-Cal 12345678A` })).rejects.toThrow(/Medi-Cal number/);
     await expect(notices.sendMemberNotices(officer, id, { ...by, method: 'email', row_ids: [row('Hale').id], letter: good })).rejects.toThrow(/agreed to electronic/);

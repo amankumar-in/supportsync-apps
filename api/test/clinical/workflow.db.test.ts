@@ -438,12 +438,11 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const blocked = await error(() => consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Housing Partners', purpose: 'care_coordination', categories: ['housing'], description: 'Housing history' }));
       expect(blocked.statusCode).toBe(403); expect(blocked.message).toMatch(/This cannot be shared/);
       expect((await openTasks(`consent_offer:${member.id}`)).length).toBe(1);
-      const { disclosure } = await consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Recovery Center', purpose: 'care_coordination', categories: ['sud_part2', 'general_medical'], description: 'Treatment summary and medication list', route: 'fax' });
+      const { disclosure } = await consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Recovery Center', purpose: 'care_coordination', categories: ['sud_part2', 'general_medical'], part2Notice: true, description: 'Treatment summary and medication list', route: 'fax' });
       expect(disclosure).toMatchObject({ legal_basis: 'ascmi_permission', consent_id: consent.id, disclosed_by: manager.user.id });
       expect(String(disclosure.number)).toMatch(/^DIS-/);
       expect((await error(() => engine.updateRecord(admin, 'disclosure', disclosure.id, { description: 'Edited' }))).message).toMatch(/cannot be changed/);
-      await engine.updateRecord(admin, 'disclosure', disclosure.id, { correction: 'The fax went to the intake line.' });
-      expect((await error(() => engine.createRecord(manager, 'disclosure', { member_id: member.id, recipient_name: 'X', purpose: 'other', categories: ['housing'], description: 'x', legal_basis: 'none' }))).message).toMatch(/without a legal basis/);
+      expect((await error(() => engine.createRecord(manager, 'disclosure', { member_id: member.id, recipient_name: 'X', purpose: 'other', categories: ['housing'], description: 'x', legal_basis: 'none' }))).message).toMatch(/so that the sharing check runs first/);
       expect((await consents.disclosureAccounting(manager, member.id)).disclosures).toHaveLength(1);
     });
 

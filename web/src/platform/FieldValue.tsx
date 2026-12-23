@@ -59,6 +59,8 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <div className="ss-longtext">{String(value)}</div>;
     case 'json':
       if (field.listOf) return <ListNames listOf={field.listOf} value={value} />;
+      // Files or items kept with a name are read as names.
+      if (Array.isArray(value) && value.length > 0 && value.every((x) => typeof (x as { name?: unknown } | null)?.name === 'string')) return <>{(value as Array<{ name: string }>).map((x) => x.name).join(', ')}</>;
       return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
     default:
       // A value the software set from a code (for example the author's role) is shown as words.

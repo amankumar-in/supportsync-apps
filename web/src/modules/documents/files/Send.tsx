@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import { LookupInput } from '../../../platform/FieldInput';
+import { Part2Notice } from '../../clinical/consents/Part2Notice';
 import { act, errorText, type DocumentRow } from '../api';
 import { useOverview, useRefreshDocuments } from './data';
 
@@ -56,6 +57,7 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
             <>
               <Form.Item name="purpose" label="Purpose" rules={[{ required: true, message: 'Purpose is required.' }]}><Select options={options('disclosure_purpose')} /></Form.Item>
               <Form.Item name="categories" label="Information shared" rules={[{ required: true, message: 'Information shared is required.' }]}><Select mode="multiple" options={options('disclosure_category')} optionFilterProp="label" /></Form.Item>
+              {mode === 'record' && doc.member_id && <Form.Item noStyle dependencies={['categories', 'required_by_law', 'recipient', 'purpose']}>{({ getFieldValue }) => ((getFieldValue('categories') as string[] | undefined)?.includes('sud_part2') && !(getFieldValue('required_by_law') as string | undefined)?.trim() ? <Form.Item name="part2_notice" valuePropName="value" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that the notice page goes with the document.'))) }]}><Part2Notice memberId={doc.member_id!} recipientName={getFieldValue('recipient') as string | undefined} purpose={getFieldValue('purpose') as string | undefined} /></Form.Item> : null)}</Form.Item>}
               <Form.Item name="required_by_law" label="Required by law" extra="The law or order, only when no consent applies."><Input maxLength={300} /></Form.Item>
             </>
           )}
