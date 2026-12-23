@@ -131,7 +131,7 @@ function SignedIn() {
         <Route path="care-plan" element={<CarePlanPage />} />
         <Route path="health" element={<HealthPage refills={data.refills !== false} />} />
         <Route path="insurance" element={<InsurancePage />} />
-        <Route path="bills" element={<BillsPage />} />
+        <Route path="bills" element={<BillsPage me={data} />} />
         <Route path="settings" element={<SettingsPage me={data} />} />
         <Route path="forms/:id" element={<FormFillPage />} />
         <Route path="*" element={<Navigate to="/my" replace />} />

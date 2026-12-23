@@ -818,6 +818,22 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });
 
+  it('shows Bills to a Medi-Cal member only when there is something to show', async () => {
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
+    const bills = async () => (await call('GET', '/api/portal/me', member)).json().billing;
+    const [before] = await db.query<{ settings: unknown }>(`select settings from agency where id = $1`, [a!.agency_id]);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{billing}', coalesce(settings->'billing', '{}') || '{"memberBilling": {"on": true}}') where id = $1`, [a!.agency_id]);
+    const [covered] = await db.query<{ n: number }>(`select count(*)::int as n from o_coverage c join o_payer p on p.id = c.payer_id where c.member_id = $1 and c.deleted_at is null and p.type in ('medi_cal_mcp', 'medi_cal_ffs')`, [memberId]);
+    if (!covered!.n) {
+      expect(await bills()).toBe(true);
+      const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js'); const ctx = await systemCtx(a!.agency_id);
+      const payer = await engine.createRecord(ctx, 'payer', { name: 'ZZTEST Medi-Cal plan', type: 'medi_cal_mcp' }, { system: true });
+      await engine.createRecord(ctx, 'coverage', { member_id: memberId, payer_id: payer.id, status: 'active' }, { system: true });
+    }
+    expect(await bills()).toBe(false);
+    await db.query(`update agency set settings = $2 where id = $1`, [a!.agency_id, JSON.stringify(before!.settings ?? {})]);
+  });
+
   it('hides the parts the agency turned off at once, and never the member’s own rights', async () => {
     const save = (v: Record<string, unknown>) => call('POST', '/api/actions/save_portal_settings', staff, { hidden: ['health', 'messages'], refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://www.weather.gov/', invite_hours: 48, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1', ...v });
     expect((await save({ hidden: ['appointments'] })).statusCode).toBe(400); expect((await save({ min_member_age: 10 })).statusCode).toBe(400); expect((await save({})).statusCode).toBe(200);

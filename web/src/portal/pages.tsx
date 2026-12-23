@@ -352,7 +352,7 @@ interface Bills { available: boolean; owes?: number; credit?: number; balance?: 
 interface BillStatement { number: string; date: string; agency: { name: string; phone: string | null }; message: string; payment_options: string; amount_due: number; credit: number; charges: Array<{ date: string; what: string; you_paid: number; you_owe: number }>; payments: Array<{ date: string; description: string; amount: number }> }
 const dollars = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
-export function BillsPage() {
+export function BillsPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const q = useQuery({ queryKey: ['portal-billing'], queryFn: () => papi<Bills>('/api/portal/billing') });
@@ -389,6 +389,8 @@ export function BillsPage() {
   return (
     <>
       <h1 className="pt-hello">{t.bills}</h1>
+      {/* The question reaches the billing team as its own conversation (PORT-214). */}
+      {me.acting?.scopes.includes('messages') && <Link to="/my/messages?new=1&topic=Billing"><Button size="large" block>{t.askBill}</Button></Link>}
       <Card tone={b.balance ? 'do' : 'plain'}>
         {b.balance ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance)}</strong></p> : <p>{t.nothingOwed}</p>}
         {Boolean(b.credit) && <p className="pt-quiet">{t.credit(dollars(b.credit ?? 0))}</p>}

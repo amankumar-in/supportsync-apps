@@ -102,7 +102,8 @@ const MOST_FILES = 5;
 function Composer({ threadId, topics, onSent }: { threadId?: string; topics?: string[]; onSent: (messageId: string | null) => void }) {
   const { t } = usePortal();
   const { message } = App.useApp();
-  const [text, setText] = useState(''); const [topic, setTopic] = useState<string>(); const [files, setFiles] = useState<File[]>([]);
+  const [text, setText] = useState(''); const [asked] = useSearchParams(); const wanted = asked.get('topic');
+  const [topic, setTopic] = useState<string | undefined>(wanted && topics?.includes(wanted) ? wanted : undefined); const [files, setFiles] = useState<File[]>([]);
   const [state, setState] = useState<'idle' | 'sending' | 'waiting'>('idle'); const [problem, setProblem] = useState<string | null>(null);
   const chooser = useRef<HTMLInputElement | null>(null);
   // One key for one message: however often the phone has to try, the server keeps it once.
