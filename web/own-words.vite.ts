@@ -17,12 +17,15 @@ const nameOf = (n: unknown) => (isNode(n) ? String(n.name ?? n.value ?? (isNode(
 export function wrapOwnWords(code: string, id: string): string | null {
   if (!holdsNoun(code) || code.includes('@standard-words')) return null; const { program, errors } = parseSync(id, code); if (errors.length) return null;
   const cuts: Array<{ start: number; end: number; text: string }> = []; const wrap = (text: string) => `__w(${JSON.stringify(text)})`;
+  /** What a screen shows between its tags, also when it chooses between two words: {n === 1 ? 'member' : 'members'}. */
+  const shown = (node: Node): void => { if (node.type === 'Literal' && typeof node.value === 'string' && holdsNoun(node.value)) cuts.push({ start: node.start, end: node.end, text: wrap(node.value) }); else if (node.type === 'ConditionalExpression') { visit(node.test as Node, false); shown(node.consequent as Node); shown(node.alternate as Node); } else if (node.type === 'LogicalExpression') { visit(node.left as Node, false); shown(node.right as Node); } else visit(node, false); };
   const visit = (node: Node, inJsx: boolean): void => {
     switch (node.type) {
       case 'ImportDeclaration': case 'ExportAllDeclaration': case 'ImportExpression': case 'TaggedTemplateExpression': return;
       case 'ExportNamedDeclaration': if (isNode(node.declaration)) visit(node.declaration, false); return;
       case 'TSAsExpression': case 'TSSatisfiesExpression': case 'TSNonNullExpression': case 'TSInstantiationExpression': visit(node.expression as Node, inJsx); return;
       case 'Literal': if (typeof node.value === 'string' && forPeople(node.value)) cuts.push({ start: node.start, end: node.end, text: inJsx ? `{${wrap(node.value)}}` : wrap(node.value) }); return;
+      case 'JSXElement': case 'JSXFragment': if (isNode(node.openingElement)) visit(node.openingElement, false); for (const c of node.children as Node[]) if (c.type === 'JSXExpressionContainer') shown(c.expression as Node); else visit(c, false); return;
       case 'JSXText': { const text = jsxWords(String(node.value)); if (holdsNoun(text)) cuts.push({ start: node.start, end: node.end, text: `{${wrap(text)}}${'\n'.repeat(String(node.raw).split('\n').length - 1)}` }); return; }
       case 'TemplateLiteral': {
         for (const q of node.quasis as Array<Node & { value: { cooked: string } }>) if (forPeople(q.value.cooked)) { const from = code.charAt(q.start) === '`' || code.charAt(q.start) === '}' ? q.start + 1 : q.start; const raw = (q.value as unknown as { raw: string }).raw; const at = code.indexOf(raw, from); if (at < 0 || at > from + 1) continue; cuts.push({ start: at, end: at + raw.length, text: `\${${wrap(q.value.cooked)}}` }); }

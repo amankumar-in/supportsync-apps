@@ -7,9 +7,9 @@ export type NounKey = keyof typeof NOUNS;
 export interface OwnWords { nouns: Partial<Record<NounKey, Noun>>; labels?: Record<string, string> }
 
 /** The same word with another meaning: a staff member, a family member, the number on an insurance card, a plan's phone line, a site on the web. */
-const NOT_BEFORE = '(?<!\\b(?:staff|team|family|household|board|committee|crew|panel|faculty|web|test|injection|on|off|lead|body)[ -])';
+const NOT_BEFORE = '(?<!\\b(?:staff|team|family|household|board|committee|crew|panel|faculty)[ -])';
 const NOT_AFTER = "(?![\\w/_-]|\\.\\w| (?:ids?|services (?:line|phone|number|department)|months?)\\b)";
-const FIND = new RegExp(`(?:\\b(an?)( +))?(?<![\\w/_.@-])${NOT_BEFORE}(care managers?|members?|episodes?|sites?)${NOT_AFTER}`, 'gi');
+const FIND = new RegExp(`(?:\\b(an?)( +))?(?<![\\w/_.@-])${NOT_BEFORE}(care managers?|members?|episodes?|(?<!\\b(?:web|test|injection|on|off|body)[ -])sites?)${NOT_AFTER}`, 'gi');
 const WORD: Record<string, [NounKey, keyof Noun]> = Object.fromEntries((Object.keys(NOUNS) as NounKey[]).flatMap((k) => [[NOUNS[k].one, [k, 'one']], [NOUNS[k].many, [k, 'many']]]));
 export const holdsNoun = (text: string): boolean => { FIND.lastIndex = 0; return FIND.test(text); };
 
