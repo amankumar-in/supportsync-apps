@@ -15,7 +15,7 @@ interface CaseRow {
   care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; last_contact_on: string | null; benefit_end: string | null; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
 }
 interface Manager {
-  care_manager_id: string | null; care_manager_name: string; total: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number; no_due_date: number;
+  care_manager_id: string | null; care_manager_name: string; total: number; backup: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number; no_due_date: number;
   consents_expiring: number; authorizations_ending: number; overdue_tasks: number; unsigned_notes: number; unsigned_notes_overdue: number; notes_waiting_cosign: number; referrals_follow_up_overdue: number; transitions_follow_up_overdue: number; cases: CaseRow[];
 }
 interface CaseloadView { today: string; scope: string; managers: Manager[] }

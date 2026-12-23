@@ -635,6 +635,15 @@ describe.skipIf(!url)('scheduling with a database', () => {
     await actions.deleteEvent(anaNow, String(off.event!.id));
   });
 
+  it('a sick day blocks bookings at once, and the appointments on it become the supervisor’s task', async () => {
+    await db.query(`update agency set settings = jsonb_set(settings, '{workforce}', '{"timeOffNeedsApproval": true}') where id = $1`, [ana.agency.id]); const [fresh] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [ana.agency.id]); const anaNow = { ...ana, agency: fresh! };
+    const off = await actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-24', end_date: '2027-03-24', time_off_type: 'sick' }); expect(off.event).toMatchObject({ approval_status: 'pending' });
+    expect((await queries.freeBusy(anaNow, { from: new Date(at(24, 0)), to: new Date(at(25, 0)), staffIds: [ana.user.id], resourceIds: [] })).staff[ana.user.id]!.out_of_office).toHaveLength(1);
+    const task = async () => (await db.query<{ subject: string; status: string }>(`select subject, status from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ana.agency.id, `time_off:${off.event!.id}:visits`]))[0];
+    expect(await task()).toMatchObject({ status: 'open', subject: expect.stringMatching(/^Reschedule an appointment: .+ is off$/) });
+    await actions.deleteEvent(anaNow, String(off.event!.id)); expect(await task()).toMatchObject({ status: 'done' });
+  });
+
   it('waitlist offer: the first member to accept gets the slot and the next one is told it is filled', async () => {
     const second = await make('member', { first_name: 'Zztest', last_name: 'Dogwood', date_of_birth: '1975-05-05', status: 'active', email: 'zztest.dogwood@example.test', ok_email: true });
     const entries = await db.query<{ id: string; member_id: string }>(`select id, member_id from o_waitlist_entry where agency_id = $1`, [ana.agency.id]);

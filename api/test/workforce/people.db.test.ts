@@ -166,6 +166,19 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(JSON.stringify(overview)).toContain('Tia Trainee');
   });
 
+  it('counts open cases once for everyone: led and backed up apart, closed ones not at all', async () => {
+    const { caseCounts } = await import('../../src/modules/workforce/caseloads.js'); const before = (await caseCounts(admin.agency.id, [cara.user.id])).get(cara.user.id) ?? { led: 0, backup: 0 };
+    const [m] = await db.query<{ id: string }>(`insert into o_member (agency_id, first_name, last_name, status) values ($1, 'ZZTEST', 'Counted', 'active') returning id`, [admin.agency.id]);
+    const open = (stage: string, lead: string | null, backup: string | null) => db.query(`insert into o_episode (agency_id, member_id, stage, care_manager_id, backup_care_manager_id) values ($1, $2, $3, $4, $5)`, [admin.agency.id, m!.id, stage, lead, backup]);
+    await open('enrolled', cara.user.id, sam.user.id); await open('outreach', sam.user.id, cara.user.id); await open('closed', cara.user.id, null); await open('enrolled', cara.user.id, cara.user.id);
+    expect((await caseCounts(admin.agency.id, [cara.user.id])).get(cara.user.id)).toEqual({ led: before.led + 2, backup: before.backup + 1 });
+    const { caseloadSummary } = await import('../../src/modules/clinical/supervision.js'); const { supervisorDashboard } = await import('../../src/modules/casework/supervisor.js'); const { myWork } = await import('../../src/modules/casework/my-work.js');
+    expect((await caseloadSummary(admin)).managers.find((x) => x.care_manager_id === cara.user.id)).toMatchObject({ total: before.led + 2, backup: before.backup + 1 });
+    expect((await supervisorDashboard(admin, 'all')).workload.find((x) => x.user_id === cara.user.id)).toMatchObject({ caseload: before.led + 2, backup: before.backup + 1 });
+    expect(await myWork(cara)).toMatchObject({ caseload: before.led + 2, backup: before.backup + 1 });
+    await db.query(`update o_episode set deleted_at = now() where agency_id = $1 and member_id = $2`, [admin.agency.id, m!.id]);
+  });
+
   it('takes a time off request through approval and cancelling', async () => {
     const made = await people.requestTimeOff(cara, { type: 'vacation', startDate: plus(20), endDate: plus(22), reason: 'ZZTEST' }) as { id: string };
     let board = await people.timeOffOverview(sam);

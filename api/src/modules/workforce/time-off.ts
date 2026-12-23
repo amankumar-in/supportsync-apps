@@ -40,6 +40,7 @@ export async function followCalendar(ctx: Ctx, eventIds: string[], quiet = false
     const status = statusOf(e); if (!r && status === 'cancelled') continue;
     const values = facts(e, ctx.agency.timezone); const decided = ['approved', 'declined'].includes(status);
     const same = r && r.status === status && r.user_id === values.user_id && r.type === values.type && day(r.start_date) === values.start_date && day(r.end_date) === values.end_date && (r.hours === null ? null : Number(r.hours)) === values.hours;
+    await askToReschedule(ctx, e, status);
     if (same) continue;
     const patch = { ...values, status, ...(r?.status === status ? {} : { decided_by: decided ? e.approved_by ?? ctx.user.id : null, decided_at: decided ? now().toISOString() : null, ...(status === 'pending' ? { decision_note: null } : {}) }), [INTERNAL]: true };
     if (r) await updateRecord(ctx, 'time_off_request', String(r.id), patch, SYS); else await createRecord(ctx, 'time_off_request', { ...patch, calendar_event_id: e.id }, SYS);
@@ -49,6 +50,19 @@ export async function followCalendar(ctx: Ctx, eventIds: string[], quiet = false
       await tell(ctx.agency.id, m?.supervisor_user_id ?? null, 'Time off request pending your decision', `${ctx.user.name}: ${readableDay(values.start_date)}${values.end_date === values.start_date ? '' : ` to ${readableDay(values.end_date)}`}`, '/workforce/time-off?tab=decide');
     }
   }
+}
+/** Members' appointments that stand on these days, for the person who has to move them. */
+export async function affectedBy(ctx: Ctx, eventId: string): Promise<Array<Record<string, unknown>>> {
+  const { affectedAppointments } = await import('../scheduling/actions.js'); const { loadEventRow } = await import('../scheduling/events.js'); const row = await loadEventRow(ctx.agency.id, eventId); return row ? affectedAppointments(ctx, row) : [];
+}
+/** Appointments on days off become one task: the person's own when they asked ahead, the supervisor's when they are sick. It closes when the days are free again. */
+async function askToReschedule(ctx: Ctx, e: Entry, status: string): Promise<void> {
+  const { closeTask, createTask } = await import('../clinical/common.js'); const key = `time_off:${e.id}:visits`; const sick = e.time_off_type === 'sick';
+  if (!(status === 'approved' || (status === 'pending' && sick)) || e.end_at < now()) { await closeTask(ctx, key); return; }
+  const visits = (await affectedBy(ctx, e.id)).length; if (!visits) { await closeTask(ctx, key); return; }
+  const [m] = await query<{ supervisor_user_id: string | null; name: string }>(`select a.supervisor_user_id, u.name from "user" u left join staff_account a on a.user_id = u.id and a.agency_id = $1 where u.id = $2`, [ctx.agency.id, e.staff_id]);
+  const zone = ctx.agency.timezone; const today = dayIn(zone, now()); const start = dayIn(zone, e.start_at.getTime());
+  await createTask(ctx, { subject: `Reschedule ${visits === 1 ? 'an appointment' : `${visits} appointments`}: ${m?.name ?? 'a staff member'} is off`, assignee_id: sick ? m?.supervisor_user_id ?? e.staff_id! : e.staff_id!, due_date: sick || start <= today ? today : addDays(start, -1), priority: sick ? 'high' : 'normal', type: 'follow_up', source: 'Time off', source_key: key, description: `Open the calendar of ${m?.name ?? 'this person'} on these days.` });
 }
 export const requestOf = async (agencyId: string, eventId: string) => (await query<Record<string, unknown> & { id: string }>(`select * from o_time_off_request where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [agencyId, eventId]))[0] ?? null;
 

@@ -244,7 +244,7 @@ async function tellOthers(ctx: Ctx, row: EventRow, what: 'invited' | 'updated' |
 async function applyAutoDecline(ctx: Ctx, attendees: Attendee[], start: Date, end: Date): Promise<Attendee[]> {
   const pending = attendees.filter((a) => a.user_id && a.rsvp === null).map((a) => a.user_id!);
   if (!pending.length) return attendees;
-  const away = (await loadRows(ctx.agency.id, start, end, { staffIds: pending, where: `t.kind = 'out_of_office' and t.auto_decline is true and coalesce(t.approval_status, 'not_needed') in ('not_needed', 'approved')` }));
+  const away = (await loadRows(ctx.agency.id, start, end, { staffIds: pending, where: `t.kind = 'out_of_office' and t.auto_decline is true and (coalesce(t.approval_status, 'not_needed') in ('not_needed', 'approved') or (t.approval_status = 'pending' and t.time_off_type = 'sick'))` }));
   if (!away.length) return attendees;
   const { instances } = await expandRows(ctx.agency.id, away, start, end, ctx.agency.timezone);
   const messages = new Map<string, string>();

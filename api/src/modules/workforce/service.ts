@@ -18,7 +18,8 @@ import { readableDay,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
 import { INTERNAL } from './objects-people.js';
-import { followCalendar, placeRequest, requestOf } from './time-off.js';
+import { caseCounts } from './caseloads.js';
+import { affectedBy, followCalendar, placeRequest, requestOf } from './time-off.js';
 import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings, todayIn, type WorkforceSettings } from './settings.js';
 import { audit } from '../../platform/audit.js';
 
@@ -60,18 +61,11 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
 /** Current staff, including people who were added and have not signed in yet: they are screened and trained before day one. */
 export const isActive = (p: StaffRow) => p.account_status !== 'deactivated' && p.status !== 'former';
 
-/** Open cases each person leads: the same count Supervision and Caseloads show. */
-export async function caseloads(agencyId: string): Promise<Map<string, number>> {
-  if (!getObject('episode')) return new Map();
-  const rows = await query<{ id: string; n: number }>(`select care_manager_id as id, count(*)::int as n from o_episode where agency_id = $1 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' and care_manager_id is not null group by 1`, [agencyId]);
-  return new Map(rows.map((r) => [r.id, r.n]));
-}
-
 export async function directory(ctx: Ctx) {
-  const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseloads(ctx.agency.id)]);
+  const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseCounts(ctx.agency.id)]);
   const names = new Map(staff.map((s) => [s.user_id, s.name]));
   return {
-    people: staff.map((s) => ({ ...s, last_sign_in: ctx.can('workforce.manage') ? s.last_sign_in : undefined, caqh_id: undefined, supervisor_name: s.supervisor_id ? names.get(s.supervisor_id) ?? null : null, caseload: loads.get(s.user_id) ?? 0, direct_reports: staff.filter((o) => o.supervisor_id === s.user_id && isActive(o)).length })),
+    people: staff.map((s) => ({ ...s, last_sign_in: ctx.can('workforce.manage') ? s.last_sign_in : undefined, caqh_id: undefined, supervisor_name: s.supervisor_id ? names.get(s.supervisor_id) ?? null : null, caseload: loads.get(s.user_id)?.led ?? 0, caseload_backup: loads.get(s.user_id)?.backup ?? 0, direct_reports: staff.filter((o) => o.supervisor_id === s.user_id && isActive(o)).length })),
   };
 }
 
@@ -570,7 +564,7 @@ export async function supervisionOverview(ctx: Ctx) {
     `select user_id, coalesce(sum(hours), 0)::float as total, coalesce(sum(hours) filter (where category = any($3::text[])), 0)::float as supervision from o_supervision_hours where agency_id = $1 and deleted_at is null and user_id = any($2::text[]) and status = 'approved' group by 1`,
     [ctx.agency.id, superviseeIds, settings.supervisionCategories]) : [];
   const pendingReview = getObject('review_item') && superviseeIds.length ? await query<{ requested_by: string; n: number; oldest: Date | null }>(`select requested_by, count(*)::int as n, min(requested_at) as oldest from o_review_item where agency_id = $1 and deleted_at is null and status = 'pending' and requested_by = any($2::text[]) group by 1`, [ctx.agency.id, superviseeIds]) : [];
-  const loads = await caseloads(ctx.agency.id);
+  const loads = await caseCounts(ctx.agency.id);
   const cards = superviseeIds.map((id) => {
     const person = byId.get(id);
     const mine = assignments.filter((a) => a.supervisee_id === id);
@@ -592,7 +586,7 @@ export async function supervisionOverview(ctx: Ctx) {
       supervisors: current.map((a) => ({ id: String(a.id), user_id: a.supervisor_id, name: byId.get(String(a.supervisor_id))?.name ?? '', primary: a.is_primary !== false, start_date: dayOf(a.start_date), end_date: dayOf(a.end_date) })),
       assignment_id: String(main.id), placement_end: end, required_supervision_hours: minHours, required_total_hours: main.required_total_hours == null ? null : Number(main.required_total_hours),
       approved_total: total?.total ?? 0, approved_supervision: total?.supervision ?? 0, weeks: weeks.slice(0, 8), awaiting_cosign: review?.n ?? 0, oldest_waiting: review?.oldest ? review.oldest.toISOString() : null,
-      members_assigned: loads.get(id) ?? 0, flags, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
+      members_assigned: loads.get(id)?.led ?? 0, flags, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
     };
   });
   const supervisors = staff.filter((s) => s.can_supervise && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, supervisees: assignments.filter((a) => a.supervisor_id === s.user_id && (!a.end_date || dayOf(a.end_date)! >= today)).length }));
@@ -661,7 +655,7 @@ export async function timeOffOverview(ctx: Ctx) {
       where r.agency_id = $1 and r.deleted_at is null and r.end_date >= $2 order by r.start_date asc`, [ctx.agency.id, addDays(today, -180)]);
   const shape = (r: Record<string, unknown>) => ({
     id: String(r.id), number: r.number, user_id: String(r.user_id), person: r.person, type: r.type, start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, hours: r.hours == null ? null : Number(r.hours), reason: r.reason ?? null,
-    status: String(r.status ?? 'pending'), decided_by: r.decided_by_name ?? null, decision_note: r.decision_note ?? null, on_calendar: Boolean(r.calendar_event_id), days: daysBetween(dayOf(r.start_date)!, dayOf(r.end_date)!) + 1,
+    status: String(r.status ?? 'pending'), decided_by: r.decided_by_name ?? null, decision_note: r.decision_note ?? null, on_calendar: Boolean(r.calendar_event_id), event_id: (r.calendar_event_id as string | null) ?? null, days: daysBetween(dayOf(r.start_date)!, dayOf(r.end_date)!) + 1,
     can_decide: r.status === 'pending' && r.user_id !== ctx.user.id && (all || r.supervisor_user_id === ctx.user.id),
   });
   const visible = rows.filter((r) => all || r.user_id === ctx.user.id || r.supervisor_user_id === ctx.user.id).map(shape);
@@ -669,7 +663,7 @@ export async function timeOffOverview(ctx: Ctx) {
   const taken: Record<string, number> = {};
   for (const r of visible.filter((v) => v.user_id === ctx.user.id && v.status === 'approved' && v.start_date.startsWith(year))) taken[String(r.type)] = (taken[String(r.type)] ?? 0) + r.days;
   return {
-    today, needsApproval: settings.timeOffNeedsApproval, mine: visible.filter((v) => v.user_id === ctx.user.id), toDecide: visible.filter((v) => v.can_decide),
+    today, needsApproval: settings.timeOffNeedsApproval, mine: visible.filter((v) => v.user_id === ctx.user.id), toDecide: await Promise.all(visible.filter((v) => v.can_decide).map(async (v) => ({ ...v, appointments: v.event_id ? (await affectedBy(ctx, v.event_id)).length : 0 }))),
     upcoming: visible.filter((v) => v.status === 'approved' && v.end_date >= today), all: all ? visible : [], takenThisYear: taken,
   };
 }
@@ -818,7 +812,7 @@ export async function productivity(ctx: Ctx) {
     outreach_attempts: { available: Boolean(getObject('outreach_attempt')), run: (from) => counts(`select staff_id as id, count(*)::int as n from o_outreach_attempt where agency_id = $1 and deleted_at is null and attempted_at >= $2::date and attempted_at < $3::date and staff_id is not null group by 1`, from) },
     appointments_completed: { available: Boolean(getObject('calendar_event')), run: (from) => counts(`select staff_id as id, count(*)::int as n from o_calendar_event where agency_id = $1 and deleted_at is null and kind = 'appointment' and completed_at >= $2::date and completed_at < $3::date and staff_id is not null group by 1`, from) },
     documented_hours: { available: Boolean(getObject('note')), run: (from) => counts(`select author_id as id, round(coalesce(sum(duration_minutes), 0) / 60.0, 1) as n from o_note where agency_id = $1 and deleted_at is null and status not in ('superseded', 'entered_in_error', 'closed_unsigned') and service_date >= $2::date and service_date < $3::date and author_id is not null group by 1`, from) },
-    caseload: { available: Boolean(getObject('member')), run: async () => caseloads(a) },
+    caseload: { available: Boolean(getObject('member')), run: async () => new Map([...(await caseCounts(a))].map(([id, c]) => [id, c.led])) },
   };
   const cache = new Map<string, Map<string, number>>();
   const rows: Array<{ target_id: string; user_id: string; name: string; role: string; metric: string; period: string; target: number; actual: number | null; percent: number | null; from: string; personal: boolean }> = [];
@@ -856,7 +850,7 @@ export async function staffProfile(ctx: Ctx, userId: string) {
     credentialViews(ctx.agency.id, settings, userId),
     query<Record<string, unknown>>(`select e.id, e.number, e.status, e.effective_date, e.end_date, e.recredentialing_due, e.revalidation_due, e.provider_number, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.user_id = $2 and e.deleted_at is null order by p.name`, [ctx.agency.id, userId]),
     query<Record<string, unknown>>(`select distinct on (list) id, list, checked_on, result from o_exclusion_screening where agency_id = $1 and user_id = $2 and deleted_at is null order by list, checked_on desc, created_at desc`, [ctx.agency.id, userId]),
-    caseloads(ctx.agency.id), credentialGate(ctx.agency.id, userId, 'schedule'), credentialGate(ctx.agency.id, userId, 'sign'), trainingGate(ctx.agency.id, userId),
+    caseCounts(ctx.agency.id), credentialGate(ctx.agency.id, userId, 'schedule'), credentialGate(ctx.agency.id, userId, 'sign'), trainingGate(ctx.agency.id, userId),
     hr ? query<Record<string, unknown>>(`select id, name, relationship, phone, phone_alt, email, is_primary, personal_phone, personal_email, notes from o_staff_emergency_contact where agency_id = $1 and user_id = $2 and deleted_at is null order by is_primary desc nulls last, created_at`, [ctx.agency.id, userId]) : Promise.resolve(null),
     query<Record<string, unknown>>(`select c.id, c.number, c.date, c.type, c.summary, c.shared_with_staff, c.author_id, u.name as author from o_staff_checkin c left join "user" u on u.id = c.author_id where c.agency_id = $1 and c.user_id = $2 and c.deleted_at is null order by c.date desc limit 20`, [ctx.agency.id, userId]),
     query<Record<string, unknown>>(`select s.id, s.supervisor_id, s.supervisee_id, s.supervisee_type, s.start_date, s.end_date, s.is_primary, u.name as supervisor, v.name as supervisee from o_supervision_assignment s left join "user" u on u.id = s.supervisor_id left join "user" v on v.id = s.supervisee_id where s.agency_id = $1 and (s.supervisee_id = $2 or s.supervisor_id = $2) and s.deleted_at is null order by s.start_date desc`, [ctx.agency.id, userId]),
@@ -866,7 +860,7 @@ export async function staffProfile(ctx: Ctx, userId: string) {
   const caqhDue = person.caqh_next_due ?? (person.caqh_last_attested && settings.caqhAttestationDays ? addDays(person.caqh_last_attested, settings.caqhAttestationDays) : null);
   return {
     today, self, canManage: manage, canSeeHr: hr, canCredential: ctx.can('credentialing.manage'),
-    person: { ...person, last_sign_in: manage ? person.last_sign_in : null, supervisor_name: person.supervisor_id ? names.get(person.supervisor_id) ?? null : null, caseload: loads.get(userId) ?? 0, caqh_due: caqhDue, caqh_status: expiryStatus(caqhDue, today, settings.reminderDays), recredential_status: expiryStatus(person.recredential_due, today, settings.reminderDays) },
+    person: { ...person, last_sign_in: manage ? person.last_sign_in : null, supervisor_name: person.supervisor_id ? names.get(person.supervisor_id) ?? null : null, caseload: loads.get(userId)?.led ?? 0, caseload_backup: loads.get(userId)?.backup ?? 0, caqh_due: caqhDue, caqh_status: expiryStatus(caqhDue, today, settings.reminderDays), recredential_status: expiryStatus(person.recredential_due, today, settings.reminderDays) },
     reports: staff.filter((s) => s.supervisor_id === userId && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, title: s.job_title })),
     credentials: creds,
     enrollments: enrollments.map((e) => ({ ...e, effective_date: dayOf(e.effective_date), end_date: dayOf(e.end_date), recredentialing_due: dayOf(e.recredentialing_due), revalidation_due: dayOf(e.revalidation_due) })),

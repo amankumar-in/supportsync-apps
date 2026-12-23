@@ -301,8 +301,10 @@ export function asInstance(row: EventRow): Instance {
 
 // ---------- Busy time ----------
 
+/** Time off blocks bookings once it is approved. A sick day blocks at once: nobody is in, whatever the decision. */
+const waits = (row: EventRow) => row.kind === 'out_of_office' && (row.approval_status === 'declined' || (row.approval_status === 'pending' && row.time_off_type !== 'sick'));
 const takesTime = (row: EventRow) =>
-  (row.show_as ?? 'busy') !== 'free' && !INACTIVE_STATUSES.includes(row.status) && !(row.kind === 'out_of_office' && (row.approval_status === 'pending' || row.approval_status === 'declined'));
+  (row.show_as ?? 'busy') !== 'free' && !INACTIVE_STATUSES.includes(row.status) && !waits(row);
 
 export interface Parties { staffIds?: string[]; resourceIds?: string[]; memberIds?: string[] }
 

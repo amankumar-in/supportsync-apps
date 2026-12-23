@@ -24,7 +24,7 @@ export interface Person {
   preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null; employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null;
   supervisor_id: string | null; supervisor_name?: string | null; can_supervise: boolean; credential_suffix: string | null; npi: string | null; languages: string[]; specialties: string[]; populations: string[];
   work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null; program_ids: string[]; availability_note: string | null; about: string | null; pronouns: string | null;
-  caseload?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;
+  caseload?: number; caseload_backup?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;
 }
 
 /** One status per person: whether they may sign in comes first, then where they are in their employment. */

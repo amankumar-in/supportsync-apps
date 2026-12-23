@@ -7,6 +7,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden, notFound } from '../../lib/errors.js';
 import { getObject } from '../../platform/registry.js';
+import { caseCounts, NO_CASES, OPEN_CASE } from './caseloads.js';
 
 const iso = (value: unknown) => (value instanceof Date ? value.toISOString() : (value as string | null));
 const dayOf = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : value ? String(value).slice(0, 10) : null);
@@ -25,7 +26,7 @@ export async function staffWork(ctx: Ctx, userId: string) {
     has('episode', 'episode.view') ? query<Record<string, unknown>>(
       `select e.id, e.number, e.stage, e.engagement_status, e.enrolled_on, e.next_contact_due, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member, pr.name as program, e.care_manager_id = $2 as lead
          from o_episode e join o_member m on m.id = e.member_id left join o_program pr on pr.id = e.program_id
-        where e.agency_id = $1 and e.deleted_at is null and e.stage <> 'closed' and (e.care_manager_id = $2 or e.backup_care_manager_id = $2) order by e.next_contact_due asc nulls last limit 200`, [agency, userId]) : [],
+        where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2) order by e.next_contact_due asc nulls last limit 200`, [agency, userId]) : [],
     has('task', 'task.view') ? query<Record<string, unknown>>(
       `select t.id, t.subject, t.status, t.priority, t.due_date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_task t left join o_member m on m.id = t.member_id
         where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status not in ('done', 'cancelled') order by t.due_date asc nulls last limit 50`, [agency, userId]) : [],
@@ -40,9 +41,9 @@ export async function staffWork(ctx: Ctx, userId: string) {
         where n.agency_id = $1 and n.deleted_at is null and n.author_id = $2 and coalesce(n.sensitive, false) = false order by n.service_date desc, n.created_at desc limit 10`, [agency, userId]) : [],
     has('note', 'note.view') ? query<{ status: string; n: number }>(`select status, count(*)::int as n from o_note where agency_id = $1 and deleted_at is null and author_id = $2 group by 1`, [agency, userId]) : [],
   ]);
-  const lead = cases.filter((c) => c.lead === true).length;
+  const { led: lead, backup } = (await caseCounts(agency, [userId])).get(userId) ?? NO_CASES;
   return {
-    caseload: { lead, backup: cases.length - lead, capacity: person.caseload_capacity == null ? null : Number(person.caseload_capacity), over: person.caseload_capacity != null && lead > Number(person.caseload_capacity) },
+    caseload: { lead, backup, capacity: person.caseload_capacity == null ? null : Number(person.caseload_capacity), over: person.caseload_capacity != null && lead > Number(person.caseload_capacity) },
     cases: cases.map((c) => ({ ...c, enrolled_on: dayOf(c.enrolled_on), next_contact_due: dayOf(c.next_contact_due) })),
     tasks: tasks.map((t) => ({ ...t, due_date: dayOf(t.due_date) })),
     appointments: appointments.map((a) => ({ ...a, start_at: iso(a.start_at), end_at: iso(a.end_at) })),
@@ -58,20 +59,20 @@ export async function staffWork(ctx: Ctx, userId: string) {
  * assigning sees it before they choose, and the save refuses what the rules refuse.
  */
 export async function assignable(ctx: Ctx, programId: string | null) {
-  const { loadStaff, isActive, caseloads } = await import('./service.js');
+  const { loadStaff, isActive } = await import('./service.js');
   const { credentialGate, trainingGate } = await import('./checks.js');
-  const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseloads(ctx.agency.id)]);
+  const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseCounts(ctx.agency.id)]);
   const roles = new Set(['care_manager', 'clinician', 'trainee', 'supervisor']);
   const today = agencyToday(ctx);
   const away = await query<{ user_id: string; end_date: unknown }>(`select user_id, end_date from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2`, [ctx.agency.id, today]);
   const people = [];
   for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {
     const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId)]);
-    const caseload = loads.get(p.user_id) ?? 0;
+    const { led: caseload, backup } = loads.get(p.user_id) ?? NO_CASES;
     const blocked = !credential.allowed ? credential.message : training.enforced && !training.allowed ? training.message : null;
     people.push({
       user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, languages: p.languages, in_program: programId ? p.program_ids.includes(programId) : null,
-      caseload, capacity: p.caseload_capacity, open_slots: p.caseload_capacity == null ? null : Math.max(0, p.caseload_capacity - caseload), over_capacity: p.caseload_capacity != null && caseload >= p.caseload_capacity,
+      caseload, backup, capacity: p.caseload_capacity, open_slots: p.caseload_capacity == null ? null : Math.max(0, p.caseload_capacity - caseload), over_capacity: p.caseload_capacity != null && caseload >= p.caseload_capacity,
       away_until: dayOf(away.find((a) => a.user_id === p.user_id)?.end_date), blocked, warning: blocked ? null : credential.message,
     });
   }
