@@ -9,6 +9,7 @@ import { useClinical, type FormRow } from '../api';
 import { CATEGORY_LABELS } from '../builder/defs';
 import { Loadable, MemberLink, NoDueDate, PageHead, StatLine } from '../shared';
 import { StartFormModal } from './StartForm';
+import { ComplianceCard } from '../screening/ComplianceCard';
 import { DataTable } from '../../../platform/DataTable';
 
 interface DueItem { episode_id: string; member_id: string; first_name: string | null; last_name: string | null; due_date: string | null; kind: string; overdue: boolean; why?: string; authorization_id?: string | null }
@@ -45,6 +46,7 @@ export function FormsPage() {
           )}
         </Loadable>
       </Card>
+      <ComplianceCard />
       <Space wrap className="cl-toolbar">
         <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([value, label]) => ({ value, label }))]} />
         <Input.Search allowClear placeholder="Search forms" onChange={(e) => setQ(e.target.value)} className="cl-search" aria-label="Search forms" />

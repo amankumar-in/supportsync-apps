@@ -67,7 +67,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
       transitionTasks: z.record(z.string().max(40), z.array(z.object({ subject: z.string().trim().min(3).max(200), dueDays: z.number().int().min(0).max(90), priority: z.enum(['normal', 'high']).optional() })).max(10)),
       referralStaleDays: z.number().int().min(1).max(365), referralFollowUpDays: z.number().int().min(1).max(180), screeningDesignated: z.boolean(), reassessmentMonths: z.number().int().min(1).max(36).nullable(),
       consentChecklist: z.array(z.string().max(60)).max(30),
-      crisisProtocol: z.string().max(4000), flagTaskRoles: z.record(z.string().max(60), z.string().max(60)),
+      crisisProtocol: z.string().max(4000), flagTaskRoles: z.record(z.string().max(60), z.string().max(60)), under21AssessmentReminderDays: z.number().int().min(1).max(365).nullable(), assessmentFormDeciderId: z.string().max(80).nullable(),
     }).partial().strict().parse(request.body);
     const next = { ...((ctx.agency.settings.clinical ?? {}) as Record<string, unknown>), ...body };
     await query(`update agency set settings = jsonb_set(settings, '{clinical}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
@@ -138,6 +138,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/review', async (request) => { const body = decision.parse(request.body); return forms.reviewResponse(await requireMember(request), id.parse(request.params).id, body.decision, body.comment); });
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/reassess', async (request, reply) => reply.code(201).send(await forms.startReassessment(await requireMember(request), id.parse(request.params).id)));
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/override', async (request) => forms.overrideScreening(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.enum(['HIGHER', 'LOWER']), rationale: z.string().min(10).max(4000) }).parse(request.body)));
+  app.get('/api/clinical/assessment-compliance', async (request) => ({ items: await (await import('../modules/clinical/assessment-tasks.js')).complianceList(await requireMember(request)) }));
   app.get('/api/clinical/override-license', async (request) => ({ license: await forms.overrideLicense(await requireMember(request)) }));
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/delivery', async (request) => forms.setDelivery(await requireMember(request), id.parse(request.params).id, z.object({ givenBy: z.enum(['in_person', 'telephone', 'video', 'member_online', 'offline_field']) }).parse(request.body).givenBy));
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/substance-referral', async (request) => forms.recordSudOffer(await requireMember(request), id.parse(request.params).id, z.object({ state: z.enum(['offered', 'accepted', 'declined']) }).parse(request.body).state));

@@ -18,6 +18,7 @@ export async function planFormRoutes(app: FastifyInstance) {
     const tick = () => {
       forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
       import('../modules/casework/authorization.js').then(async (m) => { await (await import('../modules/casework/closing.js')).makeGraduationReviews(); await m.flagExpiring(); await m.flagStreamlinedEnds(); await (await import('../modules/casework/auth-use.js')).flagUnits(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
+      import('../modules/clinical/assessment-tasks.js').then((m) => m.syncAllAssessmentTasks()).catch((e: Error) => app.log.error({ error: e.message }, 'Assessment task check failed'));
       checkEditions().then((r) => { if (r.changed.length) app.log.warn({ changed: r.changed }, 'A plan has posted a new edition of a mapped form'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form edition check failed'));
     };
     timer = setInterval(tick, 24 * 60 * 60 * 1000); timer.unref();
@@ -68,5 +69,9 @@ export async function planFormRoutes(app: FastifyInstance) {
     z.object({ via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person']), reference: z.string().max(200).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/acknowledge', async (request) => forms.acknowledge(await requireMember(request), id.parse(request.params).id,
     z.object({ reference: z.string().min(1).max(200), at: z.string().datetime({ offset: true }).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/plan-forms/:id/reject', async (request) => forms.reject(await requireMember(request), id.parse(request.params).id,
+    z.object({ reason: z.string().min(1).max(2000), at: z.string().datetime({ offset: true }).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/plan-forms/:id/billing-readiness', async (request) => forms.setBillingReadiness(await requireMember(request), id.parse(request.params).id,
+    z.object({ status: z.enum(['ready', 'not_ready']), note: z.string().max(1000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/cancel', async (request) => forms.cancel(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(1000) }).parse(request.body).reason));
 }

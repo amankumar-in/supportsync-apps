@@ -44,7 +44,7 @@ export interface ClinicalSettings {
   referralFollowUpDays: number;
   /** The plan has designated the agency in writing to use the DHCS screening tools for real referrals. */
   screeningDesignated: boolean;
-  crisisProtocol: string; flagTaskRoles: Record<string, string>;
+  crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null;
   reassessmentMonths: number | null;
   /** Consents and notices the agency collects from every member (besides the ASCMI form). */
   consentChecklist: string[];
@@ -54,7 +54,7 @@ export const defaultClinicalSettings: ClinicalSettings = {
   noteLateEntryHours: 24, noteSignDueHours: 72, cosignDays: null, signWithoutPlan: 'warn', cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanRequiresAssessment: true, consentReminderDays: 30, verbalConsentAccepted: false,
-  housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {},
+  housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null,
   consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
 };
 
@@ -81,6 +81,8 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   screeningDesignated: { label: 'The plan designated the agency in writing to use the DHCS screening tools', confirmed: false, source: 'APL 25-010 says “designated MCP staff”. Until recorded, screening runs in practice mode, marked NOT FOR REFERRAL (scope CM-064).' },
   crisisProtocol: { label: 'The agency’s crisis protocol, shown when a screening stops for an emergency', confirmed: false, source: 'The agency’s own protocol. DHCS 8765: handle according to existing emergency or crisis protocols.' },
   flagTaskRoles: { label: 'Role that gets the urgent task for a flagged answer, by tool', confirmed: false, source: 'Agency choice. Without one, the tool’s own assignment is used.' },
+  under21AssessmentReminderDays: { label: 'Reminder after the authorization decision for a member under 21 (days)', confirmed: false, source: 'Agency choice. The plan has published no due date; this is never shown as a deadline.' },
+  assessmentFormDeciderId: { label: 'Who decides the assessment form when a member turns 21', confirmed: false, source: 'Agency choice. Without one, the supervisor is asked.' },
   consentChecklist: { label: 'Consents and notices collected from every member', confirmed: false, source: 'Agency policy (scope CM-054). A declined optional item is recorded and blocks nothing.' },
   reassessmentMonths: { label: 'Months until a reassessment reminder (empty for none)', confirmed: false, source: 'No annual reassessment is required for ECM (scope CM-R50). Reminders are the agency’s choice.' },
 };

@@ -426,6 +426,14 @@ function unansweredOf(response: RecordRow, def: FormDefinition, evaluation: Form
   return list;
 }
 
+/** The program's own schedule for this form. Without a template, the agency's reminder applies to assessments, never to Enhanced Care Management. */
+async function reassessMonths(ctx: Ctx, response: RecordRow, general: number | null): Promise<number | null> {
+  const [program] = response.program_id ? await query<{ type: string | null }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, response.program_id]) : [];
+  const [template] = response.program_id ? await query<{ reassess_months: number | string | null }>(`select reassess_months from o_assessment_template where agency_id = $1 and program_id = $2 and form_id = $3 and active and deleted_at is null limit 1`, [ctx.agency.id, response.program_id, response.form_id]) : [];
+  if (template) return template.reassess_months ? Number(template.reassess_months) : null;
+  return response.category === 'assessment' && program?.type !== 'ecm' ? general : null;
+}
+
 export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, unanswered: Unanswered[] = [], givenBy?: string) {
   assertCan(ctx, 'form_response.edit');
   if (answers) await saveResponse(ctx, id, answers);
@@ -440,7 +448,8 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const verified = response.fill_source !== 'member';
   const writeback = await applyWriteback(ctx, response, def, evaluation, verified);
   const settings = settingsOf(ctx);
-  const next_due = response.category === 'assessment' && settings.reassessmentMonths && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), settings.reassessmentMonths) : undefined;
+  const months = response.category === 'assessment' || response.category === 'instrument' ? await reassessMonths(ctx, response, settings.reassessmentMonths) : null;
+  const next_due = months && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), months) : undefined;
   const saved = await sysUpdate(ctx, 'form_response', id, {
     ...resultFields(def, evaluation), status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
     writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),

@@ -3,7 +3,7 @@
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
 import { isSystemWrite } from './clinical.js';
-import { area, date, phone, pick, ref, text, user } from './helpers.js';
+import { area, bool, date, num, phone, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 /** Records only their own workflow writes: the generic record routes refuse them. */
@@ -43,4 +43,43 @@ defineObject({
   sections: [{ key: 'main', label: 'Decision', columns: 2, fields: ['member_id', 'episode_id', 'kind', 'destination', 'clinician_id', 'clinician_name', 'decided_on', 'response_id', 'connected_on', 'connected_provider', 'connected_by', 'connected_note'] }],
   listColumns: ['number', 'member_id', 'kind', 'destination', 'clinician_name', 'decided_on', 'connected_on'],
   hooks: workflowOnly('A transition decision is recorded from the member’s assessments.'),
+});
+
+definePicklist('reassessment_trigger', 'Trigger', [c('needs_change', 'Change in needs'), c('transition', 'Transition')], true);
+definePicklist('reassessment_offer_status', 'Status', [c('offered', 'Offered', 'gold'), c('accepted', 'Task created', 'blue'), c('dismissed', 'Dismissed', 'default', true)], true);
+
+defineObject({
+  key: 'assessment_template', label: 'Assessment template', plural: 'Assessment templates', group: 'setup', icon: 'form', everyoneViews: true,
+  description: 'Which assessment a program uses, and its reassessment schedule where the program has one', nameTemplate: '{form_id} for {program_id}',
+  fields: [
+    ref('program_id', 'Program', 'program', { required: true }), ref('form_id', 'Assessment form', 'form_definition', { required: true }),
+    num('reassess_months', 'Reassessment (months)'), text('source_label', 'Schedule source', { maxLength: 250 }), bool('active', 'Active', { default: true }),
+  ],
+  sections: [{ key: 'main', label: 'Assessment template', columns: 2, fields: ['program_id', 'form_id', 'reassess_months', 'source_label', 'active'] }],
+  listColumns: ['program_id', 'form_id', 'reassess_months', 'source_label', 'active'],
+  hooks: {
+    beforeSave: async (ctx, next, existing) => {
+      const value = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
+      const months = value('reassess_months');
+      if (months === null || months === undefined || months === '') return;
+      if (!Number.isInteger(Number(months)) || Number(months) < 1 || Number(months) > 36) throw badRequest('Reassessment (months) is a whole number from 1 to 36.');
+      if (!String(value('source_label') ?? '').trim()) throw badRequest('Schedule source is required: say where this schedule comes from.');
+      const [program] = await ctx.query<{ type: string | null }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agencyId, value('program_id')]);
+      // No annual or other fixed reassessment is required for ECM: it is offered after a change, never scheduled.
+      if (program?.type === 'ecm') throw badRequest('Enhanced Care Management has no scheduled reassessment. Leave the months empty; a reassessment is offered after a change in needs or a transition.');
+    },
+  },
+});
+
+defineObject({
+  key: 'reassessment_offer', label: 'Reassessment offer', plural: 'Reassessment offers', group: 'clinical', icon: 'reload', hidden: true, phi: true,
+  description: 'A reassessment offered after a change in needs or a transition',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }), pick('trigger', 'Trigger', 'reassessment_trigger', { required: true, readOnly: true }),
+    area('detail', 'What changed', { readOnly: true }), text('source_key', 'Source', { readOnly: true }), pick('status', 'Status', 'reassessment_offer_status', { default: 'offered', readOnly: true }),
+    user('decided_by', 'Decided by', { readOnly: true }), date('decided_on', 'Decision date', { readOnly: true }), area('dismiss_reason', 'Reason', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Offer', columns: 2, fields: ['member_id', 'episode_id', 'trigger', 'detail', 'status', 'decided_by', 'decided_on', 'dismiss_reason'] }],
+  listColumns: ['member_id', 'trigger', 'detail', 'status'],
+  hooks: workflowOnly('A reassessment offer is answered on the member’s assessments.'),
 });

@@ -283,6 +283,11 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(await forms.acknowledge(intake, v2.id, { reference: 'CCH-778' })).toMatchObject({ status: 'acknowledged', acknowledged: { reference: 'CCH-778', by: 'Ida Intake' } });
     expect(second.versions.map((x) => x.version)).toEqual([2, 1]);
     clock.setClockOffset(new Date('2027-01-12T18:00:00Z').getTime() - Date.now());
+    // A rejection is recorded by a named person; that version is never sent again.
+    await expect(forms.reject(intake, v2.id, { reason: ' ' })).rejects.toThrow(/reason is required/);
+    expect(await forms.reject(intake, v2.id, { reason: 'Page 2 is missing a date' })).toMatchObject({ status: 'rejected' });
+    await expect(forms.send(intake, v2.id, { via: 'fax' })).rejects.toThrow(/rejected this version/);
+    expect((await forms.correct(intake, v2.id, 'Add the date')).created).toBe(true);
   });
 
   it('never signs: a form with a signature line is finalized only with the copy a person signed', async () => {
@@ -322,6 +327,11 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(forms.requestReview(intake, id, supervisor.user.id)).rejects.toThrow(new RegExp(`${asked - 10} questions are unanswered`));
     await expect(forms.requestReview(intake, id, intake.user.id, 'The member asked to stop')).rejects.toThrow(/cannot review your own work/);
     expect((await forms.requestReview(intake, id, supervisor.user.id, 'The member asked to stop')).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake', unansweredReason: 'The member asked to stop' });
+    // Blank required answers are the author's tasks, one for each page that has them.
+    const blanks = await db.query<{ source_key: string; assignee_id: string }>(`select source_key, assignee_id from o_task where agency_id = $1 and source_key like $2 and status not in ('done', 'cancelled')`, [intake.agency.id, `plan_form:${id}:blank:%`]);
+    const missing = (await forms.view(intake, id)).controls.filter((c) => c.required && c.mode !== 'never' && c.type === 'text' && !c.text);
+    expect(blanks.length > 0).toBe(missing.length > 0);
+    for (const task of blanks) expect(task.assignee_id).toBe(intake.user.id);
     // Only the person who sent it can take it back.
     await expect(forms.withdrawReview(supervisor, id)).rejects.toThrow(/Only the person who sent it/);
     expect((await forms.withdrawReview(intake, id)).review).toMatchObject({ status: null });

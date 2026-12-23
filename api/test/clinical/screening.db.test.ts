@@ -7,14 +7,14 @@ const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('screening and assessment', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let forms: typeof import('../../src/modules/clinical/forms.js'); let actions: typeof import('../../src/platform/actions.js');
-  let admin: Ctx; let supervisor: Ctx; let cm: Ctx; let clinician: Ctx; let ecm: string; let n = 0;
+  let admin: Ctx; let supervisor: Ctx; let cm: Ctx; let clinician: Ctx; let ecm: string; let cencal: string; let n = 0;
   const act = async (ctx: Ctx, name: string, input: unknown) => (await actions.runAction(ctx, name, input)) as any;
   const open = (key: string) => db.query<{ id: string; subject: string; assignee_id: string; due: string | null; priority: string; description: string | null }>(`select id, subject, assignee_id, to_char(due_date, 'YYYY-MM-DD') as due, priority, description from o_task where agency_id = $1 and source_key like $2 and deleted_at is null and status not in ('done', 'cancelled')`, [admin.agency.id, key]);
   const person = (more: Record<string, unknown> = {}): Promise<RecordRow> => engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: `Screen${++n}`, date_of_birth: '1980-05-01', status: 'active', ...more }, { system: true });
   const enrol = (member: string, more: Record<string, unknown> = {}) => engine.createRecord(admin, 'episode', { member_id: member, program_id: ecm, stage: 'enrolled', care_manager_id: cm.user.id, supervisor_id: supervisor.user.id, ...more }, { system: true });
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
-    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); actions = await import('../../src/platform/actions.js'); await import('../../src/modules/clinical/health.js'); forms = await import('../../src/modules/clinical/forms.js');
+    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); actions = await import('../../src/platform/actions.js'); await import('../../src/modules/clinical/health.js'); await import('../../src/modules/clinical/transitions.js'); await import('../../src/modules/clinical/assessment-tasks.js'); forms = await import('../../src/modules/clinical/forms.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-screen-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Screening Agency', slug, timezone: 'America/Los_Angeles' }); const [a] = await db.query<Ctx['agency']>('select * from agency where id = $1', [agency.id]);
     const staff = async (name: string, key: string, credentials: string | null = null): Promise<Ctx> => {
@@ -25,9 +25,61 @@ describe.skipIf(!url)('screening and assessment', () => {
     await db.query(`update role set record_access = 'all' where agency_id = $1`, [agency.id]);
     admin = await staff('Avery Quill', 'agency_admin'); supervisor = await staff('Sam Reed', 'supervisor', 'LCSW'); cm = await staff('Ana Ortiz', 'care_manager'); clinician = await staff('Kim Lane', 'clinician', 'LMFT');
     ecm = (await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }, { system: true })).id;
+    cencal = (await engine.createRecord(admin, 'payer', { name: 'CenCal Health', payer_id: '95386', type: 'medi_cal_mcp' }, { system: true })).id;
     await forms.seedStandardForms(admin, true);
   }, 180_000);
   afterAll(async () => { await db?.pool.end().catch(() => undefined); });
+
+  const tasks = (episode: string) => db.query<{ subject: string; due: string | null; description: string; source_key: string; assignee_id: string }>(`select subject, to_char(due_date, 'YYYY-MM-DD') as due, coalesce(description, '') as description, source_key, assignee_id from o_task where agency_id = $1 and episode_id = $2 and source = 'Assessment' and deleted_at is null and status not in ('done', 'cancelled') order by source_key`, [admin.agency.id, episode]);
+  const planCase = async (dob: string, more: Record<string, unknown> = {}) => {
+    const member = await person({ date_of_birth: dob });
+    const episode = await enrol(member.id, { payer_id: cencal, enrolled_on: '2026-10-01', ...more });
+    return { member, episode };
+  };
+
+  it('labels the plan’s date, shows none under 21 and asks the plan, and asks who decides when a member turns 21', async () => {
+    const { syncAssessmentTasks } = await import('../../src/modules/clinical/assessment-tasks.js');
+    const adult = await planCase('1975-03-03', { assessment_due: '2027-01-04' });
+    await syncAssessmentTasks(admin, adult.episode.id);
+    const [a] = await tasks(adult.episode.id);
+    expect(a).toMatchObject({ subject: 'Complete the comprehensive assessment', due: '2027-01-04' });
+    expect(a!.description).toContain('CenCal Health forms outline'); expect(a!.description).toContain('Plan source, not confirmed for this agency.');
+
+    const child = await planCase('2012-03-03');
+    await engine.createRecord(admin, 'authorization', { member_id: child.member.id, payer_id: cencal, episode_id: child.episode.id, program_id: ecm, type: 'initial', status: 'approved', decision_on: '2026-12-01', start_date: '2026-12-01', end_date: '2027-06-01' }, { system: true });
+    await syncAssessmentTasks({ ...admin, agency: { ...admin.agency, settings: { clinical: { under21AssessmentReminderDays: 20 } } } }, child.episode.id);
+    const [c] = await tasks(child.episode.id);
+    expect(c).toMatchObject({ subject: 'Complete the comprehensive assessment (due date not published)', due: null });
+    expect(c!.description).toContain('Due date not published.');
+    expect(await open(`assessment:ask_plan:${cencal}`)).toHaveLength(1);
+
+    const turned = await planCase('2005-11-15');
+    await syncAssessmentTasks(admin, turned.episode.id); await syncAssessmentTasks(admin, turned.episode.id);
+    const age = await open(`assessment:${turned.episode.id}:age21`);
+    expect(age).toHaveLength(1); expect(age[0]!.assignee_id).toBe(supervisor.user.id);
+  });
+
+  it('offers a reassessment after a change and makes the task only on acceptance; ECM is never scheduled', async () => {
+    const member = await person(); const episode = await enrol(member.id);
+    const offered = await act(cm, 'record_needs_change', { member_id: member.id, detail: 'ZZTEST lost housing' });
+    expect(await db.query(`select 1 from o_task where agency_id = $1 and episode_id = $2 and source_key like 'reassess_offer:%'`, [admin.agency.id, episode.id])).toHaveLength(0);
+    await act(cm, 'answer_reassessment_offer', { offer_id: offered.id, answer: 'accept' });
+    expect(await open(`reassess_offer:${offered.id}`)).toHaveLength(1);
+    await engine.createRecord(cm, 'transition_event', { member_id: member.id, type: 'housing_change', source: 'member', admit_date: '2026-12-20' });
+    await expect.poll(async () => (await db.query(`select 1 from o_reassessment_offer where agency_id = $1 and member_id = $2 and trigger = 'transition'`, [admin.agency.id, member.id])).length).toBe(1);
+    const form = await forms.getFormByKey(admin, 'ecm_comprehensive_assessment');
+    await expect(engine.createRecord(admin, 'assessment_template', { program_id: ecm, form_id: form.id, reassess_months: 12, source_label: 'ZZTEST policy' })).rejects.toThrow('no scheduled reassessment');
+    const other = await engine.createRecord(admin, 'program', { name: 'ZZTEST CHW', type: 'chw', status: 'active' }, { system: true });
+    await expect(engine.createRecord(admin, 'assessment_template', { program_id: other.id, form_id: form.id, reassess_months: 6 })).rejects.toThrow('Schedule source is required');
+    const phq = await forms.getFormByKey(admin, 'phq2');
+    await engine.createRecord(admin, 'assessment_template', { program_id: other.id, form_id: phq.id, reassess_months: 6, source_label: 'ZZTEST program policy' });
+    const second = await person(); const chw = await enrol(second.id, { program_id: other.id });
+    const r = await forms.startResponse(cm, { formKey: 'phq2', memberId: second.id, episodeId: chw.id });
+    const done = await forms.completeResponse(cm, r.response.id, { q1: 0, q2: 0 });
+    expect(done.response.next_due).toBeTruthy();
+    const { complianceList } = await import('../../src/modules/clinical/assessment-tasks.js');
+    expect((await complianceList(admin, 400)).find((x) => x.id === r.response.id)).toMatchObject({ kind: 'reassessment', source: 'ZZTEST program policy' });
+  });
 
   it('starts the transition tool only from a clinician’s decision, keeps its fields, and holds a task until the member is connected', async () => {
     const member = await person({ cin: '91234567A', city: 'Santa Zztest' }); const episode = await enrol(member.id);

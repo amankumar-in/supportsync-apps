@@ -83,7 +83,7 @@ export interface ClinicalSettings {
   noteLateEntryHours: number; noteSignDueHours: number; cosignRoles: string[]; cosignNoteTypes: string[]; copyForwardFields: string[]; draftVersionMinutes: number;
   carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; verbalConsentAccepted: boolean; housingConsentRequired: boolean;
   transitionFollowUpDays: number; referralStaleDays: number; referralFollowUpDays: number; screeningDesignated: boolean; reassessmentMonths: number | null; consentChecklist: string[];
-  crisisProtocol: string; flagTaskRoles: Record<string, string>;
+  crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null;
 }
 export interface SettingsView { settings: ClinicalSettings; info: Record<string, { label: string; confirmed: boolean; source: string }>; defaults: ClinicalSettings }
 export const useClinicalSettings = () => useClinical<SettingsView>(['settings'], '/settings');
