@@ -31,6 +31,7 @@ export function opKind(field: FieldDef): keyof typeof OPS {
 const groupOf = (def: ObjectDef): string | null => (['member', 'contact', 'lead', 'organization'].includes(def.key) ? def.key : def.fields.some((f) => f.key === 'member_id' && f.ref === 'member') ? 'member' : null);
 export function filterableFields(def: ObjectDef): FieldDef[] {
   return [...def.fields.filter((f) => f.type !== 'json' && !f.sensitive), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!,
+    ...(['contact', 'lead'].includes(def.key) ? [SYSTEM_FIELDS.campaign_member!] : []),
     ...(groupOf(def) ? [SYSTEM_FIELDS.member_group!] : [])];
 }
 

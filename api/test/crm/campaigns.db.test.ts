@@ -50,6 +50,8 @@ describe.skipIf(!url)('campaigns', () => {
   });
 
   it('keeps one place in the campaign when two contacts are merged, and gives it back when that is undone', async () => {
+    const inIt = (op: 'in' | 'not_in') => engine.listRecords(admin, 'contact', { filters: [{ field: 'campaign_member', op, value: [campaign] }] }); expect((await inIt('in')).total + (await inIt('not_in')).total).toBe((await engine.listRecords(admin, 'contact')).total); expect((await inIt('in')).total).toBe((await people(admin)).people.filter((p) => p.object === 'contact').length);
+    await expect(engine.listRecords(admin, 'organization', { filters: [{ field: 'campaign_member', op: 'in', value: [campaign] }] })).rejects.toThrow('cannot be filtered this way');
     const [a, b] = (await people(admin)).people.filter((p) => ['ZZTEST Alder', 'ZZTEST Birch'].includes(p.name)); const kept = await contact('Fir'); const names = async () => (await people(admin)).people.map((p) => p.name);
     const cookie = String((await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `avery@${admin.agency.slug}.test`, password: 'violet-Harbor-lamp-1!' } })).headers['set-cookie']).split(';')[0]!;
     const post = async (path: string, payload: object = {}) => { const r = await app.inject({ method: 'POST', url: path, payload, headers: { cookie, 'x-agency-id': admin.agency.id } }); expect(r.statusCode, r.body).toBe(200); };

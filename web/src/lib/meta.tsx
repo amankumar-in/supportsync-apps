@@ -19,7 +19,8 @@ interface MetaContextValue {
 const MetaContext = createContext<MetaContextValue | null>(null);
 
 export const SYSTEM_FIELDS: Record<string, FieldDef> = {
-  /** Not stored fields: a list of members, contacts, leads or organizations, or of records about a member, by group. */
+  /** Not stored fields: a list of members, contacts, leads or organizations, or of records about a member, by group; contacts and leads by campaign. */
+  campaign_member: { key: 'campaign_member', label: 'In campaign', type: 'lookup', ref: 'campaign' } as FieldDef,
   member_group: { key: 'member_group', label: 'Group', type: 'lookup', ref: 'member_group' } as FieldDef,
   owner_id: { key: 'owner_id', label: 'Owner', type: 'user' },
   created_at: { key: 'created_at', label: 'Created', type: 'datetime', readOnly: true },

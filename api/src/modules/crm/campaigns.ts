@@ -10,7 +10,7 @@ import { badRequest } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { getRecord, listRecords, onRecordEvent, picklistOptions, visibleIds, visibleNames, type ListOptions } from '../../platform/engine.js';
+import { getRecord, listRecords, onRecordEvent, picklistOptions, registerListFilter, visibleIds, visibleNames, type ListOptions } from '../../platform/engine.js';
 import { bandOf } from './partners.js';
 
 registerDdl(
@@ -19,6 +19,9 @@ registerDdl(
      status text not null default 'added', responded_on date, added_by text, added_at timestamptz not null, updated_at timestamptz not null, unique (campaign_id, object, record_id))`,
   `create index if not exists crm_campaign_person_record_idx on crm_campaign_person (agency_id, record_id)`,
 );
+
+/** In the lists of contacts and leads, and so in a broadcast: whoever is in the campaign. */
+registerListFilter('campaign_member', { objects: ['contact', 'lead'], sql: (ids, agency, object) => `t.id in (select p.record_id from crm_campaign_person p where p.agency_id = ${agency} and p.object = '${object === 'lead' ? 'lead' : 'contact'}' and p.campaign_id = any(${ids}))` });
 
 /** The answers that count as a response. */
 export const RESPONSES = ['responded', 'attended'];
