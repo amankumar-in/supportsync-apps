@@ -3,7 +3,7 @@
 import { count, phoneText, usDay } from '../../lib/words.js';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, StandardFonts, rgb, type PDFRef } from 'pdf-lib';
 import { query } from '../../db/client.js';
-import { openedTags, openTags } from '../../db/scope.js';
+import { openedFor, openTags } from '../../db/scope.js';
 import { approvedTags, type SensitiveTag } from '../../platform/sensitive.js';
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -40,15 +40,16 @@ export interface Item {
 const windowOf = (r: RecordRow) => ({ from: r.from_date ? String(r.from_date).slice(0, 10) : null, to: r.to_date ? String(r.to_date).slice(0, 10) : null, own: r.requester === 'member' });
 /** The items as this person may see them: a tagged one without its name for people approved for its tags, and not at all for everybody else. */
 export async function itemsOf(ctx: Ctx, requestId: string): Promise<Item[]> {
-  const all = await everyItem(ctx, requestId); if (!all.some((i) => i.tags?.length)) return all; const may = await approvedTags(ctx);
-  return all.filter((i) => !i.tags?.length || i.tags.every((t) => may.includes(t as SensitiveTag))).map((i) => (i.tags?.length && !openHere(i.tags, may) ? { ...i, label: 'Restricted record' } : i));
+  const all = await everyItem(ctx, requestId); if (!all.some((i) => i.tags?.length)) return all; const may = await approvedTags(ctx); const who = await memberOfRequest(ctx, requestId);
+  return all.filter((i) => !i.tags?.length || i.tags.every((t) => may.includes(t as SensitiveTag))).map((i) => (i.tags?.length && !openHere(who, i.tags, may) ? { ...i, label: 'Restricted record' } : i));
 }
-const openHere = (tags: string[], may: SensitiveTag[]) => Boolean(openedTags()) && tags.every((t) => may.includes(t as SensitiveTag) && openedTags().split(':')[1]!.split(',').includes(t));
+const openHere = (memberId: string, tags: string[], may: SensitiveTag[]) => { const open = openedFor(memberId); return tags.length > 0 && tags.every((t) => may.includes(t as SensitiveTag) && open.includes(t)); };
+const memberOfRequest = async (ctx: Ctx, requestId: string): Promise<string> => (await query<{ member_id: string | null }>(`select member_id from o_records_request where agency_id = $1 and id = $2`, [ctx.agency.id, requestId]))[0]?.member_id ?? '';
 /** A packet with tagged records is built and given out only by a person who opened them. Nobody else learns why. */
 export async function assertItemsOpen(ctx: Ctx, requestId: string): Promise<string[]> {
   const tags = [...new Set((await everyItem(ctx, requestId)).filter((i) => i.state === 'included').flatMap((i) => i.tags ?? []))]; if (!tags.length) return [];
   const may = await approvedTags(ctx); if (!tags.every((t) => may.includes(t as SensitiveTag))) throw badRequest('The privacy officer finishes this request. Ask them to take it over.');
-  if (!openHere(tags, may)) throw badRequest('Open the restricted records of this member first, then try again.'); return tags;
+  if (!openHere(await memberOfRequest(ctx, requestId), tags, may)) throw badRequest('Open the restricted records of this member first, then try again.'); return tags;
 }
 const everyItem = (ctx: Ctx, requestId: string) => query<Item>(`select id, object, record_id, section, label, item_date::text as item_date, sensitive, tags, state, state_reason, asked_by, asked_by_name, asked_reason, reviewer_id, reviewer_name, reviewer_license, ground, ground_code, blocking_exception, decided_at, second_reviewer_name, second_decision, second_reason, released
   from records_request_item where agency_id = $1 and request_id = $2 order by array_position($3::text[], section), item_date nulls first, label`, [ctx.agency.id, requestId, SECTIONS]);

@@ -7,7 +7,7 @@ import { isEcmSql } from '../casework/program-rules.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -179,11 +179,12 @@ export async function linkAuthorization(ctx: Ctx, id: string, authorizationId: s
 /** The plan's decision on the authorization also answers the form: the plan took it in, whatever it decided. A rejected form is another thing: the plan did not take it. */
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   if (type !== 'updated' || object !== 'authorization' || !changes?.status || !['approved', 'partial', 'denied'].includes(text(record.status))) return;
-  for (const f of await query<{ id: string }>(`select id from o_plan_form where agency_id = $1 and authorization_id = $2 and deleted_at is null and form_set = '${BY_HAND}' and answer is null and status in ('sent', 'acknowledged')`, [ctx.agency.id, record.id])) {
+  // The decision answers a restricted form too, whoever records it.
+  await openTags('follow-up', async () => { for (const f of await query<{ id: string }>(`select id from o_plan_form where agency_id = $1 and authorization_id = $2 and deleted_at is null and form_set = '${BY_HAND}' and answer is null and status in ('sent', 'acknowledged')`, [ctx.agency.id, record.id])) {
     const r = await getRecord(ctx, 'plan_form', f.id, { system: true }); const steps = stepsOf(r); const on = [day(record.decision_on) ?? agencyToday(ctx), steps.at(-1)!.on].sort().at(-1)!; const at = now().toISOString(); const add = (step: ManualStep, note: string): Step => ({ step, on, by: ctx.user.name, note, fingerprint: null, label: MANUAL_LABEL, at });
     await updateRecord(ctx, 'plan_form', f.id, internal({ by_hand_steps: [...steps, ...(r.status === 'sent' ? [add('receipt', 'Shown by the plan’s decision')] : []), add('accepted', `Decision recorded on ${text(record.number)}`)], status: 'acknowledged', ...(r.status === 'sent' ? { acknowledged_at: at, acknowledged_by: ctx.user.id, ack_reference: 'Shown by the plan’s decision' } : {}), answer: 'accepted', answered_on: on, answer_reference: text(record.number) }), { reason: 'The plan decided on the authorization' });
     await closeTask(ctx, taskKey(f.id)); for (const w of ['receipt', 'answer']) await closeTask(ctx, `plan_form:${f.id}:late_${w}`);
-  }
+  } });
 });
 
 /** Once a day: a plan that is late with its receipt or answer becomes a task that is due, for the person who sent the form. */

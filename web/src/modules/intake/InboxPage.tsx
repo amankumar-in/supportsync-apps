@@ -14,18 +14,20 @@ import { RecordForm } from '../../platform/RecordForm';
 import { UserInput } from '../../platform/FieldInput';
 import { DataTable } from '../../platform/DataTable';
 import { StatusWork } from './StatusWork';
-import { EmailInbox } from './EmailInbox';
+import { act } from '../../lib/act';
+import { EmailInbox, SAVED_RESTRICTED } from './EmailInbox';
 import { Head } from '../../ui/Page';
 import { Timing, type TimingValues } from './Timing';
 import '../../styles/intake.css';
 
-type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'waitlist' | 'duplicates' | 'late' | 'decided' | 'all' | 'status' | 'email';
+type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'waitlist' | 'duplicates' | 'late' | 'decided' | 'all' | 'status' | 'email' | 'restricted';
 export interface InboxRow {
   id: string; number: string; status: string; urgency: string | null; origin: string | null; source_name: string | null; program_id: string | null; payer_id: string | null; name: string; dob: string | null; member_id: string | null;
   received_at: string; age_hours: number; owner_id: string | null; backup_owner_id: string | null; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; opened_at: string | null;
   episode_id: string | null; place: number | null; missing: number; duplicates: Array<{ object: string; id: string; number: string | null; name: string; why: string }>; late: boolean; not_opened: boolean; ack_late: boolean;
 }
-interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: TimingValues }
+interface RestrictedRow { id: string; number: string; status: string; received_at: string; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; owner_id: string | null; late: boolean }
+interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: TimingValues; /** Only for people approved for their tags. */ restricted: RestrictedRow[] }
 
 const VIEWS: Array<{ key: View; label: string; hint: string }> = [
   { key: 'open', label: 'Open', hint: 'Every referral waiting for a decision' },
@@ -38,6 +40,7 @@ const VIEWS: Array<{ key: View; label: string; hint: string }> = [
   { key: 'duplicates', label: 'Possible duplicates', hint: 'Matches another referral or member' },
   { key: 'decided', label: 'Decided', hint: 'Accepted, declined, or marked duplicate' },
   { key: 'all', label: 'All', hint: 'All incoming referrals' },
+  { key: 'restricted', label: 'Restricted', hint: 'Open them one by one, with a reason' },
   { key: 'email', label: 'Email', hint: 'The shared intake mailbox' },
   { key: 'status', label: 'Status for the plan', hint: 'Statuses to record before the monthly return file' },
 ];
@@ -61,7 +64,7 @@ export function InboxPage() {
   const [timing, setTiming] = useState(false);
   const inbox = useQuery({
     queryKey: ['intake', 'inbox', view, q, programId],
-    queryFn: () => api<Inbox>(`/api/intake/referrals?view=${view === 'status' || view === 'email' ? 'open' : view}${q ? `&q=${encodeURIComponent(q)}` : ''}${programId ? `&programId=${programId}` : ''}`),
+    queryFn: () => api<Inbox>(`/api/intake/referrals?view=${['status', 'email', 'restricted'].includes(view) ? 'open' : view}${q ? `&q=${encodeURIComponent(q)}` : ''}${programId ? `&programId=${programId}` : ''}`),
     refetchInterval: 60_000,
   });
   const programs = useQuery({ queryKey: ['intake', 'programs'], queryFn: () => listRecords('program', { pageSize: 100 }) as unknown as Promise<{ records: Array<{ id: string; name: string }> }> });
@@ -86,7 +89,10 @@ export function InboxPage() {
   });
 
   const programName = useMemo(() => new Map((programs.data?.records ?? []).map((p) => [p.id, p.name])), [programs.data]);
-  const counts = inbox.data?.counts;
+  const closed = inbox.data?.restricted ?? []; const counts = inbox.data && { ...inbox.data.counts, restricted: closed.length };
+  // The mailbox is for intake: nobody knows yet which program a message is for. A backup owner sees it while messages wait for them.
+  const emails = useQuery({ queryKey: ['intake', 'emails'], queryFn: () => act<{ emails: unknown[] }>('list_intake_emails'), enabled: !can('intake.mailbox') });
+  const views = VIEWS.filter((v) => (v.key === 'restricted' ? closed.length > 0 || view === 'restricted' : v.key === 'email' ? can('intake.mailbox') || Boolean(emails.data?.emails.length) : true));
   const person = (id: string | null, role: string) => (id
     ? <Tooltip title={`${role}: ${personName(id)}`}><span className="ri-person"><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar><span className="ri-person-name">{personName(id)}</span></span></Tooltip>
     : <Typography.Text type="secondary">{role === 'Owner' ? 'Unassigned' : 'No backup'}</Typography.Text>);
@@ -96,7 +102,7 @@ export function InboxPage() {
       <Head title="Referral inbox" actions={can('referral.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>} />
       <div className="ri-layout">
         <nav className="ri-views" aria-label="Referral views">
-          {VIEWS.map((v) => (
+          {views.map((v) => (
             <Tooltip key={v.key} title={v.hint} placement="right">
               <button type="button" className={`ri-view${view === v.key ? ' is-on' : ''}${v.key === 'late' && counts?.late ? ' is-late' : ''}`} aria-current={view === v.key ? 'page' : undefined}
                 onClick={() => { setSelected([]); setParams(v.key === 'open' ? {} : { view: v.key }); }}>
@@ -106,7 +112,14 @@ export function InboxPage() {
           ))}
         </nav>
         <section className="ri-main" aria-label={VIEWS.find((v) => v.key === view)?.label}>
-          {view === 'email' ? <EmailInbox /> : view === 'status' ? <StatusWork /> : <>
+          {view === 'email' ? <EmailInbox /> : view === 'restricted' ? <DataTable<RestrictedRow> opens={{ to: (r) => `/referrals/${r.id}` }} rowKey="id" loading={inbox.isLoading} dataSource={closed} cards={['number', 'received_at', 'owner_id']} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No restricted referrals' }} columns={[
+            { title: 'Referral', dataIndex: 'number', render: (v: string, r) => <span><strong>{v}</strong> {r.late && <Tag color="red" variant="filled">Late</Tag>}</span> },
+            { title: 'Received', dataIndex: 'received_at', render: (v: string) => formatDateTime(v) },
+            { title: 'Owner', dataIndex: 'owner_id', render: (v: string | null) => person(v, 'Owner') },
+            { title: 'Acknowledge by', dataIndex: 'acknowledge_by', render: (v: string | null, r) => (r.acknowledged_at ? 'Done' : v ? formatDate(v) : 'Not set') },
+            { title: 'Decision due', dataIndex: 'decision_due', render: (v: string | null) => (v ? formatDate(v) : 'Not set') },
+            { title: 'Status', dataIndex: 'status', render: (v: string) => { const o = option('referral_status', v); return <Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag>; } },
+          ]} /> : view === 'status' ? <StatusWork /> : <>
           <div className="ri-toolbar">
             <Input.Search allowClear placeholder="Search by name, Medi-Cal ID, or number" onSearch={setQ} className="ri-search" aria-label="Search referrals" />
             <Select allowClear placeholder="Program" value={programId} onChange={setProgramId} className="ri-program" aria-label="Program" options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: p.name }))} />
@@ -163,7 +176,7 @@ export function InboxPage() {
           <label className="ri-field"><span>Backup owner</span><UserInput value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
         </Space>
       </Modal>
-      <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new' }} title="New referral" onSaved={(r) => { setCreating(false); navigate(`/referrals/${String(r.id)}`); }} />
+      <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new' }} title="New referral" onSaved={(r) => { setCreating(false); if (r.sensitive_tags) { void message.success(SAVED_RESTRICTED); void refresh(); } else navigate(`/referrals/${String(r.id)}`); }} />
     </div>
   );
 }

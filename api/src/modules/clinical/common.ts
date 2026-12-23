@@ -4,6 +4,7 @@ import { isOpened } from '../../platform/sensitive.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { plainWords, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
@@ -46,6 +47,10 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
     const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [ctx.agency.id, input.source_key]);
     if (open[0]) return getRecord(ctx, 'task', open[0].id, { system: true });
   }
+  // A plan form's title can tell what the case is about. The task of a restricted form names its number, and the words stand on the form.
+  const form = input.source_key && /(?:plan_form|form_hold|form_hold_billing):([0-9a-f-]{36})/.exec(input.source_key)?.[1];
+  const [closed] = form ? await openTags('follow-up', () => query<{ number: string }>(`select number from o_plan_form where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, form])) : [];
+  if (closed) input = { ...input, subject: `Open restricted plan form ${closed.number}`, description: null };
   return createRecord(ctx, 'task', {
     subject: usDays(input.subject).slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
     member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ? usDays(input.description) : null,

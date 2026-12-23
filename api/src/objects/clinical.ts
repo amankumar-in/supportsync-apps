@@ -1014,7 +1014,7 @@ defineObject({
 
 // ----- Referrals out -----
 defineObject({
-  key: 'referral_out', label: 'Outgoing referral', plural: 'Outgoing referrals', group: 'clinical', icon: 'send', numberPrefix: 'RO', phi: true, stageField: 'loop_status', dateField: 'follow_up_date', route: '/referrals-out',
+  key: 'referral_out', taggable: true, label: 'Outgoing referral', plural: 'Outgoing referrals', group: 'clinical', icon: 'send', numberPrefix: 'RO', phi: true, stageField: 'loop_status', dateField: 'follow_up_date', route: '/referrals-out',
   description: 'Outgoing referrals',
   nameTemplate: '{number} {service}',
   fields: [

@@ -10,7 +10,7 @@ import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney,
 import { useMeta } from '../lib/meta';
 import type { FieldDef, RecordRow } from '../lib/types';
 
-export const recordPath = (object: string, id: string) => `/o/${object}/${id}`;
+export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
 
 const STANDS = /status|stage|state$|outcome|decision|result/;
 

@@ -9,31 +9,34 @@ import { useMeta } from '../lib/meta';
 
 interface Choices { ready: boolean; tags: Array<{ key: string; label: string; approved: boolean }> }
 
-/** The menu line and its dialog. Nothing for a record without a member, for a kind that has no tags, and for people who cannot edit it. */
+/** Kinds about a person before there is a member. They have no plain "restricted" mark, so only a person approved for a tag can close one. */
+const alone = (object: string) => object === 'referral';
+/** The menu line and its dialog. Nothing for a record without a member (a referral needs none), for a kind that has no tags, and for people who cannot edit it. */
 export function useSensitiveTags(object: string, record: { id: string; memberId: unknown; tags?: unknown } | null, mayEdit = true): { items: Array<{ key: string; label: string; onClick: () => void }>; dialog: ReactNode } {
   const { object: objectOf, can } = useMeta(); const [open, setOpen] = useState(false);
-  const fits = Boolean(record?.memberId && mayEdit && can(`${object}.edit`) && objectOf(object)?.fields.some((f) => f.key === 'sensitive_tags'));
-  return fits && record ? { items: [{ key: 'sensitive-tag', label: 'Add sensitive tag', onClick: () => setOpen(true) }], dialog: open ? <TagDialog object={object} id={record.id} memberId={String(record.memberId)} has={Array.isArray(record.tags) ? record.tags as string[] : []} onClose={() => setOpen(false)} /> : null } : { items: [], dialog: null };
+  const fits = Boolean(record && (record.memberId || alone(object)) && mayEdit && can(`${object}.edit`) && objectOf(object)?.fields.some((f) => f.key === 'sensitive_tags'));
+  return fits && record ? { items: [{ key: 'sensitive-tag', label: 'Add sensitive tag', onClick: () => setOpen(true) }], dialog: open ? <TagDialog object={object} id={record.id} home={alone(object) ? '/referrals' : `/o/member/${String(record.memberId)}`} has={Array.isArray(record.tags) ? record.tags as string[] : []} onClose={() => setOpen(false)} /> : null } : { items: [], dialog: null };
 }
 
-function TagDialog({ object, id, memberId, has, onClose }: { object: string; id: string; memberId: string; has: string[]; onClose: () => void }) {
+function TagDialog({ object, id, home, has, onClose }: { object: string; id: string; home: string; has: string[]; onClose: () => void }) {
   const { message } = App.useApp(); const go = useNavigate(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['tag-choices'], queryFn: () => api<Choices>('/api/actions/get_tag_choices', { json: {} }) });
-  const mine = (q.data?.tags ?? []).filter((t) => t.approved && !has.includes(t.key)); const picked = Form.useWatch('how', form) as string | undefined; const how = mine.length ? picked ?? 'add' : 'ask';
+  const mine = (q.data?.tags ?? []).filter((t) => t.approved && !has.includes(t.key)); const picked = Form.useWatch('how', form) as string | undefined; const how = mine.length ? (alone(object) ? 'add' : picked ?? 'add') : 'ask'; const none = alone(object) && !mine.length;
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
     try {
       if (how === 'add') { await api('/api/actions/add_sensitive_tags', { json: { object, record_id: id, tags: v.tags } }); void message.success('Sensitive tag added'); }
       else { await api('/api/actions/ask_for_sensitive_tag', { json: { object, record_id: id, reason: v.reason } }); void message.success('Restricted, and the privacy officer was asked'); }
-      onClose(); if (how === 'add') go(`/o/member/${memberId}`);
+      onClose(); if (how === 'add') go(home);
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Not saved. Try again.'); } finally { setBusy(false); }
   };
   return (
-    <Modal open title="Add sensitive tag" okText={how === 'add' ? 'Add tag' : 'Ask privacy officer'} okButtonProps={{ loading: busy, disabled: !q.data?.ready }} onOk={() => void save()} onCancel={onClose} width={520} destroyOnHidden>
+    <Modal open title="Add sensitive tag" okText={how === 'add' ? 'Add tag' : 'Ask privacy officer'} okButtonProps={{ loading: busy, disabled: !q.data?.ready || none }} footer={none ? (_, { CancelBtn }) => <CancelBtn /> : undefined} onOk={() => void save()} onCancel={onClose} width={520} destroyOnHidden>
       {(error || q.isError) && <Alert type="error" showIcon className="ss-gap-bottom" title={error ?? 'The tags could not be loaded. Try again.'} />}
       {q.data && !q.data.ready && <Alert type="warning" showIcon title="Sensitive tags are not set up on this server yet. Mark the record as restricted." />}
-      {q.isLoading ? <Skeleton active /> : q.data?.ready && <Form form={form} layout="vertical" requiredMark={false} initialValues={{ how: 'add' }}>
-        {mine.length > 0 && <Form.Item name="how"><Radio.Group className="sec-found" options={[{ value: 'add', label: 'Add a tag' }, { value: 'ask', label: 'Ask the privacy officer for another tag' }]} /></Form.Item>}
+      {q.data?.ready && none && <Alert type="info" showIcon title={has.length ? 'It has every tag that you are approved for.' : 'You are not approved for a sensitive tag. Ask the privacy officer to add one.'} />}
+      {q.isLoading ? <Skeleton active /> : q.data?.ready && !none && <Form form={form} layout="vertical" requiredMark={false} initialValues={{ how: 'add' }}>
+        {mine.length > 0 && !alone(object) && <Form.Item name="how"><Radio.Group className="sec-found" options={[{ value: 'add', label: 'Add a tag' }, { value: 'ask', label: 'Ask the privacy officer for another tag' }]} /></Form.Item>}
         {how === 'add' ? <>
           <Form.Item name="tags" label="Sensitive tags" rules={[{ required: true, message: 'Choose at least one tag.' }]}><Checkbox.Group className="sec-found" options={mine.map((t) => ({ value: t.key, label: t.label }))} /></Form.Item>
           <Alert type="info" showIcon title="Only people approved for these tags can open the record, with a reason. Only the privacy officer can take a tag off." />

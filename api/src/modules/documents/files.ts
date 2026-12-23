@@ -481,8 +481,10 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
   // A letter can belong to a member outside the filer's caseload (platform/lookup-purposes.ts).
   if (object !== 'member' || !maySaveBeyond(ctx, 'document')) await assertRecordAccess(ctx, object, recordId); else await chosenMember(ctx, recordId, 'document', id);
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
+  // A file on a tagged record is as closed as the record, also when it was filed first.
+  const had = (doc.sensitive_tags as string[] | null | undefined) ?? []; const tags = new Set([...had, ...(await tagsOfLinks(ctx, [{ object, recordId }]))]); if (tags.size > had.length) await closeFile(ctx, id, [...tags]);
   const memberId = await memberOf(ctx, object, recordId);
-  if (memberId && !doc.member_id) await query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]);
+  if (memberId && !doc.member_id) await openTags('inherit', () => query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]));
   await logAccess(ctx, doc, 'link', `Attached to a ${getObject(object)!.label.toLowerCase()}`);
 }
 
