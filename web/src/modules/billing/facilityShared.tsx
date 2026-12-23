@@ -30,6 +30,12 @@ export function CodeInput({ set, value, onChange, id, disabled, max, label }: Co
   );
 }
 
+/** A code with its meaning from the code table in force; the code alone when the agency has no table for it. */
+export function CodeWords({ set, code }: { set: string; code: string }) {
+  const found = useBilling<{ codes: Array<{ code: string; description: string }> }>(['code-sets', set, code, ''], `/code-sets/${set}/codes?q=${encodeURIComponent(code)}`, { staleTime: 600_000 });
+  const words = found.data?.codes.find((c) => c.code === code)?.description; return <><span className="bl-code">{code}</span>{words && ` ${words}`}</>;
+}
+
 const HOURS = Array.from({ length: 24 }, (_, h) => { const v = String(h).padStart(2, '0'); return { value: v, label: `${v} (${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'})` }; });
 export const HourInput = ({ value, onChange, id, disabled }: Control<string | null>) => <Select id={id} disabled={disabled} allowClear showSearch value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} options={HOURS} />;
 

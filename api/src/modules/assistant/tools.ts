@@ -67,7 +67,8 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
 /** Steps of billing that decide whether money is asked for: a person holds, releases, codes and approves on the billing pages (BILL-286). */
 const BILLER = ['hold_charges', 'release_charges', 'accept_charge_checks', 'correct_charges', 'approve_charges', 'withdraw_charge_approval', 'mark_charges_not_billable', 'restore_charges', 'resolve_overlap', 'place_group_hold', 'release_group_holds', 'record_disclosure_basis', 'save_charge_rule', 'remove_charge_rule'];
 /** Actions about the assistant itself stay with the person. */
-const OWN = [...BILLER, 'get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen'];
+const OWN = [...BILLER, 'get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen',
+  /* Psychotherapy notes are never the assistant's to open. */ 'list_psychotherapy_notes', 'save_psychotherapy_note', 'delete_psychotherapy_note', 'record_psychotherapy_authorization', 'release_psychotherapy_note'];
 export function doables(ctx: Ctx): Map<string, Doable> {
   if (!routeList.length) routeList.push(...routeActions.map(routeDoable));
   const named: Doable[] = actionsFor(ctx).filter((a) => !OWN.includes(a.name)).map((a) => ({ name: a.name, title: a.title, description: a.description, effect: a.effect, contacts: false, input: obj(a.input), request: (input) => ({ method: 'POST', url: `/api/actions/${a.name}`, body: input }) }));
@@ -160,6 +161,9 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
   if (['create_record', 'update_record', 'run_action'].includes(name)) {
     const written = JSON.stringify(args.values ?? args.input ?? {}); const once = (c.warned ??= new Set()); if (GENDERED.test(written) && !once.has(written) && (await pronounsUnknown(c))) { once.add(written); return failed('Checked the wording', 'The record does not hold the member’s pronouns, and your text has she, her, he, his, Ms. or Mr. Write the member’s name or “they” instead. If the word is about someone else, send the same again.'); }
   }
+  // Whether somebody is covered, and by which plan, is never written from a conversation: only from a payer's answer or a check a person recorded (ELIG-084).
+  if (['create_record', 'update_record'].includes(name) && ['authorization', 'auth_flag'].includes(type)) return failed(`Tried to change ${plural}`, 'An authorization is written only from the plan’s own record (ELIG-163), by a person on the member’s case or the authorization page. Give the link and offer a task.');
+  if (['create_record', 'update_record'].includes(name) && ['coverage', 'eligibility_check', 'coverage_change'].includes(type)) return failed(`Tried to change ${plural}`, 'Coverage and eligibility are not written from a chat. Offer to run an eligibility check, or to make a task to check again, and give the link to the member’s Coverage tab.');
   switch (name) {
     case 'find_actions': { const found = findDoables(all.values(), String(args.search ?? '')); return { model: JSON.stringify({ actions: found.map((d, i) => ({ name: d.name, title: d.title, effect: d.effect, description: d.description, ...(i < 6 ? { input: d.input } : { input: 'Search for its exact title to see its input.' }) })) }), ok: true, title: 'Looked up how to do it' }; }
     case 'describe_record_type': { const d = await describeType(c.ctx, type); return d ? { model: JSON.stringify(d), ok: true, title: `Read the ${label} fields` } : failed(`Read the ${label} fields`, 'This person cannot open that record type.'); }

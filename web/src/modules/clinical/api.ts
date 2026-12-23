@@ -46,7 +46,7 @@ export interface FormRow extends RecordRow {
   source_name: string | null; source_edition: string | null; min_age: number | null; max_age: number | null; draft?: FormDefinition | null;
 }
 export interface FormVersionRow { id: string; version: number; published_at: string; published_by: string | null; change_note: string | null; retired_on: string | null; checksum: string }
-export interface FormDetail { form: FormRow; versions: FormVersionRow[]; problems: string[]; wordingPending: string[]; missingTranslations: string[] | number | Record<string, unknown> }
+export interface FormDetail { form: FormRow; versions: FormVersionRow[]; /** The draft differs from the last published version. */ changed: boolean; /** The draft as it stands is waiting for approval. */ requested: boolean; problems: string[]; wordingPending: string[]; missingTranslations: string[] | number | Record<string, unknown> }
 export interface FormCompare { from: number | string; to: number | string; diff: DefinitionDiff }
 
 export interface ResponseRow extends RecordRow {
@@ -60,7 +60,7 @@ export interface ResponseRow extends RecordRow {
   override: Record<string, unknown> | null; unanswered?: unknown;
 }
 export interface TaskRef { id: string; subject?: string; priority?: string; due_date?: string | null; owner_id?: string | null; _name?: string | null }
-export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow }
+export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow; crisisProtocol?: string | null }
 export interface ScorePoint { id?: string; administered_on: string; total_score: number | null; score_band: string | null; outcome: string | null }
 export type ResponsePrint = PrintPayload;
 
@@ -83,6 +83,7 @@ export interface ClinicalSettings {
   noteLateEntryHours: number; noteSignDueHours: number; cosignRoles: string[]; cosignNoteTypes: string[]; copyForwardFields: string[]; draftVersionMinutes: number;
   carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; verbalConsentAccepted: boolean; housingConsentRequired: boolean;
   transitionFollowUpDays: number; referralStaleDays: number; referralFollowUpDays: number; screeningDesignated: boolean; reassessmentMonths: number | null; consentChecklist: string[];
+  crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
 }
 export interface SettingsView { settings: ClinicalSettings; info: Record<string, { label: string; confirmed: boolean; source: string }>; defaults: ClinicalSettings }
 export const useClinicalSettings = () => useClinical<SettingsView>(['settings'], '/settings');
@@ -99,3 +100,5 @@ export function useMemberEpisodes(memberId: string | undefined) {
     queryFn: () => api<{ records: RecordRow[] }>(`/api/o/episode/query`, { json: { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 } }).then((r) => r.records),
   });
 }
+/** The languages a form exists in, in words. */
+export const languagesOf = (f: { languages: string[] | null }) => (f.languages ?? ['en']).map((l) => (l === 'es' ? 'Spanish' : 'English')).join(', ');

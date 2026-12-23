@@ -32,7 +32,7 @@ describe('reading a 271', () => {
   it('2. inactive', () => {
     const { summary } = read(samples.inactive);
     expect(summary).toMatchObject({ status: 'inactive', active: false, coverageStart: '2025-01-01', coverageEnd: '2026-11-30' });
-    expect(summary.headline).toBe('Coverage is not active on this date (ended 2026-11-30).');
+    expect(summary.headline).toBe('Coverage is not active on this date (ended Nov 30, 2026).');
     expect(summary.messages).toEqual(['COVERAGE ENDED']);
   });
 

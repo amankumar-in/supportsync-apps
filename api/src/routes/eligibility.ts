@@ -1,6 +1,8 @@
 // Insurance eligibility: run a check for one member, run many as a batch, record a check made by
 // hand, and read the history. The contract for screens is in docs/api/eligibility.md.
 import '../modules/eligibility/settings.js';
+import '../modules/eligibility/coverage.js';
+import '../modules/eligibility/questions.js';
 import { now } from '../lib/clock.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -10,6 +12,7 @@ import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { getRecord, listRecords } from '../platform/engine.js';
+import { lookupSteps } from '../modules/eligibility/lookup-steps.js';
 import { statusLabels } from '../modules/eligibility/changes.js';
 import { benefitCodes, rejectReasons, serviceTypes } from '../modules/eligibility/codes.js';
 import { parseResponse, summarize271 } from '../modules/eligibility/parse271.js';
@@ -34,9 +37,9 @@ const present = (result: RunResult) => ({
 });
 
 /** The columns a history list needs; the raw messages and full answer are left for the single-check view. */
-const LIST_COLUMNS = `c.id, c.number, c.member_id, c.payer_id, c.coverage_id, c.service_date, c.service_type, c.status, c.method, c.active, c.headline, c.plan_name, c.managed_care_plan,
+const LIST_COLUMNS = `c.id, c.number, c.member_id, c.payer_id, c.coverage_id, c.service_date, c.service_date_to, c.service_type, c.status, c.method, c.active, c.headline, c.plan_name, c.managed_care_plan,
   c.coverage_start, c.coverage_end, c.aid_code, c.county_code, c.share_of_cost, c.pcp, c.other_coverage, c.medicare, c.trace_number, c.reject_reason, c.reject_fix, c.reject_code,
-  c.has_changes, c.change_summary, c.changes, c.previous_check_id, c.task_id, c.batch_id, c.run_by, c.run_at, c.run_reason, c.attempts, c.duration_ms, c.evidence_note, c.evidence_reference, c.created_at`;
+  c.has_changes, c.change_summary, c.changes, c.previous_check_id, c.task_id, c.batch_id, c.run_by, c.run_at, c.run_reason, c.attempts, c.duration_ms, c.evidence_note, c.evidence_reference, c.evidence_document_id, c.corrects_id, c.correction_reason, c.replaced_by_id, c.created_at`;
 
 async function history(ctx: Ctx, memberId: string, limit: number, payerId?: string) {
   const params: unknown[] = [ctx.agency.id, memberId, limit];
@@ -56,18 +59,18 @@ export async function eligibilityRoutes(app: FastifyInstance) {
   app.get('/api/eligibility/options', async (request) => {
     const ctx = await requireMember(request);
     const settings = eligibilitySettings(ctx);
-    const payers = await query<Record<string, unknown>>(`select id, name, short_name, type, eligibility_transport, provider_portal_url from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]);
+    const payers = await query<Record<string, unknown>>(`select id, name, short_name, type, eligibility_transport, eligibility_transport_next, eligibility_transport_from, provider_portal_url from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]);
     return {
       canRun: ctx.can('eligibility.run'),
       today: todayIn(ctx.agency.timezone),
-      settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays },
+      settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport, quietKinds: settings.quietKinds, agingDays: settings.agingDays, duplicateMinutes: settings.duplicateMinutes, timeoutSeconds: settings.timeoutSeconds, monthlyDay: settings.monthlyDay, runHour: settings.runHour, freshDays: settings.freshDays, perMinute: settings.perMinute, askFrom: settings.askFrom, askTo: settings.askTo, notifyIds: settings.notifyIds },
       statuses: Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
       serviceTypes: Object.entries(serviceTypes).map(([value, label]) => ({ value, label })),
       benefitCodes: Object.entries(benefitCodes).map(([value, label]) => ({ value, label })),
       rejectReasons: Object.entries(rejectReasons).map(([code, r]) => ({ code, meaning: r.meaning, fix: r.fix })),
       payers: payers.map((p) => {
         const transport = transportFor(p, settings);
-        return { id: p.id, name: p.name, shortName: p.short_name, type: p.type, transport, manual: transport === 'manual', simulated: transport === 'simulator', portalUrl: p.provider_portal_url };
+        return { steps: lookupSteps(String(p.name)), id: p.id, name: p.name, shortName: p.short_name, type: p.type, transport, manual: transport === 'manual', simulated: transport === 'simulator', portalUrl: p.provider_portal_url };
       }),
       /** Shown only while the simulator is in use, so testers know which member gives which answer. */
       simulator: payers.some((p) => transportFor(p, settings) === 'simulator') ? { notice: 'Answers come from the built-in simulator. They are fictional and are not real eligibility results.', guide: simulatorGuide } : null,
@@ -89,7 +92,8 @@ export async function eligibilityRoutes(app: FastifyInstance) {
               (select count(*)::int from cov where last_verified_on is null) as never_checked,
               (select count(*)::int from cov where last_verified_result is not null and last_verified_result not ilike 'Active%') as problems,
               (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and has_changes and run_at >= $4::timestamptz - interval '30 days') as changes_30_days,
-              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and status in ('payer_unavailable', 'error', 'rejected') and run_at >= $4::timestamptz - interval '7 days') as unanswered_7_days`,
+              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and status in ('payer_unavailable', 'error', 'rejected') and run_at >= $4::timestamptz - interval '7 days') as unanswered_7_days,
+              (select count(*)::int from o_coverage_change where agency_id = $1 and deleted_at is null and status = 'open') as open_changes`,
       [ctx.agency.id, new Date(new Date(`${todayIn(ctx.agency.timezone)}T00:00:00Z`).getTime() - settings.recheckDays * 86_400_000).toISOString().slice(0, 10), todayIn(ctx.agency.timezone), now().toISOString()],
     );
     return { recheckDays: settings.recheckDays, ...row };
@@ -100,12 +104,12 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'eligibility.run');
     const body = z.object({
-      memberId: uuid('a member'), coverageId: uuid('a coverage').nullish(), payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(),
+      memberId: uuid('a member'), coverageId: uuid('a coverage').nullish(), payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(), serviceDateTo: isoDate.nullish(),
       serviceType: z.string().regex(/^[A-Za-z0-9]{1,2}$/, 'Choose a valid service type.').nullish(), serviceTypes: serviceTypeCodes,
       idempotencyKey: z.string().min(8).max(120).nullish(), force: z.boolean().optional(),
     }).parse(request.body);
     const result = await runCheck(ctx, {
-      memberId: body.memberId, coverageId: body.coverageId, payerId: body.payerId, serviceDate: body.serviceDate, serviceTypes: body.serviceTypes?.length ? body.serviceTypes : body.serviceType ? [body.serviceType] : null,
+      memberId: body.memberId, coverageId: body.coverageId, payerId: body.payerId, serviceDate: body.serviceDate, serviceDateTo: body.serviceDateTo, serviceTypes: body.serviceTypes?.length ? body.serviceTypes : body.serviceType ? [body.serviceType] : null,
       idempotencyKey: body.idempotencyKey ?? (typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : null), force: body.force, reason: 'on_demand',
     });
     reply.code(result.duplicate ? 200 : 201);
@@ -145,13 +149,13 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const coverage = await query<Record<string, unknown>>(
       `select c.id, c.payer_id, p.name as payer_name, c.plan_name, c.member_number_text, c.group_number, c.rank, c.effective_date, c.end_date, c.status, c.last_verified_on, c.last_verified_result, c.last_check_id,
               p.type as payer_type, c.aid_code, c.county, c.managed_care_plan, c.share_of_cost::float as share_of_cost, c.no_copay, c.copay::float as copay, c.deductible::float as deductible, c.coinsurance_pct::float as coinsurance_pct, c.state_verified_on, c.plan_verified_on, c.imported_unverified,
-              c.part_a_start, c.part_a_end, c.part_b_start, c.part_b_end, c.advantage_plan, c.advantage_contract, c.part_d_plan, c.medicare_secondary, c.qmb_from, c.qmb_to, c.payer_facts
+              c.part_a_start, c.part_a_end, c.part_b_start, c.part_b_end, c.advantage_plan, c.advantage_contract, c.part_d_plan, c.medicare_secondary, c.qmb_from, c.qmb_to, c.payer_facts, c.ohc_code, c.card_issue_date, c.msp_answers, c.msp_answered_on, c.subscriber_name, c.subscriber_relationship
          from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.rank asc nulls last, c.effective_date desc`,
       [ctx.agency.id, member.id],
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'eligibility_check', recordId: member.id, summary: 'Viewed eligibility history', ip: ctx.ip, userAgent: ctx.userAgent });
     const iso = (v: unknown) => (v ? String(v).slice(0, 10) : null); const today = todayIn(ctx.agency.timezone);
-    const warnings = coverageWarnings(coverage.map((c) => ({ id: String(c.id), name: String(c.payer_name ?? c.plan_name ?? 'Coverage'), type: String(c.payer_type ?? ''), rank: c.rank === null ? null : Number(c.rank), from: iso(c.effective_date), to: iso(c.end_date), active: (c.status ?? 'active') === 'active' })), today);
+    const warnings = coverageWarnings(coverage.map((c) => ({ id: String(c.id), name: String(c.payer_name ?? c.plan_name ?? 'Coverage'), type: String(c.payer_type ?? ''), rank: c.rank === null ? null : Number(c.rank), from: iso(c.effective_date), to: iso(c.end_date), active: (c.status ?? 'active') === 'active', msp: iso(c.msp_answered_on) })), today);
     return { memberId: member.id, coverage, warnings, changes: ctx.can('coverage.view') ? (await reviews.changeWorklist(ctx, { memberId: member.id })).rows : [], checks: await history(ctx, member.id, limit, payerId) };
   });
 
@@ -161,7 +165,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     assertCan(ctx, 'eligibility.run');
     const body = z.object({
       memberId: uuid('a member'), coverageId: uuid('a coverage').nullish(), payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(),
-      result: z.enum(['active', 'inactive', 'not_found'], 'Choose what the payer showed.'), source: z.enum(['portal', 'phone', 'letter', 'other']).optional(),
+      result: z.enum(['active', 'inactive', 'not_found'], 'Choose what the payer showed.'), source: z.enum(['portal', 'phone', 'state_line', 'letter', 'plan_file', 'other']).optional(), checkedOn: isoDate.nullish(), evidenceDocumentId: uuid('a file').nullish(), correctsId: uuid('a check').nullish(), correctionReason: z.string().trim().max(500).nullish(),
       planName: z.string().max(200).nullish(), managedCarePlan: z.string().max(200).nullish(), coverageStart: isoDate.nullish(), coverageEnd: isoDate.nullish(),
       aidCode: z.string().max(4).nullish(), countyCode: z.string().max(4).nullish(), shareOfCost: z.number().min(0).max(100000).nullish(),
       primaryCareProvider: z.string().max(200).nullish(), otherCoverage: z.string().max(500).nullish(), medicare: z.boolean().nullish(),

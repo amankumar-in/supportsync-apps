@@ -159,7 +159,7 @@ describe.skipIf(!url)('case engine', () => {
     // Without the plan's decision date a person cannot record the approval: the deadlines run from it, so it is never assumed.
     await expect(engine.createRecord(admin, 'authorization', { member_id: member.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-08-31' })).rejects.toThrow(/date of the plan’s decision/);
     // An authorization started from the member finds the episode and takes member, payer and program from it.
-    const auth = await engine.createRecord(admin, 'authorization', { member_id: member.id, status: 'approved', decision_on: '2027-02-26', start_date: '2027-03-01', end_date: '2027-08-31', service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' });
+    const auth = await engine.createRecord(admin, 'authorization', { member_id: member.id, status: 'approved', evidence_source: 'portal', plan_reference: 'W1000001', decision_on: '2027-02-26', start_date: '2027-03-01', end_date: '2027-08-31', service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' });
     expect(auth).toMatchObject({ episode_id: episode.id, payer_id: payer.id, program_id: program.id });
     // A note takes the episode, program, authorization and codes.
     const note = await engine.createRecord(admin, 'note', { member_id: member.id, type: 'care_coordination', service_date: '2027-03-10', status: 'draft' }, { system: true });

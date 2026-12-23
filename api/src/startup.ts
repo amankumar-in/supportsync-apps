@@ -7,8 +7,10 @@ import { repairOldBillingTasks } from './modules/billing/old-tasks.js';
 import { repairRemittanceDates } from './modules/billing/remittance-dates.js';
 import { repairProgramRequirements } from './modules/casework/program-repair.js';
 import { markAreasWithoutNeed, removePartsOfDeletedPlans } from './modules/clinical/careplans.js';
+import { moveGroupsToCalendar } from './modules/clinical/group-notes.js';
 import { ensureCodes } from './modules/clinical/icd10.js';
 import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
+import { ensureStarterConsentForms } from './modules/consents/forms.js';
 import { prepareCrm } from './modules/crm/start.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole } from './modules/compliance/role-sync.js';
@@ -33,11 +35,13 @@ export const START_STEPS: StartStep[] = [
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
   { key: 'partner_role', failed: 'Referrals could not be taken from the partner role', run: removeReferralsFromPartnerRole },
   { key: 'plan_form_roles', failed: 'Roles for plan forms could not be kept', run: keepPlanFormRoles },
+  { key: 'group_sessions', failed: 'Group sessions could not be moved to the calendar', run: () => moveGroupsToCalendar() },
   { key: 'plan_areas', failed: 'Care plan areas without a need could not be marked', run: markAreasWithoutNeed },
   { key: 'import_permissions', failed: 'Import permissions could not be granted', run: grantImportPermissions },
   { key: 'catalog', failed: 'New modules could not be added to packages', run: syncCatalog },
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },
+  { key: 'consent_forms', failed: 'Starter consent forms could not be added', run: () => ensureStarterConsentForms() },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },
   { key: 'safe_phones', failed: 'Safe phone numbers could not be moved to the member', run: moveSafePhones },

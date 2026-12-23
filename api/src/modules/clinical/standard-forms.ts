@@ -18,9 +18,14 @@ function template(key: string, title: string, description: string, fields: FormF
   };
 }
 
+// Suicide, violence and self-neglect risk each with its level, and what protects the member (CLIN-060). The levels are
+// plain words, not a validated scale: an agency that uses one copies the template and changes the lists.
+const RISK_LEVELS = ['Not assessed', 'None identified', 'Low', 'Moderate', 'High', 'Imminent'];
+const RAISED = ['moderate', 'high', 'imminent'];
 const riskFields: FormField[] = [
-  pick('risk_level', 'Risk today', ['None identified', 'Low', 'Moderate', 'High']),
-  long('risk_detail', 'Risk details and what was done', { requiredIf: { field: 'risk_level', op: 'in', value: ['moderate', 'high'] } }),
+  pick('suicide_risk', 'Suicide risk', RISK_LEVELS), pick('violence_risk', 'Violence risk', RISK_LEVELS), pick('self_neglect_risk', 'Self-neglect risk', RISK_LEVELS),
+  many('protective_factors', 'Protective factors', ['Family or friends', 'Reasons for living', 'Connected to care', 'Safe housing', 'Faith or community', 'Coping skills', 'None identified']),
+  long('risk_detail', 'Risk details and what was done', { requiredIf: { any: ['suicide_risk', 'violence_risk', 'self_neglect_risk'].map((field) => ({ field, op: 'in' as const, value: RAISED })) } }),
 ];
 
 const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -58,7 +63,7 @@ export const noteTemplates: StandardForm[] = [
     long('exam_detail', 'Abnormal findings'), long('results_reviewed', 'Results and records reviewed'), long('assessment', 'Assessment', { required: true }), long('plan', 'Plan', { required: true }), long('follow_up', 'Follow-up'),
   ]) },
   { category: 'note_template', definition: template('note_psychiatric_visit', 'Psychiatric visit note', 'Interval history, mental status exam, risk, assessment and plan.', [
-    long('chief_complaint', 'Chief complaint', { required: true }), long('interval_history', 'Interval history', { required: true }), long('medication_response', 'Response to medications and side effects'), ...mentalStatus, ...riskFields.map((f) => (f.key === 'risk_level' ? { ...f, required: true } : f)),
+    long('chief_complaint', 'Chief complaint', { required: true }), long('interval_history', 'Interval history', { required: true }), long('medication_response', 'Response to medications and side effects'), ...mentalStatus, long('mse_narrative', 'Mental status summary', { help: 'Written from the choices above. You can change it.' }), ...riskFields.map((f) => (f.key === 'suicide_risk' || f.key === 'violence_risk' ? { ...f, required: true } : f)),
     long('assessment', 'Assessment', { required: true }), long('plan', 'Plan', { required: true }), long('follow_up', 'Follow-up'),
   ]) },
   { category: 'note_template', noteTypes: ['outreach'], definition: template('note_outreach', 'Outreach note', 'An attempt to reach or engage a member.', [
@@ -86,7 +91,7 @@ export const noteTemplates: StandardForm[] = [
   { category: 'note_template', noteTypes: ['crisis'], definition: template('note_crisis', 'Crisis note', 'A crisis contact, the risk seen and what was done.', [
     long('presenting', 'What happened and how you learned of it', { required: true }),
     many('risks', 'Risks present', ['Thoughts of suicide', 'Self-harm', 'Thoughts of harming others', 'Unable to care for self', 'Substance intoxication or withdrawal', 'Abuse or neglect', 'Medical emergency', 'Loss of housing', 'None of these'], { required: true }),
-    pick('risk_level', 'Risk level', ['Low', 'Moderate', 'High', 'Imminent'], { required: true }),
+    pick('risk_level', 'Risk level', ['Low', 'Moderate', 'High', 'Imminent'], { required: true }), ...riskFields.filter((f) => f.key !== 'risk_detail'),
     long('actions', 'What you did', { required: true }), yn('emergency_services', 'Were emergency services or a crisis team called?', { required: true }),
     long('emergency_detail', 'Who was called and what happened', { showIf: yesTo('emergency_services'), requiredIf: yesTo('emergency_services') }),
     long('safety_plan', 'Safety plan agreed with the member'), yn('supervisor_told', 'Was a supervisor told?', { required: true }),
@@ -97,6 +102,30 @@ export const noteTemplates: StandardForm[] = [
     yn('permission', 'Is there a basis for sharing with this person?', { required: true, help: 'Run the sharing check. Without a basis, listen but do not share.' }),
     long('information_received', 'Information received', { required: true }), long('information_shared', 'Information shared', { showIf: yesTo('permission') }), long('plan', 'Next steps', { required: true }),
   ]) },
+];
+
+const headings = (key: string, title: string, description: string, names: Array<[string, string]>, noteTypes?: string[], extra: FormField[] = []): StandardForm =>
+  ({ category: 'note_template', ...(noteTypes ? { noteTypes } : {}), definition: template(key, title, description, [...names.map(([k, label]) => long(k, label)), ...extra]) });
+// The other shapes a behavioral health agency expects (CLIN-053): headings only, no scale and no clinical rule.
+noteTemplates.push(
+  headings('note_girp', 'GIRP note', 'Goal, Intervention, Response, Plan.', [['goal', 'Goal worked on'], ['intervention', 'Intervention'], ['response', 'Response'], ['plan', 'Plan']]),
+  headings('note_pie', 'PIE note', 'Problem, Intervention, Evaluation.', [['problem', 'Problem'], ['intervention', 'Intervention'], ['evaluation', 'Evaluation'], ['plan', 'Plan']]),
+  headings('note_intake', 'Intake and biopsychosocial assessment', 'The first full picture of the member.', [['presenting', 'Presenting concern'], ['medical_history', 'Medical history'], ['bh_history', 'Mental health history'], ['substance_use', 'Substance use'], ['social_history', 'Social history'], ['family', 'Family and supports'], ['strengths', 'Strengths']], ['assessment'], [...riskFields, long('assessment', 'Assessment'), long('plan', 'Plan')]),
+  headings('note_psychiatric_evaluation', 'Psychiatric evaluation', 'A first psychiatric evaluation.', [['chief_complaint', 'Chief complaint'], ['hpi', 'History of present illness'], ['psychiatric_history', 'Psychiatric history'], ['substance_use', 'Substance use'], ['medical_history', 'Medical history'], ['medications', 'Medications'], ['family_history', 'Family history'], ['social_history', 'Social history']], undefined,
+    [...mentalStatus, long('mse_narrative', 'Mental status summary', { help: 'Written from the choices above. You can change it.' }), ...riskFields, long('assessment', 'Assessment'), long('plan', 'Plan')]),
+  headings('note_medication', 'Medication management note', 'A follow-up about medications.', [['medications', 'Current medications'], ['adherence', 'How they are taken'], ['effects', 'Effects and side effects'], ['changes', 'Changes made']], undefined, [...riskFields, long('plan', 'Plan')]),
+  headings('note_discharge', 'Discharge summary', 'What was done and what follows when services end.', [['reason', 'Reason for services'], ['services', 'Services provided'], ['progress', 'Progress toward goals'], ['status', 'Condition at discharge'], ['reason_ended', 'Why services ended'], ['follow_up', 'Referrals and follow-up']]),
+  headings('note_missed', 'Missed appointment note', 'A visit that did not happen.', [['appointment', 'Appointment missed'], ['reason', 'Reason, if known'], ['contact', 'How you tried to reach the member'], ['safety', 'Safety concern and follow-up'], ['next_step', 'Next step']]),
+  headings('note_supervision', 'Supervision note', 'What was discussed in supervision.', [['topics', 'Topics'], ['cases', 'Cases discussed'], ['guidance', 'Guidance given'], ['follow_up', 'Follow-up']], ['supervision']),
+);
+
+// Safety and crisis plans (CLIN-159). The best known safety planning form is under copyright and needs its authors' permission
+// to build into a record, so these headings are SupportSync's own words. 988 is the national Suicide and Crisis Lifeline.
+const plan = (key: string, title: string, description: string, names: Array<[string, string]>): StandardForm =>
+  ({ category: 'other', definition: template(key, title, description, names.map(([k, label]) => long(k, label))) });
+export const standardPlans: StandardForm[] = [
+  plan('safety_plan', 'Safety plan', 'What the member does when thoughts of harm start. Call or text 988 at any time.', [['warning_signs', 'My warning signs'], ['on_my_own', 'What I can do on my own'], ['distraction', 'People and places that take my mind off it'], ['people', 'People I can ask for help, with phone numbers'], ['professionals', 'Professionals and crisis lines, with phone numbers'], ['surroundings', 'How I make my surroundings safer'], ['reasons', 'What matters most to me']]),
+  plan('crisis_plan', 'Crisis plan', 'What others should do in a crisis, in the member’s words.', [['when', 'How to tell that I am in crisis'], ['helps', 'What helps me'], ['worse', 'What makes it worse'], ['contacts', 'Who to call, with phone numbers'], ['care', 'Medications, allergies, and providers'], ['places', 'Where I want and do not want to get help'], ['others', 'Who looks after my home, children, or pets']]),
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -265,6 +294,8 @@ export const ecmAssessment: FormDefinition = {
 ecmAssessment.pages[1]!.sections[0]!.fields.splice(3, 0, { key: 'pcp_overdue_check', label: 'Primary care visit overdue', type: 'calculated', formula: 'datediff(pcp_last_visit, today(), "months") > 12', showIf: { field: 'pcp_last_visit', op: 'answered' } });
 
 /** Checksums of earlier editions as they were shipped. An agency that still has one of them unchanged gets the new edition as a new version (forms.ts). */
-export const EARLIER_EDITIONS: Record<string, string[]> = { ecm_comprehensive_assessment: ['a1b7179804f5f2284518bd4ea55d1b397902ac76e432935b8971b9ac4dc6bcb2'] };
+export const EARLIER_EDITIONS: Record<string, string[]> = {
+  note_progress: ['530d14f7ce87f1711868c97fda39f7deb6dabf2ea814fab045ea6a45a3fe1886'], note_psychiatric_visit: ['eda9b308fc4f8b13baa09098620b0c4a07d4fc7e3468f8e8e2704a1f09c5c236'],
+  note_group: ['e866150488ab7e7402ce5ac748c206172b5445e74cc12f28cf5b34a728c6309b'], note_crisis: ['4e3379011df5cbbaf2cdb8170bcd2bc09c1666a88d174b499fcf4610df153502'], ecm_comprehensive_assessment: ['a1b7179804f5f2284518bd4ea55d1b397902ac76e432935b8971b9ac4dc6bcb2'] };
 
 export const standardAssessments: StandardForm[] = [{ definition: ecmAssessment, category: 'assessment' }];

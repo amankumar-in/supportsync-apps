@@ -7,7 +7,7 @@ export interface ModuleRoute { path: string; element: LazyExoticComponent<Compon
 export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; /** Stands in the right column, above the activity. */ side?: ReactNode }
 /** What a record type puts in its own head: a picture, the line under the name, and its actions. `buttons` stand on the page (the last one is the
  *  main one); with a head of its own, every other action of the record goes into the menu, Edit included. */
-export interface RecordHead { photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode; /** Fields the head already states, so Key facts leaves them out. */ shown?: string[]; /** Facts worked out from other records, at the end of Key facts. */ facts?: ReactNode }
+export interface RecordHead { photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode; /** Fields the head already states, so Key facts leaves them out. */ shown?: string[]; /** Details too shows filled fields only and leaves out the ones in `shown`; the empty ones are behind a button. */ filledOnly?: boolean; /** What the record's rules never allow, or its own banner says better. */ without?: Array<'stages' | 'clone' | 'delete'>; /** Facts worked out from other records, at the end of Key facts. */ facts?: ReactNode }
 type ExtrasFn = (record: import('../lib/types').RecordRow, def: import('../lib/types').ObjectDef, can: (permission: string) => boolean) => RecordExtras;
 const recordExtras = new Map<string, ExtrasFn[]>();
 /** Adds buttons, banners or tabs to the record page of one record type ("*" for every type). */
@@ -54,7 +54,7 @@ export function registerModule(module: { routes?: ModuleRoute[]; nav?: NavItem[]
 export const moduleRoutes = () => routes;
 /** Areas that belong to one module of the agency's package. A screen of a module the agency never had stays out of the menu; one that ended stays, to be read. Two permissions joined by & are both needed. */
 const AREA: Array<[RegExp, string]> = [
-  [/^\/workforce\/staff$/, ''], [/^\/(workforce|admin\/time-cards)/, 'workforce'], [/^\/(forms|notes|clinical|supervision|setup\/forms|admin\/medications)(\/|$)/, 'clinical'], [/^\/billing(\/|$)/, 'billing'], [/^\/eligibility(\/|$)/, 'eligibility'], [/^\/(calendar|admin\/scheduling)(\/|$)/, 'scheduling'], [/^\/admin\/video-visits/, 'telehealth'],
+  [/^\/workforce\/staff$/, ''], [/^\/(workforce|admin\/time-cards)/, 'workforce'], [/^\/(forms|notes|clinical|supervision|setup\/forms|admin\/medications|admin\/prescribing|prescriptions)(\/|$)/, 'clinical'], [/^\/billing(\/|$)/, 'billing'], [/^\/eligibility(\/|$)/, 'eligibility'], [/^\/(calendar|admin\/scheduling)(\/|$)/, 'scheduling'], [/^\/admin\/video-visits/, 'telehealth'],
   [/^\/(inbox|chat|messages)(\/|$)/, 'messaging'], [/^\/(approvals|setup\/(workflows|automation|approvals))(\/|$)/, 'workflow'], [/^\/exchange(\/|$)/, 'exchange'], [/^\/crm\//, 'crm'], [/^\/admin\/assistant/, 'assistant'], [/^\/admin\/member-app/, 'portal'], [/^\/foster(\/|$)/, 'foster'],
 ];
 const areaOf = (path: string): string | undefined => { const m = AREA.find(([p]) => p.test(path))?.[1]; return m ? `module.${m}` : undefined; };

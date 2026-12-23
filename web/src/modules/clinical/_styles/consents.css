@@ -57,9 +57,7 @@
 .clc-verdict-yes { color: var(--ant-color-success-text); background: var(--ant-color-success-bg); border-color: var(--ant-color-success-border); }
 .clc-verdict-no { color: var(--ant-color-error-text); background: var(--ant-color-error-bg); border-color: var(--ant-color-error-border); }
 .clc-decision-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.clc-decision { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--ant-color-border-secondary); border-inline-start-width: 4px; border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); }
-.clc-decision-yes { border-inline-start-color: var(--ant-color-success); }
-.clc-decision-no { border-inline-start-color: var(--ant-color-error); }
+.clc-decision { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); }
 .clc-decision-icon { font-size: 18px; line-height: 22px; }
 .clc-decision-yes .clc-decision-icon, .clc-decision-yes .clc-decision-answer { color: var(--ant-color-success-text); }
 .clc-decision-no .clc-decision-icon, .clc-decision-no .clc-decision-answer { color: var(--ant-color-error-text); }

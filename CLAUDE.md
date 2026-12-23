@@ -118,6 +118,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Every format (C-CDA, CCR, FHIR, HL7) is read into and written from one shape, `Summary` in `api/src/modules/health-exchange/model.ts`.
   A new format adds a reader or writer there, never a second import path.
 - Nothing from outside enters the chart until staff choose it on the review page. What leaves goes through `canDisclose` and is logged.
+- The disclosure log has one writer, `writeDisclosure` (`modules/compliance/disclosures.ts`; `logDisclosure` checks consent first and then calls it). A refused try is kept with `keepRefusal`. Substance use treatment records
+  sent under a consent carry the federal notice and the consent’s scope (`part2Page`, `part2Statement`); a send recorded by hand asks for it with `Part2Notice`. Entries are never edited: `correctDisclosure`.
+- A record type that only the product's own steps write is `addOnly: true, kept: true`: the general screens then offer no new, edit, copy, import or delete.
 - `modules/exchange` is health plan data files; `modules/health-exchange` is members' health records.
 - Apps read records at `/fhir/<agency>`. A member's app gets what the member app shows, a staff app what that person's role shows,
   a partner's system what consents allow. New clinical record types are added to `fhir.ts` and `collect.ts` together.
@@ -191,11 +194,13 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   section it belongs to. An answer that allows only some values of a list sets `choices`.
 - **Care after a stay**: transitions and pregnancies are worked in `modules/clinical/tcs.ts`, their state deadlines are in `tcs-rules.ts`. A deadline is
   met only by what the contact log proves (a live conversation, a completed visit); nothing else writes those dates.
+- **Eligibility checks are evidence** (`eligibility_check`, `addOnly`): added, never edited or deleted. A wrong check by hand gets a correction beside it (`corrects_id`), and only the correction counts. Coverage, eligibility and
+  authorizations are never written from a chat. What a payer accepts and its second connection are on the payer; when runs may ask is in `eligibilitySettings`.
 - **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
   anything else opens one coverage change per member and payer (`openChange` in `reviews.ts`), which a person decides. Do not write coverage from an answer or a file.
   Open changes that put a date in doubt hold its charges.
 - **Authorizations**: where one stands is worked out (`modules/casework/auth-use.ts`, `authState`), not stored: an approved one stays approved after it ends,
-  because services inside its dates stay covered. A signed service without one gets an `auth_flag`; only a person links or clears it.
+  because services inside its dates stay covered. It is withdrawn with a reason, not deleted (`casework/auth-actions.ts`). An imported one covers nothing until a person confirms it. The plan's limits per day, week and month are checked when a visit is booked and on the charge. A signed service without one gets an `auth_flag`; only a person links or clears it.
 - **Referral status for the plan**: what a health plan hears about a referral is one dated entry per status (`modules/intake/loop.ts`), by a named person,
   after the plan's decision. Work on file only suggests the next one. `loop_status` on the referral is a copy of the last entry; nothing else writes it.
 - **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
@@ -211,7 +216,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
-- **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`.
+- **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`. A number that differs by health plan is a line in
+  `programs/rule-catalog.ts`, read with `ruleFor` and set on the program's Rules tab; whether the agency gives a service is `serviceOfCase`; places left are `capacityWarnings` (`programs/capacity.ts`), which warn and never stop.
 - **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.

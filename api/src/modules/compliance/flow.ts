@@ -15,7 +15,7 @@ import { settingsFor } from './settings.js';
 import type { ComplianceSettings } from './rules.js';
 
 export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
-export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[] }
+export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string }
 /** One step of an item worked through fixed steps. `S` is the settings of the module that owns it (foster care uses the same flow). */
 export interface Step<S = ComplianceSettings> {
   key: string; label: string; primary?: boolean | ((r: RecordRow) => boolean); danger?: boolean;
@@ -51,12 +51,23 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     if (f.visibleWhen && !f.visibleWhen.in.includes(raw[f.visibleWhen.field] as never)) { out[f.key] = null; continue; }
     let v = raw[f.key];
     if (typeof v === 'string') v = v.trim();
-    if (v === undefined || v === '' || v === null || (Array.isArray(v) && !v.length)) { if (f.required) throw badRequest(`${f.label} is required.`); out[f.key] = null; continue; }
+    if (v === undefined || v === '' || v === null || (Array.isArray(v) && !v.length)) {
+      if (f.required || (f.either && (raw[f.either] === undefined || raw[f.either] === null || String(raw[f.either]).trim() === ''))) throw badRequest(f.either ? `Proof is required: ${asks.filter((x) => x.key === f.either || x.key === f.key).map((x) => x.label.toLowerCase()).join('; or ')}.` : `${f.label} is required.`);
+      out[f.key] = null; continue;
+    }
     if (f.type === 'boolean') { if (f.required && v !== true) throw badRequest(`${f.label} is required.`); v = v === true; }
     if (f.type === 'date') { if (typeof v !== 'string' || !day.test(v) || Number.isNaN(Date.parse(v))) throw badRequest(`${f.label}: enter a valid date.`); if (f.max === 0 && v > agencyToday(ctx)) throw badRequest(`${f.label} cannot be in the future.`); }
     if (f.type === 'datetime') { const d = new Date(String(v)); if (Number.isNaN(d.getTime())) throw badRequest(`${f.label}: enter a valid date and time.`); if (f.max === 0 && d > now()) throw badRequest(`${f.label} cannot be in the future.`); v = d.toISOString(); }
     if (f.type === 'number' || f.type === 'currency') { v = Number(v); if (!Number.isFinite(v as number) || (v as number) < (f.min ?? 0)) throw badRequest(`${f.label}: enter a number of ${f.min ?? 0} or more.`); }
     if (f.type === 'picklist' && !(await picklistOptions(ctx.agency.id, f.picklist!)).some((o) => o.value === v)) throw badRequest(`${f.label}: choose one of the options.`);
+    if (f.options && !f.options.some((o) => o.value === String(v))) throw badRequest(`${f.label}: choose one of the options.`);
+    if (f.file && !(await query(`select 1 from o_document where agency_id = $1 and id::text = $2 and deleted_at is null`, [ctx.agency.id, String(v)])).length) throw badRequest(`${f.label}: the file was not found. Upload it again.`);
+    if (f.type === 'json' && f.listOf) {
+      const list = [...new Set((Array.isArray(v) ? v : [v]).map(String))];
+      const known = await query(f.listOf === 'user' ? `select user_id from membership where agency_id = $1 and user_id = any($2::text[])` : `select id from o_${f.listOf} where agency_id = $1 and id::text = any($2::text[]) and deleted_at is null`, [ctx.agency.id, list]);
+      if (known.length !== list.length) throw badRequest(`${f.label}: one of the records no longer exists.`); v = list;
+    }
+    if (f.type === 'lookup' && !(await query(`select 1 from o_${f.ref} where agency_id = $1 and id::text = $2 and deleted_at is null`, [ctx.agency.id, String(v)])).length) throw badRequest(`${f.label}: that record no longer exists.`);
     if (f.choices && !f.choices.includes(String(v))) throw badRequest(`${f.label}: choose one of the options.`);
     if (f.type === 'user' && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, v])).length) throw badRequest(`${f.label}: choose a person who works at the agency.`);
     if (['text', 'textarea'].includes(f.type) && String(v).length > (f.maxLength ?? 20_000)) throw badRequest(`${f.label} is too long.`);
@@ -66,7 +77,12 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
 }
 
 export interface StepLine { at: string; by: string; by_name: string; step: string; label: string; note?: string | null }
-export const runStep = async (ctx: Ctx, object: Register, steps: Step[], id: string, key: string, raw: Record<string, unknown>) => takeStep(ctx, object, steps, id, key, raw, await settingsFor(ctx.agency.id));
+/** What a register works out again after each of its steps, before the page is shown. */
+export const afterStep = new Map<Register, (ctx: Ctx, id: string) => Promise<void>>();
+export async function runStep(ctx: Ctx, object: Register, steps: Step[], id: string, key: string, raw: Record<string, unknown>): Promise<{ record: RecordRow; go?: string }> {
+  const done = await takeStep(ctx, object, steps, id, key, raw, await settingsFor(ctx.agency.id)); const after = afterStep.get(object); if (!after) return done;
+  await after(ctx, id); return { ...done, record: await getRecord(ctx, object, id, { system: true }) };
+}
 export async function takeStep<S>(ctx: Ctx, object: string, steps: Step<S>[], id: string, key: string, raw: Record<string, unknown>, s: S): Promise<{ record: RecordRow; go?: string }> {
   const r = await getRecord(ctx, object, id);
   const step = steps.find((x) => x.key === key);

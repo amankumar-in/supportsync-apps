@@ -1,312 +1,222 @@
-// The visit screen itself: everyone's picture, the controls, chat and the list of people. The member's join page and
-// the staff screen both use it; staff also get the waiting room and the host's tools.
-//
-// Laid out the way people already know from other video meeting products: pictures in a grid or one large with a
-// strip beside it, a row of round controls along the bottom, a panel on the right for chat and people.
-import {
-  AppstoreOutlined, AudioMutedOutlined, AudioOutlined, CheckOutlined, CloseOutlined, CompressOutlined, DesktopOutlined, EllipsisOutlined, ExpandOutlined, EyeInvisibleOutlined, EyeOutlined,
-  HeartOutlined, LikeOutlined, MessageOutlined, PhoneOutlined, PushpinFilled, PushpinOutlined, SettingOutlined, SmileOutlined, SwitcherOutlined, TeamOutlined, UserOutlined, VideoCameraAddOutlined,
-  VideoCameraOutlined, WifiOutlined, EditOutlined, ApartmentOutlined, FontSizeOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Dropdown, Input, Popover, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
-import { Whiteboard } from './Whiteboard';
-import { Breakouts } from './Breakouts';
+// The room of a video visit, the same for staff and for the member: the people large, one row of controls with words, and one panel at the right that shows
+// people, chat and what staff need for care. A question to a person (recording, an observer, a picture) stands alone in front, with a yes and a no of
+// the same size. What a device can do without asking the others (layout, captions, camera) is in "More".
+// Precedents: Zoom (controls and speaker view), Google Meet (one side panel), Doxy.me (nothing to learn for the member). Requirements: TELE-009 to 046.
+import { App, Badge, Button, Dropdown, Form, Input, Modal, type MenuProps } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { formatClock } from '../../lib/format';
+import { formatClock, formatMoney } from '../../lib/format';
+import { API_URL } from '../../config';
+import { Choose } from '../../ui/Choose';
+import { Icon, type IconName } from '../../ui/Icon';
+import { Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { act } from '../cards/data';
+import { saveBytes } from '../documents/api';
+import { Ask, errorText, needed, neededText } from './Ask';
+import type { Features } from './api';
+import { Breakouts } from './Breakouts';
 import type { LocalMedia } from './devices';
 import { DeviceChooser, Video } from './parts';
-import type { VisitStrings } from './strings';
-import type { Room, RoomPeer } from './useRoom';
+import { sayAloud } from './sound';
+import type { Lang, VisitStrings } from './strings';
+import type { CaptionLang, ChatLine, Room, RoomPeer, WaitingPerson } from './useRoom';
+import { Whiteboard } from './Whiteboard';
 
-export interface SideTab { key: string; label: string; icon: ReactNode; badge?: number; content: ReactNode; /** Also gets a button in the control row. The rest are reached from the panel's own tabs. */ inBar?: boolean }
+export interface SideTab { key: string; label: string; icon: IconName; badge?: number; content: ReactNode; /** Also gets a button in the control row. The rest are in "More". */ inBar?: boolean }
+export interface Trouble { title: string; text: string; actions: ReactNode }
 interface Props {
-  room: Room; media: LocalMedia; t: VisitStrings; features: { chat: boolean; screenShare: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean; recording?: boolean; captions?: boolean };
-  /** Staff are reminded to share one window before a screen share starts. */
-  staff?: boolean; tabs?: SideTab[]; header?: ReactNode; quickReplies?: string[];
-  /** Shown when this device cannot reach another person's device at all: the documented fallback. */
-  unreachable?: (peer: RoomPeer) => ReactNode;
-  onLeave: () => void;
+  room: Room; media: LocalMedia; t: VisitStrings; lang: Lang; features: Features; /** The seat's own pass, for sending files. */ ticket: string;
+  staff?: boolean; visitId?: string; member?: { id: string; name: string } | null; tabs?: SideTab[]; header?: ReactNode; /** On a member's screen: gone from this page at once, also in the middle of a visit. */ quickly?: ReactNode; quickReplies?: string[];
+  /** What to do when this device cannot reach another person's device at all. */ unreachable?: (peer: RoomPeer) => Trouble; dropped?: Trouble | null;
+  /** The recording that is made on this device. */ recorder?: { level: number | null; quiet: boolean; saving: boolean; problem: string | null; retry: () => void }; onLeave: () => void;
 }
-
-const REACTIONS: Array<{ kind: string; icon: ReactNode; label: string }> = [
-  { kind: 'thumbs_up', icon: <LikeOutlined />, label: 'Thumbs up' }, { kind: 'clap', icon: <SmileOutlined />, label: 'Applause' }, { kind: 'heart', icon: <HeartOutlined />, label: 'Heart' },
-  { kind: 'yes', icon: <CheckOutlined />, label: 'Yes' }, { kind: 'no', icon: <CloseOutlined />, label: 'No' },
-];
-const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+const REACTIONS: Array<{ kind: string; icon: IconName; label: [string, string] }> = [{ kind: 'thumbs_up', icon: 'good', label: ['Thumbs up', 'Pulgar arriba'] }, { kind: 'clap', icon: 'smile', label: ['Applause', 'Aplauso'] }, { kind: 'heart', icon: 'star', label: ['Thank you', 'Gracias'] }, { kind: 'yes', icon: 'check', label: ['Yes', 'Sí'] }, { kind: 'no', icon: 'close', label: ['No', 'No'] }];
+const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName));
 
 /** Who is talking right now, from the loudness of each person's sound. Read on this device only. */
 function useSpeaker(peers: RoomPeer[]): string | null {
-  const [speaker, setSpeaker] = useState<string | null>(null);
-  const key = peers.map((p) => `${p.id}:${p.media?.camera?.id ?? ''}`).join('|');
-  const latest = useRef(peers);
-  useEffect(() => { latest.current = peers; });
+  const [speaker, setSpeaker] = useState<string | null>(null); const key = peers.map((p) => `${p.id}:${p.media?.camera?.id ?? ''}`).join('|'); const latest = useRef(peers); useEffect(() => { latest.current = peers; });
   useEffect(() => {
     if (typeof AudioContext === 'undefined') return undefined;
-    const ctx = new AudioContext();
-    const taps = latest.current.flatMap((p) => {
-      const track = p.media?.camera?.getAudioTracks()[0];
-      if (!track) return [];
-      const source = ctx.createMediaStreamSource(new MediaStream([track])); const analyser = ctx.createAnalyser(); analyser.fftSize = 256; source.connect(analyser);
-      return [{ id: p.id, source, analyser, data: new Uint8Array(analyser.frequencyBinCount) }];
-    });
-    const timer = window.setInterval(() => {
-      let best: string | null = null; let loud = 14;
-      for (const tap of taps) { tap.analyser.getByteTimeDomainData(tap.data); let peak = 0; for (const v of tap.data) peak = Math.max(peak, Math.abs(v - 128)); if (peak > loud) { loud = peak; best = tap.id; } }
-      if (best) setSpeaker(best);
-    }, 400);
+    const ctx = new AudioContext(); const taps = latest.current.flatMap((p) => { const track = p.media?.camera?.getAudioTracks()[0]; if (!track) return []; const source = ctx.createMediaStreamSource(new MediaStream([track])); const analyser = ctx.createAnalyser(); analyser.fftSize = 256; source.connect(analyser); return [{ id: p.id, source, analyser, data: new Uint8Array(analyser.frequencyBinCount) }]; });
+    const timer = window.setInterval(() => { let best: string | null = null; let loud = 14; for (const tap of taps) { tap.analyser.getByteTimeDomainData(tap.data); let peak = 0; for (const x of tap.data) peak = Math.max(peak, Math.abs(x - 128)); if (peak > loud) { loud = peak; best = tap.id; } } if (best) setSpeaker(best); }, 400);
     return () => { window.clearInterval(timer); taps.forEach((tap) => tap.source.disconnect()); void ctx.close(); };
   }, [key]);
   return speaker;
 }
 
-export function RoomView({ room, media, t, features, staff, tabs = [], header, quickReplies = [], unreachable, onLeave }: Props) {
-  const { modal, message } = App.useApp();
-  const { actions } = room;
-  const host = room.me.role === 'host';
-  const [view, setView] = useState<'gallery' | 'speaker'>('gallery');
-  const [pinned, setPinned] = useState<string | null>(null);
-  const [panel, setPanel] = useState<string | null>(null);
-  // Whether this person has answered the current request to record. A new request asks again.
-  const [answered, setAnswered] = useState(false);
-  const asking = room.recording.state === 'asking';
-  const iAsked = room.recording.hostSeat === room.me.id;
-  useEffect(() => { setAnswered(asking && iAsked); }, [asking, iAsked]);
-  const [hideSelf, setHideSelf] = useState(false);
-  const [full, setFull] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [talking, setTalking] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const chatEnd = useRef<HTMLDivElement>(null);
-  const speaker = useSpeaker(room.peers);
+/** One control: an icon with its word below. */
+function Control({ icon, label, onClick, on, off, disabled, badge, keys }: { icon: IconName; label: string; onClick?: () => void; /** Something is running. */ on?: boolean; /** Something of this person is switched off. */ off?: boolean; disabled?: boolean; badge?: number; keys?: string }) {
+  return <button type="button" className={`vv-control${on ? ' is-on' : ''}${off ? ' is-off' : ''}`} disabled={disabled} aria-pressed={on} aria-keyshortcuts={keys} onClick={onClick}><Badge count={badge ?? 0} size="small"><Icon name={icon} size={24} on={on} /></Badge><span>{label}</span></button>;
+}
+/** A question that waits for this person. Yes and no have the same size and weight. */
+function Question({ icon, title, children, actions }: { icon: IconName; title: string; children?: ReactNode; actions: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null); useEffect(() => { box.current?.focus(); }, [title]);
+  return <div ref={box} className="vv-question" role="alertdialog" aria-label={title} tabIndex={-1}><Icon name={icon} size={24} /><div><h2>{title}</h2>{children}</div><footer>{actions}</footer></div>;
+}
 
+type Dialog = { kind: 'leave' | 'devices' | 'share' } | { kind: 'rename' | 'remove' | 'task'; peer: RoomPeer } | { kind: 'message' | 'refuse'; peer: WaitingPerson } | null;
+export function RoomView({ room, media, t, lang, features, ticket, staff, visitId, member, tabs = [], header, quickly, quickReplies = [], unreachable, dropped, recorder, onLeave }: Props) {
+  const { message } = App.useApp(); const { actions } = room; const size = useSize(); const small = size === 'phone'; const host = room.me.role === 'host'; const i = lang === 'es' ? 1 : 0;
+  const [chosen, setView] = useState<'gallery' | 'speaker' | null>(null); // With one other person, that person is large and the own picture small.
+  const view = chosen ?? (room.peers.length === 1 ? 'speaker' : 'gallery'); const [pinned, setPinned] = useState<string | null>(null); const [panel, setPanel] = useState<string | null>(null); const [hideSelf, setHideSelf] = useState(false); const [full, setFull] = useState(false); const [dialog, setDialog] = useState<Dialog>(null);
+  const root = useRef<HTMLDivElement>(null); const talking = useRef(false); const speaker = useSpeaker(room.peers); const close = () => setDialog(null); const rec = room.recording;
+
+  // Each person answers once. A new recording, or one that somebody joins, asks again.
+  const [gave, setGave] = useState(false); if (gave && !['asking', 'paused'].includes(rec.state)) setGave(false); const answer = (yes: boolean) => { setGave(true); actions.recordingAnswer(yes); };
   // Keys people already know: hold Space to talk while muted; Alt or Cmd with A for the microphone, with V for the camera.
   useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (typing(e.target)) return;
-      if (e.code === 'Space' && !e.repeat && !media.mic && media.hasMic) { e.preventDefault(); media.setMic(true); setTalking(true); }
-      if ((e.altKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); media.setMic(!media.mic); }
-      if ((e.altKey || e.metaKey) && e.code === 'KeyV') { e.preventDefault(); media.setCam(!media.cam); }
-    };
-    const up = (e: KeyboardEvent) => { if (e.code === 'Space' && talking) { media.setMic(false); setTalking(false); } };
-    window.addEventListener('keydown', down); window.addEventListener('keyup', up);
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
-  }, [media, talking]);
+    const down = (e: KeyboardEvent) => { if (typing(e.target)) return; if (e.code === 'Space' && !e.repeat && !media.mic && media.hasMic) { e.preventDefault(); media.setMic(true); talking.current = true; } if ((e.altKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); media.setMic(!media.mic); } if ((e.altKey || e.metaKey) && e.code === 'KeyV') { e.preventDefault(); media.setCam(!media.cam); } };
+    const up = (e: KeyboardEvent) => { if (e.code === 'Space' && talking.current) { media.setMic(false); talking.current = false; } };
+    window.addEventListener('keydown', down); window.addEventListener('keyup', up); return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, [media]);
   useEffect(() => { const change = () => setFull(Boolean(document.fullscreenElement)); document.addEventListener('fullscreenchange', change); return () => document.removeEventListener('fullscreenchange', change); }, []);
   useEffect(() => { actions.setChatOpen(panel === 'chat'); }, [actions, panel]);
-  useEffect(() => { if (panel === 'chat') chatEnd.current?.scrollIntoView({ block: 'end' }); }, [panel, room.chat.length]);
+  // Everyone hears that a recording begins, not only those who look at the screen.
+  const was = useRef(rec.state); useEffect(() => { if (rec.state === 'on' && was.current !== 'on') sayAloud(t.recSaid, lang); was.current = rec.state; }, [rec.state, t, lang]);
 
-  const share = useCallback(async () => {
-    if (room.screen) { actions.stopShare(); return; }
-    const go = async () => { if (!(await actions.shareScreen())) void message.info(t.shareBlocked); };
-    if (staff) modal.confirm({ title: t.share, content: t.shareBefore, okText: t.share, onOk: go });
-    else await go();
-  }, [actions, message, modal, room.screen, staff, t]);
-  const pip = useCallback(async () => {
-    const el = root.current?.querySelector<HTMLVideoElement>('.vv-stage-main video, .vv-tile:not(.vv-self) video');
-    try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await el?.requestPictureInPicture(); } catch { /* the browser refused */ }
-  }, []);
-  const fullScreen = useCallback(() => { if (document.fullscreenElement) void document.exitFullscreen(); else void root.current?.requestFullscreen?.().catch(() => undefined); }, []);
-  const leave = useCallback(() => {
-    if (host) {
-      const ask = modal.confirm({
-        title: t.leaveSure, closable: true, mask: { closable: true },
-        footer: (
-          <div className="vv-leave-actions">
-            <Button onClick={() => ask.destroy()}>Stay</Button>
-            <Button onClick={() => { ask.destroy(); actions.leave(); onLeave(); }}>Leave</Button>
-            <Button danger type="primary" onClick={() => { ask.destroy(); actions.end(); onLeave(); }}>End for everyone</Button>
-          </div>
-        ),
-      });
-    }
-    else modal.confirm({ title: t.leaveSure, okText: t.leave, okButtonProps: { danger: true }, onOk: () => { actions.leave(); onLeave(); } });
-  }, [actions, host, modal, onLeave, t]);
+  const share = async () => { if (!(await actions.shareScreen())) void message.info(t.shareBlocked); };
+  const pip = async () => { const el = root.current?.querySelector<HTMLVideoElement>('.vv-stage-main video, .vv-tile:not(.vv-self) video'); try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await el?.requestPictureInPicture(); } catch { /* the browser refused */ } };
+  const fullScreen = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void root.current?.requestFullscreen?.().catch(() => undefined); };
+  const captions = (choice: 'off' | CaptionLang) => (choice === 'off' ? actions.captions(false) : actions.captions(true, choice));
 
-  // What is shown large: something kept in view here, else what the host shows to everyone, else a shared screen, else (speaker view) whoever is talking.
-  const sharer = room.peers.find((p) => p.sharing && p.media?.screen);
-  const focusId = pinned ?? room.spotlight ?? (sharer ? `screen:${sharer.id}` : view === 'speaker' ? speaker ?? room.peers[0]?.id ?? null : null);
-  const hands = useMemo(() => room.peers.filter((p) => p.hand !== null).sort((a, b) => (a.hand ?? 0) - (b.hand ?? 0)), [room.peers]);
+  // What is large: something kept in view here, else what the host shows to everyone, else a shared screen, else (speaker view) whoever is talking.
+  const sharer = room.peers.find((p) => p.sharing && p.media?.screen); const focusId = pinned ?? room.spotlight ?? (sharer ? `screen:${sharer.id}` : view === 'speaker' ? speaker ?? room.peers[0]?.id ?? null : null);
+  const focusPeer = focusId && !focusId.startsWith('screen:') ? room.peers.find((p) => p.id === focusId) : null; const focusScreen = focusId?.startsWith('screen:') ? room.peers.find((p) => `screen:${p.id}` === focusId) : null; const focused = Boolean(focusPeer || focusScreen);
   const roleLabel = (p: { role: string; guestRole: string | null }) => p.guestRole ?? (p.role === 'host' ? t.host : p.role === 'staff' ? t.staff : p.role === 'guest' ? t.guest : null);
 
-  const hostMenu = (p: RoomPeer) => ({
-    items: [
-      { key: 'pin', icon: pinned === p.id ? <PushpinFilled /> : <PushpinOutlined />, label: pinned === p.id ? t.unpin : t.pin, onClick: () => setPinned(pinned === p.id ? null : p.id) },
-      ...(host ? [
-        { key: 'spot', icon: <EyeOutlined />, label: room.spotlight === p.id ? 'Stop showing to everyone' : 'Show to everyone', onClick: () => actions.spotlight(room.spotlight === p.id ? null : p.id) },
-        { type: 'divider' as const },
-        { key: 'mute', icon: <AudioMutedOutlined />, label: 'Mute', disabled: !p.mic, onClick: () => actions.hostMute(p.id) },
-        { key: 'stop', icon: <VideoCameraAddOutlined />, label: 'Turn off camera', disabled: !p.cam, onClick: () => actions.hostStopVideo(p.id) },
-        ...(p.hand !== null ? [{ key: 'hand', label: 'Lower hand', onClick: () => actions.lowerHand(p.id) }] : []),
-        { key: 'rename', label: 'Rename', onClick: () => { let name = p.name; modal.confirm({ title: 'Rename', icon: null, content: <Input defaultValue={p.name} maxLength={80} onChange={(e) => { name = e.target.value; }} aria-label="Name" />, okText: 'Save', onOk: () => { if (name.trim()) actions.rename(p.id, name.trim()); } }); } },
-        ...(p.role === 'staff' ? [{ key: 'cohost', label: 'Make co-host', onClick: () => actions.cohost(p.id) }] : []),
-        { type: 'divider' as const },
-        { key: 'remove', danger: true, label: 'Remove from visit', onClick: () => modal.confirm({ title: `Remove ${p.name} from the visit?`, content: 'They can’t rejoin with the same link.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => actions.remove(p.id) }) },
-      ] : []),
-    ],
-  });
+  const personMenu = (p: RoomPeer): MenuProps => ({ items: [
+    { key: 'pin', icon: <Icon name="pin" />, label: pinned === p.id ? t.unpin : t.pin, onClick: () => setPinned(pinned === p.id ? null : p.id) },
+    ...(host ? [
+      { key: 'spot', icon: <Icon name="view" />, label: room.spotlight === p.id ? 'Stop showing to everyone' : 'Show to everyone', onClick: () => actions.spotlight(room.spotlight === p.id ? null : p.id) }, ...(p.hand !== null ? [{ key: 'hand', icon: <Icon name="hand" />, label: 'Lower hand', onClick: () => actions.lowerHand(p.id) }] : []),
+      ...(p.role === 'member' && visitId ? [{ type: 'divider' as const }, { key: 'task', icon: <Icon name="signature" />, label: 'Give something to sign or pay', onClick: () => setDialog({ kind: 'task', peer: p }) }, ...(features.snapshots ? [{ key: 'picture', icon: <Icon name="camera" />, label: 'Ask to take a picture', disabled: !p.cam, onClick: () => { actions.snapshotAsk(p.id); void message.info(`${p.name} is asked`); } }] : [])] : []),
+      { type: 'divider' as const }, { key: 'mute', icon: <Icon name="micOff" />, label: 'Mute', disabled: !p.mic, onClick: () => actions.hostMute(p.id) }, { key: 'stop', icon: <Icon name="videoOff" />, label: 'Turn off camera', disabled: !p.cam, onClick: () => actions.hostStopVideo(p.id) },
+      { key: 'rename', icon: <Icon name="edit" />, label: 'Rename', onClick: () => setDialog({ kind: 'rename', peer: p }) }, ...(p.role === 'staff' ? [{ key: 'cohost', icon: <Icon name="staff" />, label: 'Make co-host', onClick: () => actions.cohost(p.id) }] : []),
+      { type: 'divider' as const }, { key: 'remove', icon: <Icon name="signout" />, danger: true, label: 'Remove from visit', onClick: () => setDialog({ kind: 'remove', peer: p }) },
+    ] : []),
+  ] });
+  const reactionsOf = (id: string) => <div className="vv-reactions" aria-live="polite">{room.reactions.filter((r) => r.from === id).map((r) => { const x = REACTIONS.find((y) => y.kind === r.kind); return x && <span key={r.id} className="vv-reaction"><Icon name={x.icon} size={24} on label={x.label[i]} /></span>; })}</div>;
 
   const tile = (p: RoomPeer, large = false) => {
-    const lost = p.media && ['failed', 'disconnected'].includes(p.media.state);
-    const showVideo = p.cam && p.media?.camera && p.media.camera.getVideoTracks().length > 0;
+    const lost = p.media && ['failed', 'disconnected'].includes(p.media.state); const picture = p.cam && p.media?.camera && p.media.camera.getVideoTracks().length > 0;
     return (
       <div key={p.id} className={`vv-tile${large ? ' vv-large' : ''}${speaker === p.id ? ' vv-speaking' : ''}`} data-peer={p.id}>
         {/* Sound always plays from here, with or without a picture. */}
-        <Video stream={p.media?.camera ?? null} speakerId={media.speakerId} className={showVideo ? '' : 'vv-hidden'} label={p.name} />
-        {!showVideo && <div className="vv-avatar"><UserOutlined /><span>{p.audioOnly ? t.audioOnly : t.cameraOff}</span></div>}
-        {lost && <div className="vv-lost">{(p.media?.failedFor ?? 0) > 20000 ? t.cannotReach(p.name) : t.lostWith(p.name)}</div>}
-        <div className="vv-name">
-          {!p.mic && <AudioMutedOutlined aria-label={t.muted} />}
-          <span>{p.name}</span>
-          {roleLabel(p) && <Tag variant="filled">{roleLabel(p)}</Tag>}
-          {p.hand !== null && <Tag color="gold" variant="solid">{t.raiseHand}</Tag>}
-          {room.spotlight === p.id && <Tag color="blue" variant="solid">{t.spotlighted}</Tag>}
-          {p.quality && p.quality !== 'good' && <Tooltip title={p.quality === 'poor' ? t.qualityPoor : t.qualityFair}><WifiOutlined className={p.quality === 'poor' ? 'vv-bad' : 'vv-warn'} /></Tooltip>}
-        </div>
-        <div className="vv-reactions" aria-live="polite">{room.reactions.filter((r) => r.from === p.id).map((r) => <span key={r.id} className="vv-reaction">{REACTIONS.find((x) => x.kind === r.kind)?.icon}</span>)}</div>
-        <Dropdown menu={hostMenu(p)} trigger={['click']}><Button className="vv-tile-menu" size="small" shape="circle" icon={<EllipsisOutlined />} aria-label={`Options for ${p.name}`} /></Dropdown>
+        <Video stream={p.media?.camera ?? null} speakerId={media.speakerId} className={picture ? '' : 'vv-hidden'} label={p.name} />
+        {!picture && <div className="vv-avatar"><Icon name="person" size={24} /><span>{p.audioOnly ? t.audioOnly : t.cameraOff}</span></div>}{lost && <div className="vv-lost">{(p.media?.failedFor ?? 0) > 20000 ? t.cannotReach(p.name) : t.lostWith(p.name)}</div>}
+        <div className="vv-name">{!p.mic && <Icon name="micOff" label={t.muted} />}<b>{p.name}</b>{roleLabel(p) && <span>{roleLabel(p)}</span>}{p.hand !== null && <Icon name="hand" on label={t.raiseHand} />}{room.spotlight === p.id && <span>{t.spotlighted}</span>}{p.quality && p.quality !== 'good' && <span>{p.quality === 'poor' ? t.qualityPoor : t.qualityFair}</span>}</div>
+        {reactionsOf(p.id)}<Dropdown menu={personMenu(p)} trigger={['click']}><button type="button" className="vv-tile-menu" aria-label={`${t.more}: ${p.name}`}><Icon name="more" size={20} /></button></Dropdown>
       </div>
     );
   };
-  const selfTile = hideSelf ? null : (
-    <div key="self" className="vv-tile vv-self">
-      {media.cam && media.hasCam ? <Video stream={media.stream} muted mirror label={t.you} /> : <div className="vv-avatar"><UserOutlined /><span>{room.audioOnly ? t.audioOnly : t.cameraOff}</span></div>}
-      <div className="vv-name">{!media.mic && <AudioMutedOutlined aria-label={t.muted} />}<span>{room.me.name} ({t.you})</span>{room.hand && <Tag color="gold" variant="solid">{t.raiseHand}</Tag>}</div>
-      <div className="vv-reactions">{room.reactions.filter((r) => r.from === room.me.id).map((r) => <span key={r.id} className="vv-reaction">{REACTIONS.find((x) => x.kind === r.kind)?.icon}</span>)}</div>
-    </div>
-  );
-  const screenTile = (p: RoomPeer) => (
-    <div key={`screen:${p.id}`} className="vv-tile vv-large vv-screen"><Video stream={p.media?.screen ?? null} contain muted label={`${p.name}: ${t.sharing}`} /><div className="vv-name"><DesktopOutlined /><span>{p.name}: {t.sharing}</span></div></div>
-  );
+  const selfTile = hideSelf ? null : <div key="self" className="vv-tile vv-self">{media.cam && media.hasCam ? <Video stream={media.stream} muted mirror label={t.you} /> : <div className="vv-avatar"><Icon name="person" size={24} /><span>{room.audioOnly ? t.audioOnly : t.cameraOff}</span></div>}<div className="vv-name">{!media.mic && <Icon name="micOff" label={t.muted} />}<b>{t.you}</b>{room.hand && <Icon name="hand" on label={t.raiseHand} />}</div>{reactionsOf(room.me.id)}</div>;
+  const screenTile = (p: RoomPeer) => <div key={`screen:${p.id}`} className="vv-tile vv-large vv-screen"><Video stream={p.media?.screen ?? null} contain muted label={`${p.name}: ${t.sharing}`} /><div className="vv-name"><Icon name="screen" /><b>{p.name}</b><span>{t.sharing}</span></div></div>;
 
-  const focusPeer = focusId && !focusId.startsWith('screen:') ? room.peers.find((p) => p.id === focusId) : null;
-  const focusScreen = focusId?.startsWith('screen:') ? room.peers.find((p) => `screen:${p.id}` === focusId) : null;
-  const focused = Boolean(focusPeer || focusScreen);
-  const others = room.peers.filter((p) => p.id !== focusPeer?.id);
-  const count = room.peers.length + (hideSelf ? 0 : 1);
-  const unreached = unreachable ? room.peers.filter((p) => (p.media?.failedFor ?? 0) > 20000) : [];
-
+  const marks = (mic: boolean, cam: boolean) => <span className="vv-marks"><Icon name={mic ? 'mic' : 'micOff'} label={mic ? undefined : t.muted} /><Icon name={cam ? 'video' : 'videoOff'} label={cam ? undefined : t.cameraOff} /></span>;
   const people = (
     <div className="vv-people">
-      {host && (
-        <section>
-          <div className="vv-panel-head"><Typography.Text strong>Waiting room ({room.waiting.length})</Typography.Text>{room.waiting.length > 1 && <Button size="small" type="primary" onClick={() => actions.admitAll()}>Let everyone in</Button>}</div>
-          {room.waiting.length === 0 && <Typography.Text type="secondary">No one waiting</Typography.Text>}
-          {room.waiting.map((w) => (
-            <div key={w.id} className="vv-person vv-waiting-person">
-              <div className="vv-person-main"><Typography.Text strong>{w.name}</Typography.Text><Typography.Text type="secondary">{w.role === 'member' ? 'Member' : w.role === 'staff' ? 'Staff' : w.role} · Waiting since {formatClock(w.since)}</Typography.Text>
-                {w.consent?.askedForStaff && <Tag color="orange">Consent: wants to speak to staff first</Tag>}
-                {w.consent?.accepted && <Tag color="green">Consent: accepted</Tag>}
-              </div>
-              <Space wrap>
-                <Button size="small" type="primary" onClick={() => actions.admit(w.id)}>Let in</Button>
-                <Dropdown trigger={['click']} menu={{ items: [...quickReplies.map((q) => ({ key: q, label: q, onClick: () => { actions.messageWaiting(w.id, q); void message.success(`Sent to ${w.name}`); } })), { type: 'divider' as const }, { key: 'own', label: 'Write message', onClick: () => { let text = ''; modal.confirm({ title: `Message to ${w.name}`, icon: null, content: <Input.TextArea rows={3} maxLength={300} onChange={(e) => { text = e.target.value; }} aria-label="Message" />, okText: 'Send', onOk: () => { if (text.trim()) actions.messageWaiting(w.id, text.trim()); } }); } }] }}><Button size="small">Message</Button></Dropdown>
-                <Button size="small" danger onClick={() => modal.confirm({ title: `Remove ${w.name} from the waiting room?`, content: 'They will see a neutral message.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => actions.remove(w.id) })}>Remove</Button>
-              </Space>
-            </div>
-          ))}
-        </section>
-      )}
-      <section>
-        <div className="vv-panel-head"><Typography.Text strong>In the visit ({room.peers.length + 1})</Typography.Text></div>
-        <div className="vv-person"><div className="vv-person-main"><Typography.Text strong>{room.me.name} ({t.you})</Typography.Text>{roleLabel(room.me) && <Typography.Text type="secondary">{roleLabel(room.me)}</Typography.Text>}</div><Space>{media.mic ? <AudioOutlined /> : <AudioMutedOutlined />}{media.cam ? <VideoCameraOutlined /> : <VideoCameraAddOutlined />}</Space></div>
-        {room.peers.map((p) => (
-          <div key={p.id} className="vv-person">
-            <div className="vv-person-main"><Typography.Text strong>{p.name}</Typography.Text><Typography.Text type="secondary">{[roleLabel(p), p.audioOnly ? t.audioOnly : null, p.sharing ? t.sharing : null].filter(Boolean).join(' · ')}</Typography.Text></div>
-            <Space>{p.hand !== null && <Tag color="gold">{t.raiseHand}</Tag>}{p.mic ? <AudioOutlined /> : <AudioMutedOutlined />}{p.cam ? <VideoCameraOutlined /> : <VideoCameraAddOutlined />}<Dropdown menu={hostMenu(p)} trigger={['click']}><Button size="small" type="text" icon={<EllipsisOutlined />} aria-label={`Options for ${p.name}`} /></Dropdown></Space>
-          </div>
-        ))}
-        {hands.length > 0 && host && <Typography.Paragraph type="secondary" className="vv-hands">Hands raised: {hands.map((p) => p.name).join(', ')}</Typography.Paragraph>}
-      </section>
+      {host && <section><header><h3>Waiting room{room.waiting.length > 0 && ` (${room.waiting.length})`}</h3>{room.waiting.length > 1 && <Button size="small" onClick={() => actions.admitAll()}>Let everyone in</Button>}</header>
+        {!room.waiting.length && <p className="vv-quiet">Nobody is waiting</p>}
+        {room.waiting.map((w) => <div key={w.id} className="vv-arrival"><div><b>{w.name}</b><small>{w.role === 'member' ? 'Member' : w.role === 'staff' ? 'Staff' : w.role}, since {formatClock(w.since)}</small>{w.consent?.askedForStaff && <Status tone="warn">Wants to talk about consent first</Status>}{w.consent?.accepted && <Status tone="good">Agreed to telehealth</Status>}</div>
+          <div className="vv-row"><Button size="small" type="primary" onClick={() => actions.admit(w.id)}>Let in</Button><Dropdown trigger={['click']} menu={{ items: [...quickReplies.map((q) => ({ key: q, label: q, onClick: () => { actions.messageWaiting(w.id, q); void message.success(`Sent to ${w.name}`); } })), ...(quickReplies.length ? [{ type: 'divider' as const }] : []), { key: 'own', label: 'Write a message', onClick: () => setDialog({ kind: 'message', peer: w }) }] }}><Button size="small">Message</Button></Dropdown><Button size="small" type="text" danger onClick={() => setDialog({ kind: 'refuse', peer: w })}>Remove</Button></div></div>)}</section>}
+      <section><header><h3>{t.people} ({room.peers.length + 1})</h3></header>
+        <div className="vv-person"><div><b>{room.me.name}</b><small>{[t.you, roleLabel(room.me)].filter(Boolean).join(', ')}</small></div>{marks(media.mic, media.cam)}</div>
+        {[...room.peers].sort((a, b) => (a.hand ?? Infinity) - (b.hand ?? Infinity)).map((p) => <div key={p.id} className="vv-person"><div><b>{p.name}</b><small>{[roleLabel(p), p.hand !== null && t.raiseHand, p.audioOnly && t.audioOnly, p.sharing && t.sharing].filter(Boolean).join(', ')}</small></div>{marks(p.mic, p.cam)}<Dropdown menu={personMenu(p)} trigger={['click']}><Button size="small" type="text" icon={<Icon name="more" />} aria-label={`${t.more}: ${p.name}`} /></Dropdown></div>)}</section>
     </div>
   );
-  const chat = (
-    <div className="vv-chat">
-      <Typography.Text type="secondary" className="vv-chat-note">{t.chatNote}</Typography.Text>
-      <div className="vv-chat-lines" aria-live="polite">
-        {room.chat.length === 0 && <Typography.Text type="secondary">{t.chatEmpty}</Typography.Text>}
-        {room.chat.map((c) => <div key={c.id} className={`vv-chat-line${c.mine ? ' vv-mine' : ''}`}><Typography.Text type="secondary">{c.mine ? t.you : c.name} · {formatClock(c.at)}</Typography.Text><div>{c.text}</div></div>)}
-        <div ref={chatEnd} />
-      </div>
-      <form className="vv-chat-form" onSubmit={(e) => { e.preventDefault(); const text = draft.trim(); if (text) { actions.sendChat(text); setDraft(''); } }}>
-        <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.chatPlaceholder} maxLength={2000} aria-label={t.chatPlaceholder} />
-        <Button type="primary" htmlType="submit" disabled={!draft.trim()}>{t.send}</Button>
-      </form>
-    </div>
-  );
-  const allTabs: SideTab[] = [
-    { key: 'people', label: t.people, icon: <TeamOutlined />, badge: host ? room.waiting.length : 0, content: people, inBar: true },
-    ...(features.chat ? [{ key: 'chat', label: t.chat, icon: <MessageOutlined />, badge: room.unread, content: chat, inBar: true }] : []),
-    ...tabs,
-    ...(host && features.breakouts !== false ? [{ key: 'breakout', label: 'Breakout rooms', icon: <ApartmentOutlined />, content: <Breakouts room={room} />, inBar: false }] : []),
+  const allTabs: SideTab[] = [{ key: 'people', label: t.people, icon: 'group', badge: host ? room.waiting.length : 0, content: people, inBar: true }, ...(features.chat ? [{ key: 'chat', label: t.chat, icon: 'chat' as const, badge: room.unread, content: <Chat room={room} t={t} ticket={ticket} files={features.files} />, inBar: true }] : []), ...tabs, ...(host && features.breakouts ? [{ key: 'breakout', label: 'Breakout rooms', icon: 'columns' as const, content: <Breakouts room={room} /> }] : [])];
+  const open = allTabs.find((x) => x.key === panel); const inRow = allTabs.filter((x) => x.inBar && (!small || ['people', 'chat'].includes(x.key))); const canShare = features.screenShare && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+
+  const lines: Array<{ key: string; icon: IconName; bad?: boolean; title: ReactNode; text?: ReactNode; actions?: ReactNode }> = [
+    // Whoever waits is named on the picture itself, with the answer beside the name. A wish to talk about consent first is read before the door opens.
+    ...(host && !(panel === 'people') ? room.waiting.slice(0, 2).map((w) => ({ key: `at-${w.id}`, icon: 'arrived' as const, title: `${w.name} is waiting`, text: w.consent?.askedForStaff ? 'Wants to talk about consent first' : undefined, actions: <Button size="small" type="primary" onClick={() => actions.admit(w.id)}>Let in</Button> })) : []),
+    ...(room.link === 'reconnecting' ? [{ key: 'link', icon: 'sync' as const, bad: true, title: t.reconnecting }] : []), ...(unreachable ? room.peers.filter((p) => (p.media?.failedFor ?? 0) > 20000).map((p) => { const x = unreachable(p); return { key: `lost${p.id}`, icon: 'warning' as const, bad: true, ...x }; }) : []), ...(dropped ? [{ key: 'dropped', icon: 'phone' as const, bad: true, ...dropped }] : []),
+    ...(recorder?.problem ? [{ key: 'rec-problem', icon: 'warning' as const, bad: true, title: recorder.problem, actions: <Button size="small" onClick={recorder.retry}>Try again</Button> }] : []), ...(recorder?.quiet && rec.state === 'on' ? [{ key: 'quiet', icon: 'micOff' as const, title: 'No sound is heard in the recording. Check the microphones.' }] : []),
+    ...(rec.state === 'paused' && (rec.waitingFor.length || rec.refusedBy.length) ? [{ key: 'paused', icon: 'pause' as const, title: rec.refusedBy.length ? t.recRefused(rec.refusedBy.join(', ')) : t.recPausedFor(rec.waitingFor.join(', ')), actions: host ? <Button size="small" onClick={() => actions.recordingStop()}>{t.recStop}</Button> : undefined }] : []),
+    ...(rec.state === 'asking' && (rec.hostSeat === room.me.id || gave) && rec.waitingFor.length ? [{ key: 'asking', icon: 'clock' as const, title: t.recWaiting(rec.waitingFor.join(', ')), actions: host ? <Button size="small" onClick={() => actions.recordingStop()}>{t.cancel}</Button> : undefined }] : []),
+    ...(room.observe && room.observe.state !== 'asking' ? [{ key: 'observe', icon: 'view' as const, title: room.observe.state === 'waiting' ? t.observeWait(room.observe.name) : room.observe.state === 'agreed' ? t.observeYes(room.observe.name) : t.observeNo(room.observe.name), actions: <Button size="small" type="text" onClick={() => actions.clearObserve()}>{t.close}</Button> }] : []),
+    ...(room.audioOnly ? [{ key: 'weak', icon: 'videoOff' as const, title: t.audioOnlyWhy, actions: <Button size="small" onClick={() => media.setCam(true)}>{t.startVideo}</Button> }] : []), ...(room.screen ? [{ key: 'share', icon: 'screen' as const, title: t.sharing, actions: <Button size="small" onClick={() => actions.stopShare()}>{t.stopShare}</Button> }] : []),
+    ...(room.breakout.active ? [host ? { key: 'rooms', icon: 'columns' as const, title: `Breakout rooms are open. You are in ${room.breakout.mine?.name ?? 'the main room'}.`, actions: <Button size="small" onClick={() => setPanel('breakout')}>Rooms</Button> } : { key: 'rooms', icon: 'columns' as const, title: `${t.inRoom} ${room.breakout.mine?.name ?? ''}`, text: t.inRoomWhy, actions: <Button size="small" onClick={() => { actions.breakoutHelp(); void message.success(t.askedHost); }}>{t.askHost}</Button> }] : []),
+    ...(rec.state === 'off' && rec.reason && !['left', 'ended'].includes(rec.reason) ? [{ key: 'rec-off', icon: 'stop' as const, title: ['declined', 'new_declined'].includes(rec.reason) ? t.recOffDeclined(rec.who ?? '') : rec.reason === 'joined' ? t.recOffJoined(rec.who ?? '') : t.recOffStopped }] : []),
+    ...room.notices.map((n) => ({ key: `n${n.id}`, icon: n.kind === 'error' ? 'warning' as const : 'info' as const, bad: n.kind === 'error', title: n.kind === 'asked_mute' ? t.askedMute(n.name ?? '') : n.kind === 'asked_stop' ? t.askedStop(n.name ?? '') : n.kind === 'audio_only_peer' ? t.audioOnlyThem(n.name ?? '') : n.kind === 'audio_only_self' ? t.audioOnlyWhy : n.kind === 'reconnected' ? t.reconnected : n.kind === 'withdrawn' ? (n.name ? t.withdrew(n.name, n.text === 'keep') : n.text === 'keep' ? t.keptDone : t.deletedDone) : n.text, actions: <Button size="small" type="text" onClick={() => actions.dismiss(n.id)}>{t.close}</Button> })),
   ];
-  const open = allTabs.find((x) => x.key === panel);
+
+  // One question at a time: what stops a recording first, then who may watch, then pictures and tasks.
+  const mustAnswer = (rec.state === 'asking' || rec.state === 'paused') && rec.waitingFor.includes(room.me.name) && rec.hostSeat !== room.me.id && !gave; const task = room.tasks[0];
+  const question = room.withdrawn ? <Question icon="record" title={t.keepAsk} actions={<><Button onClick={() => actions.withdrawnAnswer('keep')}>{t.keepIt}</Button><Button onClick={() => actions.withdrawnAnswer('delete')}>{t.deleteIt}</Button></>}><p>{t.keepWhy}</p></Question>
+    : mustAnswer ? <Question icon="record" title={t.recQuestion(rec.by ?? '')} actions={<><Button onClick={() => answer(true)}>{t.yes}</Button><Button onClick={() => answer(false)}>{t.no}</Button></>}><p>{t.recWhy} {rec.words && t.recWords}</p></Question>
+    : room.observe?.state === 'asking' ? <Question icon="view" title={t.observeAsk(room.observe.name)} actions={<><Button onClick={() => actions.observeAnswer(room.observe!.seat, true)}>{t.yes}</Button><Button onClick={() => actions.observeAnswer(room.observe!.seat, false)}>{t.no}</Button></>}><p>{t.observeWhy}</p></Question>
+    : room.snapshotAsk ? <Question icon="camera" title={t.pictureAsk(room.snapshotAsk.by)} actions={<><Button onClick={() => actions.snapshotAnswer(room.snapshotAsk!.id, true)}>{t.yes}</Button><Button onClick={() => actions.snapshotAnswer(room.snapshotAsk!.id, false)}>{t.no}</Button></>}><p>{t.pictureWhy}</p></Question>
+    : task ? <Question icon={task.kind === 'sign' ? 'signature' : 'billing'} title={task.kind === 'sign' ? t.signAsk(task.from) : t.payAsk(task.from)} actions={<><Button onClick={() => { window.open(task.url, '_blank', 'noopener'); actions.taskDone(task.id); }}>{t.openTask}</Button><Button type="text" onClick={() => actions.taskDone(task.id)}>{t.laterTask}</Button></>}><p>{task.title}</p></Question> : null;
+
+  const agreed = rec.consents.some((c) => c.name === room.me.name && c.agreed);
+  const more: MenuProps['items'] = [
+    ...allTabs.filter((x) => !inRow.includes(x)).map((x) => ({ key: `tab:${x.key}`, icon: <Icon name={x.icon} />, label: x.badge ? `${x.label} (${x.badge})` : x.label, onClick: () => setPanel(x.key) })), ...(allTabs.length > inRow.length ? [{ type: 'divider' as const }] : []),
+    ...(host && features.recording ? (rec.state === 'off' ? [{ key: 'record', icon: <Icon name="record" />, label: t.recStart, disabled: room.isPrivate, onClick: () => actions.recordingAsk() }] : [...(rec.state === 'on' ? [{ key: 'pause', icon: <Icon name="pause" />, label: t.recPause, onClick: () => actions.recordingPause() }] : rec.state === 'paused' ? [{ key: 'resume', icon: <Icon name="record" />, label: t.recResume, onClick: () => actions.recordingResume() }] : []), { key: 'stop', icon: <Icon name="stop" />, label: t.recStop, onClick: () => actions.recordingStop() }]) : !host && agreed && ['on', 'paused'].includes(rec.state) ? [{ key: 'take', icon: <Icon name="stop" />, label: t.recTake, onClick: () => actions.recordingStop() }] : []),
+    ...(small && canShare ? [{ key: 'share', icon: <Icon name="screen" />, label: room.screen ? t.stopShare : t.share, onClick: () => (room.screen ? actions.stopShare() : staff ? setDialog({ kind: 'share' }) : void share()) }] : []), ...(small || staff ? [{ key: 'hand', icon: <Icon name="hand" />, label: room.hand ? t.lowerHand : t.raiseHand, onClick: () => actions.toggleHand() }] : []),
+    ...(features.reactions ? [{ key: 'react', icon: <Icon name="smile" />, label: t.react, children: REACTIONS.map((r) => ({ key: `r:${r.kind}`, icon: <Icon name={r.icon} />, label: r.label[i], onClick: () => actions.react(r.kind) })) }] : []),
+    ...(features.captions && !room.isPrivate ? [{ key: 'captions', icon: <Icon name="captions" />, label: t.captions, children: ([['off', t.capOff], ['spoken', t.capSpoken], ['en', t.capEn], ['es', t.capEs]] as Array<['off' | CaptionLang, string]>).map(([k, label]) => ({ key: `c:${k}`, icon: <Icon name={(room.captions.mine ?? 'off') === k ? 'check' : 'captions'} />, label, onClick: () => captions(k) })) }] : []),
+    ...(host && features.whiteboard ? [{ key: 'board', icon: <Icon name="whiteboard" />, label: room.board.open ? 'Close whiteboard' : 'Open whiteboard', onClick: () => actions.boardOpen(!room.board.open, false) }] : []),
+    ...(host && (room.isPrivate || room.peers.length === 1) ? [{ key: 'private', icon: <Icon name={room.isPrivate ? 'unlock' : 'lock'} />, label: room.isPrivate ? 'End private visit' : 'Make the visit private', disabled: !room.isPrivate && rec.state !== 'off', onClick: () => actions.setPrivate(!room.isPrivate) }] : []), { type: 'divider' as const },
+    { key: 'layout', icon: <Icon name="board" />, label: view === 'gallery' ? t.speakerView : t.gallery, onClick: () => { setView(view === 'gallery' ? 'speaker' : 'gallery'); setPinned(null); } }, { key: 'self', icon: <Icon name={hideSelf ? 'view' : 'hide'} />, label: hideSelf ? t.showSelf : t.hideSelf, onClick: () => setHideSelf(!hideSelf) },
+    ...(document.pictureInPictureEnabled ? [{ key: 'pip', icon: <Icon name="copy" />, label: t.pip, onClick: () => void pip() }] : []), ...(document.fullscreenEnabled ? [{ key: 'full', icon: <Icon name="full" />, label: full ? t.exitFullScreen : t.fullScreen, onClick: fullScreen }] : []), { key: 'devices', icon: <Icon name="settings" />, label: t.effects, onClick: () => setDialog({ kind: 'devices' }) },
+  ];
 
   return (
     <div ref={root} className={`vv-room${open ? ' vv-with-panel' : ''}`}>
       <div className="vv-main">
-        <div className="vv-top">
-          <div className="vv-top-left">{header}{room.quality && <Tooltip title={room.quality === 'good' ? t.qualityGood : room.quality === 'fair' ? t.qualityFair : t.qualityPoor}><span className={`vv-quality vv-q-${room.quality}`}><WifiOutlined /> {room.quality === 'good' ? t.qualityGood : room.quality === 'fair' ? t.qualityFair : t.qualityPoor}</span></Tooltip>}{room.locked && <Tag color="gold">{t.locked}</Tag>}</div>
-          <Segmented size="small" value={view} onChange={(v) => { setView(v as 'gallery' | 'speaker'); setPinned(null); }} options={[{ value: 'gallery', label: t.gallery, icon: <AppstoreOutlined /> }, { value: 'speaker', label: t.speakerView, icon: <UserOutlined /> }]} aria-label="Layout" />
+        <div className="vv-top">{header}
+          {(rec.state === 'on' || rec.state === 'paused') && <span className={`vv-mark is-${rec.state}`} role="status"><Icon name={rec.state === 'on' ? 'record' : 'pause'} on />{rec.state === 'on' ? t.recording : t.recPausedWord}{recorder?.level !== null && recorder?.level !== undefined && rec.state === 'on' && <progress className="vv-loud" max={100} value={recorder.level} aria-label="Loudness" />}</span>}
+          {recorder?.saving && <span role="status">Saving the recording…</span>}{room.isPrivate && <span className="vv-mark" title={t.privateOn}><Icon name="lock" />{t.privateMark}</span>}{room.locked && <span className="vv-mark"><Icon name="lock" />{t.locked}</span>}
+          {room.quality && room.quality !== 'good' && <span className="vv-mark is-weak"><Icon name="warning" />{room.quality === 'fair' ? t.qualityFair : t.qualityPoor}</span>}{full && quickly}</div>
+        {lines.length > 0 && <ul className="vv-says" aria-live="assertive">{lines.slice(0, 3).map((l) => <li key={l.key} className={l.bad ? 'is-bad' : undefined}><Icon name={l.icon} size={20} /><span><b>{l.title}</b>{l.text && <small>{l.text}</small>}</span>{l.actions}</li>)}</ul>}
+        <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(room.peers.length + (hideSelf ? 0 : 1), 9)}>
+          {room.board.open ? <><div className="vv-stage-main"><Whiteboard board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} /></div><div className="vv-strip">{room.peers.map((p) => tile(p))}{selfTile}</div></>
+            : focused ? <><div className="vv-stage-main">{focusScreen ? screenTile(focusScreen) : tile(focusPeer!, true)}</div><div className="vv-strip">{(focusScreen ? room.peers : room.peers.filter((p) => p.id !== focusPeer?.id)).map((p) => tile(p))}{selfTile}</div></> : <>{room.peers.map((p) => tile(p))}{selfTile}</>}
+          {question}
         </div>
-        <div className="vv-notices" aria-live="assertive">
-          {room.link === 'reconnecting' && <Alert type="warning" showIcon title={t.reconnecting} />}
-          {room.audioOnly && <Alert type="warning" showIcon title={t.audioOnly} description={t.audioOnlyWhy} action={<Button size="small" onClick={() => media.setCam(true)}>{t.startVideo}</Button>} />}
-          {room.breakout.active && !host && <Alert type="info" showIcon title={`${t.inRoom} ${room.breakout.mine?.name ?? ''}`} description={t.inRoomWhy} action={<Button size="small" onClick={() => { actions.breakoutHelp(); void message.success(t.askedHost); }}>{t.askHost}</Button>} />}
-          {room.breakout.active && host && <Alert type="info" showIcon title={`Breakout rooms open · You are in ${room.breakout.mine?.name ?? 'the main room'}`} action={<Button size="small" onClick={() => setPanel('breakout')}>Manage rooms</Button>} />}
-          {room.recording.state === 'on' && <Alert type="error" showIcon title={t.recOn} action={<Button size="small" onClick={() => actions.recordingStop()}>{host ? t.recStop : t.recWithdraw}</Button>} />}
-          {room.recording.state === 'asking' && (answered
-            ? <Alert type="info" showIcon title={t.recWaiting(room.recording.waitingFor.join(', '))} action={host ? <Button size="small" onClick={() => actions.recordingStop()}>{t.recStop}</Button> : undefined} />
-            : <Alert type="warning" showIcon title={t.recAsk(room.recording.by ?? '')} action={<Space><Button size="small" type="primary" onClick={() => { setAnswered(true); actions.recordingAnswer(true); }}>{t.recAgree}</Button><Button size="small" onClick={() => { setAnswered(true); actions.recordingAnswer(false); }}>{t.recDecline}</Button></Space>} />)}
-          {room.recording.state === 'off' && room.recording.reason && room.recording.reason !== 'left' && <Alert type="info" showIcon title={room.recording.reason === 'declined' ? t.recOffDeclined(room.recording.who ?? '') : room.recording.reason === 'joined' ? t.recOffJoined(room.recording.who ?? '') : t.recOffStopped} />}
-          {room.screen && <Alert type="info" showIcon title={t.sharing} action={<Button size="small" onClick={() => actions.stopShare()}>{t.stopShare}</Button>} />}
-          {room.notices.map((n) => (
-            <Alert key={n.id} closable onClose={() => actions.dismiss(n.id)} showIcon type={n.kind === 'error' ? 'error' : n.kind === 'reconnected' ? 'success' : 'info'}
-              title={n.kind === 'asked_mute' ? t.askedMute(n.name ?? '') : n.kind === 'asked_stop' ? t.askedStop(n.name ?? '') : n.kind === 'audio_only_peer' ? t.audioOnlyThem(n.name ?? '') : n.kind === 'audio_only_self' ? t.audioOnlyWhy : n.kind === 'reconnected' ? t.reconnected : n.text} />
-          ))}
-          {unreached.map((p) => <div key={p.id}>{unreachable!(p)}</div>)}
-        </div>
-        {room.captions.on && <div className="vv-captions" aria-live="polite">{room.captions.test && <span className="vv-captions-tag">{t.captionsTest}</span>}{room.captions.lines.map((l) => <div key={l.id} className="vv-caption-line">{room.captions.live && l.name ? <span className="vv-caption-name">{l.name}</span> : null}{l.text}</div>)}</div>}
-        <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(count, 9)}>
-          {room.board.open ? (
-            <>
-              <div className="vv-stage-main"><Whiteboard board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} /></div>
-              <div className="vv-strip">{room.peers.map((p) => tile(p))}{selfTile}</div>
-            </>
-          ) : focused ? (
-            <>
-              <div className="vv-stage-main">{focusScreen ? screenTile(focusScreen) : tile(focusPeer!, true)}</div>
-              <div className="vv-strip">{focusScreen ? room.peers.map((p) => tile(p)) : others.map((p) => tile(p))}{selfTile}</div>
-            </>
-          ) : (<>{room.peers.map((p) => tile(p))}{selfTile}</>)}
-        </div>
-        {!media.mic && media.hasMic && <div className="vv-hint">{t.holdSpace}</div>}
-        <div className="vv-controls" role="toolbar" aria-label="Visit controls">
-          <Tooltip title={`${media.mic ? t.mute : t.unmute} (Alt+A)`}><Button size="large" shape="circle" danger={!media.mic} type={media.mic ? 'default' : 'primary'} disabled={!media.hasMic} icon={media.mic ? <AudioOutlined /> : <AudioMutedOutlined />} aria-label={media.mic ? t.mute : t.unmute} aria-pressed={!media.mic} onClick={() => media.setMic(!media.mic)} /></Tooltip>
-          <Tooltip title={`${media.cam ? t.stopVideo : t.startVideo} (Alt+V)`}><Button size="large" shape="circle" danger={!media.cam} type={media.cam ? 'default' : 'primary'} disabled={!media.hasCam} icon={media.cam ? <VideoCameraOutlined /> : <VideoCameraAddOutlined />} aria-label={media.cam ? t.stopVideo : t.startVideo} aria-pressed={!media.cam} onClick={() => media.setCam(!media.cam)} /></Tooltip>
-          {features.screenShare && typeof navigator.mediaDevices?.getDisplayMedia === 'function' && <Tooltip title={room.screen ? t.stopShare : t.share}><Button size="large" shape="circle" type={room.screen ? 'primary' : 'default'} icon={<DesktopOutlined />} aria-label={room.screen ? t.stopShare : t.share} aria-pressed={Boolean(room.screen)} onClick={() => void share()} /></Tooltip>}
-          <Tooltip title={room.hand ? t.lowerHand : t.raiseHand}><Button size="large" shape="circle" type={room.hand ? 'primary' : 'default'} icon={<LikeOutlined rotate={270} />} aria-label={room.hand ? t.lowerHand : t.raiseHand} aria-pressed={room.hand} onClick={() => actions.toggleHand()} /></Tooltip>
-          {features.reactions && <Popover trigger="click" content={<Space>{REACTIONS.map((r) => <Tooltip key={r.kind} title={r.label}><Button shape="circle" icon={r.icon} aria-label={r.label} onClick={() => actions.react(r.kind)} /></Tooltip>)}</Space>}><Tooltip title={t.react}><Button size="large" shape="circle" icon={<SmileOutlined />} aria-label={t.react} /></Tooltip></Popover>}
-          <span className="vv-controls-gap" />
-          {allTabs.filter((tab) => tab.inBar).map((tab) => <Tooltip key={tab.key} title={tab.label}><Badge count={tab.badge ?? 0} size="small"><Button size="large" shape="circle" type={panel === tab.key ? 'primary' : 'default'} icon={tab.icon} aria-label={tab.label} aria-pressed={panel === tab.key} onClick={() => setPanel(panel === tab.key ? null : tab.key)} /></Badge></Tooltip>)}
-          <Popover trigger="click" placement="topRight" title={t.settings} content={<div className="vv-popover"><DeviceChooser media={media} t={t} /></div>}><Tooltip title={t.settings}><Button size="large" shape="circle" icon={<SettingOutlined />} aria-label={t.settings} /></Tooltip></Popover>
-          <Dropdown trigger={['click']} placement="topRight" menu={{ items: [
-            ...allTabs.filter((tab) => !tab.inBar).map((tab) => ({ key: `tab:${tab.key}`, icon: tab.icon, label: tab.label, onClick: () => setPanel(tab.key) })),
-            ...(allTabs.some((tab) => !tab.inBar) ? [{ type: 'divider' as const }] : []),
-            ...(host && features.recording ? [{ key: 'record', icon: <AudioOutlined />, label: room.recording.state === 'off' ? 'Start recording' : 'Stop recording', onClick: () => (room.recording.state === 'off' ? actions.recordingAsk() : actions.recordingStop()) }] : []),
-            ...(host && features.captions ? [{ key: 'captions', icon: <FontSizeOutlined />, label: room.captions.on ? 'Turn off captions' : 'Turn on captions', onClick: () => actions.captions(!room.captions.on) }] : []),
-            ...(host && features.whiteboard !== false ? [{ key: 'board', icon: <EditOutlined />, label: room.board.open ? 'Close whiteboard' : 'Open whiteboard', onClick: () => actions.boardOpen(!room.board.open, false) }] : []),
-            { key: 'self', icon: hideSelf ? <EyeOutlined /> : <EyeInvisibleOutlined />, label: hideSelf ? t.showSelf : t.hideSelf, onClick: () => setHideSelf(!hideSelf) },
-            ...(document.pictureInPictureEnabled ? [{ key: 'pip', icon: <SwitcherOutlined />, label: t.pip, onClick: () => void pip() }] : []),
-            { key: 'full', icon: full ? <CompressOutlined /> : <ExpandOutlined />, label: full ? t.exitFullScreen : t.fullScreen, onClick: fullScreen },
-          ] }}><Tooltip title={t.more}><Button size="large" shape="circle" icon={<EllipsisOutlined />} aria-label={t.more} /></Tooltip></Dropdown>
-          <Button size="large" danger type="primary" shape="round" icon={<PhoneOutlined rotate={225} />} onClick={leave}>{host ? 'Leave or end' : t.leave}</Button>
+        {room.captions.on && room.captions.mine && <div className="vv-captions" aria-live="polite">{room.captions.test && <small>{t.captionsTest}</small>}{room.captions.lines.map((l) => <p key={l.id} lang={l.language ?? undefined}>{l.name && <b>{l.name}</b>}{l.text}{l.translated && <small>{t.translated}</small>}</p>)}</div>}
+        <div className="vv-controls" role="toolbar" aria-label={t.title}>
+          <Control icon={media.mic ? 'mic' : 'micOff'} off={!media.mic} disabled={!media.hasMic} label={media.mic ? t.mute : t.unmute} keys="Alt+A" onClick={() => media.setMic(!media.mic)} /><Control icon={media.cam ? 'video' : 'videoOff'} off={!media.cam} disabled={!media.hasCam} label={media.cam ? t.stopVideo : t.startVideo} keys="Alt+V" onClick={() => media.setCam(!media.cam)} />
+          {!small && canShare && <Control icon="screen" on={Boolean(room.screen)} label={room.screen ? t.stopShare : t.share} onClick={() => (room.screen ? actions.stopShare() : staff ? setDialog({ kind: 'share' }) : void share())} />}{!small && !staff && <Control icon="hand" on={room.hand} label={room.hand ? t.lowerHand : t.raiseHand} onClick={() => actions.toggleHand()} />}
+          {inRow.map((x) => <Control key={x.key} icon={x.icon} on={panel === x.key} badge={x.badge} label={x.label} onClick={() => setPanel(panel === x.key ? null : x.key)} />)}
+          <Dropdown trigger={['click']} placement="topRight" getPopupContainer={() => root.current ?? document.body} menu={{ items: more }}><button type="button" className="vv-control"><Icon name="more" size={24} /><span>{t.more}</span></button></Dropdown>
+          <button type="button" className="vv-control is-leave" onClick={() => setDialog({ kind: 'leave' })}><Icon name="hangUp" size={24} on /><span>{t.leave}</span></button>
         </div>
       </div>
-      {open && (
-        <aside className="vv-panel" aria-label={open.label}>
-          <div className="vv-panel-title"><Typography.Title level={5}>{open.label}</Typography.Title><Button type="text" icon={<CloseOutlined />} aria-label="Close panel" onClick={() => setPanel(null)} /></div>
-          <div className="vv-panel-body">{open.content}</div>
-        </aside>
-      )}
+      {open && <aside className="vv-panel" aria-label={open.label}><header><h2>{open.label}</h2><Button type="text" icon={<Icon name="close" />} aria-label={t.close} onClick={() => setPanel(null)} /></header><div>{open.content}</div></aside>}
+
+      {dialog?.kind === 'leave' && <Modal open title={t.leaveSure} onCancel={close} footer={<div className="vv-leave"><Button onClick={close}>{t.cancel}</Button><Button type={host ? 'default' : 'primary'} onClick={() => { close(); actions.leave(); onLeave(); }}>{t.leave}</Button>{host && <Button type="primary" danger onClick={() => { close(); actions.end(); onLeave(); }}>End for everyone</Button>}</div>}>{host ? <p>If you leave, the others stay. If you end the visit, nobody can come back to it.</p> : null}</Modal>}
+      {dialog?.kind === 'devices' && <Modal open title={t.effects} onCancel={close} footer={<Button onClick={close}>{t.close}</Button>}><DeviceChooser media={media} t={t} /></Modal>}
+      {dialog?.kind === 'share' && <Ask title={t.share} ok={t.share} onClose={close} onOk={async () => { window.setTimeout(() => void share(), 0); }}><p>{t.shareBefore}</p></Ask>}
+      {dialog?.kind === 'rename' && <Ask title="Rename" ok="Rename" start={{ name: dialog.peer.name }} onClose={close} onOk={async (x: { name?: string }) => { actions.rename(dialog.peer.id, x.name!.trim()); }}><Form.Item name="name" label="Name" rules={neededText('Name')}><Input maxLength={80} /></Form.Item></Ask>}
+      {dialog?.kind === 'remove' && <Ask title={`Remove ${dialog.peer.name}`} ok="Remove from visit" danger onClose={close} onOk={async () => { actions.remove(dialog.peer.id); }}><p>They leave the visit now and can’t come back with the same link.</p></Ask>}
+      {dialog?.kind === 'refuse' && <Ask title={`Remove ${dialog.peer.name}`} ok="Remove from waiting room" danger onClose={close} onOk={async () => { actions.remove(dialog.peer.id); }}><p>They read that they are no longer in this visit.</p></Ask>}
+      {dialog?.kind === 'message' && <Ask title={`Message to ${dialog.peer.name}`} ok="Send message" onClose={close} onOk={async (x: { text?: string }) => { actions.messageWaiting(dialog.peer.id, x.text!.trim()); }}><Form.Item name="text" rules={neededText('Message')}><Input.TextArea autoSize={{ minRows: 3 }} maxLength={300} aria-label="Message" /></Form.Item></Ask>}
+      {dialog?.kind === 'task' && visitId && <GiveTask visitId={visitId} seat={dialog.peer.id} name={member?.name ?? dialog.peer.name} onClose={close} />}
+    </div>
+  );
+}
+
+interface Todo { to_sign: Array<{ request_id: string; signer_id: string; title: string; signer: string; status: string }>; owes: number | string | null }
+/** A document or a payment on the member's own screen. The member signs or pays, never staff. */
+function GiveTask({ visitId, seat, name, onClose }: { visitId: string; seat: string; name: string; onClose: () => void }) {
+  const [data, setData] = useState<Todo | null>(null); const [problem, setProblem] = useState<string | null>(null); const { message } = App.useApp(); const load = useCallback(() => { setProblem(null); act<Todo>('list_visit_member_tasks', { visit_id: visitId }).then(setData, (e) => setProblem(errorText(e))); }, [visitId]); useEffect(() => { load(); }, [load]);
+  const owes = Number(data?.owes ?? 0); const options = useMemo(() => [...(data?.to_sign ?? []).map((x) => ({ value: `s:${x.request_id}:${x.signer_id}`, label: `Sign: ${x.title}`, note: x.signer })), ...(owes > 0 ? [{ value: 'pay', label: `Pay ${formatMoney(owes)}`, note: 'What is open on the member’s account' }] : [])], [data, owes]);
+  return <Ask title="Give something to sign or pay" ok="Show to the member" okOff={!options.length} onClose={onClose} onOk={async (x: { what?: string }) => { const [kind, request, signer] = x.what!.split(':'); await act('give_visit_task', kind === 'pay' ? { visit_id: visitId, seat, amount: owes } : { visit_id: visitId, seat, request_id: request, signer_id: signer }); void message.success(`Shown to ${name}`); }}>{problem ? <p className="vv-late">{problem} <Button size="small" onClick={load}>Try again</Button></p> : !data ? <p>Looking…</p> : !options.length ? <p>{name} has nothing to sign and owes nothing. Prepare a document in the member’s record first.</p> : <Form.Item name="what" label={`It opens on ${name}’s own screen`} rules={needed('A choice')}><Choose label="What to show" options={options} /></Form.Item>}</Ask>;
+}
+
+const sizeWord = (n: number) => (n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1)} MB`);
+/** Messages and files between the people in the room. A file is read by the server before anyone can open it. */
+function Chat({ room, t, ticket, files }: { room: Room; t: VisitStrings; ticket: string; files: boolean }) {
+  const { message } = App.useApp(); const [draft, setDraft] = useState(''); const [busy, setBusy] = useState(false); const end = useRef<HTMLDivElement>(null); const pick = useRef<HTMLInputElement>(null); const n = room.chat.length; useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [n]);
+  const call = async (path: string, init: RequestInit = {}) => { const r = await fetch(`${API_URL}/api/visits/seat/files${path}`, { ...init, headers: { 'x-visit-ticket': ticket, ...(init.headers ?? {}) } }); if (!r.ok) throw new Error((await r.json().catch(() => null) as { message?: string } | null)?.message ?? ''); return r; };
+  const send = async (file: File) => { setBusy(true); try { await call(`?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }); } catch (e) { void message.error((e as Error).message || t.fileBad); } finally { setBusy(false); } };
+  const open = async (f: NonNullable<ChatLine['file']>) => { try { const r = await call(`/${f.id}`); await saveBytes(await r.arrayBuffer(), f.mime, f.name); } catch (e) { void message.error((e as Error).message || t.fileOpenBad); } };
+  return (
+    <div className="vv-chat"><p className="vv-quiet">{room.savesChat ? t.chatSaved : t.chatNote}</p>
+      <div className="vv-chat-lines" aria-live="polite">{!n && <p className="vv-quiet">{t.chatEmpty}</p>}{room.chat.map((c) => <div key={c.id} className={`vv-chat-line${c.mine ? ' is-mine' : ''}`}><small>{c.mine ? t.you : c.name}, {formatClock(c.at)}</small>{c.file ? <button type="button" className="vv-chat-file" onClick={() => void open(c.file!)}><Icon name="file" size={20} /><span><b>{c.file.name}</b><small>{sizeWord(c.file.size)}</small></span><Icon name="download" /></button> : <p>{c.text}</p>}</div>)}<div ref={end} /></div>
+      <form onSubmit={(e) => { e.preventDefault(); const text = draft.trim(); if (text) { room.actions.sendChat(text); setDraft(''); } }}>{files && <><input ref={pick} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.heic,.webp,.gif,.txt,.doc,.docx,.xls,.xlsx" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f); }} /><Button type="text" loading={busy} icon={<Icon name="attach" />} aria-label={t.sendFile} onClick={() => pick.current?.click()} /></>}<Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.chatPlaceholder} maxLength={2000} aria-label={t.chatPlaceholder} /><Button htmlType="submit" disabled={!draft.trim()}>{t.send}</Button></form>
     </div>
   );
 }

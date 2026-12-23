@@ -33,3 +33,13 @@
 .ch-tip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ss-ink); }
 .ch-tip span { display: flex; align-items: center; gap: 6px; }
 .ch-tip em { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; color: var(--ant-color-text-secondary); }
+
+/* Over time (ui/TimeChart.tsx) */
+.ch-range { fill: var(--ss-good-bg); }
+.ch-event { stroke: var(--ant-color-text-tertiary); stroke-dasharray: 3 3; }
+.ch-event-at { fill: var(--ss-none-bg); }
+.ch-event-no { fill: var(--ant-color-text); font-size: var(--ss-text-tag); font-weight: 600; }
+.ch-events { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); margin: var(--ss-8) 0 0; padding: 0; list-style: none; font-size: var(--ss-text-small); }
+.ch-events li { display: inline-flex; align-items: center; gap: var(--ss-4); }
+.ch-events b { min-width: 16px; border-radius: 8px; background: var(--ss-none-bg); font-size: var(--ss-text-tag); font-weight: 600; text-align: center; }
+.ch-events span { color: var(--ant-color-text-secondary); }

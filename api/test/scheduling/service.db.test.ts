@@ -231,7 +231,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     await expect(actions.changeStatus(ana, id, 'no_show')).rejects.toThrow(/cannot be/);
     const first = await actions.startNote(ana, id);
     expect(first.created).toBe(true);
-    expect(first.note).toMatchObject({ member_id: memberId, status: 'draft', service_date: '2027-03-04', start_time: '09:58:00', end_time: '10:50:00', duration_minutes: 52, service_code: 'G9008', type: 'home_visit' });
+    expect(first.note).toMatchObject({ member_id: memberId, status: 'draft', service_date: '2027-03-04', start_time: null, end_time: null, duration_minutes: null, service_code: 'G9008', type: 'home_visit' });
     expect(first.event).toMatchObject({ note_id: first.note.id });
     expect((await actions.startNote(ana, id)).created).toBe(false);
     setNow('2027-02-25T18:00:00Z');
@@ -343,13 +343,13 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
-  it('a visit written up days later keeps its booked date and times, and gets a place of service', async () => {
+  it('a visit written up days later keeps its booked date, leaves the time to staff, and gets a place of service', async () => {
     const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Home visit', appointment_type_id: typeId, member_id: memberId, start_at: at(8, 14), end_at: at(8, 15), location_type: 'member_home', override_reason: 'Test' }, { override_reason: 'Test' });
     const id = String(visit.event!.id);
     setNow(at(12, 21, 58));
     await actions.changeStatus(ana, id, 'complete');
     const { note } = await actions.startNote(ana, id);
-    expect(note).toMatchObject({ service_date: '2027-03-08', start_time: '14:00:00', end_time: '15:00:00', duration_minutes: 60, place_of_service: '12' });
+    expect(note).toMatchObject({ service_date: '2027-03-08', start_time: null, end_time: null, duration_minutes: null, place_of_service: '12' });
     // Leave the member's visit counts as the later tests expect them.
     await db.query(`delete from o_calendar_event where id = $1`, [id]);
     await db.query(`delete from o_note where id = $1`, [note.id]);
@@ -372,6 +372,12 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const made = await actions.createEvent(admin, base).then((r) => ({ id: String(r.event!.id), error: null }), (e) => ({ id: null, error: e }));
     expect(((made.error?.warnings ?? []) as any[]).filter((w: any) => w.code === 'authorization')).toHaveLength(0);
     if (made.id) await actions.deleteEvent(admin, made.id);
+  });
+
+  it('warns when a visit passes the plan’s limit per day, week or month', async () => {
+    const payer = await make('payer', { name: 'ZZTEST Limits Plan', payer_id: 'ZZ003', type: 'medi_cal_mcp' }); const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', max_per_week: 1, service_code: 'G9008' }); const base = { kind: 'appointment', title: 'Authorized visit', member_id: memberId, authorization_id: auth.id };
+    const warned = async (day: number) => { const r = await actions.createEvent(admin, { ...base, start_at: at(day, 8), end_at: at(day, 9) }).then((x) => ({ id: String(x.event!.id), error: null as any }), (error) => ({ id: null, error })); if (r.id) await actions.deleteEvent(admin, r.id); return ((r.error?.warnings ?? []) as any[]).filter((w) => w.code === 'authorization').map((w) => w.message); };
+    expect(await warned(15)).toEqual([]); const booked = await actions.createEvent(admin, { ...base, start_at: at(15, 8), end_at: at(15, 9) }, { override_reason: 'Test' }); expect(await warned(16)).toEqual(['The authorization allows 1 unit per week. 1 is used or booked in that week, and this visit needs 1.']); expect(await warned(22)).toEqual([]); await actions.deleteEvent(admin, String(booked.event!.id));
   });
 
   it('counts booked visits against an authorization, so it cannot be overbooked, including repeating ones', async () => {
@@ -690,6 +696,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(again.sync_cursor).toBe('c1');
     outside = [];
     expect(await sync.syncConnection(again, fakeAdapter)).toMatchObject({ pulled: 0, pushed: 0, removed: 0 });
+    // Something saved the entries again later, with nothing the outside calendar shows. They are not sent a second time; a changed time is, also right after a run.
+    await db.query(`update o_calendar_event set updated_at = updated_at + interval '5 seconds' where calendar_id = $1`, [benCalendar]); expect(await sync.syncConnection(again, fakeAdapter)).toMatchObject({ pulled: 0, pushed: 0, removed: 0 });
     outside = [{ id: 'g-dentist', etag: '"2"', status: 'cancelled' as any, title: '', start: undefined as any, end: undefined as any }];
     setNow('2027-02-25T18:05:00Z');
     await actions.updateEvent(ben, String(visit.event!.id), { start_at: at(26, 10), end_at: at(26, 11) });
