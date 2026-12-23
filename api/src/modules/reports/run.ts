@@ -18,7 +18,7 @@ import { agingRanges } from '../billing/figure-rules.js';
 import { getSettings } from './store.js';
 import { rowsOf } from './visits.js';
 import { columnExpr as fieldSql } from '../../platform/fields.js';
-import { readsStaffPrivate, seesField, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
+import { readsStaffPrivate, seesField, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject, programColumn } from '../../platform/engine.js';
 import { careTeamClause } from '../../platform/care-access.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
 import { loadObjects, mayRead, reportPicklists } from './sources.js';
@@ -168,13 +168,16 @@ class Builder {
     return `(${own}${care ? ` or ${care}` : ''})`;
   }
 
-  private join(path: string, from: string, field: FieldDef, target: ResolvedObject): string {
+  /** A program beside a member counts as empty for whoever may not read its name. */
+  private column(object: ResolvedObject, field: FieldDef, alias: string): string { return this.options.system ? columnExpr(field, alias) : programColumn(object, field, alias); }
+
+  private join(path: string, from: string, source: ResolvedObject, field: FieldDef, target: ResolvedObject): string {
     const existing = this.aliases.get(path);
     if (existing) return existing;
     if (!this.options.system && !mayRead(this.ctx, target.key)) throw forbidden(`Your role cannot see ${target.plural.toLowerCase()}, which this report reads.`);
     const alias = `${this.alias === 't' ? '' : this.alias}j${this.aliases.size + 1}`;
     this.aliases.set(path, alias);
-    const on = [`${alias}.id = ${columnExpr(field, from)}`, `${alias}.agency_id = ${this.p(this.ctx.agency.id)}`, `${alias}.deleted_at is null`];
+    const on = [`${alias}.id = ${this.column(source, field, from)}`, `${alias}.agency_id = ${this.p(this.ctx.agency.id)}`, `${alias}.deleted_at is null`];
     const access = this.accessSql(alias, target.base);
     if (access) on.push(access);
     this.joins.push(`left join ${tableOf(target.base)} ${alias} on ${on.join(' and ')}`);
@@ -211,7 +214,7 @@ class Builder {
         if (field.type !== 'lookup' || !field.ref) throw badRequest(`"${field.label}" does not link to another record, so nothing can follow it.`);
         const target = this.objects.get(field.ref);
         if (!target) throw badRequest(`"${field.label}" links to a record type that is not available.`);
-        alias = this.join(parts.slice(0, i + 1).join('.'), alias, field, target);
+        alias = this.join(parts.slice(0, i + 1).join('.'), alias, object, field, target);
         object = target;
         labels.push(field.label);
         continue;
@@ -226,7 +229,7 @@ class Builder {
       if (field.privateOf && !this.options.system && !readsStaffPrivate(this.ctx)) throw forbidden(`"${field.label}" is private to each staff member. Your role cannot use it in a report.`);
       if (field.restrictedBy && !this.options.system && !this.ctx.can('phi.sensitive')) return { sql: `(case when upper(${columnExpr(field, alias)}) = any(${alias}.${field.restrictedBy}) then '•••••' else ${columnExpr(field, alias)} end)`, kind: 'text', label };
       return {
-        sql: key === 'id' ? `${alias}.id::text` : columnExpr(field, alias), kind, label, field, ref: field.ref, picklist: field.picklist,
+        sql: key === 'id' ? `${alias}.id::text` : this.column(object, field, alias), kind, label, field, ref: field.ref, picklist: field.picklist,
         format: field.type === 'currency' ? 'currency' : field.type === 'percent' ? 'percent' : kind === 'number' ? 'number' : undefined,
       };
     }

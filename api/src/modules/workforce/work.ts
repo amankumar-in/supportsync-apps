@@ -1,6 +1,7 @@
 // What hangs off one staff member elsewhere in the product: the cases they lead, their open tasks, coming
 // appointments, recent video visits and notes. Shown on the staff profile, so a profile is the way in to a person's
 // work and each of these records links back to the person.
+import { programNameSql } from '../../platform/program-name.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -24,7 +25,7 @@ export async function staffWork(ctx: Ctx, userId: string) {
   const has = (object: string, permission: string) => Boolean(getObject(object)) && ctx.can(permission);
   const [cases, tasks, appointments, visits, notes, noteCounts] = await Promise.all([
     has('episode', 'episode.view') ? query<Record<string, unknown>>(
-      `select e.id, e.number, e.stage, e.engagement_status, e.enrolled_on, e.next_contact_due, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member, pr.name as program, e.care_manager_id = $2 as lead
+      `select e.id, e.number, e.stage, e.engagement_status, e.enrolled_on, e.next_contact_due, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member, ${programNameSql('pr', 'e.member_id', 'e')} as program, e.care_manager_id = $2 as lead
          from o_episode e join o_member m on m.id = e.member_id left join o_program pr on pr.id = e.program_id
         where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2) order by e.next_contact_due asc nulls last limit 200`, [agency, userId]) : [],
     has('task', 'task.view') ? query<Record<string, unknown>>(

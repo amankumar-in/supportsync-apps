@@ -1,5 +1,6 @@
 // Places in a program and at a site, and who carries how many cases (PROG-028). DHCS sets no staffing ratio for ECM, so every limit here is the agency's own:
 // the program's member capacity and reserved places, the site's capacity, and each person's caseload. Going over one warns; it never stops an enrollment.
+import { programWordSql } from '../../platform/program-name.js';
 import { isEcmType } from '../casework/program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -20,7 +21,7 @@ export const placesOf = (n: { active: number; pending: number; reserved?: number
 
 async function programPlaces(q: Q, agencyId: string, programId: string): Promise<{ name: string; places: Places } | null> {
   const [p] = await q<{ name: string; capacity: string | null; reserved: string | null; active: number; pending: number }>(
-    `select p.name, p.capacity, p.reserved_slots as reserved, count(e.id) filter (where ${ACTIVE})::int as active, count(e.id) filter (where ${PENDING})::int as pending
+    `select ${programWordSql('p', 'This program')} as name, p.capacity, p.reserved_slots as reserved, count(e.id) filter (where ${ACTIVE})::int as active, count(e.id) filter (where ${PENDING})::int as pending
        from o_program p left join o_episode e on e.program_id = p.id and e.agency_id = p.agency_id and e.deleted_at is null where p.agency_id = $1 and p.id = $2 group by p.id`, [agencyId, programId]);
   return p ? { name: p.name, places: placesOf({ active: p.active, pending: p.pending, reserved: num(p.reserved), capacity: num(p.capacity) }) } : null;
 }
