@@ -198,7 +198,7 @@ function NoteEditor({ view, reload, tab, writing, stopped }: { view: NoteView; r
   return (
     <div className="ss-page cln-editor">
       <PageHead
-        kind={<>Note {note.number} · <MemberLink id={note.member_id} name={note._labels?.member_id} /></>}
+        kind={<>Note {note.number} · <MemberLink id={note.member_id} name={note._labels?.member_id} />{note.ai_origin?.approved_by && <> · Drafted with AI, reviewed by {note.ai_origin.approved_by}</>}</>}
         title={`${label('note_type', note.type) || 'Note'}, ${formatDate(note.service_date)}`}
         tags={<NoteTags note={note} />} back={memberPath(note.member_id)}
         sub={aging ? <span className={`cln-aging-${aging.tone}`}>{aging.text}</span> : undefined}
@@ -372,7 +372,7 @@ function NoteLocked({ view, reload }: { view: NoteView; reload: () => void }) {
   return (
     <div className="ss-page cln-editor">
       <PageHead
-        kind={<>Note {note.number} · <MemberLink id={note.member_id} name={note._labels?.member_id} /></>}
+        kind={<>Note {note.number} · <MemberLink id={note.member_id} name={note._labels?.member_id} />{note.ai_origin?.approved_by && <> · Drafted with AI, reviewed by {note.ai_origin.approved_by}</>}</>}
         title={`${label('note_type', note.type) || 'Note'}, ${formatDate(note.service_date)}`} tags={<NoteTags note={note} />} back={memberPath(note.member_id)}
         extra={(
           <>

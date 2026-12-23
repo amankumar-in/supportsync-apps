@@ -61,6 +61,13 @@ describe.skipIf(!url)('note drafts from sessions', () => {
     await expect(act(h.ana, 'approve_note_draft', { draft_id: d.id })).rejects.toThrow(/already approved/); expect(await act(h.ana, 'rate_note_draft', { draft_id: d.id, good: false, reasons: ['Too long', 'Not on the list'] })).toEqual({ ok: true }); expect((await h.db.query<any>(`select rating_reasons from visit_scribe where id = $1`, [d.id]))[0].rating_reasons).toEqual(['Too long']);
   });
 
+  it('leaves a trainee’s note a trainee’s note: after the draft and the signature it waits for the supervisor', async () => {
+    await h.db.query(`update o_staff_profile set supervisor_id = $2 where agency_id = $1 and user_id = $3`, [h.ana.agency.id, h.admin.user.id, h.tom.user.id]);
+    const s = await session(TALK, { ctx: h.tom }); answer((p) => ({ sections: { narrative: [{ text: 'The landlord called.', from: [p('Marlow')] }] } }));
+    const { draft: d } = await drafted(s.id, {}, h.tom); const r = await act(h.tom, 'approve_note_draft', { draft_id: d.id }); const { signNote } = await import('../../src/modules/clinical/notes.js');
+    const { note } = await signNote(h.tom, r.note_id, { cosignerId: h.admin.user.id }); expect(note).toMatchObject({ status: 'pending_cosign', author_id: h.tom.user.id, ai_origin: { approved_by: 'Tom Trainee' } }); expect(note.cosigned_at ?? null).toBeNull();
+  });
+
   it('makes a task and changes a phone number only when the person says so, and refuses protected facts', async () => {
     const s = await session(TALK); answer((p) => ({ sections: { narrative: [{ text: 'The landlord called.', from: [p('Marlow')] }] }, steps: [{ kind: 'task', text: 'Call the landlord on Friday', from: [p('call the landlord')] }, { kind: 'referral', text: 'Arrange cooking classes', from: [p('cook')] }], details: [{ field: 'phone', value: '805-555-0177', from: [p('0177')] }] })); const { draft: d } = await drafted(s.id);
     expect(await h.db.query(`select 1 from o_task where source_key like $1`, [`scribe:${d.id}:%`])).toHaveLength(0); await act(h.ana, 'decide_heard_step', { draft_id: d.id, n: 0, accept: true, due_date: '2027-04-23' }); expect(await h.db.query(`select subject, assignee_id, member_id from o_task where source_key = $1`, [`scribe:${d.id}:0`])).toEqual([{ subject: 'Call the landlord on Friday', assignee_id: h.ana.user.id, member_id: s.member }]);

@@ -60,6 +60,7 @@ export function SignatureBlock({ note }: { note: NoteRow }) {
         <div>
           <div><strong>Signed by {note.signer_name}{note.signature_credentials ? `, ${note.signature_credentials}` : ''}</strong></div>
           <div className="cl-muted cl-small">{formatDateTime(note.signed_at)}</div>
+          {note.ai_origin?.approved_by && <div className="cl-muted cl-small">Drafted with AI, reviewed by {note.ai_origin.approved_by}</div>}
         </div>
       </div>
       {note.status === 'pending_cosign' && (

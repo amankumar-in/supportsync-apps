@@ -59,6 +59,7 @@ function Question({ icon, title, children, actions }: { icon: IconName; title: s
 type Dialog = { kind: 'leave' | 'devices' | 'share' | 'react' | 'captions' | 'view' } | { kind: 'rename' | 'remove' | 'task'; peer: RoomPeer } | { kind: 'message' | 'refuse'; peer: WaitingPerson } | null;
 export function RoomView({ room, media, t, lang, features, ticket, staff, visitId, member, tabs = [], header, quickly, quickReplies = [], unreachable, dropped, recorder, onLeave }: Props) {
   const { message } = App.useApp(); const { actions } = room; const size = useSize(); const small = size === 'phone'; const host = room.me.role === 'host'; const i = lang === 'es' ? 1 : 0;
+  const [paper, setPaper] = useState<{ url: string; title: string } | null>(null);
   const [chosen, setView] = useState<'gallery' | 'speaker' | null>(null); // With one other person, that person is large and the own picture small.
   const view = chosen ?? (room.peers.length === 1 ? 'speaker' : 'gallery'); const [pinned, setPinned] = useState<string | null>(null); const [panel, setPanel] = useState<string | null>(null); const [hideSelf, setHideSelf] = useState(false); const [full, setFull] = useState(false); const [dialog, setDialog] = useState<Dialog>(null);
   const root = useRef<HTMLDivElement>(null); const talking = useRef(false); const speaker = useSpeaker(room.peers); const close = () => setDialog(null); const rec = room.recording;
@@ -153,7 +154,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
     : mustAnswer ? <Question icon="record" title={t.recQuestion(rec.by ?? '')} actions={<><Button onClick={() => answer(true)}>{t.yes}</Button><Button onClick={() => answer(false)}>{t.no}</Button></>}><p>{t.recWhy} {rec.words && t.recWords}</p></Question>
     : room.observe?.state === 'asking' ? <Question icon="view" title={t.observeAsk(room.observe.name)} actions={<><Button onClick={() => actions.observeAnswer(room.observe!.seat, true)}>{t.yes}</Button><Button onClick={() => actions.observeAnswer(room.observe!.seat, false)}>{t.no}</Button></>}><p>{t.observeWhy}</p></Question>
     : room.snapshotAsk ? <Question icon="camera" title={t.pictureAsk(room.snapshotAsk.by)} actions={<><Button onClick={() => actions.snapshotAnswer(room.snapshotAsk!.id, true)}>{t.yes}</Button><Button onClick={() => actions.snapshotAnswer(room.snapshotAsk!.id, false)}>{t.no}</Button></>}><p>{t.pictureWhy}</p></Question>
-    : task ? <Question icon={task.kind === 'sign' ? 'signature' : 'billing'} title={task.kind === 'sign' ? t.signAsk(task.from) : t.payAsk(task.from)} actions={<><Button onClick={() => { window.open(task.url, '_blank', 'noopener'); actions.taskDone(task.id); }}>{t.openTask}</Button><Button type="text" onClick={() => actions.taskDone(task.id)}>{t.laterTask}</Button></>}><p>{task.title}</p></Question> : null;
+    : task ? <Question icon={task.kind === 'sign' ? 'signature' : 'billing'} title={task.kind === 'sign' ? t.signAsk(task.from) : t.payAsk(task.from)} actions={<><Button onClick={() => { if (task.kind === 'sign') setPaper({ url: task.url, title: task.title }); else window.open(task.url, '_blank', 'noopener'); actions.taskDone(task.id); }}>{t.openTask}</Button><Button type="text" onClick={() => actions.taskDone(task.id)}>{t.laterTask}</Button></>}><p>{task.title}</p></Question> : null;
 
   const agreed = rec.consents.some((c) => c.name === room.me.name && c.agreed);
   const more: MenuProps['items'] = [
@@ -169,6 +170,8 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
 
   return (
     <div ref={root} className={`vv-room${open ? ' vv-with-panel' : ''}`}>
+      {/* A document is read and signed over the picture: sound and camera go on. A payment opens at the payment service, in a window of its own. */}
+      {paper && <section className="vv-paper" aria-label={paper.title}><header><h2>{paper.title}</h2><Button onClick={() => setPaper(null)}>{t.backToVisit}</Button></header><iframe src={paper.url} title={paper.title} /></section>}
       <div className="vv-main">
         <div className="vv-top">{header}
           {(rec.state === 'on' || rec.state === 'paused') && <span className={`vv-mark is-${rec.state}`} role="status"><Icon name={rec.state === 'on' ? 'record' : 'pause'} on />{rec.state === 'on' ? t.recording : t.recPausedWord}{recorder?.level !== null && recorder?.level !== undefined && rec.state === 'on' && <progress className="vv-loud" max={100} value={recorder.level} aria-label="Loudness" />}</span>}
