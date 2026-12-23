@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 import { formatDate, agencyDay } from '../../lib/format';
 import { LookupInput } from '../../platform/FieldInput';
 import { billingPost, useAll, useBillingRefresh, useClaim } from './data';
+import { MoveTakeback } from './PayerCredits';
 import { DecisionTag, LineStateTag, MatchTag, isMatched, lineState, sum } from './remitShared';
 import { AdjustmentLine, Money, NothingHere, ReasonModal, codeText, count, errorText, money, paths, usePhone, type ReasonRequest } from './shared';
 import type { Charge, RemitLine, Remittance } from './types';
@@ -97,7 +98,7 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
   const [postingDate, setPostingDate] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [reason, setReason] = useState<ReasonRequest | null>(null);
-  const [matching, setMatching] = useState<RemitLine | null>(null);
+  const [matching, setMatching] = useState<RemitLine | null>(null); const [takeback, setTakeback] = useState<RemitLine | null>(null);
 
   const waiting = useMemo(() => lines.filter((l) => lineState(l).key === 'waiting'), [lines]);
   const groups = useMemo(() => {
@@ -167,11 +168,12 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
     { title: 'Payer action', width: 300, render: (_, l) => <PayerDid line={l} /> },
     { title: 'Match', width: 190, render: (_, l) => <MatchTag line={l} /> },
     { title: 'Result', render: (_, l) => <span className="bl-rem-state"><DecisionTag line={l} /><LineStateTag line={l} />{l.posted_at && !l.reversed && <span className="bl-hint">{formatDate(l.posted_at)}</span>}</span> },
-    ...(canPost ? [{ title: '', render: (_: unknown, l: RemitLine) => (lineState(l).key === 'posted' ? <Button size="small" icon={<UndoOutlined />} onClick={() => undo(l)}>Reverse</Button> : null) }] : []),
+    ...(canPost ? [{ title: '', render: (_: unknown, l: RemitLine) => (lineState(l).key === 'posted' ? <span className="bl-row">{Number(l.paid) < 0 && <Button size="small" onClick={() => setTakeback(l)}>Move takeback</Button>}<Button size="small" icon={<UndoOutlined />} onClick={() => undo(l)}>Reverse</Button></span> : null) }] : []),
   ];
 
   return (
     <div className="bl-rem-lines">
+      <MoveTakeback line={takeback} payerId={remittance.payer_id} onClose={() => setTakeback(null)} />
       {canPost && waiting.length > 0 && (
         <div className="ss-bulk-bar bl-no-print" role="region" aria-label="Posting">
           <span className="bl-grow">{count(waiting.length, 'line')} unposted{phone ? '' : ` · ${selectedWaiting.length} selected`}</span>
