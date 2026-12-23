@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { mayNameProgram, programIdSql, RESTRICTED } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
@@ -196,12 +197,15 @@ function fieldFor(object: ResolvedObject, key: string): FieldDef {
 /** May this person read the field? `alone`: on the record's own page, not in a list, report or file. */
 export const seesField = (ctx: Pick<Ctx, 'can'>, field: FieldDef, alone = false): boolean => (field.sensitive ? ctx.can(field.seenWith ?? 'phi.sensitive') && (alone || !field.seenWith) : !field.seenWith || ctx.can(field.seenWith));
 
+/** The column with a program, which beside a member is empty for whoever may not read its name (platform/program-name.ts). */
+export const programColumn = (object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
+  ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
   if (!system && field.wholeFile && ctx.role.record_access !== 'all') throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
-  const col = columnExpr(field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
+  const col = system ? columnExpr(field, alias) : programColumn(object, field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
 }
@@ -506,7 +510,7 @@ function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], l
     const direction = dir === 'asc' ? 'asc nulls last' : 'desc nulls last';
     if (field.type === 'lookup' && field.ref) {
       const ref = getObject(field.ref);
-      if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${columnExpr(field)}) ${direction}`;
+      if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(object, field)}) ${direction}`;
     }
     const values = field.type === 'picklist' ? lists.get(field.picklist!) : undefined;
     if (values?.length) { const col = askable(ctx, object, field, system); return `case when ${col} is null then null else coalesce(array_position(array[${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')}]::text[], ${col}::text), ${values.length + 1}) end ${direction}, ${col} ${direction}`; }
@@ -524,7 +528,7 @@ const keptPrivate = (ctx: Ctx, field: FieldDef, row: Record<string, unknown>) =>
 const maskSsn = (value: unknown) => (typeof value === 'string' && value.length >= 4 ? `•••-••-${value.slice(-4)}` : value ? '•••••' : null);
 
 /** What stands in place of a name this person may not see. */
-export const RESTRICTED = 'Restricted';
+export { RESTRICTED };
 /**
  * Names of linked records, by ID. Setup records (a payer, a program) are named for everyone. A record of a type the role may not view, or that this person may not open, is "Restricted".
  * One exception: work somebody was given names the member it is about, also outside their caseload, as long as their role may view members.
@@ -579,7 +583,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     const labels: Record<string, string> = {};
     for (const field of object.fields) {
       const value = record[field.key];
-      if (field.ref === 'program' && typeof value === 'string' && quiet.has(value) && !record.sensitive_tags && !(typeof record.member_id === 'string' && openedFor(record.member_id).includes(quiet.get(value)!))) { labels[field.key] = RESTRICTED; continue; }
+      if (field.ref === 'program' && typeof value === 'string' && quiet.has(value) && !record.sensitive_tags && !mayNameProgram(quiet.get(value), [record.member_id as string | null])) { labels[field.key] = RESTRICTED; continue; }
       if ((field.type === 'lookup' || field.type === 'user') && typeof value === 'string' && names.has(value)) labels[field.key] = names.get(value)!;
     }
     for (const key of ['owner_id', 'created_by', 'updated_by']) {

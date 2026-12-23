@@ -4,6 +4,7 @@
 // receipt against a charge is made while the member has Medi-Cal on the date of service, or for a Medi-Cal program
 // (W&I Code 14019.4; DHCS). There is no override. Second, member billing is off for an agency until an administrator
 // switches it on, and then only for the financial classes they chose.
+import { programNameSql } from '../../platform/program-name.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { priorBalances } from '../migration/project.js';
 import { mine, mineOf } from './access.js';
@@ -92,7 +93,7 @@ const MEDI_CAL_PROGRAMS = [...ECM_TYPES, 'prerelease', 'cs', 'chw', 'doula', 'as
  *  counts with the modifiers the state gave it (G9012 U2), and an ECM code without them as well, unless the agency's library also has it for something else. */
 async function mediCalService(ctx: Ctx, line: Row): Promise<string | null> {
   const [through] = await query<{ name: string }>(
-    `select p.name from o_program p where p.agency_id = $1 and p.type = any($4::text[]) and p.id in (select e.program_id from o_episode e where e.agency_id = $1 and e.id = $2::uuid union select x.program_id from o_note x where x.agency_id = $1 and x.id = $3::uuid) limit 1`, [ctx.agency.id, line.episode_id ?? null, line.note_id ?? null, MEDI_CAL_PROGRAMS]);
+    `select ${programNameSql('p', '$5::uuid')} as name from o_program p where p.agency_id = $1 and p.type = any($4::text[]) and p.id in (select e.program_id from o_episode e where e.agency_id = $1 and e.id = $2::uuid union select x.program_id from o_note x where x.agency_id = $1 and x.id = $3::uuid) limit 1`, [ctx.agency.id, line.episode_id ?? null, line.note_id ?? null, MEDI_CAL_PROGRAMS, line.member_id ?? null]);
   if (through) return through.name; if (!line.service_code) return null;
   const own = await codeLibrary(ctx, [line.service_code]); const { exact, all } = codeRows(own.length ? own : (dhcsServiceCodes as unknown as Row[]), line); const code = [line.service_code, line.modifier_1, line.modifier_2].filter(Boolean).join(' ');
   if (exact?.modifier_1 && MEDI_CAL_PROGRAMS.includes(String(exact.program_type))) return code;

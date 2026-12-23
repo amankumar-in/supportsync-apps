@@ -1,6 +1,7 @@
 // The agency's rules for notes: what a note type starts with, what has to be there before it is signed, which codes fit,
 // when an unsigned note is frozen, and what the note page is told about all of it. notes.ts calls these.
 // Precedent: the note type and encounter setup of behavioral health records, and Epic's sign-time checks.
+import { caseNameSql } from '../../platform/program-name.js';
 import { isEcmType } from '../casework/program-rules.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -256,7 +257,7 @@ export async function rulesView(ctx: Ctx, note: RecordRow, template: FormDefinit
   const rule = await ruleFor(ctx, note);
   const required = draft ? await requiredElements(ctx, note) : [];
   const codes = await codesFor(ctx, note);
-  const episodes = draft && !note.episode_id ? await query<{ id: string; label: string }>(`select e.id, concat_ws(' · ', e.number, p.name) as label from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' order by e.created_at`, [ctx.agency.id, note.member_id]) : [];
+  const episodes = draft && !note.episode_id ? await query<{ id: string; label: string }>(`select e.id, ${caseNameSql('e', 'p')} as label from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' order by e.created_at`, [ctx.agency.id, note.member_id]) : [];
   const content = (note.content ?? {}) as Answers;
   const fields = template ? allFields(template) : [];
   const risk = fields.some((f) => RISK_FIELDS.includes(f.key));
