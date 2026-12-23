@@ -114,7 +114,7 @@ export function TemplatePage() {
         ]} /></Side>
       </>}>
         {versions.isPending ? <Skeleton active /> : <>
-          {waiting && <Section title="Waiting for approval">{words(waiting)}</Section>}
+          {waiting && <Section title={t.approved ? 'New wording' : root.channel === 'todo' ? 'To-do' : 'Message'}>{words(waiting)}</Section>}
           {(!waiting || t.approved) && <Section title={waiting ? 'In use' : root.channel === 'todo' ? 'To-do' : 'Message'}>{words(t)}</Section>}
           {(v?.versions.length ?? 0) > 1 && <Folds><Fold title="Earlier wording" summary={`${v!.versions.length} versions`}><History versions={v!.versions} fields={fields} /></Fold></Folds>}
         </>}

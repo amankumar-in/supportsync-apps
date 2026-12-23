@@ -1,0 +1,14 @@
+// A broadcast on the web: its shape and the words for where it and each of its messages stand.
+import type { Tone } from '../../ui/Page';
+
+export type Audience = 'contact' | 'organization' | 'member' | 'lead';
+export interface Broadcast { id: string; name: string; status: string; audience: Audience; channel: 'sms' | 'email'; template_id: string | null; template_name: string | null; throttle_per_minute: number | null; scheduled_at: string | null; started_at: string | null; finished_at: string | null; total_count: number | null; sent_count: number | null; skipped_count: number | null; failed_count: number | null; created_at: string; created_by_name: string | null; campaign_id?: string | null; campaign_name?: string | null }
+export interface Report {
+  total: number; /** Organizations without a primary contact. */ noContact: number; send: number; hold: number; skip: number; languageFallback: number; connected: boolean; simulated: boolean; reasons: Array<{ reason: string; count: number }>;
+  sample: Array<{ personId: string; name: string; address: string | null; outcome: 'send' | 'hold' | 'skip'; reasons: string[]; body: string; subject: string | null }>;
+}
+export interface Recipient { id: string; person_object: string; person_id: string; name: string | null; address: string | null; status: string; reasons: string[]; body: string | null; send_at: string | null; sent_at: string | null }
+export const AUDIENCE: Record<string, string> = { contact: 'Contacts', organization: 'Organizations', member: 'Members', lead: 'Leads' };
+export const STATUS: Record<string, { tone: Tone; label: string }> = { draft: { tone: 'none', label: 'Draft' }, scheduled: { tone: 'info', label: 'Scheduled' }, sending: { tone: 'info', label: 'Sending' }, sent: { tone: 'good', label: 'Finished' }, cancelled: { tone: 'none', label: 'Stopped' } };
+export const RESULT: Record<string, { tone: Tone; label: string }> = { pending: { tone: 'none', label: 'Waiting' }, queued: { tone: 'info', label: 'On its way' }, sent: { tone: 'good', label: 'Sent' }, skipped: { tone: 'warn', label: 'Skipped' }, failed: { tone: 'bad', label: 'Not delivered' } };
+export const people = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'person' : 'people'}`;

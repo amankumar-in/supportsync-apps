@@ -5,7 +5,7 @@ export interface MergeDoc { type: 'doc'; content: LineNode[] }
 export interface LineNode { type: 'line'; attrs: { kind: LineKind; indent: string; /** How many conditions or lists begin before the heading or bullet mark. */ lead?: number }; content?: InlineNode[] }
 export type InlineNode = { type: 'text'; text: string } | { type: 'field' | 'part'; attrs: { code: string } };
 export interface Field { path: string; label: string; type?: string }
-export interface Group { key: string; label: string; list?: boolean; fields: Field[] }
+export interface Group { key: string; label: string; list?: boolean; /** The labels already say whose they are ("Agency phone"). */ full?: boolean; fields: Field[] }
 
 const TAG = /\{\{([\s\S]*?)\}\}/g;
 export const isPart = (code: string) => /^(#|\/|else$)/.test(code);
@@ -78,7 +78,7 @@ const words = (path: string) => { const w = path.split('.').at(-1)!.replaceAll('
 /** What a person reads in place of the code. `inside` is the list the place stands in, whose own fields come first. */
 export function nameOf(path: string, groups: Group[], inside?: string | null, format = ''): string {
   const own = inside ? groups.find((g) => g.list && g.key === inside) : undefined; const near = own?.fields.find((f) => bare(f.path) === path); if (near) return near.label;
-  for (const g of groups) { if (g.list) { if (g.key === path) return g.label.replace(/\s*\(a list\)$/, ''); continue; } const all = g.fields.filter((f) => bare(f.path) === path); const f = all.find((x) => x.path.split('|').slice(1).join('|').trim() === format) ?? all[0]; if (f) return g.key === 'general' ? f.label.replace(/\s*\(.*\)$/, '') : `${g.label === 'Your agency' ? 'Agency' : g.label.startsWith('The person') ? 'Staff' : g.label}: ${f.label}`; }
+  for (const g of groups) { if (g.list) { if (g.key === path) return g.label.replace(/\s*\(a list\)$/, ''); continue; } const all = g.fields.filter((f) => bare(f.path) === path); const f = all.find((x) => x.path.split('|').slice(1).join('|').trim() === format) ?? all[0]; if (f) return g.full ? f.label : g.key === 'general' ? f.label.replace(/\s*\(.*\)$/, '') : `${g.label === 'Your agency' ? 'Agency' : g.label.startsWith('The person') ? 'Staff' : g.label}: ${f.label}`; }
   return path === '@number' ? 'Number' : words(path);
 }
 export function labelOf(code: string, groups: Group[], inside?: string | null): string {

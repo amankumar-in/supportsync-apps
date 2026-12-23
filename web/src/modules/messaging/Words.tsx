@@ -7,7 +7,7 @@ import type { MergeField } from './data';
 
 const GROUPS: Array<[MergeField['group'], string]> = [['person', 'Person'], ['appointment', 'Appointment'], ['sender', 'Sender'], ['agency', 'Agency']];
 export const fieldGroups = (fields: MergeField[], use: { appointment?: boolean }): Group[] =>
-  GROUPS.filter(([key]) => (key !== 'appointment' || use.appointment) && !(key === 'sender' && use.appointment)).map(([key, label]) => ({ key, label, fields: fields.filter((f) => f.group === key).map((f) => ({ path: f.key, label: f.label })) }));
+  GROUPS.filter(([key]) => (key !== 'appointment' || use.appointment) && !(key === 'sender' && use.appointment)).map(([key, label]) => ({ key, label, full: true, fields: fields.filter((f) => f.group === key).map((f) => ({ path: f.key, label: f.label })) }));
 
 const TAG = /\{\{\s*([\w.]+)\s*(?:\|([^}]*))?\}\}/g;
 /** A message keeps {{field|other words}}; the shared editor writes the fallback as default:"other words". */
