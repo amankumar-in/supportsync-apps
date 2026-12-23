@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { inPipeline } from '../lib/pipeline';
 import type { FieldDef, Filter } from '../lib/types';
+import { searchBox } from '../ui/Choose';
 import { ListInput } from './ListInput';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 
@@ -77,7 +78,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
       id={id}
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
-      showSearch={{ optionFilterProp: 'label' }}
+      showSearch={searchBox(people.length)}
       allowClear
       className="ss-full"
       placeholder={placeholder ?? "Select user"}
@@ -97,10 +98,10 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
       id={id}
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
-      showSearch={{ optionFilterProp: 'label' }}
+      showSearch={searchBox(options.length)}
       allowClear
       className="ss-full"
-      placeholder={multiple ? 'Select' : 'Select'}
+      placeholder="Select"
       value={value ?? undefined}
       onChange={(next) => onChange?.(next ?? null)}
       options={options.map((o) => ({ value: o.value, label: o.label }))}

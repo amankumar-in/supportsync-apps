@@ -12,6 +12,7 @@ This repository is public: no secrets, no site addresses, no customer or competi
 | --- | --- |
 | What happens to a member, step by step, and what is still missing | `docs/ehr-flow.md` |
 | Record engine, routes, tests, web building blocks | `docs/engineering.md` |
+| How a screen is laid out: layouts, notices, dialogs, choices, phones | `docs/design-rules.md` |
 | Words on screen, and the glossary of standard terms | `docs/ui-text-brief.md` |
 | Which leading product or research screen a screen follows | `docs/requirements/screen-precedents.md` |
 | Requirements by area | `docs/requirements/` |
@@ -28,7 +29,7 @@ Never invent a rule, rate, deadline, route, signature or clinical judgment. What
 setting that says "Not confirmed". When an outside company is needed, our side is built in full and shows "Not connected".
 
 ## Pages
-- A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read "Design standard" in
+- A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read `docs/design-rules.md` and "Design standard" in
   `docs/engineering.md` first. At most one solid button, last on the right. No subtitle that explains the feature. Older screens still use
   `ss-page` and `ss-page-head`, which stand in the same frame.
 - The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work

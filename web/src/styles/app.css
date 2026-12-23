@@ -241,7 +241,9 @@ th.ls-wide, td.ls-wide { min-width: 14rem; }
   .ss-filter-field, .ss-filter-op { width: 100%; }
   .ss-breakdown-row { grid-template-columns: minmax(90px, 130px) 1fr 32px; }
 }
-@media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+/* No movement for people who ask for none. A transition with a short duration is not the same: it moved each menu's place while it was measured, and the menu
+   never came into view. The library's own motion is off in theme.ts. */
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition: none !important; } }
 
 /* ------------------------------------------------------------------
    The library's parts in our standard. Numbers in tokens.css, colors in theme.ts.
