@@ -53,3 +53,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Lab result trend dialog | 2026-12-23 | web, phone, dark | |
 | `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |
 | Object manager: `/setup/objects`, `/setup/objects/:object` with Fields, Page layout, List columns, Labels | 2026-12-23 | New and changed fields, formula test, total, dependent values, access by role, where used, change type, delete, restore, drag by mouse and keyboard, publish (web); every tab and the new field panel (phone); light and dark | Dragging by touch not tried on a real phone |
+| `/admin/integrations` | 2026-12-23 | In use, Not connected, side panel of a connection with check and errors (web, phone) | |

@@ -17,7 +17,7 @@ import './rx';
 import './health-exchange';
 import './clinical';
 import './calendar';
-import './visits';
+import './visits'; import './integrations';
 import './messaging';
 import './reports';
 import './exchange';
