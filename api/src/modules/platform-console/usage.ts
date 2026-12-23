@@ -1,7 +1,7 @@
 // Seats, limits and use. Every active staff account holds one seat of a type; limits are soft, so nobody is stopped by one: the overage is
 // shown and told. Meters are counts for a month, taken from the records, and name nobody.
 // Precedents: Salesforce company information (licenses used and left), Stripe meters and Atlassian billing (use against the plan).
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
@@ -48,7 +48,7 @@ export async function syncSeats(agencyId: string): Promise<void> {
   }
 }
 export async function listSeats(agencyId: string): Promise<{ seats: SeatRow[]; types: Array<{ key: string; name: string; used: number; max: number | null }>; total: { used: number; max: number | null } }> {
-  await syncSeats(agencyId); const seats = await query<SeatRow>(`select m.user_id, u.name, u.email, r.name as role, r.key as role_key, r.id as role_id, m.status, s.type, coalesce(s.fixed, false) as fixed, to_char(s.ends_on, 'YYYY-MM-DD') as ends_on, s.assigned_at, (select max(x.created_at) from session x where x.user_id = m.user_id) as last_sign_in from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join pc_seat s on s.agency_id = m.agency_id and s.user_id = m.user_id and s.released_at is null where m.agency_id = $1 and m.user_id not like 'system%' order by u.name`, [agencyId]);
+  await syncSeats(agencyId); const seats = await queryAs<SeatRow>('sign-in', `select m.user_id, u.name, u.email, r.name as role, r.key as role_key, r.id as role_id, m.status, s.type, coalesce(s.fixed, false) as fixed, to_char(s.ends_on, 'YYYY-MM-DD') as ends_on, s.assigned_at, (select max(x.created_at) from session x where x.user_id = m.user_id) as last_sign_in from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join pc_seat s on s.agency_id = m.agency_id and s.user_id = m.user_id and s.released_at is null where m.agency_id = $1 and m.user_id not like 'system%' order by u.name`, [agencyId]);
   const limits = await query<{ dim: string; max: string }>(`select dim, max from pc_limit where agency_id = $1 and meter = 'seats'`, [agencyId]); const types = await query<{ key: string; name: string }>(`select key, name from pc_seat_type order by position`); const all = limits.find((l) => !l.dim); return { seats, total: { used: seats.filter((s) => s.type).length, max: all ? Number(all.max) : null }, types: types.map((t) => ({ ...t, used: seats.filter((s) => s.type === t.key).length, max: limits.find((l) => l.dim === t.key) ? Number(limits.find((l) => l.dim === t.key)!.max) : null })) };
 }
 export async function setSeats(agencyId: string, by: { id: string; name: string }, input: { user_ids: string[]; do: 'assign' | 'release'; type?: string | null }): Promise<number> {

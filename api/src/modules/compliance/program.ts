@@ -4,7 +4,7 @@ import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, date } from '../../objects/helpers.js';
@@ -113,7 +113,7 @@ export interface ReviewedPerson { user_id: string; name: string; role: string; s
 export async function startAccessReview(ctx: Ctx): Promise<RecordRow> {
   must(ctx.can('privacy.access_review'), 'Your role cannot review staff access.');
   if ((await query(`select 1 from o_access_review where agency_id = $1 and deleted_at is null and signed_at is null`, [ctx.agency.id])).length) throw conflict('An access review is already open.');
-  const rows = await query<{ user_id: string; name: string; role: string; permissions: string[]; last_seen: Date | null }>(
+  const rows = await queryAs<{ user_id: string; name: string; role: string; permissions: string[]; last_seen: Date | null }>('sign-in', 
     `select m.user_id, u.name, r.name as role, r.permissions, (select max(s.updated_at) from session s where s.user_id = m.user_id) as last_seen from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
   const watched = ['phi.sensitive', 'phi.break_glass', 'data.export', 'compliance.manage', 'audit.view'];
   const people: ReviewedPerson[] = rows.map((p) => ({ user_id: p.user_id, name: p.name, role: p.role, special: watched.filter((w) => p.permissions.includes(w)), last_seen: p.last_seen?.toISOString() ?? null, decision: null, note: null }));

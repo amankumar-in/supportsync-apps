@@ -2,7 +2,7 @@
 // never a name, a message or a record's content. Each rule below that finds something opens one alert, which closes by itself when the cause is gone.
 // Precedents: Datadog monitors (one open alert per cause, recovery), PagerDuty (acknowledge, assign, incident).
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { env } from '../../env.js';
@@ -30,7 +30,7 @@ export function watchTraffic(app: FastifyInstance): void {
   app.addHook('onResponse', async (r, reply) => { const route = patternOf(r); const agency = agencyIn(r); const ms = Date.now() - (starts.get(r) ?? Date.now()); const k = `${route}|${agency ?? ''}`; const b = buckets.get(k) ?? { route, agency, n: 0, failed: 0, slow: 0, ms: 0, worst: 0 }; b.n++; if (reply.statusCode >= 500) b.failed++; if (ms > SLOW_MS) b.slow++; b.ms += ms; b.worst = Math.max(b.worst, ms); buckets.set(k, b); });
 }
 /** The kind of a failure and the place in our code. Its message is left out: it can quote what a person typed. */
-export async function noteServerError(r: FastifyRequest, error: unknown): Promise<void> { const e = error as Error & { code?: unknown }; const place = /\(?((?:src|dist)\/[^\s:)]+:\d+)/.exec(String(e?.stack ?? '').replace(process.cwd() + '/', ''))?.[1] ?? null; await query(`insert into pc_server_error (at, route, agency_id, kind, code, place) values ($1,$2,(select id from agency where id = $3::uuid),$4,$5,$6)`, [now(), patternOf(r), agencyIn(r), String(e?.name ?? 'Error').slice(0, 60), typeof e?.code === 'string' ? e.code.slice(0, 40) : null, place?.slice(0, 200) ?? null]).catch(() => undefined); }
+export async function noteServerError(r: FastifyRequest, error: unknown): Promise<void> { const e = error as Error & { code?: unknown }; const place = /\(?((?:src|dist)\/[^\s:)]+:\d+)/.exec(String(e?.stack ?? '').replace(process.cwd() + '/', ''))?.[1] ?? null; await queryAs('controls', `insert into pc_server_error (at, route, agency_id, kind, code, place) values ($1,$2,(select id from agency where id = $3::uuid),$4,$5,$6)`, [now(), patternOf(r), agencyIn(r), String(e?.name ?? 'Error').slice(0, 60), typeof e?.code === 'string' ? e.code.slice(0, 40) : null, place?.slice(0, 200) ?? null]).catch(() => undefined); }
 export async function flushTraffic(): Promise<void> { const list = [...buckets.values()]; buckets = new Map(); const at = now(); const hour = new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000); for (const b of list) await query(`insert into pc_traffic (hour, route, agency_id, n, failed, slow, ms, worst) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [hour, b.route, b.agency, b.n, b.failed, b.slow, Math.round(b.ms), b.worst]); }
 
 // ---------- Queues and connections ----------

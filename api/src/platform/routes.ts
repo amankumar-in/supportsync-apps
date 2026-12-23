@@ -6,7 +6,7 @@ import { agencyToday } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
@@ -64,7 +64,7 @@ export async function platformRoutes(app: FastifyInstance) {
         [ctx.agency.id],
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
-      query(`select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
+      queryAs('sign-in', `select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
     ]);
     return {
       user: ctx.user,
@@ -78,7 +78,7 @@ export async function platformRoutes(app: FastifyInstance) {
       people,
       teams,
       /** SupportSync staff also get a way into the console. */
-      platformOperator: (await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id])).length > 0,
+      platformOperator: (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1`, [ctx.user.id])).length > 0,
       serverTime: now().toISOString(),
     };
   });

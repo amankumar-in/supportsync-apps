@@ -2,7 +2,7 @@
 // Precedents: Atlassian Statuspage (components, updates, history) and Intercom's product news (by what the customer has).
 import { env } from '../../env.js';
 import { measured } from './health.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -61,7 +61,7 @@ export async function saveNote(o: Operator, i: { id?: string | null; title: stri
 }
 /** The notes about what this agency has. A note about a module it does not hold is not shown: that would be promotion. */
 export async function notesFor(agency: { id: string; settings: Record<string, unknown>; status: string; timezone: string }, userId: string) {
-  const [seen] = await query<{ at: Date }>(`select at from pc_note_seen where user_id = $1 and agency_id = $2`, [userId, agency.id]); const rows = await query<{ id: string; title: string; text: string; modules: string[]; path: string | null; published_at: Date }>(`select id, title, text, modules, path, published_at from pc_release_note where state = 'published' order by published_at desc limit 200`); const mine = rows.filter((r) => !r.modules.length || r.modules.some((m) => holding(agency, m) === 'held')); return { notes: mine.map((r) => ({ id: r.id, title: r.title, text: r.text, path: r.path, published_at: r.published_at, modules: r.modules.filter((m) => holding(agency, m) === 'held').map((m) => catalogEntry(m)!.name), fresh: !seen || r.published_at > seen.at })), unread: mine.filter((r) => !seen || r.published_at > seen.at).length };
+  const [seen] = await query<{ at: Date }>(`select at from pc_note_seen where user_id = $1 and agency_id = $2`, [userId, agency.id]); const rows = await queryAs<{ id: string; title: string; text: string; modules: string[]; path: string | null; published_at: Date }>('controls', `select id, title, text, modules, path, published_at from pc_release_note where state = 'published' order by published_at desc limit 200`); const mine = rows.filter((r) => !r.modules.length || r.modules.some((m) => holding(agency, m) === 'held')); return { notes: mine.map((r) => ({ id: r.id, title: r.title, text: r.text, path: r.path, published_at: r.published_at, modules: r.modules.filter((m) => holding(agency, m) === 'held').map((m) => catalogEntry(m)!.name), fresh: !seen || r.published_at > seen.at })), unread: mine.filter((r) => !seen || r.published_at > seen.at).length };
 }
 export const markNotesSeen = (agencyId: string, userId: string) => query(`insert into pc_note_seen (user_id, agency_id, at) values ($1,$2,$3) on conflict (user_id, agency_id) do update set at = excluded.at`, [userId, agencyId, now()]);
 

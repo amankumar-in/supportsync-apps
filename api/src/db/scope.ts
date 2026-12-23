@@ -9,7 +9,7 @@ export const WAYS = {
   'connected-app': 'Apps and partner systems on /fhir, until the address names the agency',
   'member-website': 'Finding the member website account of a signed-in person, before its agency is known',
   console: 'SupportSync Operators, after their Operator account was checked',
-  controls: 'Off switches, flags, packages and seats, which are kept for all agencies in one place',
+  controls: 'Off switches, flags, packages, prices and failures of the server, which are kept for all agencies in one place',
   'audit-log': 'Writing an entry that belongs to no agency, or to another agency than the one at work',
   jobs: 'Background work that looks for what is due in all agencies',
   'start-up': 'What the server repairs or adds once when it starts',

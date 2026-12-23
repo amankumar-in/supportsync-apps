@@ -9,7 +9,7 @@ import { passwordProblem } from '../../auth/passwords.js';
 import { fieldError } from '../../platform/actions.js';
 import { randomBytes } from 'node:crypto';
 import { auth } from '../../auth/auth.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -96,7 +96,7 @@ export async function staffAccess(ctx: Ctx, userId: string) {
   const [open] = await query<{ id: string; token: string; expires_at: string; created_at: string; invited_by: string | null }>(
     `select i.id, i.token, i.expires_at, i.created_at, u.name as invited_by from invitation i left join "user" u on u.id = i.invited_by where i.agency_id = $1 and i.email = $2 and i.accepted_at is null and i.revoked_at is null order by i.created_at desc limit 1`, [ctx.agency.id, account.email]);
   const [accepted] = await query<{ accepted_at: string }>(`select accepted_at from invitation where agency_id = $1 and email = $2 and accepted_at is not null order by accepted_at desc limit 1`, [ctx.agency.id, account.email]);
-  const [seen] = await query<{ at: string | null }>(`select max(updated_at) as at from session where user_id = $1`, [userId]);
+  const [seen] = await queryAs<{ at: string | null }>('sign-in', `select max(updated_at) as at from session where user_id = $1`, [userId]);
   return {
     membership_id: account.id, user_id: userId, name: account.name, email: account.email, status: account.status, role_id: account.role_id, role_name: account.role_name, team_id: account.team_id, two_factor: account.two_factor, added_at: account.created_at,
     last_active: seen?.at ?? null, joined_at: accepted?.accepted_at ?? null, never_joined: await neverJoined(ctx.agency.id, account.email), self: userId === ctx.user.id, can_change_role: ctx.can('setup.roles'),
@@ -135,7 +135,7 @@ export async function correctEmail(ctx: Ctx, userId: string, next: string): Prom
   const email = next.trim().toLowerCase();
   if (email === account.email) return;
   if (!(await neverJoined(ctx.agency.id, account.email))) throw badRequest('This person has joined, so their sign-in email can no longer be changed here.');
-  if ((await query(`select 1 from membership where user_id = $1 and agency_id <> $2`, [userId, ctx.agency.id])).length || (await query(`select 1 from account where user_id = $1`, [userId])).length) throw badRequest('This email is already used to sign in elsewhere, so it cannot be changed here.');
+  if ((await queryAs('sign-in', `select 1 from membership where user_id = $1 and agency_id <> $2`, [userId, ctx.agency.id])).length || (await queryAs('sign-in', `select 1 from account where user_id = $1`, [userId])).length) throw badRequest('This email is already used to sign in elsewhere, so it cannot be changed here.');
   if ((await query(`select 1 from "user" where email = $1`, [email])).length) throw conflict('Another person already uses this email.');
   await query(`update "user" set email = $2, updated_at = $3 where id = $1`, [userId, email, now()]);
   await query(`update invitation set email = $3 where agency_id = $1 and email = $2`, [ctx.agency.id, account.email, email]);
@@ -145,7 +145,7 @@ export async function correctEmail(ctx: Ctx, userId: string, next: string): Prom
 interface OpenInvitation { id: string; email: string; name: string; agency_id: string; role_id: string; expires_at: string; accepted_at: string | null; revoked_at: string | null }
 
 /** Whether this email can already sign in (with this product, in any agency). */
-const hasPassword = async (email: string) => (await query(`select 1 from account a join "user" u on u.id = a.user_id where u.email = $1`, [email])).length > 0;
+const hasPassword = async (email: string) => (await queryAs('sign-in', `select 1 from account a join "user" u on u.id = a.user_id where u.email = $1`, [email])).length > 0;
 
 export async function readInvitation(token: string) {
   const [row] = await query<OpenInvitation & { agency: string; role: string }>(

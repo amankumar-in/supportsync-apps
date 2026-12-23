@@ -4,7 +4,7 @@ import pg from 'pg';
 import { SYSTEM_ROLE, appUrl } from './accounts.js';
 import { ownerPool } from './owner.js';
 import * as schema from './schema/index.js';
-import { scopeNow, type Scope } from './scope.js';
+import { across, scopeNow, type Scope, type Way } from './scope.js';
 
 // Dates stay as "YYYY-MM-DD" text (no time zone shifts), numbers come back as numbers.
 pg.types.setTypeParser(1082, (value) => value);
@@ -71,6 +71,9 @@ export async function query<T = Record<string, unknown>>(text: string, params: u
   client.on('error', lost);
   try { return (await ask(client, scope, text, params)).rows as T[]; } finally { client.off('error', lost); client.release(); }
 }
+
+/** One question by a named way, in work that otherwise belongs to an agency: a person's sessions, a switch that holds for all agencies. */
+export const queryAs = <T = Record<string, unknown>>(way: Way, text: string, params: unknown[] = []): Promise<T[]> => across(way, () => query<T>(text, params));
 
 export async function transaction<T>(run: (q: typeof query) => Promise<T>): Promise<T> {
   const inside = rehearsal.getStore();

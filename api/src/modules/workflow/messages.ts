@@ -4,6 +4,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { ifMissing } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
+import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { loadPerson, peopleOnAddress, PERSON_OBJECTS, normalizeAddress, type PersonObject } from '../messaging/people.js';
 import { composeOutside, detectDetails, type MergeData } from '../messaging/rules.js';
@@ -15,6 +16,8 @@ import type { ActionEnv, ActionResult } from './actions.js';
 import { formatValue, readPath } from './conditions.js';
 import type { Action } from './types.js';
 import { SYSTEM_USER_ID } from './store.js';
+
+registerDdl(`alter table if exists wf_message_template add column if not exists moved_at timestamptz`);
 
 export type MessageAction = Extract<Action, { type: 'queue_message' }>;
 type Answer = Pick<ActionResult, 'status' | 'detail' | 'error' | 'data'>;
@@ -111,7 +114,6 @@ export async function workflowMessages(agencyId: string, status: string | null):
  */
 export async function moveRuleTemplates(): Promise<number> {
   const has = async (t: string) => ((await query<{ t: string | null }>(`select to_regclass($1)::text as t`, [t]))[0]?.t ?? null) !== null;
-  if (await has('wf_message_template')) await query(`alter table wf_message_template add column if not exists moved_at timestamptz`);
   const old = (await has('wf_message_template')) ? await query<{ agency_id: string; key: string; name: string; channel: string; subject: string | null; body: string; active: boolean }>(`select agency_id, key, name, channel, subject, body, active from wf_message_template where moved_at is null`) : [];
   if (await has('wf_message_queue')) await query(`update wf_message_queue set status = 'cancelled', hold_reason = 'Not sent: it waited in a list that no longer sends.' where status in ('queued', 'held')`);
   // {{field}} meant the record itself; message templates always name whose field it is.

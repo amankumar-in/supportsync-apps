@@ -7,7 +7,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { passwordProblem } from '../../auth/passwords.js';
 import { auth } from '../../auth/auth.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { across, enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
@@ -766,8 +766,8 @@ export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
   await query(`update portal_invite set revoked_at = $3, revoked_by = $4 where agency_id = $1 and member_id = $2 and contact_id is null and used_at is null and revoked_at is null`, [ctx.agency.id, memberId, at, ctx.user.id]);
   // End the sign-in sessions of a person who has no other use for them (not staff, no other member-app account).
   for (const row of rows) {
-    const [other] = await query(`select 1 from membership where user_id = $1 union all select 1 from portal_account where user_id = $1 and status = 'active' limit 1`, [row.user_id]);
-    if (!other) await query(`delete from session where user_id = $1`, [row.user_id]);
+    const [other] = await queryAs('sign-in', `select 1 from membership where user_id = $1 union all select 1 from portal_account where user_id = $1 and status = 'active' limit 1`, [row.user_id]);
+    if (!other) await queryAs('sign-in', `delete from session where user_id = $1`, [row.user_id]);
   }
   await setPortalFlag(ctx.agency, memberId, false, ctx.ip);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Closed member website access', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });

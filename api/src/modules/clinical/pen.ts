@@ -2,7 +2,7 @@
 // falls free when its holder leaves or goes quiet, so nobody waits for a closed laptop. Precedent: Epic's note lock and Notion's locked page; two
 // people typing into one clinical document at once is refused on purpose, because each sentence needs one author.
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { FastifyInstance } from 'fastify';
 import { isUuid, requireMember, type Ctx } from '../../lib/context.js';
@@ -90,7 +90,7 @@ export function documentsNamed(method: string, route: string, params: Record<str
 export function registerPens(app: FastifyInstance): void {
   app.addHook('preHandler', async (request) => {
     const ids = documentsNamed(request.method, request.routeOptions.url ?? '', (request.params ?? {}) as Record<string, unknown>, request.body); if (!ids.length) return;
-    const held = await query<Holder & { agency_id: string }>(`select p.agency_id, p.user_id, p.user_name, p.tab from writing_pen p where p.seen_at > $2 and (p.record_id = any($1::uuid[]) or (p.object = 'care_plan' and p.record_id in
+    const held = await queryAs<Holder & { agency_id: string }>('sign-in', `select p.agency_id, p.user_id, p.user_name, p.tab from writing_pen p where p.seen_at > $2 and (p.record_id = any($1::uuid[]) or (p.object = 'care_plan' and p.record_id in
       (select care_plan_id from o_care_plan_goal where id = any($1::uuid[]) union all select care_plan_id from o_care_plan_intervention where id = any($1::uuid[]))))`, [ids, free()]);
     if (!held.length) return; const ctx = await requireMember(request); const h = held.find((x) => x.agency_id === ctx.agency.id && !isMine(ctx, x)); if (h) throw heldElsewhere(ctx, h, ['PUT', 'PATCH'].includes(request.method));
   });

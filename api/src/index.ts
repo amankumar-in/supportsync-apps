@@ -6,13 +6,13 @@ import { ownerPool } from './db/owner.js';
 import { across } from './db/scope.js';
 import { env } from './env.js';
 import { startClockSync } from './lib/clock.js';
-import { syncObjectTables } from './platform/ddl.js';
+import { syncObjectTables, tablesDone } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
 
 await runMigrations();
 // Timers are set while the app is built, and what they start works over all agencies.
 const app = await across('jobs', () => buildApp({ logger: true }));
-await syncObjectTables();
+await syncObjectTables(); tablesDone();
 for (const problem of await isolationProblems()) app.log.error(problem);
 await across('start-up', repairs);
 await across('jobs', () => app.ready());

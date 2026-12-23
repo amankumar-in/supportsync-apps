@@ -7,7 +7,7 @@
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
 import { count } from '../../lib/words.js';
-import { query, transaction } from '../../db/client.js';
+import { query, queryAs, transaction } from '../../db/client.js';
 import { enterAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
@@ -804,7 +804,7 @@ export async function publicState(token: string) {
   const at = (page: number) => seen.indexOf(page) + 1;
   const fields = all.filter((f) => f.signer_id === signer.id && at(f.page));
   const questions = await query(`select id, question, asked_at, answer, answered_name, answered_at from sig_question where agency_id = $1 and signer_id = $2 order by asked_at`, [agency.id, signer.id]);
-  const [saved] = signer.kind === 'staff' && signer.user_id ? await query<{ image: Buffer }>(`select image from sig_staff_signature where user_id = $1`, [signer.user_id]) : [];
+  const [saved] = signer.kind === 'staff' && signer.user_id ? await queryAs<{ image: Buffer }>('sign-in', `select image from sig_staff_signature where user_id = $1`, [signer.user_id]) : [];
   const doc = await query<{ sha256: string }>(`select sha256 from o_document where id = $1 and agency_id = $2`, [request.document_id, signer.agency_id]);
   const explanation = request.require_explanation && request.explanation?.question
     ? { summary: request.explanation.summary ?? null, what_it_means: request.explanation.what_it_means ?? null, question: request.explanation.question, options: request.explanation.options ?? [], tries_left: MAX_CHECK_TRIES - signer.check_tries }
@@ -875,7 +875,7 @@ export async function publicIdentity(token: string, input: { date_of_birth?: str
     if (ok) ok = (await query(`delete from sig_code where signer_id = $1 returning signer_id`, [signer.id])).length > 0;
   } else if (signer.identity_check === 'password') {
     // Opened from the member website: the signed-in person enters their password again for this document (FORM-202).
-    const [account] = await query<{ password: string | null }>(`select password from account where user_id = $1 and password is not null limit 1`, [signer.stepup_user]);
+    const [account] = await queryAs<{ password: string | null }>('sign-in', `select password from account where user_id = $1 and password is not null limit 1`, [signer.stepup_user]);
     ok = Boolean(account?.password) && await verifyPassword({ hash: account!.password!, password: String(input.password ?? '') });
   } else ok = true;
   if (!ok) {
@@ -1007,7 +1007,7 @@ export async function publicSign(token: string, input: SignInput & { language?: 
     image = await pngFrom(input.image, input.method === 'draw' ? 'Draw your signature in the box.' : 'Choose a picture of your signature.');
   } else if (input.method === 'saved') {
     if (signer.kind !== 'staff' || !signer.user_id) throw badRequest('Only staff can use a saved signature. Members sign each time.');
-    const [saved] = await query<{ image: Buffer }>(`select image from sig_staff_signature where user_id = $1`, [signer.user_id]);
+    const [saved] = await queryAs<{ image: Buffer }>('sign-in', `select image from sig_staff_signature where user_id = $1`, [signer.user_id]);
     if (!saved) throw badRequest('You have no saved signature.');
     await checkIdentity(await systemCtx(agency.id, signer.user_id), String(input.secret ?? ''), `sign:${signer.id}`);
     image = saved.image;

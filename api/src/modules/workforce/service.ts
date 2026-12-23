@@ -4,7 +4,7 @@
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayOfValue } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
@@ -36,7 +36,7 @@ export interface StaffRow {
 
 export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
   await ensureProfiles(agencyId);
-  const rows = await query<Record<string, unknown>>(
+  const rows = await queryAs<Record<string, unknown>>('sign-in', 
     `select m.user_id, u.name, u.email, u.image, r.key as role_key, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
             (select max(s.created_at) from session s where s.user_id = m.user_id) as last_sign_in,
             p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, p.supervisor_id, p.can_supervise,

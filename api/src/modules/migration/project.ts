@@ -1,6 +1,6 @@
 // The project itself: who approved it, who is let in, who signs, the change of system and the end of the copies.
 // Four owners sign from their own accounts; SupportSync's staff never sign for an agency. Research: digest 03 §3.16, PL-230 to PL-232, MIG-04.
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { addDays, dayOfValue } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -16,7 +16,7 @@ import { CATEGORIES, DEFAULTS, loadProject, log, openProject, reach, SLOTS, slot
 
 const note = (ctx: Ctx, p: Pick<Project, 'id' | 'name'>, summary: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'migration', object: 'migration', recordId: p.id, recordLabel: p.name, summary, ip: ctx.ip, userAgent: ctx.userAgent });
 const isStaff = async (agencyId: string, id: string) => (await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, id])).length > 0;
-const isOperator = async (id: string) => (await query(`select 1 from platform_admin where user_id = $1`, [id])).length > 0;
+const isOperator = async (id: string) => (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1`, [id])).length > 0;
 
 const CHECKLIST = [['old_read_only', 'Prior system set to read-only'], ['final_delta', 'Final changes imported'], ['open_items', 'Open items from the prior system reviewed'], ['fallback_readers', 'Fallback readers named'], ['staff_start', 'Start date sent to staff']] as const;
 const JOBS = [['schedule', 'Schedule'], ['document', 'Document'], ['amend', 'Amend'], ['supervise', 'Supervise'], ['report', 'Report'], ['bill', 'Bill'], ['reconcile', 'Reconcile']] as const;

@@ -35,18 +35,23 @@ export function sqlType(field: FieldDef): string {
   }
 }
 
+let made = false;
+const inTime = (what: string) => { if (made) throw new Error(`The tables are already made, so this one would be missing until the next start: ${what.slice(0, 120)}. Import the module in app.ts or objects/index.ts.`); };
 const extraDdl: string[] = [];
 /** Modules that need a table of their own (not a record type) register its "create table if not exists" here. */
 export function registerDdl(...statements: string[]): void {
+  if (statements[0]) inTime(statements[0]);
   extraDdl.push(...statements);
 }
 
 const extraSteps: Array<() => Promise<void>> = [];
 /** The same for a module whose tables need more than a list of statements. Runs at start-up, after the statements. */
-export function registerTables(make: () => Promise<void>): void { extraSteps.push(make); }
+export function registerTables(make: () => Promise<void>): void { inTime(make.name || 'registerTables'); extraSteps.push(make); }
 
 /** Makes what is missing with the account that owns the tables, then puts the agency rule on every new one (db/isolation.ts). */
 export const syncObjectTables = (): Promise<void> => asOwner(async () => { await makeTables(); await protectTables(); });
+/** The server says that all its tables are made. A module that is loaded later and names a new one is refused, instead of failing at its first use. */
+export const tablesDone = (): void => { made = true; };
 
 async function makeTables(): Promise<void> {
   await query(`create extension if not exists pg_trgm`);
