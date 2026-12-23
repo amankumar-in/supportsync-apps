@@ -3,6 +3,7 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { sendGate } from '../platform-console/send-gate.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { closeTask } from '../clinical/common.js';
 import { count } from '../../lib/words.js';
@@ -12,7 +13,7 @@ import { query } from '../../db/client.js';
 import { enrollmentGaps } from '../casework/gates.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, HttpError } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -618,6 +619,8 @@ export async function deliverOutbound(ctx: Ctx, fileId: string, input: { route: 
   if (input.route === 'sftp') {
     const connection = await connectionFor(ctx, String(file.payer_id));
     if (!connection) throw badRequest('No file connection (SFTP) is set up for this plan. Download the file and upload it on the plan’s portal, then record that here.');
+    // The file stays "made, not sent", its history says why, and the period stays due.
+    const gate = await sendGate(ctx.agency, { what: 'plan_files', payerId: String(file.payer_id) }); if (gate.go !== 'real') { await logEvent(ctx, fileId, gate.go === 'simulate' ? 'simulated' : 'stopped', gate.message ?? 'Nothing was sent.', { code: gate.code }); throw new HttpError(409, 'not_sent', gate.message ?? 'Nothing was sent.'); }
     reference = await pushFile(connection, String(file.file_name), await readKept(ctx.agency.id, String(file.sha256)));
   }
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'sent', delivered_by: ctx.user.id, delivered_at: now().toISOString(), delivery_route: input.route, delivery_reference: reference }, { system: true });
