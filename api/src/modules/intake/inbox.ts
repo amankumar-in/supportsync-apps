@@ -377,7 +377,9 @@ export async function escalateUnopened(): Promise<number> {
     if (!late.length) return;
     const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [agency.id]);
     for (const r of late) {
-      const people = new Set([r.backup_owner_id, ...supervisors.map((s) => s.user_id)].filter((x): x is string => Boolean(x)));
+      // The roles the referral's program names come before the agency's supervisors.
+      const own = await query<{ user_id: string }>(`select m.user_id from o_referral f join o_program p on p.agency_id = f.agency_id and p.id = f.program_id join membership m on m.agency_id = f.agency_id and m.status = 'active' and p.supervisor_role_ids ? m.role_id::text where f.agency_id = $1 and f.id = $2`, [agency.id, r.id]);
+      const people = new Set([r.backup_owner_id, ...(own.length ? own : supervisors).map((s) => s.user_id)].filter((x): x is string => Boolean(x)));
       for (const userId of people) {
         await notify(agency.id, userId, { event: 'referral.not_opened', kind: 'warning', title: `A referral has not been opened in ${count(hours, 'hour')}`, body: 'Open the referral inbox to see it.', link: `/referrals?view=late` });
         sent++;

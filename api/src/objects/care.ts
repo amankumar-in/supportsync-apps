@@ -36,6 +36,8 @@ defineObject({
     tags('aliases', 'Also known as', { searchable: true, help: 'Search finds the program by these names too.' }), pick('delivery_type', 'Delivery type', 'delivery_type'), ref('funding_source_id', 'Funding source', 'funding_source'), area('eligibility_notes', 'Eligibility'),
     multi('required_documents', 'Documents each case needs', 'program_document', { help: 'Shown on every case of this program as on file, missing or expired. A missing one never holds care.' }),
     num('capacity_warn_percent', 'Warn when places are this full (%)', { min: 1, max: 100, help: 'Empty warns only when full.' }), num('caseload_warn_percent', 'Warn when a caseload is this full (%)', { min: 1, max: 100, help: 'The agency’s own level. Empty warns only at the limit.' }),
+    area('eligibility_criteria', 'Eligibility criteria', { help: 'One per line, as Category: criterion. Shown on each referral to this program. Enhanced Care Management keeps the state’s own tables.' }),
+    json('intake_role_ids', 'Roles that do intake', { listOf: 'role' }), json('reviewer_role_ids', 'Roles that review eligibility', { listOf: 'role' }), json('supervisor_role_ids', 'Roles that supervise', { listOf: 'role' }),
     json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved places', { min: 0, help: 'Kept free, for example for a hospital partner. They count as taken.' }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
     text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
     pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
@@ -44,6 +46,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'description', 'eligibility_notes', 'part2_program'] },
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target', 'capacity_warn_percent', 'caseload_warn_percent'] },
+    { key: 'eligibility', label: 'Eligibility and roles', columns: 2, fields: ['eligibility_criteria', 'intake_role_ids', 'reviewer_role_ids', 'supervisor_role_ids'] },
     { key: 'contact_days', label: 'Days between contacts, by acuity', columns: 4, fields: ['contact_days_low', 'contact_days_normal', 'contact_days_high', 'contact_days_urgent'] },
     { key: 'case', label: 'Cases', columns: 2, fields: ['closing_steps', 'required_documents', 'research'] }, { key: 'words', label: 'Words on screen', columns: 3, fields: ['word_member', 'word_episode', 'word_visit'] },
   ],
@@ -412,7 +415,7 @@ defineObject({
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
     json('not_same_ids', 'Members marked as different people', { readOnly: true }), json('criteria_ticks', 'Eligibility ticks', { readOnly: true }), json('criteria_decisions', 'Eligibility decisions', { readOnly: true }), json('criteria_locked', 'Checklist locked', { readOnly: true }),
-    json('criteria_history', 'Earlier reviews', { readOnly: true }), json('other_program_answers', 'Other program answers', { readOnly: true }),
+    json('criteria_history', 'Earlier reviews', { readOnly: true }), json('program_criteria', 'Program eligibility marks', { readOnly: true }), json('program_eligibility_override', 'Program eligibility override', { readOnly: true }), json('other_program_answers', 'Other program answers', { readOnly: true }),
     multi('populations_met', 'Populations met on the checklist', 'ecm_population', { readOnly: true }),
     text('preferred_provider', 'ECM provider the member prefers'), pick('referrer_recommends_self', 'Referrer recommends itself as ECM provider', 'yes_no_unsure'),
     pick('member_aware', 'Member aware', 'yes_no_unsure'), pick('guardian_consent', 'Guardian consent', 'yes_no_unsure'),
@@ -440,10 +443,11 @@ defineObject({
       if (!existing) {
         if (!next.received_at || new Date(String(next.received_at)).getTime() > at.getTime()) next.received_at = at.toISOString();
         if (!next.owner_id || !next.backup_owner_id) {
+          const [program] = next.program_id ? await ctx.query<{ intake: string[] | null; supervise: string[] | null }>(`select intake_role_ids as intake, supervisor_role_ids as supervise from o_program where agency_id = $1 and id = $2`, [ctx.agencyId, next.program_id]) : [];
           const people = await ctx.query<{ user_id: string; open: number }>(
             `select m.user_id, (select count(*)::int from o_referral r where r.agency_id = $1 and r.owner_id = m.user_id and r.deleted_at is null and r.status in ('new','in_review','waiting')) as open
-               from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'intake_coordinator' order by 2, m.created_at`, [ctx.agencyId]);
-          const supervisors = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'supervisor' order by m.created_at`, [ctx.agencyId]);
+               from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (case when $2::text[] = '{}' then ro.key = 'intake_coordinator' else ro.id::text = any($2) end) order by 2, m.created_at`, [ctx.agencyId, program?.intake ?? []]);
+          const supervisors = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (case when $2::text[] = '{}' then ro.key = 'supervisor' else ro.id::text = any($2) end) order by m.created_at`, [ctx.agencyId, program?.supervise ?? []]);
           // The intake coordinator with the fewest open referrals owns it; the next one (or a supervisor) is the backup.
           if (!next.owner_id && people[0]) next.owner_id = people[0].user_id;
           if (!next.backup_owner_id) next.backup_owner_id = people.find((p) => p.user_id !== next.owner_id)?.user_id ?? supervisors.find((p) => p.user_id !== next.owner_id)?.user_id ?? null;
