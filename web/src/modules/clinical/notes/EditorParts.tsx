@@ -1,9 +1,10 @@
 // Parts of the note editor: labelled fields, goals addressed, billing, the sign dialog, version history,
 // the reference side panel and the amendment dialog.
+import { WriteWithAi } from '../../ai/WriteWithAi';
 import { HistoryOutlined, RollbackOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, AutoComplete, Button, Checkbox, Collapse, Drawer, Empty, Input, InputNumber, List, Modal, Progress, Radio, Skeleton, Slider, Switch, Tabs, Tag, Typography } from 'antd';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -17,11 +18,11 @@ import { HEADER_LABELS, useMemberGoals, type GoalLink, type NoteRow, type NoteVe
 import { NoteDocument, NoteTags, timeRange } from './NoteParts';
 
 /** One labelled input. `mark` is shown under it (for carried-forward values). */
-export function Field({ label, id, children, mark, hint, wide, required }: { label: string; id?: string; children: ReactNode; mark?: ReactNode; hint?: ReactNode; wide?: boolean; required?: boolean }) {
+export function Field({ label, id, children, mark, hint, wide, required, ai }: { label: string; id?: string; children: ReactNode; mark?: ReactNode; hint?: ReactNode; wide?: boolean; required?: boolean; /** Puts “Write with AI” on the label row. */ ai?: Omit<ComponentProps<typeof WriteWithAi>, 'label' | 'name' | 'children'> }) {
+  const head = <label className="cln-field-label" htmlFor={id}>{label}{required && <span className="cl-ff-req" aria-hidden> *</span>}</label>;
   return (
     <div className={`cln-field${wide ? ' cln-field-wide' : ''}`}>
-      <label className="cln-field-label" htmlFor={id}>{label}{required && <span className="cl-ff-req" aria-hidden> *</span>}</label>
-      {children}
+      {ai ? <WriteWithAi {...ai} name={label} label={head}>{children}</WriteWithAi> : <>{head}{children}</>}
       {hint && <div className="cln-field-hint">{hint}</div>}
       {mark && <div className="cl-ff-mark">{mark}</div>}
     </div>

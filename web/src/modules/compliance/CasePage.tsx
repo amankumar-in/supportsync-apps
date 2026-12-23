@@ -166,7 +166,7 @@ export function CasePage() {
           </Card>
         </Col>
       </Row>
-      {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
+      {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} ai={{ place: 'compliance' }} />}
       <RecordForm object={object} open={editing} record={r} onClose={() => setEditing(false)} onSaved={() => void reload()} />
       {link && <RecordForm object="corrective_action" open={adding} defaults={{ [link]: r.id }} defaultLabels={{ [link]: number }} onClose={() => setAdding(false)} onSaved={() => void reload()} />}
     </div>

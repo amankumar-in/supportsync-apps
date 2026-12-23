@@ -172,6 +172,8 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
   const written = useAssistantAnswers('note', note.status === 'draft' ? note.id : undefined, server.updated_at as string);
   const marks: Record<string, ReactNode> = { ...Object.fromEntries(copied.map((f) => [f, copyMark])), ...Object.fromEntries([...written].map((f) => [f, ASSISTANT_MARK])) };
   const contentMarks = { ...(copied.includes('content') ? Object.fromEntries(Object.keys(view.note.content ?? {}).map((k) => [k, copyMark])) : {}), ...Object.fromEntries([...written].map((k) => [k, ASSISTANT_MARK])) };
+  // What “Write with AI” may read of this note, unsaved words included.
+  const writer = { goals: () => links.map((l) => ({ goal_id: l.goal_id, progress_note: l.progress_note ?? null, status: l.status ?? null, progress_pct: l.progress_pct ?? null })), place: 'note' as const, recordId: id, memberId: note.member_id, around: () => Object.fromEntries([['Narrative', note.narrative], ['Member response', note.member_response], ['Plan', note.plan], ...Object.entries(content)].filter((x): x is [string, string] => typeof x[1] === 'string' && x[1].trim() !== '')) };
   const aging = agingText(view.aging);
   const timesWrong = note.start_time && note.end_time && minutesBetween(note.start_time.slice(0, 5), note.end_time.slice(0, 5)) === null;
   const expected = minutesBetween(note.start_time?.slice(0, 5), note.end_time?.slice(0, 5));
@@ -254,11 +256,11 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
           <Phrases memberId={note.member_id}><div className="cl-stack">
             {note.shared_section && <div><div className="cln-field-label">Shared group section</div><div className="cln-shared cl-pre">{note.shared_section}</div></div>}
             {template
-              ? <FormRenderer def={template} answers={content} onChange={(answers) => set({ content: answers })} evaluation={evaluation} today={today} showErrors={showErrors} idPrefix="note" staffNotes marks={contentMarks} />
+              ? <FormRenderer def={template} answers={content} onChange={(answers) => set({ content: answers })} evaluation={evaluation} today={today} showErrors={showErrors} idPrefix="note" staffNotes marks={contentMarks} ai={writer} attachTo={{ object: 'note', id: note.id }} />
               : note.template_form_id
                 ? <Skeleton active paragraph={{ rows: 4 }} />
                 : (
-                  <Field label="Narrative" id="cln-narrative" required mark={marks.narrative}>
+                  <Field label="Narrative" id="cln-narrative" required mark={marks.narrative} ai={{ ...writer, field: 'narrative', value: note.narrative ?? '', onChange: (v) => set({ narrative: v }) }}>
                     <PhraseArea id="cln-narrative" autoSize={{ minRows: 6, maxRows: 24 }} spellCheck value={note.narrative ?? ''} onChange={(v) => set({ narrative: v })} status={showErrors && !note.narrative?.trim() ? 'error' : undefined} />
                   </Field>
                 )}
@@ -266,7 +268,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
               <Field label="Member response" id="cln-response" mark={marks.member_response}><PhraseArea id="cln-response" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.member_response ?? ''} onChange={(v) => set({ member_response: v })} /></Field>
             )}
             {!(template && template.pages.some((p) => p.sections.some((s) => s.fields.some((f) => f.key === 'plan')))) && (
-              <Field label="Plan" id="cln-plan" mark={marks.plan}><PhraseArea id="cln-plan" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.plan ?? ''} onChange={(v) => set({ plan: v })} /></Field>
+              <Field label="Plan" id="cln-plan" mark={marks.plan} ai={{ ...writer, field: 'plan', value: note.plan ?? '', onChange: (v) => set({ plan: v }) }}><PhraseArea id="cln-plan" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.plan ?? ''} onChange={(v) => set({ plan: v })} /></Field>
             )}
           </div></Phrases>
         </Card>

@@ -41,7 +41,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
         <span className="cl-grow" />
         {can('note.create') && (
           <div className="cln-new-buttons">
-            <Link to={`/notes/new?${query}&quick=attempt`}><Button icon={<PhoneOutlined />}>Log outreach attempt</Button></Link>
+            <Link to={`/o/member/${memberId}?group=case&contact=1`}><Button icon={<PhoneOutlined />}>Log outreach attempt</Button></Link>
             <Link to={`/notes/new?${query}&quick=1`}><Button icon={<ThunderboltOutlined />}>Quick note</Button></Link>
             <Link to={`/notes/new?${query}`}><Button type="primary" icon={<PlusOutlined />}>New note</Button></Link>
           </div>

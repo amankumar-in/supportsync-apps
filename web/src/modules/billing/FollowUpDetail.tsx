@@ -1,4 +1,5 @@
 // One follow-up item: what the payer said, what to do next, and everything a person can do about it.
+import { TextDraft } from '../ai/Drafts';
 import { CheckCircleOutlined, FileTextOutlined, StopOutlined, ToolOutlined, UndoOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Drawer, Form, Input, Select, Skeleton, Tag, Timeline, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -79,7 +80,7 @@ function Detail({ item }: { item: WorkItem }) {
   const open = isOpen(item);
   const [reason, setReason] = useState<ReasonRequest | null>(null);
   const [writeOff, setWriteOff] = useState<WriteOffTarget | null>(null);
-  const [letter, setLetter] = useState(false);
+  const [letter, setLetter] = useState(false); const [letterText, setLetterText] = useState<string | null>(null);
   const [appeal, setAppeal] = useState<LetterKind | null>(null);
   const [ack, setAck] = useState<Step | null>(null);
   const [decision, setDecision] = useState<Step | null>(null);
@@ -185,6 +186,8 @@ function Detail({ item }: { item: WorkItem }) {
         </Section>
       )}
 
+      {canEdit && open && <TextDraft kind="denial" record={{ type: 'work_item', id: item.id }} useLabel="Start the letter" onUse={(t) => { setLetterText(t); setLetter(true); }} />}
+
       <Section title="Claim and service">
         <dl className="bl-kv">{facts.map(([name, value]) => <div key={name} className="bl-fu-merge-row"><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
         {claimQuery.isLoading && <Skeleton active paragraph={{ rows: 1 }} title={false} />}
@@ -272,7 +275,7 @@ function Detail({ item }: { item: WorkItem }) {
 
       <ReasonModal request={reason} onClose={() => setReason(null)} />
       <WriteOffModal target={writeOff} onClose={() => setWriteOff(null)} />
-      <LetterModal item={item} detail={detail} open={letter} onClose={() => setLetter(false)} onSent={(kind) => { setLetter(false); setAppeal(kind); }} />
+      <LetterModal key={letterText ?? 'own'} body={letterText} item={item} detail={detail} open={letter} onClose={() => setLetter(false)} onSent={(kind) => { setLetter(false); setAppeal(kind); }} />
       <StepModal open={Boolean(appeal)} preset={appeal} item={item} work={work} onClose={() => setAppeal(null)} />
       <AckModal step={ack} onClose={() => setAck(null)} />
       <DecisionModal step={decision} item={item} onClose={() => setDecision(null)} />

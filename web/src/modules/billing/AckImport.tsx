@@ -53,7 +53,7 @@ export function AckImportDrawer({ open, onClose }: { open: boolean; onClose: () 
                 onRemove={() => { reset(); return true; }}
               >
                 <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                <p>Drop a 999 or 277CA file here, or select a file</p>
+                <p>Drop a TA1, 999 or 277CA file here, or select a file</p>
               </Upload.Dragger>
             ) : (
               <>
@@ -75,10 +75,10 @@ export function AckImportDrawer({ open, onClose }: { open: boolean; onClose: () 
 function PreviewSummary({ preview }: { preview: Parsed }) {
   // A 999 lists transaction sets inside each functional group; a 277CA lists claims inside each transaction.
   const parts = (Array.isArray(preview.parsed) ? preview.parsed : [preview.parsed]) as Array<{ sets?: Array<Record<string, unknown>>; claims?: Array<Record<string, unknown>> } | null>;
-  const items = parts.flatMap((p) => (p?.claims ?? p?.sets ?? []) as Array<Record<string, unknown>>);
+  const items = parts.flatMap((p) => (p?.claims ?? p?.sets ?? (preview.kind === 'ta1' && p ? [{ setControl: `Envelope ${String((p as Record<string, unknown>).control)}`, accepted: (p as Record<string, unknown>).code !== 'R' }] : [])) as Array<Record<string, unknown>>);
   return (
     <Alert
-      type="info" showIcon title={`${KIND_WORDS[preview.kind] ?? preview.kind}: ${count(items.length, preview.kind === '277ca' ? 'claim' : 'transaction')}`}
+      type="info" showIcon title={`${KIND_WORDS[preview.kind] ?? preview.kind}: ${count(items.length, preview.kind === '277ca' ? 'claim' : preview.kind === 'ta1' ? 'envelope' : 'transaction')}`}
       description={(
         <ul className="bl-plain-list">
           {items.slice(0, 20).map((s, i) => (

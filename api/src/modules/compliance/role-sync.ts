@@ -31,3 +31,9 @@ export async function grantModulePermissions(): Promise<void> {
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{knownSpecialPermissions}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify([...known, ...fresh])]);
   }
 }
+
+/** Community Relations works with partners, not with the people they refer: a referral names a member and their needs. Taken off the standard role once per agency. */
+export async function removeReferralsFromPartnerRole(): Promise<void> {
+  await query(`update role r set permissions = coalesce((select array_agg(p) from unnest(r.permissions) p where p not like 'referral.%'), '{}') from agency a where a.id = r.agency_id and r.system and r.key = 'outreach_marketing' and not coalesce((a.settings->>'partnerRoleCleaned')::boolean, false)`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{partnerRoleCleaned}', 'true'::jsonb) where not coalesce((settings->>'partnerRoleCleaned')::boolean, false)`);
+}

@@ -154,6 +154,8 @@ defineObject({
         const name = `${String(next.first_name ?? existing?.first_name ?? '')} ${String(next.last_name ?? existing?.last_name ?? '')}`;
         if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('This workspace is for fictional members only. Start the first name with ZZTEST.');
       }
+      // Lifting a safety hold opens the member's address and messages again: it takes its own permission.
+      if (existing?.safety_hold === true && next.safety_hold === false && !(next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')]) { const [may] = await ctx.query<{ ok: boolean }>(`select 'safety.lift_hold' = any(r.permissions) as ok from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId]); if (!may?.ok) throw badRequest('Your role does not allow you to lift a safety hold. Ask a supervisor or the privacy officer.'); }
       if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
     },
@@ -646,6 +648,8 @@ defineObject({
   related: [{ object: 'task', field: 'parent_task_id', label: 'Subtasks' }],
   defaultSort: { field: 'due_date', dir: 'asc' },
   hooks: {
+    // A task the system asked for is finished or cancelled with a reason, so the work it stands for is never lost.
+    beforeDelete: (_ctx, raw) => { if (raw.source_key) throw badRequest('This task was created by the system. Complete it, or cancel it with a reason.'); },
     beforeSave: async (ctx, next, existing) => {
       // To Do setup: an agency status decides the fixed status it belongs to; some categories must be linked to a member.
       const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);

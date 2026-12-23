@@ -12,7 +12,7 @@ await syncObjectTables();
 await syncRolePermissions();
 // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
 await import('./modules/clinical/careplans.js').then((m) => m.removePartsOfDeletedPlans()).catch((error: unknown) => app.log.error(error, 'Goals of deleted care plans could not be removed'));
-await import('./modules/compliance/role-sync.js').then((m) => m.grantModulePermissions()).catch((error: unknown) => app.log.error(error, 'Module permissions could not be granted'));
+await import('./modules/compliance/role-sync.js').then(async (m) => { await m.grantModulePermissions(); await m.removeReferralsFromPartnerRole(); }).catch((error: unknown) => app.log.error(error, 'Module permissions could not be granted'));
 await import('./modules/imports/permissions.js').then((m) => m.grantImportPermissions()).catch((error: unknown) => app.log.error(error, 'Import permissions could not be granted'));
 await import('./modules/workforce/removed-areas.js').then((m) => m.closeRemovedAreas()).catch((error: unknown) => app.log.error(error, 'Removed areas could not be closed'));
 // Agencies with no appointment type get the starter set (a failure here never stops the server from starting).

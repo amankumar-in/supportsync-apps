@@ -1,5 +1,7 @@
 // The reply box. The channel picker says why a channel cannot be used; the preview shows the exact
 // words that will leave and every rule that was checked. Rules run again on the server when sending.
+import { ReplyDraft } from '../ai/Drafts';
+import { WriteWithAi } from '../ai/WriteWithAi';
 import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, PaperClipOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Dropdown, Input, Mentions, Modal, Segmented, Select, Space, Tag, Tooltip, Typography, Upload } from 'antd';
 import dayjs from 'dayjs';
@@ -153,8 +155,10 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         ? <Alert type="info" className="msg-composer-alert" title={purpose === 'sensitive' ? `The ${channel === 'sms' ? 'text' : 'email'} will only say “Please call us”.` : `The ${channel === 'sms' ? 'text' : 'email'} will only say “You have a new secure message”.`} description={PURPOSE_HELP[purpose]} />
         : channel === 'note'
           ? <Mentions {...textProps} onChange={setBody} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
-          : <Input.TextArea {...textProps} onChange={(e) => { setBody(e.target.value); setPreview(null); }} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"
-              placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : channel === 'sms' ? 'Write a text' : 'Write an email. No health details.'} />}
+          : <>{!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => { setBody(t); setPreview(null); }} />}
+            <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" value={body} onChange={(v) => { setBody(v); setPreview(null); }} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>
+            <Input.TextArea {...textProps} onChange={(e) => { setBody(e.target.value); setPreview(null); }} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"
+              placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : channel === 'sms' ? 'Write a text' : 'Write an email. No health details.'} /></WriteWithAi></>}
       {files.length > 0 && <div className="msg-file-chips">{files.map((f) => <Tag key={f.id} closable onClose={() => setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<PaperClipOutlined />}>{f.name} {fileSize(f.size)}</Tag>)}</div>}
       <div className="msg-composer-foot">
         <Space size={4} wrap>

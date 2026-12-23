@@ -1,4 +1,5 @@
 // The assistant's own routes: conversations, asking (answered as a stream), the person's click on a card, stop.
+import '../modules/ai/index.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';

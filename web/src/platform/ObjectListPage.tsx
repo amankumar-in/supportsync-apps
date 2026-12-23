@@ -8,7 +8,7 @@ import { App, Badge, Button, Checkbox, Dropdown, Empty, Form, Grid, Input, Modal
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { listActionFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
@@ -116,8 +116,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const wide = Boolean(Grid.useBreakpoint().md);
 
   const viewsQuery = useQuery({ queryKey: ['views', object], queryFn: () => api<{ views: SavedView[] }>(`/api/o/${object}/views`), enabled: urlState });
-  const allViews = useMemo(() => [...standardViews(def).map((v) => ({ ...v, shared: true, position: 0, standard: true })), ...(viewsQuery.data?.views ?? []).map((v) => ({ ...v, standard: false }))], [def, viewsQuery.data]);
-  const [viewId, setViewId] = useState<string>((urlState && urlParams.get('view')) || 'all');
+  const location = useLocation(); const [linked] = useState(() => (embedded ? null : (location.state as { list?: { name: string; ids: string[] } } | null)?.list ?? null));
+  const allViews = useMemo(() => [...(linked ? [{ id: 'linked', name: linked.name, config: {} as ViewConfig, shared: true, position: 0, standard: true }] : []), ...standardViews(def).map((v) => ({ ...v, shared: true, position: 0, standard: true })), ...(viewsQuery.data?.views ?? []).map((v) => ({ ...v, standard: false }))], [def, viewsQuery.data, linked]);
+  const [viewId, setViewId] = useState<string>((linked ? 'linked' : urlState && urlParams.get('view')) || 'all');
   const activeView = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
 
   const [q, setQ] = useState((urlState && urlParams.get('q')) || '');
@@ -156,11 +157,11 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   useEffect(() => {
     if (!urlState) return;
     const next = new URLSearchParams();
-    if (viewId !== 'all') next.set('view', viewId);
+    if (viewId !== 'all' && viewId !== 'linked') next.set('view', viewId);
     if (q) next.set('q', q);
     if (page > 1) next.set('page', String(page));
-    setUrlParams(next, { replace: true });
-  }, [viewId, q, page, urlState, setUrlParams]);
+    setUrlParams(next, { replace: true, state: location.state });
+  }, [viewId, q, page, urlState, setUrlParams, location.state]);
 
   useEffect(() => {
     const timer = setTimeout(() => { if (searchText !== q) { setQ(searchText); setPage(1); } }, 300);
@@ -168,7 +169,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   }, [searchText, q]);
 
   const completeFilters = filters.filter(filterIsComplete);
-  const params = { q: q || undefined, filters: [...(fixedFilters ?? []), ...completeFilters], match, sort, page, pageSize };
+  const params = { q: q || undefined, filters: [...(fixedFilters ?? []), ...(viewId === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : []), ...completeFilters], match, sort, page, pageSize };
   const { data, isFetching, isLoading, error, refetch } = useRecords(object, params, layout === 'table');
 
   const dirty = JSON.stringify({ f: completeFilters, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });

@@ -100,6 +100,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Every new password goes through `passwordProblem` (`auth/passwords.ts`). Sign-in limits are read from `policyOf(agency)`, never from a constant.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
+- A field whose restricted parts only its own screen can hide (form answers) is marked `ownScreen`; generic lists, exports and history leave it out. A match or count the person may
+  not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first.
 - Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`.
 
 ## Records from and to other organizations
@@ -173,6 +175,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
+- **Required reports** (`modules/reports/required.ts`): what the agency must send to a plan, the state or the federal government, by period, with counted figures, text whose
+  numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
 - After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
 
 ## Actions and the assistant
@@ -193,6 +197,10 @@ permissions and agency. The audit trail names the person with "(assistant)".
 - A question about a rule is answered only from the guidance library (`api/src/modules/guidance`): shared documents with edition and page, kept in the
   console, and the agency's own policies in effect. The server checks every cited page and number (`citations.ts`) before the answer is shown.
   Fill a new environment with `src/scripts/load-guidance.ts` (the documents and their table stay outside this repository).
+- AI in the screens (`api/src/modules/ai`, `web/src/modules/ai`): a long staff text field gets `ai={…}` or `WriteWithAi`; work prepared ahead is a `draftKind`, made with its
+  owner's access, kept in `ai_draft` and shown beside the work it is for. `generate` checks every number, quote and pronoun before anything is shown. AI text about care reads
+  the member's plan through `planOf`. "Write with AI" is only for a text field where rough words become full text, never for a list, checkbox, number or choice: for a list
+  (next steps) the AI proposes items with their source and the person keeps or removes each one (`SuggestSteps`), and the button is hidden without a source. Nothing is saved, sent or signed by a draft, and `ownWords` fields are never written.
 - No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
 
 ## Out of scope

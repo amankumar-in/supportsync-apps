@@ -42,13 +42,13 @@ export function useLetterFacts(item: WorkItem, detail: ClaimDetail | undefined):
   }, [item, detail, meta]);
 }
 
-export function LetterModal({ item, detail, open, onClose, onSent }: { item: WorkItem; detail: ClaimDetail | undefined; open: boolean; onClose: () => void; onSent: (kind: LetterKind) => void }) {
+export function LetterModal({ item, detail, open, onClose, onSent, body }: { /** Text to start from, such as an accepted AI draft. */ body?: string | null; item: WorkItem; detail: ClaimDetail | undefined; open: boolean; onClose: () => void; onSent: (kind: LetterKind) => void }) {
   const { message } = App.useApp();
   const facts = useLetterFacts(item, detail);
   const [kind, setKind] = useState<LetterKind>(item.type === 'underpayment' ? 'dispute' : item.type === 'rejection' ? 'reconsideration' : 'appeal');
   const [template, setTemplate] = useState<string | null>(null);
   const [edited, setEdited] = useState<string | null>(null);
-  const currentTemplate = template ?? letterTemplate(kind);
+  const currentTemplate = template ?? letterTemplate(kind, body);
   const text = edited ?? mergeLetter(currentTemplate, facts);
   const missing = MERGE_FIELDS.filter((f) => !facts[f.key] && currentTemplate.includes(`{{${f.key}}}`));
   const name = `${item.number}-${kind}-letter.txt`;

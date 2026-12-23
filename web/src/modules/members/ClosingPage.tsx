@@ -2,6 +2,7 @@
 // and what is still missing; the order is the order the work happens in. The three reasons sit side by side, each in
 // its own list with its source. Nothing here tells a plan anything, and no reason is filled in for the person.
 // Precedent: discharge and case-closure checklists in case management systems (one ordered page, a second person's sign-off).
+import { TextDraft } from '../ai/Drafts';
 import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, DatePicker, Form, Input, Modal, Progress, Radio, Select, Skeleton, Tag, Typography } from 'antd';
@@ -43,7 +44,7 @@ function Step({ n, title, state, children }: { n: number; title: string; state: 
   return (
     <section className={`cz-step is-${state}`} aria-label={title}>
       <header>
-        {state === 'done' ? <CheckCircleFilled className="cs-yes" /> : state === 'waiting' ? <ClockCircleOutlined className="cs-maybe" /> : state === 'todo' ? <CloseCircleFilled className="cs-no" /> : <span className="cz-num">{n}</span>}
+        {state === 'done' ? <CheckCircleFilled className="cs-yes" /> : state === 'waiting' ? <ClockCircleOutlined className="cs-maybe" /> : state === 'todo' ? <CloseCircleFilled className="cs-no" /> : <ClockCircleOutlined className="cz-num" />}
         <Typography.Title level={5}>{n}. {title}</Typography.Title>
       </header>
       <div className="cz-body">{children}</div>
@@ -176,6 +177,7 @@ export function ClosingPage() {
           </Step>
 
           <Step n={4} title="Handoff and open work" state={c.end_date && !tasksLeft.length && !referralsLeft.length ? 'done' : 'todo'}>
+            {!locked && !c.handoff_note && episodeId && <TextDraft kind="closing" record={{ type: 'case_closing', id: episodeId }} useLabel="Use as handoff notes" onUse={(t) => handForm.setFieldValue('note', t)} />}
             <Form form={handForm} layout="vertical" disabled={locked} initialValues={{ receivingService: c.receiving_service ?? '', levelOfCare: c.level_of_care ?? '', note: c.handoff_note ?? '', endDate: c.end_date ? dayjs(c.end_date) : null }}
               onFinish={(v: { receivingService?: string; levelOfCare?: string; note?: string; endDate?: dayjs.Dayjs | null }) => void run('hand', () => api(at('handoff'), { json: { receivingService: v.receivingService || null, levelOfCare: v.levelOfCare || null, note: v.note || null, endDate: v.endDate ? v.endDate.format('YYYY-MM-DD') : null } }), 'Saved')}>
               <div className="cz-two">

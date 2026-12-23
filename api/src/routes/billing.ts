@@ -25,7 +25,7 @@ import { parse835 } from '../modules/billing/edi835.js';
 import { cms1500, invoicePayload, portalWorksheet } from '../modules/billing/forms.js';
 import { facilityInput, revenueCode } from '../modules/billing/facility-input.js';
 import { ub04 } from '../modules/billing/ub04.js';
-import { detectKind, importEdi } from '../modules/billing/inbound.js';
+import { detectKind, importEdi, parseTa1 } from '../modules/billing/inbound.js';
 import * as lines from '../modules/billing/lines.js';
 import * as posting from '../modules/billing/posting.js';
 import * as ref from '../modules/billing/reference.js';
@@ -498,8 +498,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const claim = await get(ctx, 'claim', params(request));
     const sent = (await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.route = 'invoice'`, [claim.id], 'order by t.created_at desc limit 1'))[0];
     if (sent?.file_content) return { ...JSON.parse(sent.file_content), sent: true };
-    const memberRow = await find(ctx, 'member', claim.member_id);
-    return { ...invoicePayload(await claims.buildClaimDoc(ctx, claim), { number: 'Assigned when sent', date: today(ctx), homelessIndicator: ['unsheltered', 'shelter', 'vehicle'].includes(String(memberRow?.housing_status ?? '')) || Boolean(memberRow?.no_fixed_address), mrn: (memberRow?.mrn as string) ?? null }), sent: false };
+    return { ...invoicePayload(await claims.buildClaimDoc(ctx, claim), { number: 'Assigned when sent', date: today(ctx), ...(await claims.invoiceMember(ctx, claim)) }), sent: false };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/record-submission', async (request, reply) => {
@@ -710,7 +709,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = ediBody.parse(request.body);
     try {
       const kind = detectKind(body.content);
-      return { kind, parsed: kind === '999' ? parse999(body.content) : kind === '277ca' ? parse277CA(body.content) : parse835(body.content) };
+      return { kind, parsed: kind === '999' ? parse999(body.content) : kind === '277ca' ? parse277CA(body.content) : kind === 'ta1' ? parseTa1(body.content) : parse835(body.content) };
     } catch (error) { throw badRequest((error as Error).message); }
   });
 

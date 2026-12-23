@@ -1,5 +1,6 @@
 // One care plan version: needs, goals, objectives, actions, care team, member participation and signature,
 // approval, review cycle and versions. Used by the full page (/care-plans/:id) and inside the member chart.
+import { CarePlanDraft, useDrafts } from '../../ai/Drafts';
 import {
   ArrowDownOutlined, ArrowUpOutlined, BookOutlined, CheckCircleFilled, CheckOutlined, DeleteOutlined, DiffOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, LockOutlined,
   MinusCircleOutlined, PlusOutlined, PrinterOutlined, RiseOutlined, RollbackOutlined, SendOutlined,
@@ -399,6 +400,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
     onOk: async () => { try { await removeRow('care_plan', plan.id); message.success('Draft deleted'); refresh(); const other = view.versions.find((v) => v.id !== plan.id); onOpenPlan(other?.id ?? ''); } catch (e) { message.error(errorText(e)); } },
   });
 
+  const waiting = Boolean(useDrafts({ type: 'care_plan', id: plan.id }).data?.drafts.length);
   const actions = (
     <>
       {view.can.edit && <Button icon={<BookOutlined />} onClick={() => setLibraryOpen(true)}>Add from library</Button>}
@@ -407,7 +409,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       {view.can.approve && <Button icon={<RollbackOutlined />} loading={busy} onClick={() => void sendBack()}>Return</Button>}
       {view.can.approve && <Button type="primary" icon={<CheckOutlined />} loading={busy} onClick={() => void approve()}>Approve</Button>}
       {plan.status === 'active' && can('care_plan.edit') && <Button onClick={() => void reviewed()}>Record review</Button>}
-      {plan.status === 'active' && can('care_plan.create') && <Button type="primary" loading={busy} onClick={() => void newVersion()}>Create new version</Button>}
+      {plan.status === 'active' && can('care_plan.create') && <Button type={waiting ? 'default' : 'primary'} loading={busy} onClick={() => void newVersion()}>Create new version</Button>}
       <Dropdown
         trigger={['click']}
         menu={{
@@ -440,6 +442,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       )}
 
       <StatusLine plan={plan} />
+      {plan.status === 'active' && <CarePlanDraft planId={plan.id} onVersion={(id) => { refresh(); onOpenPlan(id); }} />}
       {plan.change_reason && <Alert type="info" showIcon title={`Change reason (v${plan.version})`} description={<span className="cl-pre">{plan.change_reason}</span>} action={view.versions.length > 1 ? <Button size="small" onClick={() => setCompareOpen(true)}>Compare versions</Button> : undefined} />}
       {view.review.overdue && <Alert type="error" showIcon title={`Plan review overdue (due ${formatDate(view.review.due)})`} action={can('care_plan.edit') ? <Button size="small" onClick={() => void reviewed()}>Record a review</Button> : undefined} />}
       {reviewSoon && <Alert type="warning" showIcon title={`Plan review due ${formatDate(view.review.due)}`} action={can('care_plan.edit') ? <Button size="small" onClick={() => void reviewed()}>Record review</Button> : undefined} />}

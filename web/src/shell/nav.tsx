@@ -53,7 +53,7 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Documents', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent documents', object: 'document_send' }, { label: 'Guidance', path: '/documents/guidance', keywords: 'rules policy DHCS CenCal APL law guide deadline library' }] },
   { key: 'reports', label: 'Reports', icon: <Icons.BarChartOutlined />, pages: [
-    { label: 'Reports and dashboards', path: '/reports', also: ['/dashboards'] }, { label: 'Scheduled reports', path: '/reports/schedules' }, { label: 'ECM provider summary', path: '/reports/ecm-summary' }, { label: 'Quality measures', path: '/reports/quality', permission: 'reports.view', keywords: 'eCQM HEDIS care gaps depression screening blood pressure diabetes tobacco BMI' },
+    { label: 'Reports and dashboards', path: '/reports', also: ['/dashboards'] }, { label: 'Required reports', path: '/reports/required', keywords: 'due plan state deadline submit' }, { label: 'ECM provider summary', path: '/reports/ecm-summary' }, { label: 'Quality measures', path: '/reports/quality', permission: 'reports.view', keywords: 'eCQM HEDIS care gaps depression screening blood pressure diabetes tobacco BMI' }, { label: 'Scheduled reports', path: '/reports/schedules' },
   ] },
   { key: 'staff', label: 'Staff', icon: <Icons.IdcardOutlined />, pages: [
     { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff' }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles users accounts invite add user deactivate password reset access' },

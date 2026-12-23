@@ -383,7 +383,8 @@ export async function setupRoutes(app: FastifyInstance) {
   app.patch('/api/me/preferences', async (request) => {
     const ctx = await requireMember(request);
     const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
-    delete body.staff_classification;
+    // Facts that decide how a person's notes are signed are set by others, never by the person.
+    for (const k of ['staff_classification', 'requires_cosign']) delete body[k];
     await query(`update membership set preferences = preferences || $2::jsonb, updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify(body), now()]);
     return { ok: true };
   });

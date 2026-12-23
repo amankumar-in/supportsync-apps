@@ -188,7 +188,7 @@ function ResponseScreen({ initial }: { initial: ResponseView }) {
           )}
           {editable && evaluation && <Progress percent={evaluation.progress.percent} size="small" format={() => `${evaluation.progress.answered} of ${evaluation.progress.total} answered`} className="cl-response-progress" />}
           <Card className="cl-response-card">
-            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes marks={marks} /></Phrases>
+            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes marks={marks} attachTo={{ object: 'form_response', id: r.id }} /></Phrases>
             {editable && reachable.length > 1 && (
               <div className="cl-response-nav">
                 <Button disabled={pageIndex === 0} onClick={() => { setPageIndex(pageIndex - 1); window.scrollTo({ top: 0 }); }}>Back</Button>
@@ -307,7 +307,7 @@ function ScreeningOverride({ responseId, override, onDone }: { responseId: strin
   const o = ref.data?.screeningOverride;
   return (
     <Card size="small" title="Clinical override">
-      {override ? <Typography.Text>Overridden to {String(override.reason).toLowerCase()} · {String(override.practitionerType)} · {String(override.rationale ?? '')}</Typography.Text> : <Typography.Text type="secondary">No override</Typography.Text>}
+      {override ? <Typography.Text>Overridden to {String(override.reason).toLowerCase()} · {String(override.practitioner_type ?? '')} · {String(override.rationale ?? '')}</Typography.Text> : <Typography.Text type="secondary">No override</Typography.Text>}
       {!override && <Button className="ss-gap-top" size="small" onClick={() => setOpen(true)}>Override result</Button>}
       <Modal open={open} title="Override screening result" okText="Save override" okButtonProps={{ disabled: !type || !reason || rationale.trim().length < 5 }} onCancel={() => setOpen(false)} destroyOnHidden
         onOk={async () => { try { const r = await cPost<{ response: Record<string, unknown> }>(`/responses/${responseId}/override`, { practitionerType: type, reason, rationale }); onDone(r.response); setOpen(false); } catch (e) { void message.error(errorText(e)); } }}>

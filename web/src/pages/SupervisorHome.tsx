@@ -13,6 +13,7 @@ import '../styles/mywork.css';
 
 interface Data {
   today: string; scope: 'team' | 'all'; hasTeam: boolean;
+  lists: Record<string, string[]>;
   counts: Record<'pendingReferrals' | 'unassigned' | 'missedOutreach' | 'assessmentsDue' | 'carePlansDue' | 'authWindows' | 'transitions' | 'approvals' | 'reviews' | 'held', number>;
   workload: Array<{ user_id: string; caseload: number; overdue_tasks: number; no_contact: number }>;
   clocks: Array<{ label: string | null; confirmed: boolean; overdue: number; soon: number }>;
@@ -35,7 +36,7 @@ export function SupervisorHome() {
     { key: 'carePlansDue', label: 'Care plans due in 7 days', to: '/o/episode' },
     { key: 'authWindows', label: 'Authorizations ending in 30 days', to: '/o/authorization' },
     { key: 'transitions', label: 'Open hospital follow-ups', to: '/clinical/hospital-follow-ups' },
-    { key: 'approvals', label: 'Pending approvals', to: '/tasks/approvals' },
+    { key: 'approvals', label: 'Pending approvals', to: '/approvals' },
     { key: 'reviews', label: 'Notes and forms to review', to: '/supervision' },
     { key: 'held', label: 'Held charges', to: '/billing/charges?show=held' },
   ];
@@ -46,7 +47,7 @@ export function SupervisorHome() {
       </div>
       <div className="sv-tiles">
         {tiles.map((t) => (
-          <Link key={t.key} to={t.to} className="sv-tile">
+          <Link key={t.key} to={t.to} state={d.lists[t.key] ? { list: { name: t.label, ids: d.lists[t.key] } } : undefined} className="sv-tile">
             <span className={`sv-n${t.late && d.counts[t.key] ? ' is-bad' : ''}${d.counts[t.key] ? '' : ' is-zero'}`}>{d.counts[t.key]}</span>
             <span className="sv-label">{t.label}</span>
           </Link>

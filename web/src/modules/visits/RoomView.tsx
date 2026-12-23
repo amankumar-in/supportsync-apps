@@ -108,7 +108,7 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
   const leave = useCallback(() => {
     if (host) {
       const ask = modal.confirm({
-        title: t.leaveSure, closable: true, maskClosable: true,
+        title: t.leaveSure, closable: true, mask: { closable: true },
         footer: (
           <div className="vv-leave-actions">
             <Button onClick={() => ask.destroy()}>Stay</Button>

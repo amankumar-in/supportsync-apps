@@ -11,7 +11,7 @@ import { assertCan, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { registerDdl, tableOf } from '../platform/ddl.js';
-import { agencyPicklists, createRecord, getRecord, nameExpr, normalizePhone, updateRecord } from '../platform/engine.js';
+import { agencyPicklists, createRecord, getRecord, nameExpr, normalizePhone, updateRecord, visibleIds } from '../platform/engine.js';
 import { allObjects, getObject } from '../platform/registry.js';
 
 registerDdl(
@@ -88,6 +88,12 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
   return [...found.values()].filter((c) => c.score >= 40).sort((a, b) => b.score - a.score).slice(0, 10);
 }
 
+/** What the person may open, and how many matches they may not. A hidden match is counted, never named. */
+async function duplicatesFor(ctx: Ctx, objectKey: string, values: Record<string, unknown>, excludeId?: string) {
+  const all = await findDuplicates(ctx, objectKey, values, excludeId); const seen = await visibleIds(ctx, objectKey, all.map((c) => c.id)); const candidates = all.filter((c) => seen.has(c.id));
+  return { candidates, hidden: all.length - candidates.length };
+}
+
 /** Every lookup field anywhere that can point at a record of this type. */
 function referencesTo(objectKey: string): Array<{ table: string; field: string }> {
   return allObjects().flatMap((o) => o.fields.filter((f) => f.type === 'lookup' && f.ref === objectKey).map((f) => ({ table: tableOf(o), field: f.key })));
@@ -104,7 +110,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const body = z.object({ object: z.string(), values: z.record(z.string(), z.unknown()), excludeId: z.string().uuid().optional() }).parse(request.body);
     if (!ctx.can(`${body.object}.view`)) throw forbidden();
-    return { candidates: await findDuplicates(ctx, body.object, body.values, body.excludeId) };
+    return duplicatesFor(ctx, body.object, body.values, body.excludeId);
   });
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/duplicates', async (request) => {
@@ -118,7 +124,7 @@ export async function crmRoutes(app: FastifyInstance) {
       `select m.id, m.duplicate_id, m.merged_at, u.name as merged_by from merge_log m left join "user" u on u.id = m.merged_by where m.agency_id = $1 and m.object = $2 and m.master_id = $3 and m.undone_at is null order by m.merged_at desc`,
       [ctx.agency.id, def.key, request.params.id],
     );
-    return { supported: true, candidates: await findDuplicates(ctx, def.key, raw, request.params.id), merges };
+    return { supported: true, ...(await duplicatesFor(ctx, def.key, raw, request.params.id)), merges };
   });
 
   /**

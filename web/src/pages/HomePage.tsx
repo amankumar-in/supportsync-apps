@@ -1,5 +1,6 @@
 // Home: the person's default dashboard (the one they pinned, else their role's) with their tasks.
 // People whose role does not include reports get their tasks only.
+import { DraftsCard } from '../modules/ai/Drafts';
 import { MyDayCard } from '../modules/tasks/MyDay';
 import { ArrowRightOutlined, DashboardOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Empty, List, Skeleton, Tag, Typography } from 'antd';
@@ -65,6 +66,7 @@ export function HomePage() {
       </header>
       {can('setup.agency') && <OnboardingHomeCard />}
       {(can('calendar_event.view') || can('task.view')) && <div className="ss-gap-bottom"><MyDayCard only={workHome ? 'appointments' : undefined} /></div>}
+      <DraftsCard />
       {workHome ? <MyWork /> : supervisorHome ? <SupervisorHome /> : (<>
       {canReports && home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
       {canReports && home.error && <Alert className="ss-gap-bottom" type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}

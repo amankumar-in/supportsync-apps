@@ -1,5 +1,6 @@
 // One transition of care, or one pregnancy, worked from the first notice to a reviewed closing. Precedent: PointClickCare Care
 // Transitions and Epic Compass Rose: the deadlines first, then the contact log, then what the member needs, with the steps on the right.
+import { TextDraft } from '../../ai/Drafts';
 import { CheckCircleOutlined, MedicineBoxOutlined, SwapOutlined, UserSwitchOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Input, Modal, Select, Space, Tag, Tooltip, Typography } from 'antd';
@@ -73,6 +74,7 @@ function CarePage({ kind }: { kind: Kind }) {
         ...(stay && d.can_edit && can('medication_reconciliation.create') && r.discharge_date ? [{ key: 'recon', icon: <SwapOutlined />, label: 'Reconcile medications', onClick: () => void cPost<{ reconciliation: RecordRow }>('/medication-reconciliations', { memberId: r.member_id, transitionEventId: r.id }).then((x) => setRecon(x.reconciliation)).catch((e: unknown) => message.error(errorText(e))) }] : []),
       ],
       banner: <>
+        {stay && !closed && <TextDraft kind="stay" record={{ type: 'transition_event', id: String(r.id) }} />}
         {g?.endsEcm && !closed && <Alert className="ss-gap-bottom" type="warning" showIcon title={r.type === 'death' ? 'Member deceased' : 'May end ECM enrollment'} description={<><ul className="clc-unknown">{g.information.map((x) => <li key={x}>{x}</li>)}</ul>{g.episodeId && <Link to={`/o/episode/${g.episodeId}`}>Open the case</Link>}</>} />}
         {!stay && Boolean(r.rescreen_due) && Boolean(r.screened_on) && !closed && <Alert className="ss-gap-bottom" type="warning" showIcon title="Screen again" description={s('rescreen_why')} />}
       </>,

@@ -1,4 +1,5 @@
 // Admin › Assistant: on or off, for whom, how much, and what it did. Precedent: Microsoft 365 admin center, Copilot settings and usage.
+import { useAiSettings } from '../ai/WriteWithAi';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, Descriptions, Form, InputNumber, Progress, Select, Switch, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -13,7 +14,7 @@ import '../../styles/assistant.css';
 
 interface Settings { on: boolean; roles_off: string[]; monthly_tokens: number }
 interface Setup { settings: Settings; problem: string | null; used: number; roles: Array<{ key: string; name: string }>; people: Array<{ name: string | null; tokens: number; requests: number }>; provider: { name: string; model: string; region: string; approvedForMemberData: boolean }; fictional_only: boolean }
-interface Run { id: string; person: string | null; started_at: string; ended_at: string | null; status: string; model: string | null; tokens: number; steps: Array<{ title: string; effect: string; status: string; at: string }> }
+interface Run { id: string; person: string | null; started_at: string; ended_at: string | null; status: string; kind: string | null; model: string | null; tokens: number; steps: Array<{ title: string; effect: string; status: string; at: string }> }
 
 const millions = (n: number) => `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)} million`;
 const RUN: Record<string, { label: string; color?: string }> = { done: { label: 'Answered' }, asked: { label: 'Asked a question' }, waiting: { label: 'Waited for confirmation' }, stopped: { label: 'Stopped', color: 'gold' }, failed: { label: 'Failed', color: 'red' }, running: { label: 'Working', color: 'blue' } };
@@ -43,6 +44,7 @@ function SettingsTab() {
           <Button type="primary" htmlType="submit" loading={busy} className="ss-gap-top">Save</Button>
         </Card>
       </Form>
+      <InScreens />
       <Card title="AI provider" className="ss-gap-bottom">
         <Descriptions column={{ xs: 1, md: 2 }} size="small" items={[{ key: 'n', label: 'Provider', children: data.provider.name }, { key: 'm', label: 'Model', children: data.provider.model }, { key: 'r', label: 'Processed in', children: data.provider.region }, { key: 'a', label: 'Agreement for member data', children: data.provider.approvedForMemberData ? <Tag color="green">On file</Tag> : <Tag color="gold">None</Tag> }]} />
         {!data.provider.approvedForMemberData && <Typography.Paragraph type="secondary" className="as-note">Without an agreement, the assistant works only for agencies that hold fictional records.</Typography.Paragraph>}
@@ -50,6 +52,19 @@ function SettingsTab() {
       </Card>
       {data.people.length > 0 && <Card title="Use this month"><DataTable opens={null} size="small" rowKey={(r) => r.name ?? '-'} dataSource={data.people} pagination={false} columns={[{ title: 'Staff', render: (_, r) => <strong>{r.name ?? 'Former user'}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Card>}
     </div>
+  );
+}
+
+/** The buttons in forms and each kind of draft prepared ahead, apart from the chat. */
+function InScreens() {
+  const { message } = App.useApp(); const client = useQueryClient(); const q = useAiSettings(); const [busy, setBusy] = useState(false); if (!q.data) return null; const d = q.data;
+  const save = async (v: { buttons: boolean; drafts: string[] }) => { setBusy(true); try { await act('save_ai_settings', v); await client.invalidateQueries({ queryKey: ['assistant'] }); void message.success('Settings saved'); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
+  return (
+    <Card title="AI in screens" className="ss-gap-bottom"><Form layout="vertical" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ buttons: d.buttons, drafts: d.kinds.map((k) => k.key).filter((k) => d.drafts[k]) }}>
+      <Form.Item name="buttons" label="Write with AI" valuePropName="checked"><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
+      <Form.Item name="drafts" label="Drafts prepared ahead"><Checkbox.Group className="as-roles" options={d.kinds.map((k) => ({ value: k.key, label: k.label }))} /></Form.Item>
+      <Button type="primary" htmlType="submit" loading={busy}>Save</Button>
+    </Form></Card>
   );
 }
 
@@ -63,7 +78,7 @@ function ActivityTab() {
       <DataTable<Run>
         opens={null} rowKey="id" size="middle" loading={isPending} dataSource={data?.runs ?? []} locale={{ emptyText: 'No assistant activity' }} pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
         expandable={{ rowExpandable: (r) => r.steps.length > 0, expandedRowRender: (r) => <ul className="as-steps">{r.steps.map((s, i) => <li key={i}><span>{s.title}</span>{s.effect === 'final' && <Tag>Needs confirmation</Tag>}{s.status !== 'done' && <Tag color={STEP[s.status]?.color}>{STEP[s.status]?.label ?? s.status}</Tag>}</li>)}</ul> }}
-        columns={[{ title: 'Staff', render: (_, r) => <strong>{r.person ?? 'Former user'}</strong> }, { title: 'Time', render: (_, r) => formatDateTime(r.started_at) }, { title: 'Result', render: (_, r) => <Tag color={RUN[r.status]?.color} variant="filled">{RUN[r.status]?.label ?? r.status}</Tag> }, { title: 'Changes', align: 'right', render: (_, r) => r.steps.filter((s) => s.effect !== 'read' && s.status === 'done').length || '' }, { title: 'Steps', align: 'right', render: (_, r) => r.steps.length || '' }, { title: 'Model', dataIndex: 'model' }]}
+        columns={[{ title: 'Staff', render: (_, r) => <strong>{r.person ?? 'Former user'}</strong> }, { title: 'Time', render: (_, r) => formatDateTime(r.started_at) }, { title: 'Used for', render: (_, r) => (!r.kind ? 'Chat' : r.kind.startsWith('draft_') ? 'Prepared draft' : r.kind === 'report_text' ? 'Required report' : 'Write with AI') }, { title: 'Result', render: (_, r) => <Tag color={RUN[r.status]?.color} variant="filled">{RUN[r.status]?.label ?? r.status}</Tag> }, { title: 'Changes', align: 'right', render: (_, r) => r.steps.filter((s) => s.effect !== 'read' && s.status === 'done').length || '' }, { title: 'Steps', align: 'right', render: (_, r) => r.steps.length || '' }, { title: 'Model', dataIndex: 'model' }]}
       />
     </>
   );

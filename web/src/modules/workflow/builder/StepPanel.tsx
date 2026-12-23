@@ -424,7 +424,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
   );
 
   return (
-    <Drawer open size="large" className="ss-form-drawer wfb-step-drawer" onClose={close} destroyOnHidden maskClosable={!dirty || readOnly} footer={footer}
+    <Drawer open size="large" className="ss-form-drawer wfb-step-drawer" onClose={close} destroyOnHidden mask={{ closable: !dirty || readOnly }} footer={footer}
       title={creating ? 'New step' : <span className="wfb-drawer-title">{step.title || 'Step'}</span>}
       extra={<Space size={4}>{step.source.labels.map((l) => <SourceTag key={l} label={l} />)}{!step.source.confirmed && <NotConfirmedTag />}</Space>}>
       {!creating && !existing ? <Empty description="This step is no longer in the workflow." /> : (
