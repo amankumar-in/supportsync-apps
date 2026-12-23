@@ -287,7 +287,7 @@ defineObject({
   ownAccessRule: true, rowFilter: (ctx, p) => (ctx.can('compliance.manage') ? null : `t.status = 'active' or t.assignee_id = ${p(ctx.user.id)}`), writePermission: 'compliance.manage', everyoneViews: true,
 });
 list('hold_scope', 'Records covered', [c('member', 'One member'), c('episode', 'One Episode'), c('agency', 'The whole agency')], true);
-list('hold_status', 'Legal hold status', [c('active', 'In effect', 'red'), c('released', 'Released', undefined, true)], true);
+list('hold_status', 'Legal hold status', [c('active', 'In effect', 'blue'), c('released', 'Released', undefined, true)], true);
 defineObject({
   key: 'legal_hold', label: 'Legal hold', plural: 'Legal holds', group: 'compliance', icon: 'stop', numberPrefix: 'LH', hidden: true, route: '/compliance/holds', noClone: true, dateField: 'placed_on',
   description: 'Legal holds', nameTemplate: '{number}',
@@ -316,7 +316,7 @@ list('retention_class', 'Record type', [c('member_service', 'Member service reco
 list('keep_unit', 'Period', [c('years', 'Years'), c('months', 'Months'), c('days', 'Days'), c('permanent', 'Permanently')], true);
 list('retention_status', 'Retention status', [c('unconfirmed', 'Not confirmed', 'gold'), c('approved', 'Approved', 'green')], true);
 defineObject({
-  key: 'retention_rule', label: 'Retention period', plural: 'Retention schedule', group: 'compliance', icon: 'history', hidden: true, route: '/compliance/retention', noClone: true,
+  key: 'retention_rule', label: 'Retention period', plural: 'Retention schedule', group: 'compliance', icon: 'history', hidden: true, addOnly: true, kept: true, route: '/compliance/retention', noClone: true,
   description: 'How long each type of record is kept', nameField: 'record_kind',
   // One line for each type of record. A period changes through its own step, with a reason, and needs a new approval.
   fields: [

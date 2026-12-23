@@ -112,7 +112,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
 - A field whose restricted parts only its own screen can hide (form answers) is marked `ownScreen`; generic lists, exports and history leave it out. A match or count the person may
-  not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first.
+  not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first (`platform/holds.ts`; `heldIds` for many, `heldAbout` for something that is no record). Code that erases for good calls `refuseKept` (`modules/compliance/keeping.ts`), which asks the holds and then the retention schedule.
 - Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`.
 
 ## Records from and to other organizations
