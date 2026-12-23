@@ -19,6 +19,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { scrubClaim, validNpi, type ScrubResult } from './claim-scrub.js';
 import { diffClaimDocs } from './claim-diff.js';
 import { filingStatus, filingTerms } from './deadlines.js';
+import { logged } from './denials.js';
 import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimExtra, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
 import { build837I, validate837I, VERSION_837I } from './edi837i.js';
 import { billTypeDigits, DEFAULT_KEYS, NEEDED_FOR, needsAdmissionDate, resolveFacility, type FacilityDoc, type FacilityInput, type ProviderInput } from './facility.js';
@@ -450,7 +451,8 @@ export async function returnToDraft(ctx: Ctx, claimId: string, reason: string): 
   if (!['approved', 'rejected'].includes(String(claim.status))) throw badRequest('Only an approved claim that has not been sent, or a rejected claim, can go back to draft.');
   if (claim.frequency === '8') throw badRequest('A void cannot be edited. Discard it instead.');
   await notWaiting(ctx, claimId);
-  const saved = await update(ctx, 'claim', claimId, { status: 'draft', approved_by: null, approved_at: null, approved_way: null, approved_checker: null, snapshot: null, snapshot_sources: null, batch_id: null, scrub_passed: false }, reason);
+  const before = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.sent_at is not null and t.status not in ('test', 'withdrawn')`, [claimId], 'limit 1');
+  const saved = await update(ctx, 'claim', claimId, { status: 'draft', ...(before.length ? { rebilled: true } : {}), approved_by: null, approved_at: null, approved_way: null, approved_checker: null, snapshot: null, snapshot_sources: null, batch_id: null, scrub_passed: false }, reason);
   await scrub(ctx, claimId);
   return saved;
 }
@@ -641,8 +643,8 @@ async function noteCorrection(ctx: Ctx, replacement: Row, step: 'started' | 'sen
   if (replacement.frequency !== '7' || !replacement.original_claim_id) return;
   const open = await rows(ctx, 'work_item', `t.claim_id = $2 and t.status in ('open', 'working')`, [replacement.original_claim_id]);
   for (const item of open) {
-    const action = step === 'started' ? `Corrected claim ${replacement.number} started` : `Corrected claim ${replacement.number} sent`;
-    await update(ctx, 'work_item', item.id, { status: step === 'started' ? 'working' : 'resubmitted', action_taken: [action, item.action_taken].filter(Boolean).join('\n').slice(0, 4000) }, action);
+    const action = step === 'started' ? `${replacement.number} ${String(replacement.notes ?? '').replace(/^Replaces/, 'replaces')}`.trim() : `${replacement.number} sent to the payer`;
+    await update(ctx, 'work_item', item.id, { status: step === 'started' ? 'working' : 'resubmitted', action_taken: logged(ctx, item, 'Corrected the claim', action) }, action);
   }
 }
 
@@ -799,7 +801,7 @@ export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): P
   const lines = await loadClaimLines(ctx, original);
   const replacement = await create(ctx, 'claim', {
     member_id: original.member_id, payer_id: original.payer_id, coverage_id: original.coverage_id ?? null, billing_provider_id: original.billing_provider_id ?? null, contract_id: original.contract_id ?? null, form: original.form ?? '837p', facility: original.facility ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, original[k] ?? null])),
-    frequency: '7', original_claim_id: original.id, status: 'draft', payer_rank: original.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: original.claim_period ?? null, diagnosis_codes: original.diagnosis_codes ?? null,
+    frequency: '7', rebilled: true, original_claim_id: original.id, status: 'draft', payer_rank: original.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: original.claim_period ?? null, diagnosis_codes: original.diagnosis_codes ?? null,
     authorization_number: original.authorization_number ?? null, place_of_service: original.place_of_service ?? null, notes: `Replaces ${original.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
   });
   for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: replacement.id, status: 'on_claim' }, `Moved to replacement claim ${replacement.number}`);
@@ -1083,7 +1085,7 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
   const original = claim.frequency === '7' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
   const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
-    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), rejection: placedRejection(submissions, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
+    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), rejection: placedRejection(submissions, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by', 'created_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
   };
 }

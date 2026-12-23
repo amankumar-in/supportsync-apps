@@ -98,37 +98,6 @@
 }
 
 /* ----- Denials and follow-up (bl-fu-) ----- */
-.bl-fu-views.ant-segmented { margin-bottom: 12px; max-width: 100%; overflow-x: auto; }
-.bl-fu-link.ant-btn { padding: 0; height: auto; font-weight: 550; }
-.bl-fu-link-left.ant-btn { padding: 0; justify-self: start; }
-.bl-fu-reason-filter.ant-input-affix-wrapper, .bl-fu-reason-filter.ant-input { width: 200px; max-width: 100%; }
-.bl-fu-sort.ant-select { width: 210px; max-width: 100%; }
-.bl-fu-reason-cell { display: grid; gap: 2px; max-width: 320px; min-width: 0; }
-.bl-fu-codes { display: flex; flex-wrap: wrap; gap: 4px 0; }
-.bl-fu-reason-text.ant-typography { max-width: 100%; font-size: 12px; }
-.bl-fu-view-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 200px; }
-.bl-fu-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
-.bl-fu-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 24px; padding: 12px 16px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); }
-.bl-fu-amount { font-size: 20px; line-height: 1.3; }
-.bl-fu-about.ant-typography { margin: 0; }
-.bl-fu-reason.ant-typography { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.bl-fu-section.ant-card { border-color: var(--ant-color-border-secondary); }
-.bl-fu-code { display: flex; gap: 8px; align-items: baseline; }
-.bl-fu-code .ant-tag { flex: none; margin: 0; }
-.bl-fu-merge-row { display: contents; }
-.bl-fu-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
-.bl-fu-fields .ant-form-item { margin-bottom: 12px; }
-.bl-fu-log-form { margin-bottom: 20px; }
-.bl-fu-log-form .ant-form-item { margin-bottom: 8px; }
-.bl-fu-log.ant-timeline { margin-top: 8px; }
-.bl-fu-letter-kind.ant-select { width: 240px; max-width: 100%; }
-.bl-fu-letter-text.ant-input { font-family: var(--ant-font-family-code); font-size: 12.5px; line-height: 1.6; }
-.bl-fu-merge { grid-template-columns: minmax(180px, 46%) 1fr; }
-@media (max-width: 575px) {
-  .bl-fu-reason-filter.ant-input-affix-wrapper, .bl-fu-reason-filter.ant-input, .bl-fu-sort.ant-select, .bl-fu-letter-kind.ant-select { width: 100%; }
-  .bl-fu-reason-cell { max-width: 100%; }
-  .bl-fu-merge { grid-template-columns: 1fr; }
-}
 
 /* ----- Remittances (bl-rem-) ----- */
 .bl-rem-card { color: inherit; }
@@ -182,14 +151,6 @@
 @media print {
   .bl-rem-claim-card { break-inside: avoid; }
   .ss-bulk-bar, .ant-tabs-nav { display: none !important; }
-}
-.bl-fu-drawer .bl-stack > *, .bl-fu-drawer .bl-stack-tight > *, .bl-fu-summary > * { min-width: 0; }
-.bl-fu-drawer .ant-alert, .bl-fu-drawer .ant-typography, .bl-fu-code > span { overflow-wrap: anywhere; }
-.bl-fu-reason-cell { max-width: 260px; }
-@media (max-width: 767px) {
-  .bl-fu-drawer .ant-drawer-content-wrapper { width: 100vw !important; }
-  .bl-fu-drawer .ant-drawer-body { padding: 16px 12px; }
-  .bl-fu-reason-cell { max-width: 100%; }
 }
 /* Reports and extras: wide tables scroll inside their own box instead of pushing the page wider. */
 .bl-ext.bl-stack, .bl-rep-card .bl-stack, .bl-page > .ant-tabs .bl-stack { grid-template-columns: minmax(0, 1fr); }
@@ -354,33 +315,20 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 @media (max-width: 600px) { .bl-fee-codes, .bl-fee-money { grid-template-columns: 1fr 1fr; } }
 
 /* Follow-up: the ways forward with their last days. */
-.bl-ways { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-.bl-ways li { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 10px 0; border-block-end: 1px solid var(--ant-color-border-secondary); }
-.bl-ways li:last-child { border-block-end: 0; }
-.bl-ways-date { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bl-radio-stack { display: grid; gap: 8px; }
-@media (max-width: 560px) { .bl-ways li { flex-direction: column; gap: 6px; } }
 
 /* An overpayment case: its steps in order. */
-.bl-ovp-step { display: grid; gap: 8px; padding-block-end: 16px; border-block-end: 1px solid var(--ant-color-border-secondary); }
-.bl-ovp-step h5 { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.bl-ovp-checks { display: grid; gap: 6px; }
-.bl-ovp-step > .ant-btn, .bl-ovp-step form > .ant-btn { justify-self: start; }
 
 /* The dispute or appeal packet: tools on screen, sheets for print. */
-.bl-packet { display: grid; gap: 24px; }
-.bl-packet-tools { display: grid; gap: 12px; max-width: 860px; }
 .bl-packet-sheet { background: #fff; color: #111; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 32px; max-width: 860px; display: grid; gap: 32px; }
 .bl-packet-page { display: grid; gap: 12px; }
 .bl-packet-page h1 { font-size: 22px; margin: 0; }
 .bl-packet-page h2 { font-size: 16px; margin: 0; }
 .bl-packet-letter { white-space: pre-wrap; font: inherit; margin: 0; }
-.bl-packet-sign { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; margin-block-start: 40px; }
-.bl-packet-sign span { border-block-start: 1px solid #111; padding-block-start: 4px; font-size: 12px; }
 .bl-packet-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .bl-packet-table th, .bl-packet-table td { border: 1px solid #bbb; padding: 6px 8px; text-align: start; vertical-align: top; }
 @media print {
-  .bl-no-print, .bl-packet-tools { display: none !important; }
+  .bl-no-print { display: none !important; }
   .bl-packet-sheet { border: 0; padding: 0; max-width: none; }
   .bl-packet-page { break-after: page; }
   .bl-packet-page:last-child { break-after: auto; }
@@ -613,3 +561,10 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .ss-stack tbody > tr > td[data-place='value'] .bl-under { display: inline; margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under { margin-inline-start: 0; }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under::before { content: ', '; }
+
+.bl-packet-wide { overflow-x: auto; }
+.bl-closed { margin: 0 0 var(--ss-24); color: var(--ant-color-text-secondary); }
+.bl-block { display: block; }
+@media (max-width: 600px) { .bl-packet-sheet { padding: var(--ss-16); } }
+@media print { .bl-letter .pg-head, .bl-letter .pg-notice, .bl-packet-section > header, .bl-packet-section > h2 { display: none !important; } }
+.bl-payer { display: block; min-width: 11rem; }

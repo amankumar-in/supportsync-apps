@@ -75,7 +75,9 @@ export async function postEntry(ctx: Ctx, data: Row): Promise<RecordRow> {
 
 async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId: string | null; remittanceLineId: string | null; submissionId?: string | null; codes: string; text: string; rootCause: string | null; suggestion: string; amount: number; receivedOn: string; /** The remittance date that last days count from, when it is not the day received. */ noticeOn?: string | null; deadlineDays: number | null }): Promise<RecordRow> {
   const existing = await rows(ctx, 'work_item', `t.claim_id = $2 and t.type = $3 and coalesce(t.service_line_id::text, '') = $4 and t.status not in ('resolved', 'written_off')`, [input.claim.id, input.type, input.lineId ?? ''], 'limit 1');
+  const about = input.lineId ? await rows(ctx, 'service_line', 't.id = $2', [input.lineId]) : await loadClaimLines(ctx, input.claim); const each = (key: string) => [...new Set(about.map((l) => l[key]).filter(Boolean).map(String))];
   const data: Row = {
+    staff_ids: each('rendering_user_id'), program_ids: each('program_id'),
     payer_reason_codes: input.codes.slice(0, 250) || null, payer_reason_text: input.text.slice(0, 250) || null, root_cause: await safePick(ctx, 'denial_root_cause', input.rootCause, 'other'), suggestion: input.suggestion,
     amount: input.amount, received_on: input.receivedOn, notice_on: input.noticeOn ?? null, deadline: input.deadlineDays ? addDays(input.noticeOn ?? input.receivedOn, input.deadlineDays) : null, remittance_line_id: input.remittanceLineId, submission_id: input.submissionId ?? null,
   };

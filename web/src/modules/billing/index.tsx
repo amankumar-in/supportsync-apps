@@ -17,7 +17,8 @@ registerRecordExtras('payer', (record) => ({ tabs: [{ key: 'billing-contracts', 
 // The general record pages of claims and remittances link to the billing screens that do the work.
 registerRecordExtras('claim', (record) => ({ actions: <Link to={`/billing/claims/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
 registerRecordExtras('remittance', (record) => ({ actions: <Link to={`/billing/remittances/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
-registerRecordExtras('work_item', (record) => ({ actions: <Link to={`/billing/follow-up?item=${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
+registerRecordExtras('work_item', (record) => ({ actions: <Link to={`/billing/follow-up/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
+registerRecordExtras('overpayment_case', (record) => ({ actions: <Link to={`/billing/overpayments/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
 registerRecordExtras('billing_batch', (record) => ({ actions: <Link to={`/billing/batches/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
 
 registerModule({
@@ -35,7 +36,12 @@ registerModule({
     { path: '/billing/remittances', element: page(() => import('./RemittancesPage'), 'RemittancesPage') },
     { path: '/billing/remittances/:id', element: page(() => import('./RemittancePage'), 'RemittancePage') },
     { path: '/billing/follow-up', element: page(() => import('./FollowUpPage'), 'FollowUpPage') },
-    { path: '/billing/follow-up/:id/packet', element: page(() => import('./FollowUpPacket'), 'FollowUpPacketPage') },
+    { path: '/billing/follow-up/:id', element: page(() => import('./FollowUpItem'), 'FollowUpItemPage') },
+    { path: '/billing/follow-up/:id/letter', element: page(() => import('./LetterPage'), 'LetterPage') },
+    { path: '/billing/playbook', element: page(() => import('./PlaybookPage'), 'PlaybookPage') },
+    { path: '/billing/balances', element: page(() => import('./BalancesPage'), 'BalancesPage') },
+    { path: '/billing/overpayments', element: page(() => import('./OverpaymentsPage'), 'OverpaymentsPage') },
+    { path: '/billing/overpayments/:id', element: page(() => import('./OverpaymentsPage'), 'OverpaymentPage') },
     { path: '/billing/month-close', element: page(() => import('./MonthClose'), 'MonthClosePage') },
     { path: '/billing/reports', element: page(() => import('./BillingReportsPage'), 'BillingReportsPage') },
     { path: '/billing/member-accounts/print', element: page(() => import('./MemberPrintPage'), 'MemberPrintPage') },
@@ -51,6 +57,8 @@ registerModule({
     { key: 'billing-files', label: 'Payer files', path: '/billing/files', group: 'billing', permission: 'claim.view', order: 4.5 },
     { key: 'billing-remittances', label: 'Remittances', path: '/billing/remittances', group: 'billing', permission: 'remittance.view', order: 5 },
     { key: 'billing-follow-up', label: 'Denials and follow-up', path: '/billing/follow-up', group: 'billing', permission: 'work_item.view', order: 6 },
+    { key: 'billing-balances', label: 'Open balances', path: '/billing/balances', group: 'billing', permission: 'service_line.view', order: 6.2 },
+    { key: 'billing-overpayments', label: 'Overpayments', path: '/billing/overpayments', group: 'billing', permission: 'overpayment_case.view', order: 6.4 },
     { key: 'billing-reports', label: 'Billing reports', path: '/billing/reports', group: 'billing', permission: 'reports.view', order: 7 },
     { key: 'billing-setup', label: 'Billing setup', path: '/billing/setup', group: 'billing', permission: 'payer_contract.view', order: 8 },
   ],

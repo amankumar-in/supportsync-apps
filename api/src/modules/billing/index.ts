@@ -35,6 +35,8 @@ async function runBillingJobs(): Promise<void> {
       for (const a of agencies) await runScheduledUnbilledEligibility(await systemCtx(a.id));
       const { runChargeUpkeep } = await import('./charge-work.js');
       for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await runChargeUpkeep(await systemCtx(a.id)).catch((e: Error) => console.error('Charge upkeep failed', a.id, e.message));
+      const { runStatusChecks } = await import('./status-inquiry.js');
+      for (const a of await query<{ id: string }>(`select id from agency where (settings->'billing'->>'statusCheckAfterDays') is not null and ${moduleOn('id', 'billing')}`)) await runStatusChecks(await systemCtx(a.id)).catch((e: Error) => console.error('Claim status checks failed', a.id, e.message));
       // Last days on follow-up items, late payers and overpayments close to their return date.
       await (await import('./denials.js')).runAlertsEverywhere();
     });

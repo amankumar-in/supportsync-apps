@@ -195,7 +195,7 @@ defineObject({
   fields: [
     date('crossover_forwarded_on', 'Crossover date', { readOnly: true }), text('crossover_note', 'Crossover note', { readOnly: true, maxLength: 300 }),
     ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'), ref('billing_provider_id', 'Billing provider', 'billing_provider'), ref('contract_id', 'Contract', 'payer_contract'),
-    pick('form', 'Claim form', 'claim_form', { default: '837p' }), pick('frequency', 'Claim type', 'claim_frequency', { default: '1' }), ref('original_claim_id', 'Original claim', 'claim'), text('payer_claim_number', 'Payer claim number', { searchable: true }), pick('send_by', 'Submission method', 'claim_route'), pick('approved_way', 'Approved to go by', 'claim_route', { readOnly: true }), text('approved_checker', 'Claim checks edition', { readOnly: true, maxLength: 20 }), tags('staff_ids', 'Rendering staff', { readOnly: true }), tags('site_ids', 'Sites', { readOnly: true }), tags('hold_reasons', 'Hold reasons', { readOnly: true }),
+    pick('form', 'Claim form', 'claim_form', { default: '837p' }), pick('frequency', 'Claim type', 'claim_frequency', { default: '1' }), ref('original_claim_id', 'Original claim', 'claim'), text('payer_claim_number', 'Payer claim number', { searchable: true }), pick('send_by', 'Submission method', 'claim_route'), pick('approved_way', 'Approved to go by', 'claim_route', { readOnly: true }), text('approved_checker', 'Claim checks edition', { readOnly: true, maxLength: 20 }), tags('staff_ids', 'Rendering staff', { readOnly: true }), tags('site_ids', 'Sites', { readOnly: true }), tags('hold_reasons', 'Hold reasons', { readOnly: true }), bool('rebilled', 'Rebilled', { readOnly: true }),
     pick('status', 'Status', 'claim_status', { default: 'draft', required: true }), date('service_from', 'Service from'), date('service_to', 'Service to'),
     text('diagnosis_codes', 'Diagnoses'), text('authorization_number', 'Authorization number'), pick('place_of_service', 'Place of service', 'place_of_service'),
     money('total_charge', 'Total charge', { readOnly: true, default: 0 }), money('total_expected', 'Expected', { readOnly: true, default: 0 }), money('total_paid', 'Paid', { readOnly: true, default: 0 }), money('total_adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true, default: 0 }),
@@ -299,6 +299,7 @@ defineObject({
     area('suggestion', 'Suggested action', { readOnly: true }), ref('submission_id', 'Submission', 'claim_submission'), text('appeal_reference', 'Appeal reference'), money('recovered', 'Recovered'), text('outcome', 'Outcome'), datetime('resolved_at', 'Resolved date', { readOnly: true }),
     pick('outcome_code', 'Resolution', 'work_item_outcome', { readOnly: true }), pick('close_cause', 'Final root cause', 'denial_close_cause', { readOnly: true }), money('overturned', 'Overturned', { readOnly: true, default: 0 }),
     text('deadline_basis', 'Deadline type', { readOnly: true }), num('deadline_alert_stage', 'Deadline alert stage', { readOnly: true, default: 0 }),
+    tags('staff_ids', 'Rendering staff', { readOnly: true }), tags('program_ids', 'Programs', { readOnly: true }), text('letter_kind', 'Letter type', { maxLength: 20 }), area('letter_text', 'Letter', { maxLength: 20000 }),
   ],
   sections: [
     { key: 'main', label: 'Follow-up', columns: 3, fields: ['number', 'type', 'status', 'priority', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'amount', 'assignee_id'] },
@@ -318,12 +319,12 @@ defineObject({
 });
 
 defineObject({
-  key: 'denial_playbook', label: 'Denial playbook entry', plural: 'Denial playbook', group: 'billing', icon: 'read', hidden: true,
+  key: 'denial_playbook', label: 'Denial playbook entry', plural: 'Denial playbook', group: 'billing', icon: 'read', hidden: true, route: '/billing/playbook',
   description: 'Denial reason guidance',
   nameTemplate: '{reason_code}',
   fields: [
     text('reason_code', 'Reason code', { required: true, maxLength: 5, searchable: true }), ref('payer_id', 'Payer', 'payer'),
-    pick('category', 'Category', 'denial_root_cause'), area('action', 'Recommended action', { required: true }), bool('active', 'Active', { default: true }), text('source', 'Source'),
+    pick('category', 'Category', 'denial_root_cause'), area('action', 'Recommended action', { required: true }), bool('active', 'Active', { default: true }), text('source', 'Source'), text('letter_kind', 'Letter type', { maxLength: 20 }), area('letter', 'Letter', { maxLength: 20000 }),
   ],
   sections: [{ key: 'main', label: 'Playbook entry', columns: 2, fields: ['reason_code', 'payer_id', 'category', 'active', 'action', 'source'] }],
   listColumns: ['reason_code', 'payer_id', 'category', 'action', 'active'],
@@ -391,7 +392,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'overpayment_case', label: 'Overpayment', plural: 'Overpayments', group: 'billing', icon: 'rollback', numberPrefix: 'OVP', phi: true, stageField: 'status', dateField: 'return_by',
+  key: 'overpayment_case', label: 'Overpayment', plural: 'Overpayments', group: 'billing', icon: 'rollback', numberPrefix: 'OVP', phi: true, stageField: 'status', dateField: 'return_by', route: '/billing/overpayments',
   description: 'Payer overpayments to return',
   nameTemplate: '{number}',
   fields: [

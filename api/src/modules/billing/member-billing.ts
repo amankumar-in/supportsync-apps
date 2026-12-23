@@ -423,7 +423,7 @@ export async function listReceipts(ctx: Ctx, filter: { memberId?: string | null;
   if (filter.q?.trim()) add(`(t.number ilike ? or t.reference ilike $${params.length + 2} or exists (select 1 from o_member m where m.id = t.member_id and (m.first_name || ' ' || m.last_name) ilike $${params.length + 2}))`, `%${filter.q.trim()}%`);
   where.push(mine(ctx, 'member_receipt', 't.id', params, 1));
   const list = await rows(ctx, 'member_receipt', where.join(' and '), params, 'order by t.received_on desc, t.number desc limit 500');
-  const members = list.length ? await query<{ id: string; name: string; number: string }>(`select id, first_name || ' ' || last_name as name, number from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
+  const members = list.length ? await query<{ id: string; name: string; number: string }>(`select id, concat_ws(', ', last_name, first_name) as name, number from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
   const standing = list.filter((r) => r.status !== 'voided');
   return {
     receipts: list.map((r) => ({ ...r, received_on: isoDate(r.received_on), amount: n(r.amount), unapplied: n(r.unapplied), member_name: members.find((m) => m.id === r.member_id)?.name ?? '', member_number: members.find((m) => m.id === r.member_id)?.number ?? '' })),

@@ -72,6 +72,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
     : toApprove && mayDecide ? <Button type="primary" loading={busy} onClick={() => void step('approve_charges', { charge_ids: [charge.id] }, 'approved').catch((e: Error) => message.error(e.message))}>Approve</Button>
       : canClaim ? <Button type="primary" onClick={() => { onBuild([charge.id]); onClose(); }}>Create claim</Button> : null;
   const link = (object: string, field: keyof Charge) => { const id = charge[field] as string | null; return id ? <Link to={paths.record(object, id)}>{label(charge, String(field), 'Open')}</Link> : null; };
+  const steps = charge.check_results?.filing?.steps ?? [];
   const dx = diagnosesOf(charge); const accepted = (charge.overrides ?? []) as Array<{ code: string; by_name?: string; at?: string; reason?: string; message?: string }>; const said = (code: string) => (charge.check_results?.findings ?? []).find((f) => f.code === code)?.message;
   const money = ([['Expected', charge.expected], ['Allowed', charge.allowed], ['Paid', charge.paid], ['Adjusted', charge.adjusted], ['Member owes', charge.patient_responsibility], ['Written off', charge.written_off], ['Copay', charge.copay_due]] as const).filter(([k, v]) => k === 'Expected' || Number(v)).map(([k, v]) => [k, <Money key={k} value={v} />] as [string, React.ReactNode]);
   return (
@@ -97,7 +98,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
       <Section title="Payer">
         <Facts items={[
           ['Payer', link('payer', 'payer_id') ?? 'None'], charge.coverage_id && ['Coverage', link('coverage', 'coverage_id')], ['Authorization', link('authorization', 'authorization_id') ?? 'None'], ['Paid for by', <ChargeFunding key="f" charge={charge} canEdit={canEdit} />], charge.program_id && ['Program', link('program', 'program_id')], charge.episode_id && ['Case', link('episode', 'episode_id')],
-          charge.contract_id && ['Contract', <Link key="c" to={`${paths.setup}?tab=contracts&contract=${charge.contract_id}`}>{label(charge, 'contract_id', 'Open')}</Link>], charge.claim_id && ['Claim', <Link key="cl" to={paths.claim(charge.claim_id)}>{label(charge, 'claim_id', 'Open')}</Link>], !charge.claim_id && charge.filing_deadline && ['Filing deadline', <DeadlineTag key="d" date={charge.filing_deadline} />],
+          charge.contract_id && ['Contract', <Link key="c" to={`${paths.setup}?tab=contracts&contract=${charge.contract_id}`}>{label(charge, 'contract_id', 'Open')}</Link>], charge.claim_id && ['Claim', <Link key="cl" to={paths.claim(charge.claim_id)}>{label(charge, 'claim_id', 'Open')}</Link>], ...(charge.claim_id || !charge.filing_deadline ? [] : steps.length > 1 ? steps.map((s): [string, React.ReactNode] => [s.reduce_percent ? `Paid ${s.reduce_percent}% less if sent by` : 'Paid in full if sent by', <DeadlineTag key={s.until} date={s.until} />]) : [['Filing deadline', <DeadlineTag key="d" date={charge.filing_deadline} />] as [string, React.ReactNode]]),
         ]} />
       </Section>
       <Section title="Amounts"><Facts items={[...money, Number(charge.balance) !== Number(charge.charge) && ['Balance', <Money key="b" value={charge.balance} strong />], charge.charge_source && ['Price from', pick('charge_source', charge.charge_source)], charge.result && ['Result', charge.result]]} /></Section>

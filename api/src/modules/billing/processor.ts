@@ -202,7 +202,7 @@ export async function paymentLog(ctx: Ctx, filter: { from?: string | null; to?: 
   if (filter.q?.trim()) add(`(t.number ilike ? or t.processor_reference ilike ? or exists (select 1 from o_member m where m.id = t.member_id and (m.first_name || ' ' || m.last_name) ilike ?))`, `%${filter.q.trim()}%`);
   where.push(mine(ctx, 'processor_transaction', 't.id', params, 1));
   const list = await rows(ctx, 'processor_transaction', where.join(' and '), params, 'order by t.started_at desc limit 500');
-  const members = list.length ? await query<{ id: string; name: string }>(`select id, first_name || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
+  const members = list.length ? await query<{ id: string; name: string }>(`select id, concat_ws(', ', last_name, first_name) as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
   const at = now();
   const view = list.map((t) => {
     const status = t.status === 'pending' && new Date(String(t.link_expires_at ?? at)) < at ? 'expired' : String(t.status);

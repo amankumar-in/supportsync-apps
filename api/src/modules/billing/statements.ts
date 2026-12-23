@@ -180,7 +180,7 @@ export async function listStatements(ctx: Ctx, filter: { memberId?: string | nul
   where.push(mine(ctx, 'member_statement', 't.id', params, 1));
   const list = await rows(ctx, 'member_statement', where.join(' and '), params, 'order by t.statement_date desc, t.number desc limit 500');
   const ids = [...new Set(list.map((s) => String(s.member_id)))];
-  const members = ids.length ? await query<{ id: string; name: string; number: string; statement_hold: boolean | null }>(`select id, first_name || ' ' || last_name as name, number, statement_hold from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
+  const members = ids.length ? await query<{ id: string; name: string; number: string; statement_hold: boolean | null }>(`select id, concat_ws(', ', last_name, first_name) as name, number, statement_hold from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
   const history = ids.length ? await query<{ member_id: string; sent: number; last_sent: string | null }>(`select member_id, count(*)::int as sent, to_char(max(statement_date), 'YYYY-MM-DD') as last_sent from o_member_statement where agency_id = $1 and deleted_at is null and status = 'sent' and member_id = any($2::uuid[]) group by member_id`, [ctx.agency.id, ids]) : [];
   return {
     can_send: canSend(ctx),

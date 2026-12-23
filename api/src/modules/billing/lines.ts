@@ -502,7 +502,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const status = result.status === 'ready' && encounterOnly ? 'encounter_only' : result.status;
   Object.assign(patch, {
     status, hold_reason: await safeHoldReason(ctx, result.status === 'held' ? result.holdReason : null), hold_detail: result.holdDetail ? result.holdDetail.slice(0, 250) : null, hold_reasons: result.holdReasons,
-    check_status: result.verdict, check_results: { verdict: result.verdict, findings: result.findings, checked_at: now().toISOString(), filing: { deadline: filing.deadline, final_deadline: filing.finalDeadline, reduce_percent: filing.reducePercent, state: filing.state } },
+    check_status: result.verdict, check_results: { verdict: result.verdict, findings: result.findings, checked_at: now().toISOString(), filing: { deadline: filing.deadline, final_deadline: filing.finalDeadline, reduce_percent: filing.reducePercent, state: filing.state, steps: filing.steps.map((s) => ({ until: s.until, reduce_percent: s.reducePercent })) } },
     contract_id: contract?.id ?? null, rate_id: rate?.id ?? null, coverage_id: coverage?.id ?? null, authorization_id: waitingFlag ? null : chosen?.id ?? null, auth_counted: result.authCounted && Boolean(chosen) && !waitingFlag,
     filing_deadline: filing.deadline, encounter_only: encounterOnly,
   });
@@ -965,6 +965,13 @@ export async function setNonBillable(ctx: Ctx, lineId: string, reason: string, v
   await recomputeAuthorization(ctx, line.authorization_id as string);
   if (line.charge_batch_id && voided) await recountChargeBatch(ctx, String(line.charge_batch_id));
   return saved;
+}
+
+/** The note behind a charge no longer stands. A charge that is on no claim is voided, whatever its state, and its units go back to the authorization. */
+export async function voidChargeOfNote(ctx: Ctx, lineId: string, why: string, reason: string): Promise<RecordRow> {
+  const line = await get(ctx, 'service_line', lineId); if (line.claim_id) throw badRequest('This charge is on a claim. Void or replace the claim instead.');
+  if (OPEN.includes(String(line.status))) await setNonBillable(ctx, lineId, why, true);
+  return update(ctx, 'service_line', lineId, { non_billable_reason: why.slice(0, 250), voided_at: line.voided_at ?? now().toISOString(), void_reason: reason.slice(0, 250) }, reason);
 }
 
 export async function restoreBillable(ctx: Ctx, lineId: string): Promise<RecordRow> {

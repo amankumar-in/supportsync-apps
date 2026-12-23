@@ -208,6 +208,9 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         <Row id="s-noresp" label="No-response threshold">
           <InputNumber id="s-noresp" disabled={!canEdit} min={1} max={365} precision={0} suffix="days" value={values.noResponseDays} onChange={number('noResponseDays', 30)} />
         </Row>
+        <Row id="s-status" label="Ask the payer for the claim status by itself" help="Counted from the day the claim was sent, and again every 7 days. Empty means never.">
+          <InputNumber id="s-status" disabled={!canEdit} min={1} max={365} precision={0} suffix="days" value={values.statusCheckAfterDays} onChange={(v) => set('statusCheckAfterDays', v === null ? null : Number(v))} />
+        </Row>
         <Row id="s-secondary" label="Create secondary claims">
           <Switch id="s-secondary" disabled={!canEdit} checked={values.autoSecondary} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('autoSecondary', v)} />
         </Row>

@@ -22,7 +22,7 @@ import { withoutDots } from '../modules/billing/restricted.js';
 import { refuseWithoutRoute } from '../modules/billing/claim-hand.js';
 import * as claims from '../modules/billing/claims.js';
 import { batchClaims, batchState, payerFile } from '../modules/billing/batch-work.js';
-import { mineOf, requestIsMine, wholeFile } from '../modules/billing/access.js';
+import { mine, mineOf, requestIsMine, wholeFile } from '../modules/billing/access.js';
 import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
 import { describe999Error, parse277CA, parse999 } from '../modules/billing/edi-acks.js';
@@ -44,6 +44,7 @@ import { PROTECTED } from '../objects/setup-guard.js';
 import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
 import '../modules/billing/balances.js';
 import '../modules/billing/claim-extra.js';
+import '../modules/billing/rejection-work.js';
 import '../modules/billing/charge-templates.js';
 import '../modules/billing/charge-extras.js';
 import '../modules/billing/month-end.js';
@@ -282,7 +283,7 @@ export async function billingRoutes(app: FastifyInstance) {
       facility: facilityInput.transform(claims.facilityDefaults), separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['service_date', 'same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), holdEscalationDays: z.number().int().min(0).max(90), claimTargetDays: z.number().int().min(1).max(90), chargeApproval: z.boolean(), confirmNoteUnits: z.boolean(), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
       contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
-      noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
+      noResponseDays: z.number().int().min(1).max(365), statusCheckAfterDays: z.number().int().min(1).max(365).nullable(), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
     }).partial().parse(request.body);
     const before = billingSettings(ctx); const settings = await saveBillingSettings(ctx, body as Parameters<typeof saveBillingSettings>[1]);
@@ -822,7 +823,10 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/write-offs/pending', async (request) => {
     const ctx = await member(request);
     anyOf(ctx, 'billing.write_off', 'billing.post');
-    return { requests: await rows(ctx, 'billing_transaction', `t.type in ('write_off', 'refund') and t.status = 'pending_approval'`, [], 'order by t.created_at asc'), canApprove: ctx.can('billing.write_off'), twoPeople: twoPeopleRequired(ctx) };
+    const p: unknown[] = []; const own = mine(ctx, 'member', 't.member_id', p, 1);
+    const list = await rows(ctx, 'billing_transaction', `t.type in ('write_off', 'refund') and t.status = 'pending_approval' and (t.member_id is null or ${own})`, p, 'order by t.created_at asc');
+    const names = new Map((await query<{ id: string; claim_number: string | null; member_name: string | null }>(`select t.id, c.number as claim_number, nullif(concat_ws(', ', m.last_name, m.first_name), '') as member_name from o_billing_transaction t left join o_claim c on c.id = t.claim_id and c.agency_id = t.agency_id left join o_member m on m.id = t.member_id and m.agency_id = t.agency_id where t.agency_id = $1 and t.id = any($2::uuid[])`, [ctx.agency.id, list.map((r) => r.id)])).map((r) => [r.id, r]));
+    return { requests: list.map((r) => ({ ...r, claim_number: names.get(r.id)?.claim_number ?? null, member_name: names.get(r.id)?.member_name ?? null })), canApprove: ctx.can('billing.write_off'), twoPeople: twoPeopleRequired(ctx) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/write-offs/:id/approve', async (request) => {
@@ -865,7 +869,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/billing/follow-up/:id/work', async (request) => denials.view(await member(request, 'work_item.view'), params(request)));
   app.post<{ Params: { id: string } }>('/api/billing/follow-up/:id/steps', async (request, reply) => {
     const ctx = await member(request, 'work_item.edit');
-    const body = z.object({ kind: stepKind, level: z.number().int().min(1).max(5).optional(), sentOn: date, method: z.string().trim().max(80).nullable().optional(), reference: z.string().trim().max(80).nullable().optional(), note: z.string().trim().max(1000).nullable().optional() }).parse(request.body);
+    const body = z.object({ kind: stepKind, level: z.number().int().min(1).max(5).optional(), sentOn: date, method: z.string().trim().max(80).nullable().optional(), reference: z.string().trim().max(80).nullable().optional(), note: z.string().trim().max(1000).nullable().optional(), letter: z.string().trim().max(30_000).nullable().optional() }).parse(request.body);
     reply.code(201);
     return denials.recordStep(ctx, params(request), body);
   });

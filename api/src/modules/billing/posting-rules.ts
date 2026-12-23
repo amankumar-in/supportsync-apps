@@ -98,10 +98,10 @@ export function planLine(decision: PayerDecision, line: LineMoney, rules: Postin
       const short = round2(expected - received);
       const reduced = others.filter((a) => !rules.contractualCarcs.includes(a.reason));
       const cause = reduced.length ? rootCauseFor(reduced, rules.denialCategoryMap) : { cause: 'payer_error' as RootCause, suggestion: 'The payer paid less than the contract rate. Compare the payment with the rate on the contract and dispute the difference, or correct the rate if the contract changed.' };
-      return { result: 'underpaid', isDenial: false, entries, patientResponsibility, workItem: { type: 'underpayment', amount: short, codes, text: `Paid ${paid.toFixed(2)}; the contract rate gives ${expected.toFixed(2)}. ${text}`.trim().slice(0, 250), rootCause: cause.cause, suggestion: cause.suggestion } };
+      return { result: 'underpaid', isDenial: false, entries, patientResponsibility, workItem: { type: 'underpayment', amount: short, codes, text: `Paid $${paid.toFixed(2)}; the contract rate gives $${expected.toFixed(2)}. ${text}`.trim().slice(0, 250), rootCause: cause.cause, suggestion: cause.suggestion } };
     }
     if (paid > expected + rules.underpaymentTolerance) {
-      return { result: 'overpaid', isDenial: false, entries, patientResponsibility, workItem: { type: 'overpayment', amount: round2(paid - expected), codes, text: `Paid ${paid.toFixed(2)}; the contract rate gives ${expected.toFixed(2)}.`, rootCause: 'payer_error', suggestion: 'The payer paid more than the contract rate. Confirm the rate; if the payment is too high, open an overpayment case so it is returned on time.' } };
+      return { result: 'overpaid', isDenial: false, entries, patientResponsibility, workItem: { type: 'overpayment', amount: round2(paid - expected), codes, text: `Paid $${paid.toFixed(2)}; the contract rate gives $${expected.toFixed(2)}.`, rootCause: 'payer_error', suggestion: 'The payer paid more than the contract rate. Confirm the rate; if the payment is too high, open an overpayment case so it is returned on time.' } };
     }
   }
   return { result: 'paid', isDenial: false, entries, patientResponsibility, workItem: null };

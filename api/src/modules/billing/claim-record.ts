@@ -30,6 +30,9 @@ export async function noteCheck(ctx: Ctx, claimId: string, result: ScrubResult):
 /** Claims from before the list could be searched by staff, site and hold get those from their charges, once. */
 export async function fillClaimFinders(ctx: Ctx): Promise<void> {
   await query(`update o_claim c set staff_ids = coalesce((select array_agg(distinct l.rendering_user_id::text) from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.rendering_user_id is not null), '{}'), site_ids = coalesce((select array_agg(distinct l.site_id::text) from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.site_id is not null), '{}') where c.agency_id = $1 and c.deleted_at is null and c.staff_ids is null`, [ctx.agency.id]);
+  await query(`update o_claim c set rebilled = (c.frequency = '7' or (select count(*) from o_claim_submission s where s.claim_id = c.id and s.deleted_at is null and s.sent_at is not null and s.status not in ('test', 'withdrawn')) > case when c.status in ('draft', 'approved') then 0 else 1 end) where c.agency_id = $1 and c.deleted_at is null and c.rebilled is null`, [ctx.agency.id]);
+  await query(`update o_work_item w set staff_ids = coalesce((select array_agg(distinct l.rendering_user_id::text) from o_service_line l where (l.id = w.service_line_id or (w.service_line_id is null and l.claim_id = w.claim_id)) and l.deleted_at is null and l.rendering_user_id is not null), '{}'),
+      program_ids = coalesce((select array_agg(distinct l.program_id::text) from o_service_line l where (l.id = w.service_line_id or (w.service_line_id is null and l.claim_id = w.claim_id)) and l.deleted_at is null and l.program_id is not null), '{}') where w.agency_id = $1 and w.deleted_at is null and w.staff_ids is null`, [ctx.agency.id]);
 }
 
 /** Puts the names of people and remittances beside their ids, as record lists do. */

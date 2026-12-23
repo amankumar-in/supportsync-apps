@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { agencyDay, agencyToday, formatDate, formatMoney } from '../../lib/format';
+import { agencyDay, agencyToday, formatDate, formatMoney, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter, RecordRow, Sort } from '../../lib/types';
@@ -28,9 +28,11 @@ type Tab = (typeof TABS)[number];
 const EMPTY: Record<Tab, string> = { draft: 'No draft claims', approved: 'No approved claims', submitted: 'No claims with a payer', rejected: 'No rejected claims', no_response: 'No claims without an answer', balance: 'No claims with an open balance', all: 'No claims' };
 /** Names in the address that earlier links use, and the tab they mean now. */
 const OLD: Record<string, { tab: Tab; state?: string }> = { accepted: { tab: 'submitted' }, adjudicated: { tab: 'all', state: 'adjudicated' }, closed: { tab: 'all', state: 'closed' }, voided: { tab: 'all', state: 'voided' }, superseded: { tab: 'all', state: 'superseded' } };
-const KEYS = ['member', 'payer', 'staff', 'site', 'hold', 'tag', 'worked', 'frequency', 'form', 'prepared', 'batch', 'state', 'from', 'to', 'age', 'min', 'max', 'open', 'filing'] as const;
+const KEYS = ['member', 'payer', 'staff', 'site', 'hold', 'tag', 'worked', 'frequency', 'form', 'prepared', 'batch', 'state', 'from', 'to', 'age', 'min', 'max', 'open', 'filing', 'sent_from', 'sent_to', 'decided_from', 'decided_to', 'owed', 'rebilled'] as const;
 type Key = (typeof KEYS)[number];
 const WITH_PAYER = ['submitted', 'accepted'];
+/** That calendar day in the agency's time zone. */
+const dayOf = (date: string) => zoned(`${date}T12:00:00Z`);
 const silentSince = (days: number) => agencyDay().subtract(days, 'day').endOf('day').toISOString();
 
 function stateFilters(tab: Tab, silentDays: number): Filter[] {
@@ -65,9 +67,11 @@ function ClaimList() {
   const go = (next: string) => narrow({ tab: next, show: null, status: null, state: null });
   const filterList = (): Filter[] => {
     const eq = (field: string, value: string | null) => (value ? [{ field, op: 'eq' as const, value }] : []); const has = (field: string, value: string | null) => (value ? [{ field, op: 'contains' as const, value }] : []);
+    const span = (field: string, from: string | null, to: string | null): Filter[] => (from && to ? [{ field, op: 'gte', value: dayOf(from).startOf('day').toISOString() }, { field, op: 'lte', value: dayOf(to).endOf('day').toISOString() }] : []);
     return [...stateFilters(tab, silentDays), ...eq('member_id', p.member), ...eq('payer_id', p.payer), ...eq('prepared_by', p.prepared), ...eq('frequency', p.frequency), ...eq('form', p.form), ...eq('batch_id', p.batch), ...(tab === 'all' ? eq('status', p.state) : []),
       ...has('tags', p.tag), ...has('staff_ids', p.staff), ...has('site_ids', p.site), ...has('hold_reasons', p.hold), ...(p.worked ? [{ field: 'worked', op: p.worked === 'yes' ? 'eq' as const : 'ne' as const, value: true }] : []),
       ...(p.from && p.to ? [{ field: 'service_from', op: 'between' as const, value: [p.from, p.to] }] : []), ...(p.age ? [{ field: 'submitted_at', op: 'lte' as const, value: silentSince(Number(p.age)) }, { field: 'status', op: 'in' as const, value: WITH_PAYER }] : []),
+      ...span('submitted_at', p.sent_from, p.sent_to), ...span('adjudicated_at', p.decided_from, p.decided_to), ...(p.rebilled ? [{ field: 'rebilled', op: p.rebilled === 'yes' ? 'eq' as const : 'ne' as const, value: true }] : []), ...(p.owed ? [{ field: 'patient_responsibility', op: p.owed === 'member' ? 'gt' as const : 'lte' as const, value: 0 }, { field: 'balance', op: 'gt' as const, value: 0 }] : []),
       ...(p.min ? [{ field: 'total_charge', op: 'gte' as const, value: Number(p.min) }] : []), ...(p.max ? [{ field: 'total_charge', op: 'lte' as const, value: Number(p.max) }] : []), ...(p.open ? [{ field: 'balance', op: 'gte' as const, value: Number(p.open) }] : []),
       ...(p.filing ? [{ field: 'filing_deadline', op: p.filing === 'past' ? 'lt' as const : 'between' as const, value: p.filing === 'past' ? agencyToday() : [agencyToday(), p.filing === 'near' ? agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') : '2999-12-31'] }] : [])];
   };
@@ -115,11 +119,13 @@ function ClaimList() {
   const nameOf = (o: { data?: RecordRow[] }) => (o.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const people = meta.people.filter((x) => x.status === 'active').map((x) => ({ value: x.id, label: x.name })); const listed = (key: string) => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const one = (key: Key, name: string, options: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => narrow({ [key]: v })} showSearch={searchBox(options.length)} options={options} />;
   const amount = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} prefix="$" placeholder={name} aria-label={name} defaultValue={p[key] ? Number(p[key]) : undefined} onBlur={(e) => narrow({ [key]: e.target.value.replace(/[^\d.]/g, '') || null })} onPressEnter={(e) => narrow({ [key]: e.currentTarget.value.replace(/[^\d.]/g, '') || null })} />;
+  const range = (from: Key, to: Key, name: string, first: string) => <DatePicker.RangePicker key={from} aria-label={name} format={DATE_FORMATS} placeholder={[first, 'to']} value={p[from] && p[to] ? [dayjs(p[from]), dayjs(p[to])] : null} onChange={(d) => narrow({ [from]: d?.[0]?.format('YYYY-MM-DD'), [to]: d?.[1]?.format('YYYY-MM-DD') })} />;
   const main = [one('payer', 'Payer', nameOf(payers)), tab === 'all' ? one('state', 'Status', listed('claim_status')) : one('staff', 'Rendering provider', people)]; const mainKeys: Key[] = ['payer', tab === 'all' ? 'state' : 'staff'];
   const rest = [...(tab === 'all' ? [one('staff', 'Rendering provider', people)] : []), one('site', 'Site', nameOf(sites)), <DatePicker.RangePicker key="dates" aria-label="Service dates" format={DATE_FORMATS} placeholder={['Service from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />,
+    ...(tab === 'draft' || tab === 'approved' ? [] : [range('sent_from', 'sent_to', 'Date sent', 'Sent from'), range('decided_from', 'decided_to', 'Date decided', 'Decided from')]), one('rebilled', 'Rebilled', [{ value: 'yes', label: 'Rebilled' }, { value: 'no', label: 'Not rebilled' }]), ...(before ? [] : [one('owed', 'Balance owed by', [{ value: 'payer', label: 'Payer' }, { value: 'member', label: 'Member' }])]),
     amount('min', 'Charged at least'), amount('max', 'Charged at most'), ...(before ? [] : [amount('open', 'Balance at least'), one('age', 'Waiting for the payer', [15, 30, 60, 90, 120].map((d) => ({ value: String(d), label: `Over ${d} days` })))]), one('filing', 'Filing limit', [{ value: 'inside', label: 'Inside the limit' }, { value: 'near', label: `Ends within ${warnDays} days` }, { value: 'past', label: 'Past the limit' }]),
     one('hold', 'Hold reason', listed('hold_reason')), one('tag', 'Tag', listed('claim_tag')), one('worked', 'Worked', [{ value: 'no', label: 'Not worked' }, { value: 'yes', label: 'Worked' }]), one('frequency', 'Claim type', listed('claim_frequency')), one('form', 'Billing type', listed('claim_form')), one('prepared', 'Prepared by', people)];
-  const restOn = KEYS.filter((k) => p[k] && !mainKeys.includes(k) && !['member', 'batch', 'to'].includes(k)).length; const mainOn = mainKeys.filter((k) => p[k]).length;
+  const restOn = KEYS.filter((k) => p[k] && !mainKeys.includes(k) && !['member', 'batch', 'to', 'sent_to', 'decided_to'].includes(k)).length; const mainOn = mainKeys.filter((k) => p[k]).length;
   const about = p.member ? `Member ${rows[0] ? label(rows[0], 'member_id', '') : ''}` : p.batch ? `Batch ${p.batch}` : null;
 
   const drafts = chosen.filter((r) => r.status === 'draft'); const unsent = chosen.filter((r) => ['draft', 'approved'].includes(r.status)); const toBatch = chosen.filter((r) => r.status === 'approved' && electronic(r)); const answered = chosen.filter((r) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(r.status)); const again = chosen.filter(rebillable); const part = (n: number) => (n < chosen.length ? ` ${n}` : '');

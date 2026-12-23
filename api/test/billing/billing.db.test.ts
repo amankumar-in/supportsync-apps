@@ -533,6 +533,10 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(underItem).toMatchObject({ type: 'underpayment', amount: 15, payer_reason_codes: 'CO-45', root_cause: 'payer_error', notice_on: '2026-12-17', deadline: '2027-06-15' });
     // Made on the 17th, paid on the 18th, loaded today: last days count from the remittance date, and the day received is the day it came in.
     expect(String((underItem as any).received_on).slice(0, 10)).toBe((await import('../../src/lib/agency-date.js')).agencyToday(ctx));
+    // Closed as it stands, nothing was recovered: the 60 came in before the follow-up began.
+    const followUp = await import('../../src/modules/billing/denials.js');
+    expect(await followUp.close(ctx, underItem!.id as string, { outcome: 'partially_paid', cause: 'plan_processing_error' })).toMatchObject({ status: 'resolved', recovered: 0 });
+    await followUp.reopen(ctx, underItem!.id as string, 'ZZTEST the payer pays the rest');
 
     expect(await read('service_line', denied.lineId)).toMatchObject({ status: 'denied', paid: 0, adjusted: 0, balance: 75, result: 'denied' });
     expect(await read('claim', denied.claimId)).toMatchObject({ status: 'adjudicated', balance: 75, payer_claim_number: 'PCN-D' });
@@ -640,7 +644,7 @@ describe.skipIf(!url)('billing with a database', () => {
 
     // The agency corrects the claim and sends a replacement.
     const replacement = await claims.replaceClaim(approver, s.claimId, 'Payer applied the wrong rate');
-    expect((await sql(`select status, action_taken from o_work_item where id = $1`, [item!.id]))[0]).toMatchObject({ status: 'working', action_taken: `Corrected claim ${replacement.number} started` });
+    expect((await sql(`select status, action_taken from o_work_item where id = $1`, [item!.id]))[0]).toMatchObject({ status: 'working', action_taken: expect.stringContaining(`${replacement.number} replaces ${s.number}: Payer applied the wrong rate`) });
     await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     await claims.transmitBatch(ctx, batch.id);

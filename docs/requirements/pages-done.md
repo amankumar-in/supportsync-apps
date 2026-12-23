@@ -55,4 +55,9 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Member, Care, Assessments: needs, reassessment, measures, transitions (adds to the builder row) | 2026-12-23 | record a change, assign a measure, accept a need, Z code dialog; web, phone, dark | Risk level not looked at: no formula in the sample agency. |
 | Lab result trend dialog | 2026-12-23 | web, phone, dark | |
 | `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |
+| `/billing/follow-up`, all tabs, the panel of a rejection and its results | 2026-12-23 | Assign, filter, row selection, return to draft (web, phone; tablet, dark) | Save view and bulk note not opened after the last change |
+| `/billing/follow-up/:id` and `/:id/letter` | 2026-12-23 | More menu, add note, record as sent, decision, correct claim, close item (web, phone; tablet, dark) | Acknowledgment, amendment and reopen dialogs not opened in the browser |
+| `/billing/playbook` | 2026-12-23 | New and existing entry (web, phone) | Delete question not opened |
+| `/billing/balances` (Not paid, To approve) | 2026-12-23 | Request write-off, approve as a second person (web, phone) | Deny dialog not opened |
+| `/billing/overpayments`, `/billing/overpayments/:id` | 2026-12-23 | New, edit, notice, both approvals, record return with missing fields (web, tablet, phone in dark) | |
 | Object manager: `/setup/objects`, `/setup/objects/:object` with Fields, Page layout, List columns, Labels | 2026-12-23 | New and changed fields, formula test, total, dependent values, access by role, where used, change type, delete, restore, drag by mouse and keyboard, publish (web); every tab and the new field panel (phone); light and dark | Dragging by touch not tried on a real phone |
