@@ -459,13 +459,13 @@ function ScreeningOverride({ responseId, memberId, override, onDone }: { respons
   const referrals = useQuery({ queryKey: ['records', 'referral_out', 'member', memberId], queryFn: () => listRecords('referral_out', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 }), enabled: attach });
   const o = ref.data?.screeningOverride;
   return (
-    <Side title="Clinical override">
-      <p className={override ? undefined : 'rs-quiet'}>{override ? `${override.outcome === 'refer_mhp' ? 'Refer to the county mental health plan' : 'Refer to the health plan'} · ${String(override.by_name ?? '')}, ${String(override.practitioner_type ?? '')} · ${String(override.rationale ?? '')}` : 'No override'}</p>
+    <Side title="Result and referral">
+      <p className={override ? undefined : 'rs-quiet'}>{override ? `${override.outcome === 'refer_mhp' ? 'Refer to the county mental health plan' : 'Refer to the health plan'} · ${String(override.by_name ?? '')}, ${String(override.practitioner_type ?? '')} · ${String(override.rationale ?? '')}` : 'The result was not overridden'}</p>
       <Space wrap>
         {!override && license.data?.license && <Button onClick={() => setOpen(true)}>Override result</Button>}
-        {can('referral_out.edit') && <Button onClick={() => setAttach(true)}>Attach to referral</Button>}
       </Space>
       {!override && license.data && !license.data.license && <p className="rs-quiet">Your staff record has no verified license of a type that can override.</p>}
+      {can('referral_out.edit') && <Button className="ss-gap-top" onClick={() => setAttach(true)}>Attach to referral</Button>}
       <Modal open={open} title="Override screening result" okText="Save override" okButtonProps={{ disabled: !reason || rationale.trim().length < 10 }} onCancel={() => setOpen(false)} destroyOnHidden
         onOk={async () => { try { const r = await cPost<{ response: Record<string, unknown> }>(`/responses/${responseId}/override`, { reason, rationale }); onDone(r.response); setOpen(false); } catch (e) { void message.error(errorText(e)); } }}>
         <Space orientation="vertical" className="ss-full">

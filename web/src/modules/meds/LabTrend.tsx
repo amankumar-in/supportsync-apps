@@ -18,7 +18,7 @@ export function LabTrend({ memberId, test, onClose }: { memberId: string; test: 
   return (
     <Modal open title={unit ? `${test}, ${unit}` : test} footer={null} width={640} onCancel={onClose}>
       {q.isLoading ? <Skeleton active /> : <>
-        {points.length > 1 && <TimeChart label={`${test} over time`} height={200} words={(v) => String(Number(v.toFixed(2)))} lines={[{ name: unit ? `${test}, ${unit}` : test, points }]} />}
+        {points.length > 1 && <div className="ss-gap-bottom"><TimeChart label={`${test} over time`} height={200} words={(v) => String(Number(v.toFixed(2)))} lines={[{ name: unit ? `${test}, ${unit}` : test, points }]} /></div>}
         <DataTable<Point> rowKey="id" size="small" opens={null} dataSource={[...rows].reverse()} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No results' }} columns={[{ title: 'Date', render: (_, r) => <strong>{formatDate(r.day)}</strong> }, { title: 'Result', render: (_, r) => [r.value, r.unit].filter(Boolean).join(' ') }, { title: 'Flag', render: (_, r) => <StatusTag list="lab_flag" value={r.flag} /> }, { title: 'Reference range', dataIndex: 'reference_range' }]} />
       </>}
     </Modal>
