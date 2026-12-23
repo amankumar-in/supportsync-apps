@@ -3,7 +3,7 @@
 // (MEMB-173, TASK-224 and TASK-225). The overdue rule is here once: lists, the member's head and My Work read it.
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { date, num, pick, text } from '../../objects/helpers.js';
+import { date, num, pick, text, user } from '../../objects/helpers.js';
 import { listRecords } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
 import { lastContactSql } from './standing.js';
@@ -17,6 +17,14 @@ const openTask = (e: string, column: string) => `(select ${column} from o_task t
 const memberOf = (e: string, column: string) => `(select ${column} from o_member cm where cm.agency_id = ${e}.agency_id and cm.id = ${e}.member_id)`;
 
 const worked = (field: FieldDef, sql: (alias: string) => string): FieldDef => ({ ...field, readOnly: true, sql });
+
+/** Whether this person is out of office right now: an absence on the calendar that nobody declined (MEMB-164). */
+const awaySql = (agency: string, person: string): string => `exists (select 1 from o_calendar_event ab where ab.agency_id = ${agency} and ab.staff_id = ${person} and ab.kind = 'out_of_office' and ab.deleted_at is null
+  and coalesce(ab.approval_status, 'not_needed') in ('approved', 'not_needed') and ab.start_at <= '${now().toISOString()}'::timestamptz and ab.end_at > '${now().toISOString()}'::timestamptz)`;
+// The backup covers only while the absence lasts: nothing is given or taken back by hand.
+export const episodeCoverField: FieldDef = worked(user('covered_by', 'Covered by'), (e) => `(case when ${OPEN_CASE(e)} and ${awaySql(`${e}.agency_id`, `${e}.care_manager_id`)} then ${e}.backup_care_manager_id end)`);
+export const taskCoverField: FieldDef = worked(user('covered_by', 'Covered by'), (t) => `(case when ${t}.status in ('open', 'in_progress', 'waiting') and ${awaySql(`${t}.agency_id`, `${t}.assignee_id`)}
+  then coalesce(${t}.backup_assignee_id, (select ce.backup_care_manager_id from o_episode ce where ce.agency_id = ${t}.agency_id and ce.id = ${t}.episode_id)) end)`);
 
 export const caseloadFields: FieldDef[] = [
   worked(date('last_signed_contact', 'Last contact'), lastContactSql),

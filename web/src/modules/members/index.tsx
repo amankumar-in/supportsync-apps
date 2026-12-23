@@ -1,7 +1,7 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
 import { DeathNotice } from './DeathNotice';
 import { lazy } from 'react';
-import { registerBulkAction, registerListAction, registerListColumn, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
 import { CaseOverview } from './CaseOverview';
 import { CaseTasks, ExportCounts } from './CaseTasks';
@@ -26,6 +26,8 @@ registerModule({ routes: [
   { path: '/closing/:episodeId', element: lazy(() => import('../programs/closing/ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
 
 registerListColumn('member', { title: 'Next step', wide: true, useValues: useNextStep });
+// While somebody is off, their backup finds the work here; it leaves on its own when the absence ends.
+for (const object of ['episode', 'task'] as const) registerListViews(object, [{ id: 'covering', name: 'Covering for others', config: { filters: [{ field: 'covered_by', op: 'eq', value: 'me' }] } }]);
 registerListAction('episode', () => <ExportCounts />);
 registerBulkAction('episode', ({ ids, done }) => <CaseTasks ids={ids} onDone={done} />);
 
