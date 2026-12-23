@@ -477,7 +477,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
     const [programs, payers, teams, people, settings] = await Promise.all([
-      ctx.can('program.view') ? query(`select id, name from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
+      ctx.can('program.view') ? query(`select id, name, type from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
       ctx.can('payer.view') ? query(`select id, name from o_payer where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]) : Promise.resolve([]),
       query(`select id, name from team where agency_id = $1 order by name`, [ctx.agency.id]),
       query(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),

@@ -83,7 +83,7 @@ export interface RunRow {
   id: string; schedule_id: string | null; target_kind: 'report' | 'dashboard'; target_id: string | null; target_name: string | null; status: CopyStatus; started_at: string; finished_at: string | null; row_count: number | null; file_name: string | null; file_format: string | null;
   message: string | null; sent_count: number | null; triggered_by_name: string | null; schedule_name: string | null; mine: boolean; filters: DashboardFilters | null; copies?: Array<{ user_id: string; user_name: string | null; status: CopyStatus; message: string | null; via: string[] }>;
 }
-export interface FilterOptions { programs: Array<{ id: string; name: string }>; payers: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }>; fiscalStart: number; today: string }
+export interface FilterOptions { programs: Array<{ id: string; name: string; type?: string }>; payers: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; people: Array<{ id: string; name: string }>; fiscalStart: number; today: string }
 
 export interface RunBody { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; page?: number; pageSize?: number; details?: boolean; drill?: { rows?: Array<string | null>; cols?: Array<string | null>; measure?: string } | null; compare?: boolean }
 

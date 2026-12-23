@@ -76,7 +76,9 @@ describe.skipIf(!url)('required reports', () => {
     await act('save_required_report_text', { id: p!.id, section: 'summary', text: 'We served {{served}} members.' }); await act('send_required_report_for_approval', { id: p!.id });
     await kase({ enrolled_on: '2026-01-03' }, [['2026-01-04']]); expect((await act('get_required_report', { id: p!.id })).figures.rows.find((x: any) => x.key === 'served').now).toBe(2);
     await expect(act('decide_required_report', { id: p!.id, approve: true })).rejects.toThrow(/someone else/); await act('decide_required_report', { id: p!.id, approve: true }, second);
-    await act('record_required_report_sent', { id: p!.id, sent_on: '2026-04-20', how: 'portal', proof: 'ZZ-100' }); expect((await act('list_required_reports', {})).sent.find((x: any) => x.key === p!.id)).toMatchObject({ sent_on: '2026-04-20', status: { text: 'Sent' } });
+    await expect(act('record_required_report_sent', { id: p!.id, sent_on: '2026-04-20', how: 'portal' })).rejects.toThrow(/Proof is required/); await act('record_required_report_sent', { id: p!.id, sent_on: '2026-04-20', how: 'portal', reference: 'ZZ-100' }); expect((await act('list_required_reports', {})).sent.find((x: any) => x.key === p!.id)).toMatchObject({ sent_on: '2026-04-20', status: { text: 'Sent' } });
+    // The fixed copy of the approved version is on the page.
+    const one = await act('get_required_report', { id: p!.id }); expect(one.sent).toMatchObject({ on: '2026-04-20', proof: 'ZZ-100' }); expect(one.copy_id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('moves a last business day off the agency’s holiday', async () => {

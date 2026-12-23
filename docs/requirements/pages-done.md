@@ -38,6 +38,7 @@ A page stands here only when it and everything that opens on it follow `docs/des
 
 | `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
 | `/reports/schedules` (Schedules, Run history), `/reports/runs/:id`, the Schedule panel on a report and a dashboard | 2026-12-23 | Set up, run and opened from start to end on web; list looked at on phone in dark | |
+| `/reports/required` (Due, Sent, All reports), `/reports/required/:id` in progress, waiting for approval and sent, `/reports/ecm-summary` | 2026-12-23 | 2026-12-23 | Add report panel with the one-time period, download of the approved copy; web, phone, dark | Return, Record as sent and the format dialog not looked at after the change |
 | `/documents/signing` | 2026-12-23 | Menu, send to many, my signature, settings, request signature and their drop-downs (web, phone) | Dark seen on the phone list only |
 | `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
 | `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
