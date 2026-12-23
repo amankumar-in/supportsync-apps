@@ -14,8 +14,9 @@ import { DataTable } from '../../platform/DataTable';
 import '../../styles/tasks.css';
 
 interface Status { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
+interface Wait { backup?: number; supervisor?: number }
 type Priority = 'urgent' | 'high' | 'normal' | 'low';
-interface Setup { statuses: Status[]; memberRequired: string[]; evidenceTypes: string[]; deleteOthers: boolean; dueDays: Record<Priority, number>; canEdit: boolean }
+interface Setup { statuses: Status[]; memberRequired: string[]; evidenceTypes: string[]; escalation: Record<string, Wait>; deleteOthers: boolean; dueDays: Record<Priority, number>; canEdit: boolean }
 const COLORS = [{ value: 'default', label: 'Gray' }, { value: 'blue', label: 'Blue' }, { value: 'cyan', label: 'Cyan' }, { value: 'green', label: 'Green' }, { value: 'gold', label: 'Gold' }, { value: 'orange', label: 'Orange' }, { value: 'red', label: 'Red' }, { value: 'magenta', label: 'Magenta' }, { value: 'purple', label: 'Purple' }];
 const CATEGORIES = [{ value: 'open', label: 'To do' }, { value: 'in_progress', label: 'In progress' }, { value: 'waiting', label: 'Waiting' }, { value: 'done', label: 'Done' }, { value: 'cancelled', label: 'Canceled' }];
 const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 's_$1').slice(0, 40);
@@ -38,6 +39,7 @@ export function TodoSetupPage() {
         { key: 'templates', label: 'Templates', children: <ObjectListPage object="task_template" embedded /> },
         { key: 'subjects', label: 'Subjects', children: <SubjectsTab /> },
         { key: 'due', label: 'Due dates', children: <DueDatesTab /> },
+        { key: 'escalation', label: 'Escalation', children: <EscalationTab /> },
         { key: 'queues', label: 'Team queues', children: <QueuesTab /> },
       ]} />
     </div>
@@ -139,6 +141,37 @@ function DueDatesTab() {
         </div>
         {data.canEdit && <Button type="primary" htmlType="submit" loading={saving}>Save</Button>}
       </Form>
+    </Card>
+  );
+}
+
+/** How many days past its date a task waits before the backup, and then the supervisor, is told. Empty means nobody is. */
+function EscalationTab() {
+  const { message } = App.useApp();
+  const { picklist } = useMeta();
+  const { data, isPending, refetch } = useSetup();
+  const [rows, setRows] = useState<Record<string, Wait>>({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (data) setRows(data.escalation); }, [data]);
+  if (isPending || !data) return <Skeleton active />;
+  const types = [{ value: '*', label: 'All types' }, ...(picklist('task_type')?.options ?? []).filter((o) => o.active !== false)];
+  const save = async () => {
+    setSaving(true);
+    const escalation = Object.fromEntries(Object.entries(rows).filter(([, v]) => v.backup || v.supervisor));
+    try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, escalation } }); await refetch(); void message.success('Escalation saved'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
+  };
+  const cell = (who: keyof Wait, value: string, label: string) => <InputNumber size="small" min={1} max={who === 'backup' ? 90 : 180} precision={0} suffix="days" disabled={!data.canEdit} aria-label={`${label}: days before the ${who} is told`}
+    value={rows[value]?.[who] ?? null} onChange={(n) => setRows({ ...rows, [value]: { ...rows[value], [who]: n ?? undefined } })} />;
+  return (
+    <Card title="When an overdue task is passed up">
+      <DataTable opens={null} rowKey="value" dataSource={types} pagination={false} size="small"
+        columns={[
+          { title: 'Task type', key: 'l', render: (_, o) => o.label },
+          { title: 'Tell the backup after', key: 'b', width: 180, render: (_, o) => cell('backup', o.value, o.label) },
+          { title: 'Tell the supervisor after', key: 's', width: 200, render: (_, o) => cell('supervisor', o.value, o.label) },
+        ]} />
+      {data.canEdit && <Button type="primary" className="ss-gap-top" loading={saving} onClick={() => void save()}>Save</Button>}
     </Card>
   );
 }

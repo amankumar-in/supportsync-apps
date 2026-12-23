@@ -147,10 +147,13 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
     if (to) await notify(r.agency_id, to, { event: 'task.reminder', kind: 'task', title: 'Task reminder', body: (await mayHear(r.agency_id, to, r)) ? noticeWords(r) : null, link: link(r.id) });
   });
 
+  const { escalateTasks } = await import('./overdue.js');
   let digests = 0;
   const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency ${agencyId ? 'where id = $1' : ''}`, agencyId ? [agencyId] : []);
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: agency.timezone, hour: 'numeric', hourCycle: 'h23' }).format(at));
+    const [own] = await query<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [agency.id]);
+    await escalateTasks(agency.id, own?.settings ?? {}, agency.timezone);
     if (hour !== 8) return;
     const today = dayIn(at, agency.timezone);
     const rows = await taskCounts(agency.id, today);

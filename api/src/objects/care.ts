@@ -828,7 +828,10 @@ defineObject({
   nameField: 'subject',
   fields: [
     text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
-    date('due_date', 'Due date'), text('due_date_basis', 'Due date basis', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
+    date('due_date', 'Due date'), text('due_date_basis', 'Due date basis', { readOnly: true }),
+    // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
+    date('snoozed_until', 'Snoozed until', { readOnly: true }), date('working_date', 'Working date', { readOnly: true }), text('extension_reason', 'Reason for the extension', { readOnly: true, maxLength: 500 }),
+    datetime('escalated_backup_at', 'Backup told', { readOnly: true }), datetime('escalated_supervisor_at', 'Supervisor told', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
     user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),

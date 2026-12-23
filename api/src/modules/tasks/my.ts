@@ -195,11 +195,11 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
 // ---------- To Do setup ----------
 
 export interface TodoStatus { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
-export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; /** Types of task that are completed only with a file or a note on them. */ evidenceTypes: string[]; /** Whether people may delete tasks and comments that others wrote. */ deleteOthers: boolean; dailyCapacity?: number; dueDays: DueDays }
+export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; /** Types of task that are completed only with a file or a note on them. */ /** Days past the date before the backup, then the supervisor, is told. Keyed by task type; '*' is every other type. */ escalation: Record<string, { backup?: number; supervisor?: number }>; evidenceTypes: string[]; /** Whether people may delete tasks and comments that others wrote. */ deleteOthers: boolean; dailyCapacity?: number; dueDays: DueDays }
 
 export function todoSettingsOf(settings: Record<string, unknown>): TodoSettings {
   const raw = (settings.todo ?? {}) as Partial<TodoSettings>;
-  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], evidenceTypes: Array.isArray(raw.evidenceTypes) ? raw.evidenceTypes : [], deleteOthers: raw.deleteOthers === true, dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
+  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], escalation: raw.escalation && typeof raw.escalation === 'object' ? raw.escalation : {}, evidenceTypes: Array.isArray(raw.evidenceTypes) ? raw.evidenceTypes : [], deleteOthers: raw.deleteOthers === true, dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
 }
 
 export async function saveTodoSettings(ctx: Ctx, input: Pick<TodoSettings, 'statuses' | 'memberRequired'> & Partial<TodoSettings>): Promise<TodoSettings> {

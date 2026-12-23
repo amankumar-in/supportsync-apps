@@ -3,7 +3,7 @@
 // One prioritized list, each queue's count beside its name (Epic In Basket folders); a line opens in place with the actions
 // CM-S01 names (open case, complete, log attempt, start note, snooze with reason, hand to backup), and the week as a strip.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Input, Modal, Skeleton, Switch } from 'antd';
+import { Alert, App, Button, Skeleton, Switch } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -11,6 +11,7 @@ import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { Icon } from '../ui/Icon';
 import { Count, Section, Status } from '../ui/Page';
+import { TaskWait } from '../modules/tasks/TaskWait';
 import '../styles/home.css';
 import { zoned } from '../lib/format';
 
@@ -71,8 +72,6 @@ export function MyWork() {
   const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [snooze, setSnooze] = useState<Item | null>(null);
-  const [reason, setReason] = useState('');
   const work = useMyWork();
   if (work.isPending) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (work.error || !work.data) return <Alert type="error" showIcon title="My Work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} />;
@@ -97,24 +96,6 @@ export function MyWork() {
     try { await api(`/api/o/task/${String(i.row.id)}`, { method: 'PATCH', json: { status: 'done' } }); void message.success('Completed'); setOpenKey(null); refresh(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not complete.'); }
   };
-  const handToBackup = async (i: Item) => {
-    const episodeId = i.row.episode_id ? String(i.row.episode_id) : null;
-    if (!episodeId) { void message.info('Task has no episode, so no backup care manager.'); return; }
-    try {
-      const ep = await api<{ backup_care_manager_id?: string | null }>(`/api/o/episode/${episodeId}`);
-      if (!ep.backup_care_manager_id) { void message.info('No backup care manager on this episode.'); return; }
-      await api(`/api/o/task/${String(i.row.id)}`, { method: 'PATCH', json: { assignee_id: ep.backup_care_manager_id } });
-      void message.success('Handed to backup'); setOpenKey(null); refresh();
-    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not hand to backup.'); }
-  };
-  const doSnooze = async () => {
-    if (!snooze || reason.trim().length < 3) return;
-    try {
-      await api(`/api/tasks/${String(snooze.row.id)}/comments`, { json: { body: `Snoozed to tomorrow: ${reason.trim()}` } });
-      await api(`/api/o/task/${String(snooze.row.id)}`, { method: 'PATCH', json: { due_date: dayjs(today).add(1, 'day').format('YYYY-MM-DD') } });
-      void message.success('Snoozed to tomorrow'); setSnooze(null); setReason(''); refresh();
-    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not snooze.'); }
-  };
   const memberOf = (i: Item) => (i.row.member_id ? String(i.row.member_id) : null);
   const caseLink = (i: Item) => (i.row.episode_id ? `/o/episode/${String(i.row.episode_id)}` : i.section === 'acknowledge' ? `/o/referral/${String(i.row.id)}` : memberOf(i) ? `/o/member/${memberOf(i)}` : null);
 
@@ -130,8 +111,7 @@ export function MyWork() {
         {i.section === 'clocks' && i.row.task_id && <Button onClick={() => navigate(`/tasks?task=${String(i.row.task_id)}`)}>Open step</Button>}
         {memberOf(i) && <Button icon={<Icon name="phone" />} onClick={() => navigate(`/o/member/${memberOf(i)}?group=case&contact=1`)}>Log outreach attempt</Button>}
         {memberOf(i) && <Button icon={<Icon name="note" />} onClick={() => navigate(`/notes/new?member=${memberOf(i)}`)}>New note</Button>}
-        {i.section === 'tasks' && <Button icon={<Icon name="clock" />} onClick={() => setSnooze(i)}>Snooze</Button>}
-        {i.section === 'tasks' && <Button icon={<Icon name="swap" />} onClick={() => void handToBackup(i)}>Hand to backup</Button>}
+        {i.section === 'tasks' && <TaskWait taskId={String(i.row.id)} overdue={String(i.row.due_date ?? '') < today} onDone={() => { setOpenKey(null); refresh(); }} />}
       </div>
     </div>
   );
@@ -159,9 +139,6 @@ export function MyWork() {
         ))}
         {all.length === 0 ? <p className="dy-none">No work items</p> : empty.length > 0 && <p className="dy-none">{empty.map((g) => g.empty).join('. ')}.</p>}
       </Section>
-      <Modal open={Boolean(snooze)} title="Snooze to tomorrow" okText="Snooze" onOk={() => void doSnooze()} okButtonProps={{ disabled: reason.trim().length < 3 }} onCancel={() => { setSnooze(null); setReason(''); }} destroyOnHidden>
-        <Input.TextArea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" maxLength={500} aria-label="Reason" />
-      </Modal>
     </>
   );
 }

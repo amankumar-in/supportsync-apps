@@ -279,6 +279,8 @@
 
 /* Print: the open task, or else the list, without the menu, the buttons and the boxes. */
 .tk-print-title { display: none; }
+.tk-wait { display: flex; flex-wrap: wrap; gap: var(--ss-space-2, 8px); }
+
 @media print {
   .fr-menu, .fr-top, .fr-tabs, .tk-section-head .ant-btn, .tk-views, .tk-filterbar, .tk-inline-add, .tk-add-section, .tk-bulk, .tk-run, .tk-page .pg-actions, .tk-page .tk-row .ant-btn, .ant-message { display: none !important; }
   .tk-print-title { display: block; }
