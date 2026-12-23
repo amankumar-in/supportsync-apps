@@ -71,6 +71,19 @@ export function NewPasswordPage() {
   );
 }
 
+/** Where the printed access sheet leads: the code on it opens the same set-up page as a link does (PORT-013). */
+export function SheetPage() {
+  const { t } = usePortal(); const navigate = useNavigate(); const [code, setCode] = useState('');
+  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return (
+    <Frame title={t.setUp}>
+      <label className="pt-label" htmlFor="pt-sheet-code">{t.sheetCode}</label>
+      <Input id="pt-sheet-code" className="ss-gap-bottom" size="large" autoComplete="off" autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value)} onPressEnter={() => clean.length === 12 && navigate(clean)} />
+      <div className="pt-actions"><Button type="primary" size="large" block disabled={clean.length !== 12} onClick={() => navigate(clean)}>{t.sheetGo}</Button></div>
+    </Frame>
+  );
+}
+
 export function StartPage() {
   const { token = '' } = useParams();
   const { t, lang } = usePortal();

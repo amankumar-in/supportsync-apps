@@ -763,9 +763,9 @@ async function setPortalFlag(agency: AgencyRow, memberId: string, enabled: boole
 
 export const IDENTITY_METHODS = ['photo_id', 'known_to_staff', 'agency_records', 'other'] as const;
 
-export interface InviteRow { code_hash?: string | null; id: string; agency_id: string; member_id: string; contact_id: string | null; kind: 'link' | 'assisted'; email: string | null; expires_at: Date; attempts: number; identity_method: string | null; used_at: Date | null; revoked_at: Date | null; created_by: string; created_by_name: string; created_at: Date }
+export interface InviteRow { code_hash?: string | null; id: string; agency_id: string; member_id: string; contact_id: string | null; kind: 'link' | 'assisted' | 'sheet'; email: string | null; expires_at: Date; attempts: number; identity_method: string | null; used_at: Date | null; revoked_at: Date | null; created_by: string; created_by_name: string; created_at: Date }
 
-export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'link' | 'assisted'; email?: string | null; contact_id?: string | null; identity_method?: string | null }) {
+export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'link' | 'assisted' | 'sheet'; email?: string | null; contact_id?: string | null; identity_method?: string | null }) {
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) throw notFound('Member');
   const settings = portalSettings(ctx.agency);
@@ -782,11 +782,14 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
     const [active] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active'`, [ctx.agency.id, memberId]);
     if (active) throw conflict('This member already has member website access.');
   }
+  // A printed sheet or a new code is handed over only by someone who checked, face to face, who the person is (PORT-037).
+  if (input.kind === 'sheet' && !(IDENTITY_METHODS as readonly string[]).includes(String(input.identity_method))) throw badRequest('Check this person’s identity in person, and record how you checked it.');
   if (input.kind === 'assisted' && !(IDENTITY_METHODS as readonly string[]).includes(String(input.identity_method))) throw badRequest('Record how you checked this person’s identity.');
   const email = clip(input.email ?? (contact ? contact.email : member.email), 200).toLowerCase() || null;
   if (input.kind === 'link' && (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) throw badRequest('Enter the email address this person will sign in with.');
   if (email) await assertEmailFree(ctx.agency.id, email, contact ? null : memberId);
-  const token = randomBytes(32).toString('base64url');
+  // On paper the person types the code, so it is short and leaves out letters that look alike (59 bits; wrong dates of birth still lock it).
+  const token = input.kind === 'sheet' ? Array.from({ length: 12 }, () => SHEET_LETTERS[randomInt(0, SHEET_LETTERS.length)]).join('') : randomBytes(32).toString('base64url');
   const code = input.kind === 'link' ? String(randomInt(0, 1_000_000)).padStart(6, '0') : null;
   const at = now();
   const expires = new Date(at.getTime() + (input.kind === 'assisted' ? settings.assisted_minutes * 60_000 : settings.invite_hours * 3_600_000));
@@ -799,8 +802,10 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${input.kind === 'assisted' ? 'Started assisted set-up of the member website' : 'Created a member website invitation'}${contact ? ' for a helper' : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'invite_created', detail: { invite: row!.id, kind: input.kind, helper: Boolean(contact), identity_method: input.identity_method ?? null } });
   // The token is returned once and never stored. The link carries nothing about the person.
-  return { id: row!.id, path: memberPath(ctx.agency, `/start/${token}`), expires_at: expires, kind: input.kind, code };
+  return { id: row!.id, path: memberPath(ctx.agency, `/start/${token}`), expires_at: expires, kind: input.kind, code, sheet: input.kind === 'sheet' ? { path: memberPath(ctx.agency, '/start'), code: token.replace(/(.{4})(?=.)/g, '$1-') } : null };
 }
+
+const SHEET_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /** One sign-in identifier belongs to one person (PORT-001). */
 async function assertEmailFree(agencyId: string, email: string, forMemberId: string | null): Promise<void> {
@@ -809,7 +814,7 @@ async function assertEmailFree(agencyId: string, email: string, forMemberId: str
 }
 
 async function inviteByToken(token: string): Promise<InviteRow & { agency: AgencyRow }> {
-  if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) throw expiredLink();
+  if (!/^([A-Za-z0-9_-]{30,60}|[A-HJ-NP-Z2-9]{12})$/.test(token)) throw expiredLink();
   const [invite] = await across('public', () => query<InviteRow & { agency: AgencyRow }>(`select i.*, row_to_json(a) as agency from portal_invite i join agency a on a.id = i.agency_id where i.token_hash = $1`, [hashToken(token)]));
   // Expired, used, taken back, locked or unknown: one answer, with no personal detail (PORT-015).
   if (!invite || !inviteUsable(invite, now()) || invite.agency.status === 'suspended' || !agencyHas(invite.agency, 'portal')) throw expiredLink();

@@ -30,7 +30,7 @@ import { MessagesPage } from './messages';
 import { AppointmentsPage, BillsPage, CarePlanPage, ContactCheck, SettingsPage } from './pages';
 import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
-import { CantSignInPage, ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
+import { CantSignInPage, ForgotPage, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 
@@ -189,6 +189,7 @@ export function PortalApp() {
         {/* Its own App, so that questions and short messages are as large as the pages and speak their language. */}
         <App component={false}>
         <Routes>
+          <Route path="start" element={<SheetPage />} />
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
           <Route path="forgot-password" element={<ForgotPage />} />

@@ -61,7 +61,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [link, setLink] = useState<{ url: string; emailed: boolean; expires: string; kind: string; code?: string | null } | null>(null);
+  const [link, setLink] = useState<{ url: string; emailed: boolean; expires: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null } | null>(null);
   // One form per dialog: a shared one carried the last dialog's answers into the next.
   const [code, setCode] = useState<string | null>(null);
   const [codeForm] = Form.useForm();
@@ -127,12 +127,23 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
             ...(d.account.closed_at ? [{ key: 'closed', label: 'Closed', children: `${formatDate(d.account.closed_at)}${d.account.closed_reason ? ` · ${d.account.closed_reason}` : ''}` }] : []),
           ]} />
         ) : <Typography.Paragraph type="secondary">{waiting ? `Invitation pending · Expires ${formatDateTime(waiting.expires_at)}` : 'No member website account'}</Typography.Paragraph>}
-        {link && (
+        {link?.sheet && (
+          <Modal open title="Access sheet" onCancel={() => setLink(null)} footer={[<Button key="print" type="primary" onClick={() => window.print()}>Print</Button>]}>
+            <div className="ps-sheet">
+              <h2>{d.member.name}</h2>
+              <p>1. On a phone or computer, go to <strong>{new URL(link.sheet.path, window.location.origin).href}</strong><br />1. En un teléfono o computadora, visite la dirección de arriba.</p>
+              <p>2. Type this code: / Escriba este código:</p>
+              <p className="ps-sheet-code">{link.sheet.code}</p>
+              <p>The code works once, until {formatDateTime(link.expires)}. Keep this paper private.<br />El código sirve una sola vez. Guarde esta hoja en privado.</p>
+            </div>
+          </Modal>
+        )}
+        {link && !link.sheet && (
           <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Open this link on the member’s device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<><Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.{link.code && <><br />They also need this code. Give it by phone or on paper, never in a text or email:<Typography.Title level={3} copyable>{link.code}</Typography.Title></>}</>} closable onClose={() => setLink(null)} />
         )}
         {d.invites.filter((i) => !i.contact_id).length > 0 && (
           <ul className="ps-list">{d.invites.filter((i) => !i.contact_id).slice(0, 4).map((i) => (
-            <li key={i.id}><span>{i.kind === 'assisted' ? 'In person' : `Email link: ${i.email ?? 'member'}`} · {formatDateTime(i.created_at)} · {i.created_by_name}</span><span className="ps-actions"><Tag color={i.state === 'waiting' ? 'gold' : i.state === 'used' ? 'green' : 'default'} variant="filled">{{ waiting: 'Pending', used: 'Used', cancelled: 'Canceled', expired: 'Expired' }[i.state]}</Tag>{editable && i.state === 'waiting' && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/invites/${i.id}/revoke`, { json: {} }), 'Invitation canceled')}>Cancel invitation</Button>}</span></li>
+            <li key={i.id}><span>{i.kind === 'assisted' ? 'In person' : i.kind === 'sheet' ? 'Printed sheet' : `Email link: ${i.email ?? 'member'}`} · {formatDateTime(i.created_at)} · {i.created_by_name}</span><span className="ps-actions"><Tag color={i.state === 'waiting' ? 'gold' : i.state === 'used' ? 'green' : 'default'} variant="filled">{{ waiting: 'Pending', used: 'Used', cancelled: 'Canceled', expired: 'Expired' }[i.state]}</Tag>{editable && i.state === 'waiting' && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/invites/${i.id}/revoke`, { json: {} }), 'Invitation canceled')}>Cancel invitation</Button>}</span></li>
           ))}</ul>
         )}
       </section>
@@ -217,17 +228,17 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <ReviewDialog item={reviewing} onClose={() => setReviewing(null)} onDone={() => void refresh()} />
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted'; email?: string; identity_method?: string; send?: boolean }) => {
-          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string; code?: string | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.kind === 'assisted' ? values.identity_method : null, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
-          if (result) setLink({ code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
+        onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted' | 'sheet'; email?: string; identity_method?: string; send?: boolean }) => {
+          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.kind !== 'link' ? values.identity_method : null, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
+          if (result) setLink({ sheet: (result as { sheet?: { path: string; code: string } | null }).sheet, code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
         })}>
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
         <Form form={inviteForm} layout="vertical" requiredMark={false} initialValues={{ kind: 'link', email: d.member.email ?? '', send: true }}>
           <Form.Item name="kind" label="Method">
-            <Radio.Group className="ps-choices" options={[{ value: 'link', label: 'Email link' }, { value: 'assisted', label: 'In person, after verifying identity' }]} />
+            <Radio.Group className="ps-choices" options={[{ value: 'link', label: 'Email link' }, { value: 'assisted', label: 'In person, after verifying identity' }, { value: 'sheet', label: 'Printed sheet, after verifying identity' }]} />
           </Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>
-            {({ getFieldValue }) => (getFieldValue('kind') === 'assisted' ? (
+            {({ getFieldValue }) => (getFieldValue('kind') !== 'link' ? (
               <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
             ) : (
               <>

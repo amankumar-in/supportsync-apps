@@ -46,7 +46,7 @@ import { agencyToday } from '../lib/agency-date.js';
 let overdueTimer: NodeJS.Timeout | null = null;
 const uuid = z.string().uuid();
 const id = z.object({ id: uuid });
-const token = z.object({ token: z.string().min(20).max(80) });
+const token = z.object({ token: z.string().min(12).max(80) });
 const note = z.object({ note: z.string().max(1000).nullable().optional() });
 
 /** Everything the member app's first screen shows, in one answer. Each part is empty rather than an error when the
@@ -279,7 +279,7 @@ export async function portalRoutes(app: FastifyInstance) {
   const member = (request: FastifyRequest<{ Params: { id: string } }>) => uuid.parse(request.params.id);
   app.get<{ Params: { id: string } }>('/api/members/:id/portal', async (request) => portal.staffOverview(await staff(request, member(request), 'view'), member(request)));
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/invites', async (request, reply) => {
-    const body = z.object({ kind: z.enum(['link', 'assisted']), email: z.string().max(200).nullable().optional(), contact_id: uuid.nullable().optional(), identity_method: z.enum(portal.IDENTITY_METHODS).nullable().optional(), send: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ kind: z.enum(['link', 'assisted', 'sheet']), email: z.string().max(200).nullable().optional(), contact_id: uuid.nullable().optional(), identity_method: z.enum(portal.IDENTITY_METHODS).nullable().optional(), send: z.boolean().optional() }).parse(request.body);
     const ctx = await staff(request, member(request), 'edit');
     if (body.kind === 'link' && body.send === true) { const unsafe = await safeContactProblem(ctx.agency.id, member(request), agencyToday(ctx)); if (unsafe) throw conflict(unsafe); }
     const made = await portal.createInvite(ctx, member(request), body);
