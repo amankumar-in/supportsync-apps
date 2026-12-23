@@ -17,5 +17,5 @@ route('POST /api/plan-forms/holds/:id/clear', 'clear_plan_form_hold', 'Clear a h
 
 skip('the person signs on the screen', 'POST /api/plan-forms/:id/finalize', 'POST /api/plan-forms/:id/signing');
 skip('get_plan_form_boxes gives the same boxes without their place on the page', 'GET /api/plan-forms/:id');
-skip('file upload', 'POST /api/plan-forms/blanks');
-skip('file download', 'GET /api/plan-forms/:id/blank', 'GET /api/plan-forms/:id/pdf');
+skip('file upload', 'POST /api/plan-forms/blanks', 'POST /api/plan-forms/own-blanks');
+skip('file download', 'GET /api/plan-forms/:id/blank', 'GET /api/plan-forms/:id/pdf', 'GET /api/plan-forms/own-blanks/:id/file');

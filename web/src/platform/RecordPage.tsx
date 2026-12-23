@@ -135,7 +135,7 @@ function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
   );
 }
 
-export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead }
+export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead }
 
 export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();
@@ -235,6 +235,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   // Any record about a person, a partner or money can hold files, the way Salesforce records have Files.
   const filesTab = can('document.view') && ['care', 'crm', 'billing', 'clinical'].includes(def.group ?? '') && !['document', 'member'].includes(object) && !(def.related ?? []).some((rel) => rel.object === 'document') && !def.hidden;
 
+  // On a tab with work of its own, nobody comes to edit the record: Edit stands in the menu there.
+  const toMenu = Boolean(extra.tabs?.find((t) => t.key === tabKey)?.ownWork);
   return (
     <div className="ss-page ss-record">
       <Head
@@ -245,7 +247,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             <MoreActions
               folded={own && <>{own.folded}{extra.actions}</>}
               items={[
-                ...(own && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
+                ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
                 ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
                 { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
@@ -254,7 +256,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             >
               {!own && extra.actions}
             </MoreActions>
-            {own ? own.buttons : canEdit && <Button type="primary" onClick={() => setEditOpen(true)}>Edit</Button>}
+            {own ? own.buttons : canEdit && !toMenu && <Button type="primary" onClick={() => setEditOpen(true)}>Edit</Button>}
           </>
         )}
       />

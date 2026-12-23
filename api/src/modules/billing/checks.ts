@@ -138,7 +138,7 @@ export interface LineFacts {
   /** Why a diagnosis code on the charge cannot be billed for its date. */
   badDiagnoses?: string[];
   coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
-  authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean ; /** Approved later than the flag on this service: a person links it. */ toLink?: boolean };
+  authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; /** The plan's limits per day, week, month or amount that this charge would pass. */ limits?: Array<{ per: 'day' | 'week' | 'month' | 'amount'; max: number; used: number; needs: number }>; /** The plan approved another provider. */ provider?: { approved: string; certain: boolean } | null; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean ; /** Approved later than the flag on this service: a person links it. */ toLink?: boolean };
   duplicates: string[];
   coding?: EditFacts | null;
   overlaps: string[];
@@ -283,9 +283,14 @@ export function checkLine(f: LineFacts): LineCheckResult {
       else if (f.authorization.authorized !== null && f.authorization.usedByOthers + L.units > f.authorization.authorized) {
         const left = Math.max(0, f.authorization.authorized - f.authorization.usedByOthers);
         add('authorization_units_used_up', 'hold', 'authorization_units_used_up', `Authorization ${f.authorization.number ?? ''} has ${left} of ${count(f.authorization.authorized, 'unit')} left and this charge needs ${L.units}.`.replace('  ', ' '), 'Lead care manager');
-      } else if (f.authorization.toLink) add('authorization_to_link', 'hold', 'authorization_to_link', `Authorization ${f.authorization.number ?? ''} was approved after this service was flagged and may cover it. Link the service to it under Authorizations.`, 'Lead care manager');
+      } else if (f.authorization.limits?.length) {
+        const name = `Authorization ${f.authorization.number ?? ''}`.trim();
+        for (const x of f.authorization.limits) add(`authorization_limit_${x.per}`, 'hold', 'authorization_units_used_up', x.per === 'amount' ? `${name} is approved for $${x.max.toFixed(2)}. Other charges use $${x.used.toFixed(2)} and this one needs $${x.needs.toFixed(2)}.` : `${name} allows ${count(x.max, 'unit')} per ${x.per}. Other charges in that ${x.per} use ${x.used} and this one needs ${x.needs}.`, 'Lead care manager');
+      } else if (f.authorization.provider?.certain) add('authorization_other_provider', 'hold', 'no_authorization', `The plan approved ${f.authorization.provider.approved}. Neither the staff member nor the billing provider of this charge has that NPI.`, 'Lead care manager');
+      else if (f.authorization.toLink) add('authorization_to_link', 'hold', 'authorization_to_link', `Authorization ${f.authorization.number ?? ''} was approved after this service was flagged and may cover it. Link the service to it under Authorizations.`, 'Lead care manager');
       else authCounted = true;
-    } else if (f.authorization.found && f.authorization.inDates && (f.authorization.authorized === null || f.authorization.usedByOthers + L.units <= f.authorization.authorized)) authCounted = true;
+    } else if (f.authorization.found && f.authorization.inDates && (f.authorization.authorized === null || f.authorization.usedByOthers + L.units <= f.authorization.authorized) && !f.authorization.limits?.length) authCounted = true;
+    if (needsAuth && f.authorization.inDates && f.authorization.provider && !f.authorization.provider.certain) add('authorization_provider_name', 'warning', 'other', `The plan approved “${f.authorization.provider.approved}”. Check that this is the staff member or the billing provider of this charge.`, 'Billing specialist');
   }
 
   for (const b of f.benefit ?? []) add(b.code, b.level, 'benefit_limit', b.message, REVIEWED.includes(b.code) || b.code.endsWith('_minutes') ? 'Billing specialist' : 'Lead care manager');

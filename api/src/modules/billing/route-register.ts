@@ -14,8 +14,11 @@ import type { RecordRow } from '../../platform/types.js';
 import { create, get, rows, twoPeopleRequired, update } from './store.js';
 
 export type Transaction = 'claims_out' | 'ack_in' | 'remit_in' | 'claim_status' | 'eligibility' | 'authorization';
-export type RouteType = 'portal' | 'paper' | 'invoice' | 'direct_edi' | 'clearinghouse';
+export type RouteType = 'portal' | 'paper' | 'fax' | 'secure_email' | 'phone' | 'invoice' | 'direct_edi' | 'clearinghouse';
 export const TRANSACTIONS: Transaction[] = ['claims_out', 'ack_in', 'remit_in', 'claim_status', 'eligibility', 'authorization'];
+/** What each kind of work can go by. An authorization request is sent by staff: no electronic connection for it exists yet. */
+export const ALLOWED: Record<Transaction, RouteType[]> = { claims_out: ['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'], ack_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], remit_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], claim_status: ['portal', 'phone', 'direct_edi', 'clearinghouse'], eligibility: ['portal', 'phone', 'direct_edi', 'clearinghouse'], authorization: ['portal', 'fax', 'secure_email', 'phone', 'paper'] };
+const fits = (transaction: unknown, type: unknown) => { if (!ALLOWED[transaction as Transaction]?.includes(type as RouteType)) throw badRequest(`${label('route_transaction', transaction)} cannot go by “${label('route_type', type)}”.`); };
 const ELECTRONIC: RouteType[] = ['direct_edi', 'clearinghouse'];
 const label = (list: string, value: unknown) => getPicklist(list)?.options.find((o) => o.value === value)?.label ?? String(value ?? '');
 
@@ -76,7 +79,7 @@ export async function listRoutes(ctx: Ctx) {
   await ensureRoutes(ctx);
   const list = (await rows(ctx, 'billing_route', `t.status <> 'retired'`, [], 'order by t.created_at asc')) as unknown as RecordRow[];
   const payers = await query<{ id: string; name: string }>(`select id, coalesce(short_name, name) as name from o_payer where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
-  return { payers, routes: list.map(view), onboarding: ONBOARDING, can_edit: ctx.can('payer_contract.edit'), can_approve: ctx.can('setup.agency') || ctx.can('billing.submit'), two_people: twoPeopleRequired(ctx) };
+  return { payers, routes: list.map(view), onboarding: ONBOARDING, allowed: ALLOWED, can_edit: ctx.can('payer_contract.edit'), can_approve: ctx.can('setup.agency') || ctx.can('billing.submit'), two_people: twoPeopleRequired(ctx) };
 }
 
 const EDITABLE = ['route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'notes'];
@@ -91,6 +94,7 @@ export async function saveRoute(ctx: Ctx, id: string, input: Record<string, unkn
   for (const key of EDITABLE) if (input[key] !== undefined) patch[key] = input[key];
   for (const value of Object.values(patch)) if (typeof value === 'string' && SECRET.test(value)) throw badRequest('Do not put a password or other sign-in secret here. SupportSync stores none; keep it in the agency’s own password manager.');
   if (patch.portal_users !== undefined) patch.portal_users = (Array.isArray(patch.portal_users) ? patch.portal_users : []).map((n) => String(n).trim().slice(0, 120)).filter(Boolean).slice(0, 20);
+  if (patch.route_type !== undefined && patch.route_type !== route.route_type) fits(route.transaction, patch.route_type);
   const material = ['route_type', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k] ?? null) !== JSON.stringify(route[k] ?? null));
   if (material) Object.assign(patch, { prepared_by: ctx.user.id, ...(route.status === 'approved' ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'Changed after approval: approve it again.' } : {}) });
   else if (!route.prepared_by) patch.prepared_by = ctx.user.id;
@@ -134,6 +138,7 @@ export async function setRouteStatus(ctx: Ctx, id: string, status: 'suspended' |
 
 export async function addRoute(ctx: Ctx, input: { payer_id: string; transaction: Transaction; route_type: RouteType }) {
   if (!ctx.can('payer_contract.edit')) throw forbidden('Your role does not allow you to change billing setup.');
+  fits(input.transaction, input.route_type);
   const [open] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status = 'draft'`, [input.payer_id, input.transaction], 'limit 1');
   if (open) throw conflict(`${open.number} is already being prepared for this payer and transaction. Finish that one.`);
   return view(await create(ctx, 'billing_route', { ...input, status: 'draft', onboarding: {}, prepared_by: ctx.user.id }));
@@ -156,6 +161,18 @@ export async function requireRoute(ctx: Ctx, payerId: string, transaction: Trans
   if (!route) throw badRequest(`No approved route is on the register for ${what}. Open Billing setup, Routes, complete that entry and have it approved.`);
   if (kinds && !kinds.includes(route.route_type as RouteType)) throw badRequest(`The approved route for ${what} is “${label('route_type', route.route_type)}” (${route.number}), which does not cover this way of sending. Change the route on the register, or send it the approved way.`);
   return route;
+}
+
+export interface ChosenRoute { type: RouteType; electronic: boolean; approved: boolean }
+/** How each kind of work goes to one payer, as somebody chose it: the approved entry, else the one being prepared. An entry the product started by itself is not a choice. */
+export async function chosenRoutes(agencyId: string, payerId: string): Promise<Partial<Record<Transaction, ChosenRoute>>> {
+  const list = await query<{ transaction: Transaction; route_type: RouteType; status: string }>(`select distinct on (transaction) transaction, route_type, status from o_billing_route where agency_id = $1 and payer_id = $2 and deleted_at is null and (status = 'approved' or (status = 'draft' and prepared_by is not null)) order by transaction, (status = 'approved') desc, created_at desc`, [agencyId, payerId]);
+  return Object.fromEntries(list.map((r) => [r.transaction, { type: r.route_type, electronic: ELECTRONIC.includes(r.route_type), approved: r.status === 'approved' }]));
+}
+/** Chooses how one kind of work goes, on the entry the register already has. Changing an approved one takes its approval off. */
+export async function choosePayerRoute(ctx: Ctx, input: { payer_id: string; transaction: Transaction; route_type: RouteType }) {
+  await get(ctx, 'payer', input.payer_id); const [entry] = await rows(ctx, 'billing_route', `t.payer_id = $2 and t.transaction = $3 and t.status in ('approved', 'draft')`, [input.payer_id, input.transaction], `order by (t.status = 'approved') desc, t.created_at desc limit 1`);
+  return entry ? saveRoute(ctx, String(entry.id), { route_type: input.route_type }) : addRoute(ctx, input);
 }
 
 export const markRouteUsed = (ctx: Ctx, routeId: string) => query(`update o_billing_route set last_used_at = $2 where id = $1 and agency_id = $3`, [routeId, now(), ctx.agency.id]);
