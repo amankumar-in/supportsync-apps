@@ -112,7 +112,7 @@ export async function organizationTree(ctx: Ctx, id: string) {
        top as (select id from up order by d desc limit 1),
        tree as (select o.id, o.parent_id, 0 as d from o_organization o join top on top.id = o.id union all select o.id, o.parent_id, tree.d + 1 from o_organization o join tree on o.parent_id = tree.id where o.agency_id = $1 and o.deleted_at is null and tree.d < 20)
      select distinct on (t.id) t.id, t.parent_id, (select count(*) from o_contact c where c.organization_id = t.id and c.deleted_at is null)::int as contacts,
-       (select count(*) from o_opportunity p where p.organization_id = t.id and p.deleted_at is null and p.stage not in ('won', 'lost'))::int as open from tree t order by t.id limit 500`, [ctx.agency.id, id]);
+       (select count(*) from o_opportunity p where p.organization_id = t.id and p.deleted_at is null and p.result = 'open')::int as open from tree t order by t.id limit 500`, [ctx.agency.id, id]);
   const names = await visibleNames(ctx, 'organization', rows.map((r) => r.id)); const shown = rows.filter((r) => names.has(r.id));
   return shown.map((r) => ({ ...r, parent_id: names.has(r.parent_id ?? '') ? r.parent_id : null, name: names.get(r.id)! })).sort((a, b) => a.name.localeCompare(b.name));
 }

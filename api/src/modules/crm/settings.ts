@@ -41,7 +41,7 @@ const input = z.object({
 defineAction({ name: 'get_crm_settings', title: 'Get CRM settings', effect: 'read', permission: ['lead.view'], description: 'Response times for leads, agreement reminders and how long closed leads are kept.', input: z.object({}), run: async (ctx) => crmSettings(ctx.agency.settings) });
 defineAction({
   name: 'get_lead_distribution', title: 'Get leads by owner', effect: 'read', permission: ['setup.customize'], description: 'How many leads each person got in the last 30 days, and how many are open now.', input: z.object({}),
-  run: async (ctx) => ({ people: await query(`select l.owner_id as user_id, u.name, count(*) filter (where l.created_at >= $2::timestamptz - interval '30 days')::int as given, count(*) filter (where l.status not in ('converted','unqualified','lost'))::int as open
+  run: async (ctx) => ({ people: await query(`select l.owner_id as user_id, u.name, count(*) filter (where l.created_at >= $2::timestamptz - interval '30 days')::int as given, count(*) filter (where l.result = 'open')::int as open
      from o_lead l join "user" u on u.id = l.owner_id where l.agency_id = $1 and l.deleted_at is null group by 1, 2 order by 3 desc, 2`, [ctx.agency.id, now()]) }),
 });
 defineAction({

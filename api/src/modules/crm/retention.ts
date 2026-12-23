@@ -13,7 +13,7 @@ export async function removeOldLeadDetails(): Promise<number> {
   for (const agency of await query<{ id: string; settings: Record<string, unknown> | null }>(`select id, settings from agency where status = 'active' and (settings #>> '{crm,closed_lead_months}') is not null`)) {
     const months = crmSettings(agency.settings).closed_lead_months; if (!months) continue;
     const ctx = await systemCtx(agency.id); const today = agencyToday(ctx);
-    const old = await query<{ id: string; number: string }>(`select id, number from o_lead where agency_id = $1 and type = 'member' and status in ('unqualified', 'lost') and details_removed_on is null and closed_on < ($2::date - make_interval(months => $3))::date limit 500`, [agency.id, today, months]);
+    const old = await query<{ id: string; number: string }>(`select id, number from o_lead where agency_id = $1 and type = 'member' and result = 'lost' and details_removed_on is null and closed_on < ($2::date - make_interval(months => $3))::date limit 500`, [agency.id, today, months]);
     for (const lead of old) {
       await transaction(async (q) => {
         await q(`update o_lead set first_name = 'Removed', ${PERSONAL.map((c) => `"${c}" = ${c === 'custom' ? "'{}'::jsonb" : 'null'}`).join(', ')}, details_removed_on = $2 where id = $1`, [lead.id, today]);

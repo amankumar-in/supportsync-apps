@@ -6,6 +6,7 @@ import { checkOpportunity } from '../modules/crm/pipelines.js';
 import { myQueuesSql } from '../modules/crm/queues.js';
 import { crmSettings, responseHours } from '../modules/crm/settings.js';
 import { defineObject } from '../platform/registry.js';
+import { resultOf } from '../platform/stages.js';
 import { address, addressKeys, area, bool, date, datetime, email, money, multi, num, pct, phone, pick, ref, tags, text, url, user } from './helpers.js';
 
 defineObject({
@@ -108,7 +109,7 @@ defineObject({
     bool('do_not_contact', 'Do not contact'), area('contact_instructions', 'Contact instructions', { maxLength: 500 }), pick('other_ecm', 'Other ECM provider', 'other_ecm', { visibleWhen: { field: 'type', in: ['member', null] } }),
     area('need', 'Needs'),
     num('contact_attempts', 'Contact attempts', { readOnly: true, default: 0 }), date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
-    pick('lost_reason', 'Closed reason', 'lost_reason', { visibleWhen: { field: 'status', in: ['unqualified', 'lost'] } }),
+    pick('lost_reason', 'Closed reason', 'lost_reason', { visibleWhen: { field: 'result', in: ['lost'] } }), pick('result', 'Result', 'stage_result', { readOnly: true }),
     ref('converted_member_id', 'Converted member', 'member', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }), ref('converted_referral_id', 'Converted referral', 'referral', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }),
     ref('converted_organization_id', 'Converted organization', 'organization', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }), ref('converted_opportunity_id', 'Converted opportunity', 'opportunity', { readOnly: true, visibleWhen: { field: 'status', in: ['converted'] } }),
     datetime('response_due_at', 'First response due', { readOnly: true }), datetime('first_response_at', 'First response', { readOnly: true }),
@@ -136,10 +137,12 @@ defineObject({
     // Every new lead gets a time by which someone should answer it. The agency sets how many hours; 0 turns it off.
     beforeSave: async (ctx, next, existing) => {
       if (existing?.status === 'converted' && !ctx.system) throw badRequest('This lead was converted. Change the record it became.');
+      const { picklistOptions } = await import('../platform/engine.js'); const status = String(next.status ?? existing?.status ?? 'new');
+      next.result = resultOf((await picklistOptions(ctx.agencyId, 'lead_status')).find((o) => o.value === status)); const closes = next.result === 'lost' && status !== existing?.status;
       // A closed lead says why, whichever screen, list or board closed it.
-      if (['unqualified', 'lost'].includes(String(next.status)) && next.status !== existing?.status && !(next.lost_reason ?? existing?.lost_reason)) throw fieldError('lost_reason', 'Closed reason is required.');
+      if (closes && !(next.lost_reason ?? existing?.lost_reason)) throw fieldError('lost_reason', 'Closed reason is required.');
       const { todayAt } = await import('../lib/agency-date.js'); const today = () => todayAt(ctx.query as Parameters<typeof todayAt>[0], ctx.agencyId);
-      if (next.status !== undefined && next.status !== existing?.status) next.closed_on = ['unqualified', 'lost'].includes(String(next.status)) ? await today() : null;
+      if (next.status !== undefined && next.status !== existing?.status) next.closed_on = closes ? await today() : null;
       if (!existing && !next.type) next.type = leadType(next);
       // In a queue it waits without an owner. Taking it out of the queue, or giving it to someone, is a choice of its own.
       if (next.queue_id !== undefined && (next.queue_id || null) !== (existing?.queue_id ?? null)) { next.queued_at = next.queue_id ? now().toISOString() : null; if (next.queue_id && (next.owner_id === undefined || !existing)) next.owner_id = null; }
@@ -173,7 +176,7 @@ defineObject({
     date('close_date', 'Close date'), date('start_date', 'Start date'),
     ref('program_id', 'Program', 'program'), ref('campaign_id', 'Campaign', 'campaign'),
     text('next_step', 'Next step'), date('next_step_date', 'Next step date'),
-    pick('lost_reason', 'Lost reason', 'lost_reason', { visibleWhen: { field: 'stage', in: ['lost'] } }),
+    pick('lost_reason', 'Lost reason', 'lost_reason', { visibleWhen: { field: 'result', in: ['lost'] } }), pick('result', 'Result', 'stage_result', { readOnly: true }),
     text('competitors', 'Competitors'),
     area('description', 'Description'), tags('tags', 'Tags'),
   ],

@@ -157,17 +157,17 @@ export interface PicklistOption {
   /** For opportunity stages: the pipelines that use this stage. Every pipeline uses it when left out. */
   pipelines?: string[];
   /** For stage lists: a closed value that was won or lost. */
-  outcome?: 'won' | 'lost';
+  outcome?: 'won' | 'lost' | null;
   /** Chance of winning in this stage, 0 to 100, and where it counts in the forecast. */
-  probability?: number;
-  forecast?: 'pipeline' | 'best_case' | 'commit' | 'omitted';
+  probability?: number | null;
+  forecast?: 'pipeline' | 'best_case' | 'commit' | 'omitted' | null;
   /** Fields that must be filled before a record enters this stage, and the roles (by key) that may move one here. Nobody is left out when empty. */
   required?: string[];
   roles?: string[];
   /** What to do in this stage, shown under the stages on the record. */
   guidance?: string;
   /** Days without any activity after which the record is marked. */
-  stale_days?: number;
+  stale_days?: number | null;
   /** For relationships: how the other record reads the same link. */
   reverse?: string;
   /** For pipelines: records only move to a later stage. */

@@ -8,6 +8,28 @@ type Row = Record<string, unknown>;
 const blank = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
 /** Open, won or lost, for counting. A closed value that says nothing more was neither. */
 export const stageCategory = (o: Pick<PicklistOption, 'closed' | 'outcome'> | undefined): 'open' | 'won' | 'lost' | 'closed' => (o?.outcome ?? (o?.closed ? 'closed' : 'open'));
+/** What a lead or an opportunity keeps as its result, so no report or rule has to know the agency's own stages. */
+export const resultOf = (o: Pick<PicklistOption, 'closed' | 'outcome'> | undefined): 'open' | 'won' | 'lost' => (o?.outcome ?? (o?.closed ? 'lost' : 'open'));
+
+/** The lists whose stages an agency sorts into open, won and lost, and the tables that keep the result. */
+const RESULT_LISTS: Record<string, { table: string; column: string }> = { lead_status: { table: 'o_lead', column: 'status' }, opportunity_stage: { table: 'o_opportunity', column: 'stage' } };
+/** Why a list of stages cannot be saved: the product needs somewhere to start and somewhere to end, and only converting a lead converts it. */
+export function stageListProblem(key: string, options: PicklistOption[]): string | null {
+  if (!RESULT_LISTS[key]) return null;
+  const on = options.filter((o) => o.active !== false); const has = (r: string) => on.some((o) => resultOf(o) === r);
+  if (key === 'lead_status') {
+    if (options.some((o) => resultOf(o) === 'won' && o.value !== 'converted') || resultOf(on.find((o) => o.value === 'converted')) !== 'won') return 'Only Converted counts as converted, and it stays on. A lead gets it by being converted.';
+    return !on.some((o) => o.value === 'new') ? 'New stays on. Every lead starts with it.' : has('lost') ? null : 'Keep at least one closed status.';
+  }
+  return has('open') && has('won') && has('lost') ? null : 'Keep at least one open, one won and one lost stage.';
+}
+/** After the list changed, every record gets the result its stage now stands for. */
+export async function refreshResults(agencyId: string, key: string, options: PicklistOption[]): Promise<void> {
+  const at = RESULT_LISTS[key]; if (!at) return;
+  const { query } = await import('../db/client.js'); const of = (r: string) => options.filter((o) => resultOf(o) === r).map((o) => o.value);
+  await query(`update ${at.table} set result = case when ${at.column} = any($2) then 'won' when ${at.column} = any($3) then 'lost' else 'open' end
+     where agency_id = $1 and result is distinct from (case when ${at.column} = any($2) then 'won' when ${at.column} = any($3) then 'lost' else 'open' end)`, [agencyId, of('won'), of('lost')]);
+}
 /** A stage without processes of its own belongs to all of them: pipelines for opportunities, types for leads. */
 export const inProcess = (o: PicklistOption, process: unknown) => !o.pipelines?.length || !process || o.pipelines.includes(String(process));
 

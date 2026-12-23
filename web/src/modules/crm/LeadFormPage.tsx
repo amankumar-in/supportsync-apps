@@ -1,8 +1,4 @@
 // One public lead form: its questions in order on the left, where its leads go on the right.
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import { HolderOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useEffect, useState } from 'react';
@@ -12,26 +8,13 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { LeadFormFields } from './LeadFormFields';
+import { SortRows } from './SortRows';
 import { STARTERS, embedCode, formLink, popupCode, type FormConfig, type FormField, type FormsAnswer, type LeadForm, type Question } from './forms';
 import '../../styles/crm.css';
 
 const SOURCE: FormField = { key: 'source_detail', label: 'Source detail', type: 'text', health: false };
-
-function Row({ q, field, facts, editable, onEdit, onRemove }: { q: Question; field?: FormField; facts: string[]; editable: boolean; onEdit: () => void; onRemove: () => void }) {
-  const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: q.key, disabled: !editable });
-  const name = q.label || field?.label || q.key;
-  return (
-    // The position while it is dragged is worked out by the drag library, so it can only stand here.
-    <li ref={(node) => { setNodeRef(node); if (node) { node.style.transform = CSS.Translate.toString(transform) ?? ''; node.style.transition = transition ?? ''; } }} className={isDragging ? 'is-dragging' : undefined}>
-      {editable && <button type="button" ref={setActivatorNodeRef} className="crm-q-move" aria-label={`Move ${name}`} {...attributes} {...listeners}><HolderOutlined /></button>}
-      <button type="button" className="crm-q-open" disabled={!editable} onClick={onEdit}><b>{name}</b><span>{facts.join(' · ')}</span></button>
-      {editable && <Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${name}`} onClick={onRemove} />}
-    </li>
-  );
-}
 
 function QuestionPanel({ q, before, fields, onSave, onClose }: { q: Question; before: Question[]; fields: FormField[]; onSave: (q: Question) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(q); const field = fields.find((f) => f.key === q.key) ?? SOURCE; const set = (patch: Partial<Question>) => setDraft({ ...draft, ...patch });
@@ -114,8 +97,6 @@ function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: st
   const queues = useQuery({ queryKey: ['records', 'task_queue', 'choices'], queryFn: () => api<{ records: Array<{ id: string; name: string }> }>('/api/o/task_queue/query', { json: { sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 } }), enabled: editable });
   const fields = [...answer.fields[config.kind], SOURCE]; const asked = config.questions; const left = fields.filter((f) => !asked.some((q) => q.key === f.key));
   const set = (patch: Partial<FormConfig>) => { setConfig({ ...config, ...patch }); setChanged(true); };
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-  const drop = ({ active, over }: DragEndEvent) => { if (over && active.id !== over.id) set({ questions: arrayMove(asked, asked.findIndex((q) => q.key === active.id), asked.findIndex((q) => q.key === over.id)) }); };
   const label = (key: string) => asked.find((q) => q.key === key)?.label || fields.find((f) => f.key === key)?.label || key;
   const factsOf = (q: Question) => { const f = fields.find((x) => x.key === q.key); return [q.required && 'Required', q.hidden && (q.param ? `Hidden, from ${q.param}` : `Hidden, ${f?.options?.find((o) => o.value === q.value)?.label ?? q.value ?? 'empty'}`), q.showIf && `After ${label(q.showIf.key)}: ${fields.find((x) => x.key === q.showIf!.key)?.options?.find((o) => o.value === q.showIf!.value)?.label ?? q.showIf.value}`, q.once && 'Once per device'].filter((x): x is string => Boolean(x)); };
   const health = config.kind === 'member' && asked.some((q) => fields.find((f) => f.key === q.key)?.health);
@@ -162,14 +143,8 @@ function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: st
           <Form.Item label="Introduction" htmlFor="form-intro"><Input.TextArea id="form-intro" value={config.intro ?? ''} maxLength={600} autoSize={{ minRows: 2, maxRows: 6 }} onChange={(e) => set({ intro: e.target.value })} /></Form.Item>
         </Form>
         <Section title="Questions" count={asked.length + 1} extra={editable && left.length > 0 && <Dropdown trigger={['click']} menu={{ className: 'crm-q-menu', items: left.map((f) => ({ key: f.key, label: f.label })), onClick: ({ key }) => set({ questions: [...asked, key === 'source_detail' ? { key, hidden: true, param: 'utm_source' } : { key }] }) }}><Button>Add question</Button></Dropdown>}>
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={drop}>
-            <SortableContext items={asked.map((q) => q.key)} strategy={verticalListSortingStrategy}>
-              <ol className="crm-q">
-                <li className="is-fixed"><div className="crm-q-open"><b>First name</b><span>Required</span></div></li>
-                {asked.map((q) => <Row key={q.key} q={q} field={fields.find((f) => f.key === q.key)} facts={factsOf(q)} editable={editable} onEdit={() => setEditing(q)} onRemove={() => set({ questions: asked.filter((x) => x.key !== q.key).map((x) => (x.showIf?.key === q.key ? { ...x, showIf: undefined } : x)) })} />)}
-              </ol>
-            </SortableContext>
-          </DndContext>
+          <SortRows editable={editable} onOrder={(keys) => set({ questions: keys.map((k) => asked.find((q) => q.key === k)!) })} first={<li className="is-fixed"><div className="crm-q-open"><b>First name</b><span>Required</span></div></li>}
+            rows={asked.map((q) => ({ key: q.key, name: q.label || fields.find((f) => f.key === q.key)?.label || q.key, facts: factsOf(q), onOpen: () => setEditing(q), onRemove: () => set({ questions: asked.filter((x) => x.key !== q.key).map((x) => (x.showIf?.key === q.key ? { ...x, showIf: undefined } : x)) }) }))} />
         </Section>
         <Section title="Consent and confirmation">
           <Form layout="vertical" disabled={!editable}>

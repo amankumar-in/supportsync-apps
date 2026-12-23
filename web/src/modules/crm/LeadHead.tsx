@@ -8,8 +8,8 @@ import type { RecordRow } from '../../lib/types';
 import type { RecordHead } from '../registry';
 import { ConvertLeadButton } from './ConvertLead';
 
-const CLOSED = ['converted', 'unqualified', 'lost'];
-const waits = (lead: RecordRow) => !lead.owner_id && !CLOSED.includes(String(lead.status));
+const over = (lead: RecordRow) => lead.result === 'won' || lead.result === 'lost';
+const waits = (lead: RecordRow) => !lead.owner_id && !over(lead);
 
 function AcceptLead({ lead }: { lead: RecordRow }) {
   const { message } = App.useApp(); const invalidate = useInvalidateRecords(); const [busy, setBusy] = useState(false);
@@ -27,6 +27,6 @@ function About({ lead }: { lead: RecordRow }) {
 
 export const leadHead = (lead: RecordRow, can: (permission: string) => boolean): RecordHead => ({
   about: <About lead={lead} />,
-  buttons: !can('lead.edit') || CLOSED.includes(String(lead.status)) ? null : waits(lead) ? <AcceptLead lead={lead} /> : <ConvertLeadButton lead={lead} main />,
+  buttons: !can('lead.edit') || over(lead) ? null : waits(lead) ? <AcceptLead lead={lead} /> : <ConvertLeadButton lead={lead} main />,
   folded: can('lead.edit') && waits(lead) ? <ConvertLeadButton lead={lead} /> : null,
 });

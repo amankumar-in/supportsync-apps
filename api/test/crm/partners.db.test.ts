@@ -112,6 +112,23 @@ describe.skipIf(!url)('partners, stages and scores', () => {
     expect((await act(outreach, 'get_board_facts', { object: 'opportunity', record_ids: [quiet.id] })).body.cards[quiet.id]).toMatchObject({ stale: true, quiet_days: 14 }); at('2027-03-01T18:00:00Z');
   });
 
+  it('keeps one result for the agency\'s own stages, and keeps their names after a reset', async () => {
+    const send = async (method: 'PUT' | 'DELETE', key: string, payload?: object) => app.inject({ method, url: `/api/setup/picklists/${key}`, ...(payload ? { payload } : {}), headers: { cookie: await signIn(admin), 'x-agency-id': admin.agency.id } });
+    const own = (await engine.picklistOptions(admin.agency.id, 'opportunity_stage')).map((o) => ({ ...o })); const signed = { value: 'signed', label: 'Signed', outcome: 'won', closed: true, probability: 100 };
+    expect((await send('PUT', 'opportunity_stage', { options: [...own, signed] })).statusCode).toBe(200);
+    const deal = await engine.createRecord(outreach, 'opportunity', { name: 'ZZTEST Signed', organization_id: org.id, stage: 'meeting' }); expect(deal.result).toBe('open');
+    expect(await engine.updateRecord(outreach, 'opportunity', deal.id, { stage: 'signed' })).toMatchObject({ result: 'won', forecast: null });
+    const result = async () => (await engine.getRecord(admin, 'opportunity', deal.id)).result;
+    expect((await send('PUT', 'opportunity_stage', { options: [...own, { ...signed, outcome: null, closed: false, probability: null }] })).statusCode).toBe(200); expect(await result()).toBe('open');
+    expect((await send('PUT', 'opportunity_stage', { options: own.map((o) => (o.value === 'won' ? { ...o, active: false } : o)) })).statusCode).toBe(400);
+    expect((await send('DELETE', 'opportunity_stage')).statusCode).toBe(204); expect((await engine.picklistOptions(admin.agency.id, 'opportunity_stage')).find((o) => o.value === 'signed')).toMatchObject({ label: 'Signed', active: false });
+    const statuses = (await engine.picklistOptions(admin.agency.id, 'lead_status')).map((o) => ({ ...o }));
+    expect((await send('PUT', 'lead_status', { options: statuses.map((o) => (o.value === 'qualified' ? { ...o, closed: true, outcome: 'won' } : o)) })).json().message ?? '').toContain('Only Converted');
+    expect((await send('PUT', 'lead_status', { options: [...statuses, { value: 'moved', label: 'Moved away', closed: true, outcome: 'lost' }] })).statusCode).toBe(200);
+    const gone = await engine.createRecord(admin, 'lead', { first_name: 'ZZTEST Kit', last_name: 'Away', source: 'phone_call' }); await expect(engine.updateRecord(admin, 'lead', gone.id, { status: 'moved' })).rejects.toThrow('Closed reason');
+    const closed = await engine.updateRecord(admin, 'lead', gone.id, { status: 'moved', lost_reason: 'timing' }); expect(closed.result).toBe('lost'); expect(closed.closed_on).toBeTruthy(); await send('DELETE', 'lead_status');
+  });
+
   it('scores partner inquiries line by line and never scores people on health', async () => {
     const lead = await engine.createRecord(admin, 'lead', { first_name: 'ZZTEST Pat', last_name: 'Partner', company: 'ZZTEST Clinic', email: 'pat@zztest.example', source: 'phone_call' }); expect((await engine.getRecord(admin, 'lead', lead.id)).score).toBe(15);
     expect((await act(admin, 'get_lead_score', { lead_id: lead.id })).body).toMatchObject({ on: true, total: 15, lines: [{ label: 'Organization given', points: 10 }, { label: 'Email given', points: 5 }] });

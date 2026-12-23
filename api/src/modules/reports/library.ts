@@ -229,7 +229,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     object: 'lead', rows: [g('source')], measures: [count('Leads', undefined, 'leads'), count('Converted', [f('status', 'in', ['converted'])], 'converted'), rate('conversion', 'Conversion rate', 'converted', 'leads')], sort: { by: 'leads', dir: 'desc' }, chart: chart('bar', 'leads'),
   }),
   report('pipeline_by_stage', 'Pipeline by stage and forecast', 'Relationships', 'Open opportunities by stage with their value and a forecast weighted by probability.', {
-    object: 'opportunity', filters: [f('stage', 'not_in', ['won', 'lost'])], calcs: [{ id: 'weighted', label: 'Weighted amount', formula: '[amount] * COALESCE([probability], 0) / 100', format: 'currency' }], rows: [g('stage')],
+    object: 'opportunity', filters: [f('result', 'in', ['open'])], calcs: [{ id: 'weighted', label: 'Weighted amount', formula: '[amount] * COALESCE([probability], 0) / 100', format: 'currency' }], rows: [g('stage')],
     measures: [count('Opportunities'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Value' }, { id: 'forecast', fn: 'sum', field: 'calc:weighted', label: 'Weighted forecast', format: 'currency', decimals: 0 }, { id: 'members', fn: 'sum', field: 'expected_members', label: 'Expected members' }],
     chart: chart('funnel', 'amount'), columns: cols('name', 'organization_id', 'stage', 'amount', 'probability', 'close_date', 'next_step'), showDetails: true, dashboardFields: { date: 'close_date' },
   }),
@@ -316,7 +316,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('New referrals', 'referral', [f('status', 'in', ['new'])], noDate),
     metric('Referrals received in period', 'referral', [], { dashboardFields: { date: 'received_at' } }, true),
     metric('Waiting on information', 'referral', [f('status', 'in', ['waiting'])], noDate),
-    metric('Open leads', 'lead', [f('status', 'in', ['new', 'attempting', 'contacted', 'qualified'])], noDate),
+    metric('Open leads', 'lead', [f('result', 'in', ['open'])], noDate),
     tasks(), lib('referrals_by_source'), lib('time_to_first_contact'), lib('eligibility_verification_coverage'),
   ], 'this_month'),
   dashboard('home_biller', 'Billing home', 'Charges, claims, balances and denials.', ['billing_specialist'], [
@@ -335,9 +335,9 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('ecm_populations_mix'), lib('unbilled_charges'), lib('ar_aging'), lib('days_to_payment'), lib('closure_reasons'), tasks(),
   ], 'this_quarter'),
   dashboard('home_community_relations', 'Community relations home', 'Leads, partners and pipeline.', ['outreach_marketing'], [
-    metric('Open leads', 'lead', [f('status', 'in', ['new', 'attempting', 'contacted', 'qualified'])], noDate),
+    metric('Open leads', 'lead', [f('result', 'in', ['open'])], noDate),
     metric('Leads created in period', 'lead', [], { dashboardFields: { date: 'created_at' } }, true),
-    metric('Open opportunities', 'opportunity', [f('stage', 'not_in', ['won', 'lost'])], noDate),
+    metric('Open opportunities', 'opportunity', [f('result', 'in', ['open'])], noDate),
     metric('Follow-ups due this week', 'organization', [f('next_follow_up', 'relative', 'this_week')], noDate),
     tasks(), lib('lead_funnel'), lib('leads_by_source'), lib('pipeline_by_stage'), lib('partner_leaderboard'), lib('source_roi_by_campaign'),
   ], 'this_quarter'),

@@ -39,6 +39,7 @@ list('gift_status', 'Review', [c('to_review', 'To review', 'orange'), c('reviewe
 // Each value reads from the side of the record that has the role; "reverse" is what the other record shows.
 const link = (label: string, reverse: string) => ({ value: label.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label, reverse });
 list('crm_relationship_role', 'Relationship', [link('Works at', 'Staff'), link('Discharge planner at', 'Discharge planner'), link('Billing contact for', 'Billing contact'), link('Board member of', 'Board member'), link('Guardian of', 'Has guardian'), link('Spouse or partner of', 'Spouse or partner of'), link('Parent of', 'Child of'), link('Sibling of', 'Sibling of'), link('Case worker of', 'Case worker'), link('Physician of', 'Physician'), link('Reports to', 'Manages'), link('Referred by', 'Referred'), link('Other', 'Other')]);
+list('stage_result', 'Result', [c('open', 'Open', 'blue'), c('won', 'Won', 'green'), c('lost', 'Lost', 'default')], true);
 list('forecast_category', 'Forecast category', [c('pipeline', 'Pipeline', 'default'), c('best_case', 'Best case', 'blue'), c('commit', 'Commit', 'green'), c('omitted', 'Omitted', 'default')], true);
 list('opportunity_pipeline', 'Opportunity pipeline', [c('partnerships', 'Partnerships')]);
 list('opportunity_type', 'Opportunity type', ['Plan contract', 'Referral partnership', 'Grant', 'County contract', 'Program expansion', 'Renewal', 'Other']);

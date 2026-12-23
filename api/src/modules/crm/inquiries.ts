@@ -8,7 +8,6 @@ import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import { notifyUsers } from '../scheduling/notify.js';
 
-const CLOSED = ['converted', 'unqualified', 'lost'];
 const blank = (value: unknown) => value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length);
 
 /** The record that is surely this person: the same email or phone together with the name, or the same name and date of birth.
@@ -23,7 +22,7 @@ export async function knownPerson(ctx: Ctx, object: 'lead' | 'contact', values: 
   }
   if (object === 'contact') return sure[0]?.id ?? null;
   if (!sure.length) return null;
-  const open = await query<{ id: string }>(`select id from o_lead where agency_id = $1 and id = any($2::uuid[]) and not (status = any($3) and not $4) and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, sure.map((c) => c.id), CLOSED, how.closedToo === true]);
+  const open = await query<{ id: string }>(`select id from o_lead where agency_id = $1 and id = any($2::uuid[]) and not (result in ('won', 'lost') and not $3) and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, sure.map((c) => c.id), how.closedToo === true]);
   return open[0]?.id ?? null;
 }
 

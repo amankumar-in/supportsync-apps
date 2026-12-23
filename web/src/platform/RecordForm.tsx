@@ -6,6 +6,7 @@ import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { agencyToday } from '../lib/format';
 import { useSaveRecord } from '../lib/records';
+import { resultOf } from '../lib/pipeline';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { FieldInput } from './FieldInput';
 
@@ -37,7 +38,7 @@ function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef
 }
 
 export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title, notice }: Props) {
-  const { object: getObject, meta } = useMeta();
+  const { object: getObject, meta, option } = useMeta();
   const def = getObject(object)!;
   const { message, modal } = App.useApp();
   const [form] = Form.useForm();
@@ -123,7 +124,10 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const dupEnabled = open && creating && ['member', 'lead', 'contact', 'organization', 'payer'].includes(object) && dupKey.length > 2;
   const duplicates = useQuery({ queryKey: ['dup-check', object, dupKey], enabled: dupEnabled, queryFn: () => api<{ candidates: Array<{ id: string; name: string; reasons: string[] }>; hidden: number }>('/api/duplicates/check', { json: { object, values: JSON.parse(dupKey) } }) });
 
-  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field] ?? null);
+  // The result follows from the stage chosen here, before the server keeps it.
+  const stage = def.stageField ? fields.get(def.stageField) : undefined;
+  const valueOf = (key: string) => (key === 'result' && stage?.picklist ? resultOf(option(stage.picklist, values?.[stage.key])) : values?.[key] ?? null);
+  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field));
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))

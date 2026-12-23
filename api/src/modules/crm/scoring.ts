@@ -44,7 +44,7 @@ async function eventsOf(agencyId: string, leadId: string): Promise<Set<string>> 
 export async function refreshScore(agencyId: string, leadId: string): Promise<void> {
   const [row] = await query<Record<string, unknown>>(`select l.*, a.settings as agency_settings from o_lead l join agency a on a.id = l.agency_id where l.id = $1 and l.agency_id = $2`, [leadId, agencyId]); if (!row) return;
   const part = scoringOf(row.agency_settings as Record<string, unknown>)[row.type === 'partner' ? 'partner' : 'member'];
-  const score = part.on && !['converted', 'unqualified', 'lost'].includes(String(row.status)) ? scoreLines(part.rules, row, await eventsOf(agencyId, leadId)).reduce((s, l) => s + l.points, 0) : null;
+  const score = part.on && !['won', 'lost'].includes(String(row.result)) ? scoreLines(part.rules, row, await eventsOf(agencyId, leadId)).reduce((s, l) => s + l.points, 0) : null;
   await query(`update o_lead set score = $2 where id = $1 and score is distinct from $2`, [leadId, score]);
 }
 
@@ -87,7 +87,7 @@ defineAction({
     }
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{crm}', coalesce(settings->'crm', '{}'::jsonb) || jsonb_build_object('scoring', $2::jsonb)) where id = $1`, [ctx.agency.id, JSON.stringify(i)]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'lead', summary: 'Changed the lead scoring rules', ip: ctx.ip });
-    const open = await query<{ id: string }>(`select id from o_lead where agency_id = $1 and deleted_at is null and status not in ('converted', 'unqualified', 'lost') order by created_at desc limit 5000`, [ctx.agency.id]);
+    const open = await query<{ id: string }>(`select id from o_lead where agency_id = $1 and deleted_at is null and result = 'open' order by created_at desc limit 5000`, [ctx.agency.id]);
     for (const l of open) await refreshScore(ctx.agency.id, l.id);
     return i;
   },

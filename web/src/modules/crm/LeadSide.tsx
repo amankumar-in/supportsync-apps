@@ -32,10 +32,13 @@ function CheckDialog({ lead, payerId, onClose }: { lead: RecordRow; payerId?: st
   );
 }
 
+/** The newest answer of a plan about this lead. */
+export const useLeadCheck = (leadId: string, enabled: boolean) => useQuery({ queryKey: ['lead-eligibility', leadId], enabled, queryFn: async () => (await listRecords('eligibility_check', { filters: [{ field: 'lead_id', op: 'eq', value: leadId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 1 })).records[0] ?? null });
+
 export function LeadEligibility({ lead }: { lead: RecordRow }) {
   const { can } = useMeta(); const [open, setOpen] = useState(false); const mine = lead.type === 'member' && can('eligibility_check.view');
-  const q = useQuery({ queryKey: ['lead-eligibility', lead.id], enabled: mine, queryFn: async () => (await listRecords('eligibility_check', { filters: [{ field: 'lead_id', op: 'eq', value: lead.id }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 1 })).records[0] ?? null });
-  const may = can('eligibility.run') && !['converted', 'unqualified', 'lost'].includes(String(lead.status)); if (!mine || (!q.data && !may)) return null; const check = q.data;
+  const q = useLeadCheck(lead.id, mine);
+  const may = can('eligibility.run') && !['won', 'lost'].includes(String(lead.result)); if (!mine || (!q.data && !may)) return null; const check = q.data;
   return (
     <Side title="Eligibility" extra={check && may && <Button type="link" size="small" onClick={() => setOpen(true)}>Check again</Button>}>
       {check ? (
