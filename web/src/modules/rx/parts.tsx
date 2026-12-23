@@ -28,11 +28,13 @@ export function RxTable({ rows, loading, member, empty = 'No prescriptions' }: {
   ]} />;
 }
 
-export function ReasonDialog({ title, ok, label = 'Reason', danger, extra, onClose, run }: { title: string; ok: string; label?: string; danger?: boolean; extra?: ReactNode; onClose: () => void; run: (values: Record<string, unknown>) => Promise<unknown> }) {
+/** "30 tablets", "5 mL": only what can be counted takes a plural. */
+export const amountWords = (n: number, unit: string): string => `${n} ${n === 1 || !unit || /^(ml|mg|mcg|g)$/i.test(unit) ? unit : unit === 'patch' ? 'patches' : unit === 'suppository' ? 'suppositories' : `${unit}s`}`;
+export function ReasonDialog({ title, ok, keep = 'Cancel', label = 'Reason', danger, extra, onClose, run }: { title: string; ok: string; /** The way out, where "Cancel" could mean the thing itself. */ keep?: string; label?: string; danger?: boolean; extra?: ReactNode; onClose: () => void; run: (values: Record<string, unknown>) => Promise<unknown> }) {
   const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState<string | null>(null);
   const save = async (v: Record<string, unknown>) => { setBusy(true); setFailed(null); try { await run(v); onClose(); } catch (e) { setFailed(problem(e)); } finally { setBusy(false); } };
   return (
-    <Modal open title={title} okText={ok} okButtonProps={{ loading: busy, danger }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
+    <Modal open title={title} okText={ok} cancelText={keep} okButtonProps={{ loading: busy, danger }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v as Record<string, unknown>)}>
         <Form.Item name="reason" label={label} validateStatus={failed ? 'error' : undefined} help={failed ?? undefined} rules={[{ required: true, message: `${label} is required.` }]}><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         {extra}

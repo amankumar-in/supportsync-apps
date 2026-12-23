@@ -37,7 +37,7 @@ export async function prescriptionPdf(ctx: Ctx, r: RecordRow): Promise<Buffer> {
   write(line([String(r.name), r.strength]), 13, true);
   if (r.ingredients) write(`Ingredients: ${String(r.ingredients)}`);
   write(`Directions: ${String(r.directions)}`);
-  write(`Quantity: ${Number(r.quantity)} ${unit}`);
+  write(`Quantity: ${amountText(Number(r.quantity), unit)}`);
   write(`Days’ supply: ${Number(r.days_supply)}`);
   write(`Refills: ${Number(r.refills)}`);
   if (r.earliest_fill_on) write(`Do not fill before: ${us(r.earliest_fill_on)}`, 11, true);

@@ -9,9 +9,10 @@ import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side } from '../../ui/Page';
 import { MemberFacts } from '../members/Head';
-import { ReasonDialog, RxStatus } from './parts';
+import { amountWords, ReasonDialog, RxStatus } from './parts';
 import { RxDrawer } from './RxDrawer';
 import { act, problem, type Detail } from './types';
 import '../../styles/rx.css';
@@ -58,11 +59,10 @@ export function PrescriptionPage() {
           {r.pdmp_checked_at ? <Facts items={[['Checked by', d.pdmp_checked_by], ['Date and time', formatDateTime(r.pdmp_checked_at)], Boolean(r.pdmp_note) && ['Note', String(r.pdmp_note)]]} /> : <Typography.Paragraph type="secondary">Not checked</Typography.Paragraph>}
           {d.can.pdmp && <Button onClick={() => setOpen('pdmp')}>Record check</Button>}
         </Side>}
-        {!d.network_connected && <Side title="Not connected"><ul className="rx-plain">{['Electronic sending', 'Drug interaction, condition, and dose range checks', 'Formulary, copay, and prior authorization', 'Medication history from pharmacies'].map((x) => <li key={x}>{x}</li>)}</ul></Side>}
       </>}>
         <Section title="Prescription">
           <Facts items={[
-            ['Directions', String(r.directions ?? '')], ['Quantity', `${Number(r.quantity)} ${unit}`], ['Days’ supply', String(Number(r.days_supply))], ['Refills', String(Number(r.refills))],
+            ['Directions', String(r.directions ?? '')], ['Quantity', amountWords(Number(r.quantity), unit)], ['Days’ supply', String(Number(r.days_supply))], ['Refills', String(Number(r.refills))],
             Boolean(r.daw) && ['Dispense as written', 'Yes'], Boolean(r.earliest_fill_on) && ['Earliest fill date', formatDate(r.earliest_fill_on)], Boolean(r.indication) && ['Reason for the medication', String(r.indication)],
             Boolean(r.pharmacy_note) && ['Note to the pharmacist', String(r.pharmacy_note)], Boolean(r.ingredients) && ['Ingredients', String(r.ingredients)], controlled && ['Controlled substance', option('med_schedule_class', r.controlled_schedule)?.label],
             Boolean(r.weight_lb) && ['Weight used', `${Number(r.weight_lb)} lb, ${formatDate(r.weight_on)}`], Boolean(r.sensitive) && ['Restricted', 'Yes'],
@@ -86,7 +86,7 @@ export function PrescriptionPage() {
       {open === 'edit' && <RxDrawer record={r} member={{ id: d.member.id, name: who }} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); void q.refetch(); }} />}
       {open === 'approve' && <ApproveDialog d={d} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void q.refetch(); }} />}
       {open === 'return' && <ReasonDialog title="Return to preparer" ok="Return to preparer" onClose={() => setOpen(null)} run={async (v) => { await act('return_prescription', { prescription_id: id, reason: v.reason }); await q.refetch(); }} />}
-      {open === 'cancel' && <ReasonDialog title="Cancel prescription" ok="Cancel prescription" danger label="Cancellation reason" onClose={() => setOpen(null)} run={async (v) => { await act('cancel_prescription', { prescription_id: id, reason: v.reason, stop_on_list: v.stop_on_list === true }); await q.refetch(); }}
+      {open === 'cancel' && <ReasonDialog title="Cancel prescription" ok="Cancel prescription" keep="Keep prescription" danger label="Cancellation reason" onClose={() => setOpen(null)} run={async (v) => { await act('cancel_prescription', { prescription_id: id, reason: v.reason, stop_on_list: v.stop_on_list === true }); await q.refetch(); }}
         extra={r.approved_at ? <Form.Item name="stop_on_list" valuePropName="checked"><Checkbox>Also stop it on the medication list</Checkbox></Form.Item> : undefined} />}
       {open === 'pdmp' && <NoteDialog title="Record check" ok="Record check" label="Note" onClose={() => setOpen(null)} run={async (v) => { await act('record_pdmp_check', { prescription_id: id, note: v.value }); await q.refetch(); }} />}
       {open === 'fax' && <NoteDialog title="Record fax" ok="Record fax" label="Fax number" required initial={d.pharmacy?.fax ?? undefined} onClose={() => setOpen(null)} run={async (v) => { await act('record_prescription_delivery', { prescription_id: id, method: 'fax', to: v.value }); await q.refetch(); }} />}
@@ -106,6 +106,7 @@ function ApproveDialog({ d, onClose, onDone }: { d: Detail; onClose: () => void;
       <p className="rx-sig"><strong>{[r.name, r.strength].filter(Boolean).join(' ')}</strong><br />{String(r.directions ?? '')}</p>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v as Record<string, unknown>)}>
         <Form.Item name="route" label="Send by" rules={[{ required: true, message: 'Send by is required.' }]}><Choose options={[{ value: 'electronic', label: 'Electronic', disabled: !d.network_connected || !d.pharmacy, note: !d.network_connected ? 'Not connected' : !d.pharmacy ? 'No pharmacy' : undefined }, { value: 'print', label: 'Print' }, { value: 'fax', label: 'Fax', disabled: !d.pharmacy?.fax, note: d.pharmacy?.fax ? undefined : 'No pharmacy fax number' }, { value: 'chart', label: 'Add to chart without sending' }]} /></Form.Item>
+        {!d.network_connected && <p className="rx-unchecked"><Icon name="info" />Drug interactions, conditions and dose range are not checked here.</p>}
         {d.warnings.length > 0 && <Form.Item name="override_reason" label="Reason for continuing" rules={[{ required: true, message: 'Reason for continuing is required.' }]}><Input maxLength={500} /></Form.Item>}
         {controlled && <Form.Item name="code" label="Authenticator code" rules={[{ required: true, message: 'Authenticator code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>}
         {failed && <Typography.Paragraph type="danger" role="alert">{failed}</Typography.Paragraph>}

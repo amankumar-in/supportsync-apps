@@ -59,7 +59,7 @@ the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; 
 ## 6. Buttons in dialogs and panels
 - At the right end: Cancel, then the solid button, last. On a phone they share the width in the same order. A third one ("Save as draft") stands at the left.
 - The solid button names the action: "Save goal", "Send for approval". Not "OK", "Yes" or "Submit" alone. The message afterwards uses the same word: "Goal saved".
-- "Cancel" leaves without a change. "Close" is for something that was only read.
+- "Cancel" leaves without a change. Where the thing itself is canceled (an appointment, a prescription), the way out is "Keep appointment", not a second "Cancel". "Close" is for something that was only read.
 - While it works the button shows it and cannot be pressed twice. When it fails, the panel stays open, the words stay, and the reason stands at the field or over the buttons.
 - Red only for what destroys something.
 - What may stay empty says "(optional)" by itself; the required ones say nothing and there are no stars. Do not write "(optional)" into a label.
