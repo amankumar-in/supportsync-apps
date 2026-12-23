@@ -573,10 +573,13 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     const users = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...userIds]]);
     for (const u of users) names.set(u.id, u.name);
   }
+  // A program with a sensitive tag is not named beside a member, on an authorization or a charge for example, before that person opened the member's tagged records.
+  const programs = lookupIds.get('program'); const quiet = new Map(!system && programs && object.fields.some((f) => f.key === 'member_id') ? (await query<{ id: string; tag: string }>(`select id, record_tag as tag from o_program where agency_id = $1 and id = any($2::uuid[]) and record_tag is not null`, [ctx.agency.id, [...programs]])).map((r) => [r.id, r.tag] as const) : []);
   for (const record of out) {
     const labels: Record<string, string> = {};
     for (const field of object.fields) {
       const value = record[field.key];
+      if (field.ref === 'program' && typeof value === 'string' && quiet.has(value) && !record.sensitive_tags && !(typeof record.member_id === 'string' && openedFor(record.member_id).includes(quiet.get(value)!))) { labels[field.key] = RESTRICTED; continue; }
       if ((field.type === 'lookup' || field.type === 'user') && typeof value === 'string' && names.has(value)) labels[field.key] = names.get(value)!;
     }
     for (const key of ['owner_id', 'created_by', 'updated_by']) {

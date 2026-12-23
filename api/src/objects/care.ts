@@ -447,7 +447,7 @@ defineObject({
     datetime('received_at', 'Date received', { required: true, default: '$now' }), date('referral_date', 'Referral date'),
     pick('origin', 'Origin', 'referral_origin'), ref('source_organization_id', 'Referring organization', 'organization'), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
-    ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
+    /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
     date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. Nobody can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
@@ -529,7 +529,7 @@ defineObject({
   nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'), ref('site_id', 'Site', 'site'),
-    ref('referral_id', 'Referral', 'referral'), ref('prior_episode_id', 'Earlier episode', 'episode'),
+    ref('referral_id', 'Referral', 'referral'), ref('prior_episode_id', 'Earlier episode', 'episode'), /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'),
     pick('stage', 'Stage', 'episode_stage', { required: true, default: 'referral', ownControl: true }), pick('engagement_status', 'Engagement status', 'engagement_status'), date('engagement_status_date', 'Engagement status date'), pick('consent_basis', 'Consent to take part given by', 'participation_basis'), text('consent_basis_law', 'Law or order it rests on', { maxLength: 200, requiredWhen: [{ field: 'consent_basis', in: ['minor_self', 'court_order'] }] }), datetime('assign_reminded_at', 'Reminded to assign', { readOnly: true }), text('engagement_reason', 'Reason for the engagement status', { maxLength: 300 }),
     multi('populations', 'ECM populations of focus', 'ecm_population'), pick('acuity', 'Acuity', 'priority'), date('acuity_set_on', 'Acuity set on', { readOnly: true }), text('acuity_reason', 'Why this acuity', { maxLength: 300 }),
     // What a qualified reviewer has ascertained, apart from what the plan's file or the referral says (research CM-R05: blank means not ascertained).

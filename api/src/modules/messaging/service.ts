@@ -14,7 +14,7 @@ import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.
 import { dayIn } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
-import { openTags } from '../../db/scope.js';
+import { openAlso, openTags } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -501,9 +501,21 @@ export async function addParticipant(agencyId: string, threadId: string, input: 
 
 export interface NewThread { subject?: string; person?: NewParticipant | null; memberId?: string | null; linked?: { object: string; id: string } | null; queueId?: string | null; assigneeId?: string | null; category?: string | null; priority?: string | null; sensitive?: boolean; tags?: string[] }
 
+/** The sensitive tags of a record that a conversation is about to be linked to. The person has opened it, or it is not found. */
+async function tagsOfLinked(ctx: Ctx, object: string, id: string, memberId: string | null | undefined): Promise<string[]> {
+  if (!getObject(object)) return []; const record = await getRecord(ctx, object, id, { audit: false }) as Record<string, unknown>; const tags = Array.isArray(record.sensitive_tags) ? record.sensitive_tags as string[] : [];
+  if (tags.length && !memberId) throw badRequest('This record is restricted. Link the conversation to its member first.');
+  return tags;
+}
+/** A conversation about a tagged case or referral is as closed as that record, before anything in it names the record. */
+async function closeWithLinked(ctx: Ctx, threadId: string, tags: string[]): Promise<void> {
+  const { tagsFollow } = await import('../security/sensitive-records.js'); await tagsFollow(ctx, 'conversation', { id: threadId }, tags); openAlso(threadId);
+}
 async function linkName(ctx: Ctx, object: string, id: string): Promise<string> {
   if (!getObject(object)) throw badRequest('That kind of record cannot be linked.');
   const record = await getRecord(ctx, object, id);
+  // The name of a link lies beside the conversation, unsealed: a tagged record is named by its number.
+  if ((record as Record<string, unknown>).sensitive_tags) return String(record.number ?? 'Restricted');
   return String((record as Record<string, unknown>)._name ?? record.number ?? 'Record');
 }
 
@@ -533,12 +545,14 @@ export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRo
   const memberId = input.memberId ?? person?.memberId ?? (input.linked?.object === 'member' ? input.linked.id : null);
   if (!person && memberId) await getRecord(ctx, 'member', memberId);
   const linked = input.linked ?? (person && person.object !== 'member' ? { object: person.object, id: person.id } : null);
+  const closing = linked ? await tagsOfLinked(ctx, linked.object, linked.id, memberId) : [];
   const linkedName = linked ? await linkName(ctx, linked.object, linked.id) : null;
   const subject = input.subject?.trim() || (person ? `Conversation with ${person.name}` : input.person?.address ? `Conversation with ${input.person.address}` : 'New conversation');
   const record = await createRecord(ctx, 'conversation', {
     subject: subject.slice(0, 200), status: 'open', priority: input.priority ?? 'normal', category: input.category ?? null, queue_id: input.queueId ?? null,
     assignee_id: input.assigneeId === undefined ? ctx.user.id : input.assigneeId, member_id: memberId, sensitive: input.sensitive === true, tags: input.tags ?? [], owner_id: input.assigneeId === undefined ? ctx.user.id : input.assigneeId,
   });
+  if (closing.length) await closeWithLinked(ctx, record.id, closing);
   await query(`update ${T} set linked_object = $2, linked_id = $3, linked_name = $4, external_address = $5, message_count = 0 where id = $1`,
     [record.id, linked?.object ?? null, linked?.id ?? null, linkedName, !person && input.person?.address ? normalizeAddress(input.person.address.includes('@') ? 'email' : 'sms', input.person.address) : null]);
   if (input.person) await addParticipant(ctx.agency.id, record.id, input.person, { primary: true });
@@ -975,6 +989,8 @@ async function restrictedEpisode(ctx: Ctx, object: string, recordId: string): Pr
 
 export async function linkThread(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
   const thread = await threadFor(ctx, id, 'edit');
+  const had = ((thread as { sensitive_tags?: string[] | null }).sensitive_tags) ?? []; const tags = await tagsOfLinked(ctx, object, recordId, thread.member_id);
+  if (tags.some((t) => !had.includes(t))) await closeWithLinked(ctx, id, [...new Set([...had, ...tags])]);
   const name = await linkName(ctx, object, recordId);
   const restricted = await restrictedEpisode(ctx, object, recordId);
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (thread_id, object, record_id) do update set name = excluded.name`, [ctx.agency.id, id, object, recordId, name, ctx.user.id, now()]);
@@ -1057,6 +1073,8 @@ export async function todoFromThread(ctx: Ctx, threadId: string, input: { kind: 
   if (!thread.member_id) throw badRequest('Link this conversation to a member first.');
   await getRecord(ctx, 'member', thread.member_id);
   if (!ctx.can('member.edit')) throw forbidden('Your role cannot ask a member for something.');
+  // A to-do is read by more people than a tagged conversation, helpers of the member among them.
+  if ((thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length) throw badRequest('This conversation is restricted. Ask the member in the conversation instead.');
   const { createTodo } = await import('../portal/service.js');
   const made = await createTodo(ctx, thread.member_id, input);
   await addEvent(ctx.agency.id, threadId, `${ctx.user.name} asked the member on the member website: ${input.title.trim()}.`, { id: ctx.user.id, name: ctx.user.name });

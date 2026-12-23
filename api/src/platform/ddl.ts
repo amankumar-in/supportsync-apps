@@ -102,7 +102,9 @@ async function makeTables(): Promise<void> {
     }
     await query(`create index if not exists ${table}_agency_idx on ${table} (agency_id, created_at desc)`);
   }
-  for (const statement of extraDdl) await alone(statement);
+  // A view comes after every table: which module is loaded first must not decide whether a new database starts.
+  const view = (s: string) => /^\s*create or replace view/i.test(s);
+  for (const statement of [...extraDdl.filter((s) => !view(s)), ...extraDdl.filter(view)]) await alone(statement);
   for (const make of extraSteps) await make();
   await alone(TAG_FUNCTIONS);
   for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {

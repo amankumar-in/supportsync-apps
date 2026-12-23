@@ -140,17 +140,29 @@ async function addTags(ctx: Ctx, object: string, r: { id: string; [k: string]: u
   await openTags('tagging', () => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'sensitive_tags', object: object, recordId: r.id, summary: 'Sensitive tags added', changes: { sensitive_tags: { from: before, to: after } }, ip: ctx.ip, userAgent: ctx.userAgent }));
 }
 
+/** Conversations linked to a record that is tagged now. One that is not about a member yet could be opened by nobody, so it loses the link and its words about the record instead. */
+async function conversationsFollow(ctx: Ctx, object: string, id: string, after: readonly string[]): Promise<void> {
+  const linked = await openTags('tagging', () => query<{ id: string; tags: string[] | null; member_id: string | null }>(`select t.id, t.sensitive_tags as tags, t.member_id from o_conversation t where t.agency_id = $1 and exists (select 1 from msg_thread_link l where l.thread_id = t.id and l.object = $2 and l.record_id = $3)`, [ctx.agency.id, object, id]));
+  for (const t of linked) {
+    if (t.member_id) { const all = TAG_KEYS.filter((k) => (t.tags ?? []).includes(k) || after.includes(k)); if (all.length > (t.tags ?? []).length) await setTags(ctx, 'conversation', t.id, all); await query(`update msg_thread_link set name = null where thread_id = $1 and object = $2 and record_id = $3`, [t.id, object, id]); continue; }
+    await query(`delete from msg_thread_link where thread_id = $1 and object = $2 and record_id = $3`, [t.id, object, id]); await query(`update o_conversation set linked_object = null, linked_id = null, linked_name = null where id = $1 and linked_object = $2 and linked_id = $3`, [t.id, object, id]);
+    await query(`update msg_message set body = regexp_replace(body, ' linked this to .*$', ' linked this to a record.') where thread_id = $1 and channel = 'event' and body like '%linked this to %'`, [t.id]);
+  }
+}
+
 /** Closes a record with these tags, and everything that belongs to it. Also for a record that got its tag as it was saved, such as a referral moved to a program with one. */
 export async function tagsFollow(ctx: Ctx, object: string, r: { id: string }, after: readonly string[]): Promise<void> {
   await setTags(ctx, object, r.id, [...after]);
   // What is already inside a tagged case or record gets the tag as well.
-  for (const child of taggable()) for (const f of child.fields) if (f.type === 'lookup' && f.ref === object && !f.custom) {
+  // Only what is newly made from a conversation takes its tag; a case that exists already is not closed because somebody tagged a conversation.
+  if (object !== 'conversation') for (const child of taggable()) for (const f of child.fields) if (f.type === 'lookup' && f.ref === object && !f.custom) {
     const inside = await openTags('tagging', () => query<{ id: string; tags: string[] | null }>(`select id, sensitive_tags as tags from ${tableOf(child)} where agency_id = $1 and "${f.key}" = $2 and deleted_at is null and not coalesce(sensitive_tags, '{}') @> $3`, [ctx.agency.id, r.id, after]));
     for (const x of inside) await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => (x.tags ?? []).includes(t) || after.includes(t)));
   }
   // So do the files that hang on it, and the tasks about it lose their words.
   const files = object === 'document' ? [] : await openTags('tagging', () => query<{ id: string; tags: string[] | null }>(`select d.id, d.sensitive_tags as tags from o_document d where d.agency_id = $1 and not coalesce(d.sensitive_tags, '{}') @> $4 and exists (select 1 from doc_link l where l.document_id = d.id and l.object = $2 and l.record_id = $3)`, [ctx.agency.id, object, r.id, after]));
   for (const f of files) await setTags(ctx, 'document', f.id, TAG_KEYS.filter((t) => (f.tags ?? []).includes(t) || after.includes(t)));
+  if (object !== 'conversation') await conversationsFollow(ctx, object, r.id, after);
   if (object === 'referral') { const { arrived, quietTasks } = await import('../intake/restricted.js'); await quietTasks(ctx, r.id); await openTags('arrival', async () => arrived(ctx, await getRecord(ctx, 'referral', r.id, { system: true }))); }
 }
 

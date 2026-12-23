@@ -206,9 +206,9 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       { key: 'tags', label: 'Tags' }, { key: 'unread', label: 'Mark as unread' }, { type: 'divider' as const },
       { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'make', label: 'Create from this', children: [
         { key: 'task', label: 'Task' }, { key: 'calltask', label: 'Call task' },
-        ...(t.member_id && can('member.edit') ? [{ key: 'todo', label: 'To-do for the member' }] : []),
+        ...(t.member_id && !t.sensitive_tags && can('member.edit') ? [{ key: 'todo', label: 'To-do for the member' }] : []),
         ...(t.member_id && can('referral.create') ? [{ key: 'new:referral', label: 'Referral' }] : []), ...(t.member_id && can('episode.create') ? [{ key: 'new:episode', label: 'Episode' }] : []),
-        ...(!t.member_id && can('lead.create') ? [{ key: 'new:lead', label: 'Lead' }] : []),
+        ...(!t.member_id && !t.sensitive_tags && can('lead.create') ? [{ key: 'new:lead', label: 'Lead' }] : []),
       ] },
       ...(t.member_id ? [{ key: 'replies', label: t.replies_off ? 'Turn replies on' : 'Turn replies off' }] : []),
       ...(detail.sensitive_because ? [] : [{ key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' }]), ...sensitive.items,
@@ -299,7 +299,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       <Modal title="Mark as spam" width={480} open={dialog === 'spam'} onCancel={() => setDialog(null)} okText="Mark as spam" onOk={() => { setDialog(null); void patch({ spam: true, blockSender: blockToo }, 'Moved to spam'); }} destroyOnHidden>
         <Checkbox checked={blockToo} onChange={(e) => setBlockToo(e.target.checked)}>Block {sender?.phone ? formatPhone(sender.phone) : sender?.email ?? 'the sender'}. Later messages go to spam.</Checkbox>
       </Modal>
-      {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} defaults={adding === 'referral' || adding === 'episode' ? { member_id: t.member_id } : { phone: unknown?.phone ?? undefined, email: unknown?.email ?? undefined }} onSaved={(r) => { const kind = adding; setAdding(null); void linkNew(kind, r.id); }} />}
+      {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} defaults={adding === 'referral' || adding === 'episode' ? { member_id: t.member_id, conversation_id: id } : { phone: unknown?.phone ?? undefined, email: unknown?.email ?? undefined }} onSaved={(r) => { const kind = adding; setAdding(null); if (r.sensitive_tags && !t.sensitive_tags) void message.success('Saved as a restricted record. This conversation does not name it.'); else void linkNew(kind, r.id); }} />}
       <Modal title="Tags" open={dialog === 'tags'} onCancel={() => setDialog(null)} okText="Save" onOk={() => { setDialog(null); void patch({ tags: tagDraft }, 'Tags saved'); }} destroyOnHidden>
         <Select mode="tags" className="ss-full" value={tagDraft} onChange={setTagDraft} placeholder="Add tags" options={boot.tags.map((x) => ({ value: x, label: x }))} aria-label="Tags" autoFocus />
       </Modal>

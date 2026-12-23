@@ -103,6 +103,39 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('a referral to a sensitive progr
     const t = await createTask(f.officer, { subject: 'Send Zztestquietform', source: 'Plan form', source_key: `plan_form:${form.id}:next`, member_id: e.member_id }); expect(t.subject).toBe(`Open restricted plan form ${form.number}`);
   });
 
+  it('gives the tag of a conversation to what is made from it, and closes a conversation linked to a tagged case', async () => {
+    const [e] = await f.db.query<any>(`select id, number, member_id from o_episode where agency_id = $1 and sensitive_tags is not null order by created_at limit 1`, [f.agencyId]);
+    const make = async (subject: string) => { const r = await ask('second', 'POST', '/api/messaging/threads', { memberId: e.member_id, subject }); expect(r.status, r.text).toBeLessThan(300); return (r.body.id ?? r.body.thread?.id) as string; };
+    const member = async () => { const r = await act('second', 'open_restricted_records', { member_id: e.member_id, reason: 'care_coordination', details: 'ZZTEST working on the case' }); expect(r.status, r.text).toBe(200); return answer(r).id as string; };
+    // A conversation tagged by hand: a referral made from it is tagged, though its program is not.
+    const a = await make('Zztesttalkone'); expect((await act('second', 'add_sensitive_tags', { object: 'conversation', record_id: a, tags: ['sensitive_service'] })).status).toBe(200); const o = await member();
+    const closed = await ask('second', 'POST', '/api/o/referral', details({ program_id: plain, person_dob: '1973-02-03', person_cin: null, member_id: e.member_id, conversation_id: a })); expect(closed.status, closed.text).toBeGreaterThanOrEqual(400); // not opened, not made
+    const r = await ask('second', 'POST', '/api/o/referral', details({ program_id: plain, person_dob: '1973-02-03', person_cin: null, member_id: e.member_id, conversation_id: a }), o); expect(r.status, r.text).toBeLessThan(300); expect(r.body.sensitive_tags).toEqual(['sensitive_service']);
+    const task = await ask('second', 'POST', `/api/messaging/threads/${a}/task`, { subject: 'Follow up: Zztesttalkone' }, o); expect(task.status, task.text).toBeLessThan(300); expect(task.text).not.toContain('Zztesttalkone');
+    // An ordinary one, linked to the tagged case: closed before it names the case.
+    const b = await make('Zztesttalktwo'); const l = await ask('second', 'POST', `/api/messaging/threads/${b}/links`, { object: 'episode', id: e.id }, o); expect(l.status, l.text).toBe(200);
+    expect((await f.db.query<any>(`select sensitive_tags from o_conversation where id = $1`, [b]))[0].sensitive_tags).toEqual(['sensitive_service']); expect((await f.db.query<any>(`select name from msg_thread_link where thread_id = $1 and object = 'episode'`, [b]))[0].name).toBe(e.number);
+    for (const p of ['intake', 'lead', 'carer']) expect((await ask(p, 'GET', `/api/messaging/threads/${b}`)).status, p).toBe(404);
+    // One that was linked before the tag came closes with the record.
+    const c = await make('Zztesttalkthree'); const q = await ask('intake', 'POST', '/api/o/referral', details({ program_id: plain, person_first_name: 'Zztestlinked', person_last_name: 'Zztestlinkedlast', person_dob: '1974-02-03', person_cin: null, member_id: e.member_id })); expect((await ask('second', 'POST', `/api/messaging/threads/${c}/links`, { object: 'referral', id: q.body.id })).status).toBe(200);
+    const t = await act('second', 'add_sensitive_tags', { object: 'referral', record_id: q.body.id, tags: ['sensitive_service'] }); expect(t.status, t.text).toBe(200);
+    expect((await f.db.query<any>(`select sensitive_tags from o_conversation where id = $1`, [c]))[0].sensitive_tags).toEqual(['sensitive_service']); expect((await f.db.query<any>(`select name from msg_thread_link where thread_id = $1 and object = 'referral'`, [c]))[0].name).toBeNull();
+  });
+
+  it('shows nothing of a tagged case in the member list, its export, the alerts on the member or a letter', async () => {
+    const [e] = await f.db.query<any>(`select id, member_id from o_episode where agency_id = $1 and sensitive_tags is not null order by created_at limit 1`, [f.agencyId]); await f.db.query(`update o_program set name = 'Zztestquietprogram' where id = $1`, [program]);
+    await scope.openTags('inherit', () => f.engine.createRecord(f.officer, 'authorization', { member_id: e.member_id, episode_id: e.id, payer_id: payer, program_id: program, status: 'approved', type: 'initial', start_date: '2026-12-01', end_date: '2026-12-28' }, { system: true, incomplete: true } as never));
+    for (const p of ['second', 'lead', 'carer']) {
+      const list = await ask(p, 'POST', '/api/o/member/query', {}); expect(list.status, list.text).toBe(200); expect(list.text, p).not.toContain('Zztestquietprogram');
+      const row = (list.body.records as any[]).find((m) => m.id === e.member_id); expect(row, p).toBeTruthy(); expect([row.programs ?? null, row.case_stages ?? null], p).toEqual([null, null]);
+      const auths = await ask(p, 'POST', '/api/o/authorization/query', {}); expect(auths.text, `${p} authorizations`).not.toContain('Zztestquietprogram');
+      const head = await ask(p, 'GET', `/api/members/${e.member_id}/case`); expect(head.status, head.text).toBe(200); expect(head.text, p).not.toMatch(/Zztestquietprogram|Approval ends/);
+    }
+    // A letter made from the referral, by somebody who may open it.
+    const { buildMergeData } = await import('../../src/modules/documents/merge.js'); const [r] = await f.db.query<any>(`select id from o_referral where agency_id = $1 and program_id = $2 limit 1`, [f.agencyId, program]);
+    const v = await scope.runScope(scope.requestScope(null), async () => { scope.enterAgency(f.agencyId); scope.enterTags(r.id, ['sensitive_service']); return buildMergeData(f.backup, { object: 'referral', recordId: r.id }); }); expect((v.referral as any)?.number).toBeTruthy(); expect((v._held as any)?.['referral.program_id'] ?? JSON.stringify(v._held)).toContain('sensitive'); expect(JSON.stringify(v)).not.toContain('Zztestquietprogram');
+  });
+
   it('closes what was written before, when an ordinary referral is moved to the program', async () => {
     const r = await ask('intake', 'POST', '/api/o/referral', details({ program_id: plain, person_first_name: 'Zztestmoved', person_last_name: 'Zztestmovedlast', person_dob: '1972-02-03', person_cin: null })); await ask('intake', 'POST', `/api/intake/referrals/${r.body.id}/request-information`, { what: 'Zztestmovedwords' });
     const m = await ask('intake', 'PATCH', `/api/o/referral/${r.body.id}`, { program_id: program }); expect(m.status, m.text).toBe(200); expect((await ask('intake', 'GET', `/api/intake/referrals/${r.body.id}`)).status).toBe(404);
