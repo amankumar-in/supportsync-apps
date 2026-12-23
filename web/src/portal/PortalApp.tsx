@@ -5,7 +5,7 @@
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
+import { Alert, App, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -183,6 +183,8 @@ export function PortalApp() {
     <QueryClientProvider client={client}>
       <PortalContext.Provider value={value}>
         <ConfigProvider locale={lang === 'es' ? esES : enUS} theme={LARGE}>
+        {/* Its own App, so that questions and short messages are as large as the pages and speak their language. */}
+        <App component={false}>
         <Routes>
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
@@ -193,6 +195,7 @@ export function PortalApp() {
           <Route path="sign/:token" element={<PublicSignPage />} />
           <Route path="*" element={<SignedIn />} />
         </Routes>
+        </App>
         </ConfigProvider>
       </PortalContext.Provider>
     </QueryClientProvider>
