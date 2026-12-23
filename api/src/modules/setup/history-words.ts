@@ -5,16 +5,15 @@ import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { resolveObject } from '../../platform/engine.js';
 import { permissionCatalog } from '../../platform/permissions.js';
+import { wordsOf, type ChangeLine } from '../../platform/readable.js';
 import { getObject, getPicklist } from '../../platform/registry.js';
 import { sameState, type SetupState } from '../../platform/setup-history.js';
 import type { PicklistOption, SectionDef } from '../../platform/types.js';
 import { listName } from './picklists.js';
 
-export interface ChangeLine { field: string; label: string; from: string | null; to: string | null; inside?: string[] }
 type Bag = Record<string, unknown>;
 const isBag = (v: unknown): v is Bag => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const empty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length) || (isBag(v) && !Object.keys(v).length);
-export const wordsOf = (key: string): string => { const t = key.replace(/_id$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_.-]+/g, ' ').trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const short = (t: string) => (t.length > 200 ? `${t.slice(0, 199).trimEnd()}…` : t);
 const say = (v: unknown): string | null => {
   if (empty(v)) return null; if (typeof v === 'boolean') return v ? 'Yes' : 'No'; if (typeof v === 'number') return String(v); if (Array.isArray(v)) { const all = v.map((x) => (isBag(x) ? named(x) : say(x))); return all.every(Boolean) ? short(all.join(', ')) : count(v.length, 'entry', 'entries'); } if (isBag(v)) return named(v);
@@ -75,7 +74,7 @@ function listLines(key: string, before: Bag | null, after: Bag | null): ChangeLi
   const still = new Set(b.map((o) => o.value)); for (const o of a) if (!still.has(o.value)) inside.push(`Removed ${o.label}`); if (!inside.length) inside.push('Order changed'); return [{ field: 'options', label: 'Values', from: null, to: null, inside: inside.slice(0, 40) }];
 }
 async function roleLines(before: Bag | null, after: Bag | null): Promise<ChangeLine[]> {
-  const { objects, special, recordAccess } = permissionCatalog(); const access = (v: unknown) => recordAccess.find((r) => r.key === v)?.label ?? null; const name = (p: string) => { const s = special.find((x) => x.key === p); if (s) return s.label; const at = p.lastIndexOf('.'); const o = objects.find((x) => x.key === p.slice(0, at)); return o ? `${wordsOf(p.slice(at + 1))} ${o.label.toLowerCase()}` : wordsOf(p); };
+  const { objects, special, recordAccess } = permissionCatalog(); const access = (v: unknown) => recordAccess.find((r) => r.key === v)?.label ?? null; const name = (p: string) => { const s = special.find((x) => x.key === p); if (s) return s.label; const at = p.lastIndexOf('.'); const o = objects.find((x) => x.key === p.slice(0, at)); return o ? `${wordsOf(p.slice(at + 1))} ${o.label.toLowerCase()}` : wordsOf(p.replaceAll('.', '_')); };
   const [a, b] = [(before?.permissions ?? []) as string[], (after?.permissions ?? []) as string[]]; const added = b.filter((p) => !a.includes(p)); const removed = a.filter((p) => !b.includes(p)); const out = plainLines(before && { name: before.name, description: before.description }, after && { name: after.name, description: after.description });
   if (before?.record_access !== after?.record_access) out.push({ field: 'record_access', label: 'Record access', from: access(before?.record_access), to: access(after?.record_access) }); if (added.length || removed.length) out.push({ field: 'permissions', label: 'Permissions', from: null, to: null, inside: [...added.map((p) => `Added: ${name(p)}`), ...removed.map((p) => `Removed: ${name(p)}`)] }); return out;
 }

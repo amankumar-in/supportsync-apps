@@ -1,13 +1,13 @@
 import { cinNote } from '../lib/cin';
 import { agencyToday, formatPhone } from '../lib/format';
-import { Button, Input, InputNumber, Radio, Select, Switch } from 'antd';
+import { Button, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
 import { Stars } from './Stars';
 import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
 import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
-import { api } from '../lib/api';
+import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
 import { useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
 import type { FieldDef, Filter, PicklistOption } from '../lib/types';
@@ -44,18 +44,20 @@ export function TimeInput({ value, onChange, id, disabled }: InputProps<string>)
   return <TimePicker id={id} disabled={disabled} className="ss-full" use12Hours format="h:mm A" minuteStep={5} needConfirm={false} value={value ? dayjs(value, 'HH:mm') : null} onChange={(time) => onChange?.(time ? time.format('HH:mm') : null)} />;
 }
 
-export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick }: InputProps<string> & { object: string; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
+export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick, purpose }: InputProps<string> & { object: string; purpose?: LookupPurpose; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
   const { object: getObject } = useMeta();
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(value && initialLabel ? { id: value, name: initialLabel } : null);
   const query = useQuery({
-    queryKey: ['lookup', object, search, filters],
-    queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/o/${object}/lookup?q=${encodeURIComponent(search)}${filters?.length ? `&filters=${encodeURIComponent(JSON.stringify(filters))}` : ''}`),
+    queryKey: ['lookup', object, search, filters, purpose],
+    queryFn: () => findRecords(object, { q: search, filters, purpose }),
     staleTime: 10_000,
   });
+  const unnamed = query.data && value && !initialLabel && picked?.id !== value && !query.data.options.some((o) => o.id === value) ? [value] : [];
+  const chosen = useChosen(object, unnamed);
   const options = [...(query.data?.options ?? [])];
   if (value && picked?.id === value && !options.some((o) => o.id === value)) options.unshift(picked);
-  if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? 'Record' });
+  if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? chosen.get(value) ?? '…' });
   return (
     <Select
       id={id}
@@ -67,8 +69,9 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
       loading={query.isFetching}
       value={value ?? undefined}
       onChange={(next) => { const hit = options.find((o) => o.id === next) ?? null; setPicked(hit); onPick?.(hit?.name ?? null); onChange?.(next ?? null); }}
-      options={options.map((o) => ({ value: o.id, label: o.name }))}
-      notFoundContent={query.isFetching ? 'Searching…' : 'No matches'}
+      options={options.map((o) => ({ value: o.id, label: o.name, subtitle: o.subtitle ?? null }))}
+      optionRender={(o) => <span className="cal-option"><span>{o.label}</span>{(o.data as { subtitle?: string | null }).subtitle && <Typography.Text type="secondary">{(o.data as { subtitle?: string | null }).subtitle}</Typography.Text>}</span>}
+      notFoundContent={nothingFound(query.data, query.isFetching)}
     />
   );
 }
@@ -170,7 +173,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, .
     case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
-    case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
+    case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
     case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     // A stored number (+18055550100) reads as people write it.

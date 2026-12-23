@@ -14,7 +14,8 @@ import { changesFor } from '../../platform/fields.js';
 import { getObject } from '../../platform/registry.js';
 import { permissionOfKind, restoreSetup, setupItem, withoutSecrets, type SetupChangeRow, type SetupState } from '../../platform/setup-history.js';
 import { toCsv } from '../workforce/service.js';
-import { changeWords, lineWords, plainLines, type ChangeLine } from './history-words.js';
+import { changeWords, lineWords, plainLines } from './history-words.js';
+import type { ChangeLine } from '../../platform/readable.js';
 
 export interface HistoryFilter { kind?: string | null; item?: string | null; user_id?: string | null; from?: string | null; to?: string | null; q?: string | null }
 type Changes = Record<string, { from: unknown; to: unknown }>;
