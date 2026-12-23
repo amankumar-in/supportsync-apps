@@ -1,5 +1,5 @@
 // Runs all server tests in parts at the same time, each part on its own new, empty databases, so that no part sees another one's rows.
-//   TEST_SERVER_URL=postgres://postgres@127.0.0.1:5440 node scripts/test-parts.mjs [parts] [name]
+//   TEST_SERVER_URL=postgres://postgres@127.0.0.1:5440 node scripts/test-parts.mjs [parts] [name] [folders or files...]
 // `name` keeps two checkouts apart that test at the same moment. Logs are in api/test-results/part-<n>.log.
 import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync } from 'node:fs';
@@ -27,7 +27,7 @@ const run = async (part) => {
   const started = Date.now();
   const code = await new Promise((done) => {
     const out = createWriteStream(log);
-    const child = spawn(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--no-file-parallelism', '--reporter=verbose', `--shard=${part}/${parts}`], {
+    const child = spawn(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--no-file-parallelism', '--reporter=verbose', `--shard=${part}/${parts}`, ...process.argv.slice(4)], {
       cwd: api, env: { ...process.env, NO_COLOR: '1', TEST_DATABASE_URL: `${server}/${main}`, TEST_REPORTS_DATABASE_URL: `${server}/${reports}` },
     });
     child.stdout.pipe(out); child.stderr.pipe(out);

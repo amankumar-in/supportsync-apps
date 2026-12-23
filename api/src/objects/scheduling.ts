@@ -145,7 +145,7 @@ defineObject({
     { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description'] },
     { key: 'rules', label: 'Booking rules', columns: 2, fields: ['buffer_before', 'buffer_after', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'interpreter_task', 'ride_task'] },
     { key: 'who', label: 'Staff and location', columns: 2, fields: ['allowed_staff', 'allowed_programs', 'allowed_sites', 'allowed_rooms', 'required_credentials'] },
-    { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'note_template_id', 'intake_form', 'required_consents', 'required_forms', 'default_reminders', 'member_messages', 'follow_up_on_no_show'] },
+    { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'note_template_id', 'required_consents', 'required_forms', 'default_reminders', 'member_messages', 'follow_up_on_no_show'] },
   ],
   listColumns: ['name', 'default_duration', 'modalities', 'service_code', 'online_bookable', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
@@ -261,6 +261,8 @@ defineObject({
     ref('note_id', 'Note', 'note', { readOnly: true }),
     datetime('contact_confirmed_at', 'Contact details confirmed', { readOnly: true }), user('contact_confirmed_by', 'Confirmed by', { readOnly: true }),
     bool('is_group', 'Group session', { default: false }), bool('open_registration', 'Members can sign up', { default: false }), num('capacity', 'Group capacity', { min: 1 }), json('roster', 'Roster'),
+    // The county service the group is given under. It decides who may be on the roster and who may see it (programs/groups.ts).
+    pick('group_service', 'Group service', 'plan_service'),
     // A class is a group session with a plan: its topic and objectives are approved by a second person before it is taught.
     bool('is_class', 'Class', { default: false }), text('class_topic', 'Session topic', { maxLength: 200 }), area('class_objectives', 'Objectives'), area('class_followups', 'Session follow-ups'),
     user('class_plan_by', 'Plan author', { readOnly: true }), user('class_approved_by', 'Plan approved by', { readOnly: true }), datetime('class_approved_at', 'Plan approval date', { readOnly: true }),
@@ -286,7 +288,7 @@ defineObject({
     { key: 'billing', label: 'Billing', columns: 3, fields: ['payer_id', 'payer_2_id', 'payer_3_id', 'service_code', 'place_of_service', 'billable', 'self_pay', 'copay', 'referring_provider_id'] },
     { key: 'where', label: 'Location', columns: 3, fields: ['location_type', 'site_id', 'room_id', 'resource_ids', 'address', 'location_notes', 'telehealth_url', 'travel_minutes_before', 'travel_minutes_after'] },
     { key: 'detail', label: 'Details', columns: 2, fields: ['description', 'attendees', 'guest_permissions', 'visibility', 'show_as', 'color', 'reminders', 'use_default_reminders', 'attachments', 'tags'] },
-    { key: 'group', label: 'Group session', columns: 3, collapsed: true, fields: ['is_group', 'capacity', 'open_registration', 'roster', 'makeup_for_id', 'roll_call_at', 'roll_call_by'] },
+    { key: 'group', label: 'Group session', columns: 3, collapsed: true, fields: ['is_group', 'group_service', 'capacity', 'open_registration', 'roster', 'makeup_for_id', 'roll_call_at', 'roll_call_by'] },
     { key: 'outcome', label: 'Outcome', columns: 3, collapsed: true, fields: ['checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'note_id', 'confirmation_status', 'confirmed_at', 'cancel_reason', 'cancel_note', 'cancelled_by_party', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'reschedule_reason', 'rescheduled_by', 'rescheduled_from_id', 'rescheduled_to_id', 'conflict_override_reason', 'conflict_override_by'] },
     { key: 'timeoff', label: 'Time off', columns: 3, collapsed: true, fields: ['time_off_type', 'approval_status', 'approved_by', 'auto_decline', 'out_of_office_message'] },
   ],
@@ -298,6 +300,7 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       const [agency] = await ctx.query<{ timezone: string }>(`select timezone from agency where id = $1`, [ctx.agencyId]);
       normalizeEvent(next, existing, agency?.timezone ?? 'America/Los_Angeles');
+      const { checkGroup } = await import('../modules/programs/groups.js'); await checkGroup(ctx, next, existing);
     },
   },
 });

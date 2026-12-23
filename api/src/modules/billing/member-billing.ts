@@ -11,7 +11,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import type { RecordRow } from '../../platform/types.js';
-import { queueOutbox } from '../scheduling/tables.js';
+import { notSent, sendToPerson } from '../messaging/send.js';
 import { recomputeClaim } from './claims.js';
 import { assertPeriodOpen, recomputeLine } from './posting.js';
 import { billingSettings, create, find, get, isoDate, n, round2, rows, saveBillingSettings, today, twoPeopleRequired, update, type Row } from './store.js';
@@ -324,27 +324,29 @@ export async function updateReceipt(ctx: Ctx, id: string, patch: Partial<Omit<Re
   return Object.keys(data).length ? update(ctx, 'member_receipt', id, data, 'Receipt changed') : receipt;
 }
 
-/** The words a receipt carries. The text message says nothing about health: an amount, a date and a number. */
-export function receiptText(ctx: Ctx, receipt: Row, how: 'print' | 'email' | 'text'): string {
-  const amount = `$${n(receipt.amount).toFixed(2)}`;
-  const day = new Date(`${isoDate(receipt.received_on)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  if (how === 'text') return `${ctx.agency.name}: we received ${amount} on ${day}. Receipt ${receipt.number}. Thank you.`;
-  return `Receipt ${receipt.number}\n\n${ctx.agency.name} received ${amount} on ${day}. Thank you.\n\nIf you have a question about this payment, please call us.`;
+const onDay = (value: unknown, locale: string) => new Date(`${isoDate(value)}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+/** The printed receipt. */
+export function receiptText(ctx: Ctx, receipt: Row): string {
+  return `Receipt ${receipt.number}\n\n${ctx.agency.name} received $${n(receipt.amount).toFixed(2)} on ${onDay(receipt.received_on, 'en-US')}. Thank you.\n\nIf you have a question about this payment, please call us.`;
 }
+/** The same by text or email: an amount, a date and a number, and nothing about health. The agency's name is added when it is sent. */
+const receiptWords = (receipt: Row) => ({
+  en: `We received $${n(receipt.amount).toFixed(2)} on ${onDay(receipt.received_on, 'en-US')}. Receipt ${receipt.number}. Thank you.`,
+  es: `Recibimos $${n(receipt.amount).toFixed(2)} el ${onDay(receipt.received_on, 'es-US')}. Recibo ${receipt.number}. Gracias.`,
+});
 
 /** Gives the receipt to the member (print, email or text) and locks it. Each delivery is recorded. */
 export async function issueReceipt(ctx: Ctx, id: string, how: 'print' | 'email' | 'text'): Promise<RecordRow & { not_sent?: string }> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   const receipt = await get(ctx, 'member_receipt', id);
   if (receipt.status === 'voided') throw badRequest('A voided receipt cannot be given out.');
-  const member = await get(ctx, 'member', String(receipt.member_id));
-  let messageId: string | null = null;
+  let messageId: string | null = null; let waits: string | null = null;
   if (how !== 'print') {
-    const to = how === 'text' ? (member.ok_text ? (member.phone as string) : null) : member.ok_email ? (member.email as string) : null;
-    if (!to) throw badRequest(how === 'text' ? 'The member has not agreed to texts, or has no phone number on file. Print the receipt instead.' : 'The member has not agreed to email, or has no email address on file. Print the receipt instead.');
-    messageId = await queueOutbox({ agencyId: ctx.agency.id, channel: how === 'text' ? 'sms' : 'email', to, subject: how === 'email' ? `Your receipt ${receipt.number}` : undefined, body: receiptText(ctx, receipt, how), memberId: member.id, userId: ctx.user.id, kind: 'payment_receipt', at: now() });
+    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(receipt.member_id) }, channel: how === 'text' ? 'sms' : 'email', use: 'payment_receipt', words: receiptWords(receipt), subject: { en: `Your receipt ${receipt.number}`, es: `Su recibo ${receipt.number}` }, about: { object: 'member_receipt', id: String(receipt.id) } });
+    if (!answer.sent) throw badRequest(`${notSent(answer)} Print the receipt instead.`);
+    messageId = answer.messageId; waits = answer.waits;
   }
-  const deliveries = [...((receipt.deliveries as Row[] | null) ?? []), { how, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, message_id: messageId }];
+  const deliveries = [...((receipt.deliveries as Row[] | null) ?? []), { how, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, message_id: messageId, ...(waits ? { waits } : {}) }];
   return update(ctx, 'member_receipt', id, { status: 'issued', issued_at: receipt.issued_at ?? now().toISOString(), deliveries }, `Receipt given to the member (${how})`);
 }
 

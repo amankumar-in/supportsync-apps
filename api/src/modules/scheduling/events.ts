@@ -9,6 +9,7 @@ import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, schedul
 import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
 import { readableDay } from '../workforce/logic.js';
+import { isDvService } from '../programs/services-list.js';
 import { expand } from './rrule.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, toLocal, weekdayOf } from './tz.js';
 
@@ -324,7 +325,7 @@ export async function busyFor(agencyId: string, agencyTz: string, parties: Parti
       staff_ids: [...staff], resource_ids: [...new Set([...(r.room_id ? [r.room_id] : []), ...(r.resource_ids ?? [])])],
       member_ids: [...new Set([...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
       kind: r.kind, buffer_before_min: Number(buffer?.buffer_before ?? 0), buffer_after_min: Number(buffer?.buffer_after ?? 0),
-      guard: { private: r.visibility === 'private', outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0,
+      guard: { private: r.visibility === 'private' || isDvService(r.group_service), outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0,
         owners: [...new Set([r.organizer_id, r.staff_id, r.created_by, personal.get(r.calendar_id), ...(r.attendees ?? []).map((a) => a.user_id)].filter((x): x is string => Boolean(x)))] },
     };
   });

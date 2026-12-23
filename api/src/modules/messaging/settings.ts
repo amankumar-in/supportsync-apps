@@ -12,6 +12,8 @@ export interface MessagingSettings {
   quietStart: string | null; quietEnd: string | null;
   /** Texts per phone number. Proposed from the research; marked not confirmed until the agency's counsel signs off. */
   capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean;
+  /** Topics that may go by text to a number given for care, without a written agreement. The federal list is not confirmed: the agency's counsel decides. */
+  givenTopics: string[];
   /** Let staff type their own texts. Off means texts use approved templates only. */
   freeTextSms: boolean;
   requireVerified: boolean;
@@ -28,7 +30,7 @@ export interface MessagingSettings {
 }
 
 export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
-  quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, freeTextSms: false, requireVerified: true, maxSmsLength: 320,
+  quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, givenTopics: ['appointments', 'care_notices', 'conversation'], freeTextSms: false, requireVerified: true, maxSmsLength: 320,
   responseTargetMinutes: null, helpPhone: null, secureLink: null, smsNumber: null, inboundEmail: null, autoCloseDays: null, defaultLanguage: 'english',
 };
 

@@ -277,7 +277,26 @@ export function renderNodes(nodes: Node[], data: Record<string, unknown>, today:
   return { text: out.join(''), missing: [...missing] };
 }
 
-export const renderTemplate = (source: string, data: Record<string, unknown>, today: string): RenderResult => renderNodes(parseTemplate(source), data, today);
+/** The merge fields of a template whose values are held back for this member, with the reason (`data._held`, see merge.ts). */
+export function heldFields(source: string, data: Record<string, unknown>): Array<{ field: string; reason: string }> {
+  const held = (data._held ?? {}) as Record<string, string>;
+  return fieldsUsed(source).filter((path) => held[path]).map((field) => ({ field, reason: held[field]! }));
+}
+
+export const heldSentence = (held: Array<{ field: string; reason: string }>) =>
+  [...new Set(held.map((h) => h.reason))].map((reason) => `${held.filter((h) => h.reason === reason).map((h) => `{{${h.field}}}`).join(', ')}: ${reason}`).join(' ');
+
+/**
+ * Refuses to merge a held-back field unless the caller has shown the person what is left out (`data._accept_held`),
+ * so that no writer of letters or signing pages leaves a hole nobody saw.
+ */
+export function renderTemplate(source: string, data: Record<string, unknown>, today: string): RenderResult {
+  if (data._held && !data._accept_held) {
+    const held = heldFields(source, data);
+    if (held.length) throw new TemplateError(`Not printed. ${heldSentence(held)}`);
+  }
+  return renderNodes(parseTemplate(source), data, today);
+}
 
 /** Every merge field a template mentions (used to check a template against what can be merged). */
 export function fieldsUsed(source: string): string[] {

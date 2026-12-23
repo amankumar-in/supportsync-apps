@@ -7,9 +7,10 @@ import { createAgency } from '../../../lib/agencies.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
 import { badRequest } from '../../../lib/errors.js';
-import { createRecord, invalidateAgencySetup, onRecordEvent, updateRecord } from '../../../platform/engine.js';
+import { createRecord, getRecord, invalidateAgencySetup, onRecordEvent, updateRecord } from '../../../platform/engine.js';
 import type { PicklistOption } from '../../../platform/types.js';
 import { getPicklist } from '../../../platform/registry.js';
+import { knownPerson, onlyMissing, takeInquiry } from '../../crm/inquiries.js';
 import { onOpportunitySave } from '../../crm/pipelines.js';
 import { setVisitorHandler, type VisitorDetails } from '../../scheduling/booking.js';
 import { answerValues } from '../../scheduling/booking-routing.js';
@@ -161,23 +162,31 @@ setVisitorHandler({
   fits: isCompany,
   async person(ctx, d, booked) {
     const agencyId = ctx.agency.id;
-    const [known] = d.leadId
-      ? await query<{ id: string; status: string }>(`select id, status from o_lead where id = $1 and agency_id = $2 and deleted_at is null`, [d.leadId, agencyId])
-      : d.email ? await query<{ id: string; status: string }>(`select id, status from o_lead where agency_id = $1 and lower(email) = $2 and deleted_at is null order by created_at desc limit 1`, [agencyId, d.email]) : [];
+    const who = { first_name: d.firstName, last_name: d.lastName, email: d.email, phone: d.phone };
+    // Someone who books goes on with their earlier lead, also a closed one. A question from someone whose lead is closed is a new lead, so that somebody answers it.
+    let known = d.leadId ?? (await knownPerson(ctx, 'lead', who, { business: true, closedToo: booked }));
+    // A sale that has ended keeps the lead it came from.
+    if (known && !d.leadId && (await query(`select 1 from o_lead l join o_opportunity o on o.id = l.converted_opportunity_id where l.id = $1 and o.stage in ('won','lost')`, [known])).length) known = null;
     const notes = d.labelled.filter((a) => answerValues(a.value).length).map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`);
     const campaign = Object.entries(d.campaign).map(([k, v]) => `${k.replace('utm_', '')}: ${v}`).join(', ');
-    const facts = { first_name: d.firstName, last_name: clean(d.lastName), company: clean(d.organization), email: clean(d.email), phone: clean(d.phone), sms_ok: d.okText, consent_to_contact: true };
-    let leadId = known?.id;
-    if (leadId) await updateRecord(ctx, 'lead', leadId, { ...Object.fromEntries(Object.entries(facts).filter(([, v]) => v !== null)), ...(notes.length ? { need: notes.join('\n') } : {}) }, SYS);
-    else leadId = (await createRecord(ctx, 'lead', { ...facts, status: 'new', source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n') || null, interests: ['partnership'], owner_id: ctx.user.id }, SYS)).id;
+    const agreed = { sms_ok: d.okText || null, consent_to_contact: true };
+    const { leadId } = await takeInquiry(ctx, {
+      leadId: known, business: true, ownerId: ctx.user.id, tell: false, title: `${booked ? 'Demo booked' : 'Contact request'}: ${d.pageName}`, text: [...notes, campaign].filter(Boolean).join('\n'), meta: { campaign: d.campaign },
+      facts: { ...who, ...agreed, company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n'), interests: ['partnership'] },
+    });
     if (!booked) return leadId;
 
     // The organization: the one this person already belongs to, else one with the same name, else a new one.
-    const [contact] = d.email ? await query<{ id: string; organization_id: string | null }>(`select id, organization_id from o_contact where agency_id = $1 and lower(email) = $2 and deleted_at is null limit 1`, [agencyId, d.email]) : [];
+    const knownContact = await knownPerson(ctx, 'contact', who, { business: true });
+    const contact = knownContact ? await getRecord(ctx, 'contact', knownContact, SYS) : null;
     const name = d.organization || [d.firstName, d.lastName].filter(Boolean).join(' ');
-    const [org] = contact?.organization_id ? [{ id: contact.organization_id }] : await query<{ id: string }>(`select id from o_organization where agency_id = $1 and lower(trim(name)) = lower($2) and deleted_at is null limit 1`, [agencyId, name]);
+    const [org] = contact?.organization_id ? [{ id: contact.organization_id as string }] : await query<{ id: string }>(`select id from o_organization where agency_id = $1 and lower(trim(name)) = lower($2) and deleted_at is null limit 1`, [agencyId, name]);
     const organizationId = org?.id ?? (await createRecord(ctx, 'organization', { name, phone: clean(d.phone), email: clean(d.email), relationships: ['prospect'], owner_id: ctx.user.id }, SYS)).id;
-    const contactId = contact?.id ?? (await createRecord(ctx, 'contact', { first_name: d.firstName, last_name: d.lastName || 'Unknown', organization_id: organizationId, email: clean(d.email), phone: clean(d.phone), is_primary: true, owner_id: ctx.user.id }, SYS)).id;
+    const contactId = contact?.id ?? (await createRecord(ctx, 'contact', { first_name: d.firstName, last_name: d.lastName || 'Unknown', organization_id: organizationId, email: clean(d.email), phone: clean(d.phone), ...agreed, is_primary: true, owner_id: ctx.user.id }, SYS)).id;
+    if (contact) {
+      const patch = await onlyMissing(contact, { ...who, ...agreed, organization_id: organizationId });
+      if (Object.keys(patch).length) await updateRecord(ctx, 'contact', contact.id, patch, SYS);
+    }
     const [open] = await query<{ id: string; stage: string; custom: Record<string, unknown> }>(`select id, stage, custom from o_opportunity where agency_id = $1 and organization_id = $2 and pipeline = $3 and deleted_at is null and stage not in ('won','lost') order by created_at desc limit 1`, [agencyId, organizationId, NEW]);
     const found = discoveryFrom(d.answers);
     let opportunityId = open?.id;
@@ -188,7 +197,7 @@ setVisitorHandler({
     } else {
       opportunityId = (await createRecord(ctx, 'opportunity', { name, organization_id: organizationId, contact_id: contactId, pipeline: NEW, stage: 'demo_booked', description: notes.join('\n') || null, next_step: 'Hold the demo', owner_id: ctx.user.id, ...found }, SYS)).id;
     }
-    await updateRecord(ctx, 'lead', leadId, { status: 'converted', converted_on: agencyToday(ctx), converted_organization_id: organizationId, converted_opportunity_id: opportunityId }, SYS);
+    await updateRecord(ctx, 'lead', leadId, { status: 'converted', lost_reason: null, converted_on: agencyToday(ctx), converted_organization_id: organizationId, converted_opportunity_id: opportunityId }, SYS);
     await query(`update o_lead set first_response_at = coalesce(first_response_at, $2) where id = $1`, [leadId, now()]);
     return leadId;
   },
@@ -207,8 +216,7 @@ setVisitorHandler({
 async function followUp(ctx: Ctx, opportunityId: string, eventId: string, subject: string): Promise<void> {
   const { createTask } = await import('../../clinical/common.js');
   const [opp] = await query<{ owner_id: string | null }>(`select owner_id from o_opportunity where id = $1`, [opportunityId]);
-  const task = await createTask(ctx, { subject, assignee_id: opp?.owner_id ?? null, due_date: addDays(agencyToday(ctx), 1), source: 'sales', source_key: `demo:${eventId}` });
-  await query(`update o_task set opportunity_id = $2 where id = $1`, [task.id, opportunityId]);
+  await createTask(ctx, { subject, assignee_id: opp?.owner_id ?? null, due_date: addDays(agencyToday(ctx), 1), source: 'sales', source_key: `demo:${eventId}`, links: { opportunity_id: opportunityId } });
 }
 
 // ---------- Moving a sale along ----------

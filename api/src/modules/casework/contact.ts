@@ -2,7 +2,7 @@
 // record, whichever screen it is logged from: quick capture, the Activity box on the member, or a text or email that
 // really went out from the Inbox. The record drives the outreach count, the clocks, the workflow and billing, so a
 // call is never written in one place and missing from another.
-import { addDays, agencyDay, agencyToday, dayIn } from '../../lib/agency-date.js';
+import { addDays, agencyDay, agencyToday, dayIn, todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -16,6 +16,7 @@ import { onDelivered } from '../messaging/sender.js';
 import { systemCtx } from '../workflow/store.js';
 import { codeFor } from './closing-reasons.js';
 import { rulesFor } from './program-rules.js';
+import { outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
 
 const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -33,14 +34,9 @@ async function unableToReach(agencyId: string, episode: RecordRow | null) {
   if (!episode || String(episode.stage) !== 'outreach') return { applies: false, eligible: false, needs: [] as string[], review: null as null | { id: string; status: string; comment: string | null; decided_at: unknown } };
   const [review] = await query<{ id: string; status: string; comment: string | null; decided_at: unknown }>(
     `select id, status, comment, decided_at from o_review_item where agency_id = $1 and episode_id = $2 and type = 'unable_to_reach' and deleted_at is null order by created_at desc limit 1`, [agencyId, episode.id]);
-  const needs: string[] = [];
-  // Only a plan's own minimum is counted; a program without one needs at least one attempt.
-  const required = Number(episode.outreach_attempts_required ?? 1);
-  const made = Number(episode.outreach_attempts ?? 0);
-  if (made < required) needs.push(`${required - made} more ${required - made === 1 ? 'attempt' : 'attempts'} (${made} of ${required} made)`);
-  if (Number(episode.outreach_in_person ?? 0) < 1) needs.push('one attempt in person');
+  // Only the plan's own minimum is counted; a program without one needs at least one attempt.
+  const needs = outreachNeeds(await outreachRule(query, agencyId, episode, await todayAt(query, agencyId)), await outreachMade(query, agencyId, String(episode.id)));
   if (episode.engagement_status === 'accepted') needs.push('nothing: the member agreed to take part');
-  if (episode.outreach_minimum_met !== true && !needs.length) needs.push('the plan’s minimum outreach');
   return { applies: true, eligible: needs.length === 0 && review?.status !== 'pending', needs, review: review ?? null };
 }
 
@@ -110,6 +106,9 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (input.nextAttemptOn && input.nextAttemptOn < dayIn(ctx.agency.timezone, at)) throw badRequest('The next attempt cannot be before this one.');
   if (input.method === 'mass') throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
   if (input.outcome === 'declined' && !input.comment?.trim()) throw badRequest('Write the reason the member gave for declining.');
+  // What the Inbox sent has passed the sending rules already; a person logging by hand is held to the member's answers.
+  if (!options.system && input.method === 'text' && member.ok_text !== true) throw badRequest('The member has not agreed to texting. Record their answer on the member first.');
+  if (!options.system && input.method === 'email' && member.ok_email !== true) throw badRequest('The member has not agreed to email. Record their answer on the member first.');
   if (input.outcome === 'left_message' && input.method === 'phone' && member.ok_voicemail !== true && !options.system) throw badRequest('The member has not agreed to voicemail. If a message was left anyway, say so in the comment and choose “No answer”, then tell your supervisor.');
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
   const attempt = await createRecord(ctx, 'outreach_attempt', {

@@ -1,6 +1,6 @@
 // The design surface: the palette of question kinds, the canvas of pages, sections and questions, and the settings panel.
 // On wide screens the three sit side by side; on tablets and phones the palette and settings open as drawers.
-import { ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined, HolderOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons';
+import { Icon } from '../../../ui/Icon';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { App, Button, Drawer, Empty, Grid, Input, Tag, Tooltip, Typography } from 'antd';
@@ -64,11 +64,11 @@ function FieldSummary({ field }: { field: FormField }) {
 interface CardActions { select: (s: Selection) => void; move: (key: string, by: -1 | 1) => void; duplicate: (key: string) => void; remove: (key: string) => void }
 function FieldCard({ def, field, selected, overId, activeId, disabled, actions, first, last }: { def: FormDefinition; field: FormField; selected: boolean; overId: string | null; activeId: string | null; disabled?: boolean; actions: CardActions; first: boolean; last: boolean }) {
   const { setNodeRef: setSortNode, setActivatorNodeRef: setHandle, isDragging: sorting, listeners: sortListeners, attributes: sortAttributes } = useSortable({ id: field.key, disabled });
-  const isStatic = field.type === 'heading' || field.type === 'instructions';
+  const isStatic = ['heading', 'instructions', 'image', 'divider'].includes(field.type);
   const dropHere = overId === field.key && activeId !== null && activeId !== field.key;
   return (
     <div ref={setSortNode} className={`clb-field${selected ? ' clb-selected' : ''}${sorting ? ' clb-dragging' : ''}${dropHere ? ' clb-drop-before' : ''}`}>
-      {!disabled && <button type="button" ref={setHandle} className="clb-handle" aria-label={`Drag to move: ${text(field.label) || field.key}`} {...sortListeners} {...sortAttributes}><HolderOutlined /></button>}
+      {!disabled && <button type="button" ref={setHandle} className="clb-handle" aria-label={`Drag to move: ${text(field.label) || field.key}`} {...sortListeners} {...sortAttributes}><Icon name="sort" /></button>}
       <button type="button" className="clb-field-main" aria-pressed={selected} onClick={() => actions.select({ kind: 'field', key: field.key })}>
         <span className="clb-field-top"><span className="clb-field-kind">{typeLabel(field.type)}</span>{!isStatic && <span className="clb-field-key clb-mono">{field.key}</span>}</span>
         <span className={`clb-field-label${field.type === 'heading' ? ' clb-field-heading' : ''}`}>{field.number ? `${field.number}. ` : ''}{text(field.label) || <em>No label</em>}</span>
@@ -77,10 +77,10 @@ function FieldCard({ def, field, selected, overId, activeId, disabled, actions, 
       </button>
       {!disabled && (
         <span className="clb-field-tools">
-          <Tooltip title="Move up"><Button type="text" size="small" disabled={first} icon={<ArrowUpOutlined />} aria-label="Move question up" onClick={() => actions.move(field.key, -1)} /></Tooltip>
-          <Tooltip title="Move down"><Button type="text" size="small" disabled={last} icon={<ArrowDownOutlined />} aria-label="Move question down" onClick={() => actions.move(field.key, 1)} /></Tooltip>
-          <Tooltip title="Make a copy"><Button type="text" size="small" icon={<CopyOutlined />} aria-label="Copy question" onClick={() => actions.duplicate(field.key)} /></Tooltip>
-          <Tooltip title="Remove"><Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="Remove question" onClick={() => actions.remove(field.key)} /></Tooltip>
+          <Tooltip title="Move up"><Button type="text" size="small" disabled={first} icon={<Icon name="up" />} aria-label="Move question up" onClick={() => actions.move(field.key, -1)} /></Tooltip>
+          <Tooltip title="Move down"><Button type="text" size="small" disabled={last} icon={<Icon name="down" />} aria-label="Move question down" onClick={() => actions.move(field.key, 1)} /></Tooltip>
+          <Tooltip title="Make a copy"><Button type="text" size="small" icon={<Icon name="copy" />} aria-label="Copy question" onClick={() => actions.duplicate(field.key)} /></Tooltip>
+          <Tooltip title="Remove"><Button type="text" size="small" danger icon={<Icon name="trash" />} aria-label="Remove question" onClick={() => actions.remove(field.key)} /></Tooltip>
         </span>
       )}
     </div>
@@ -106,10 +106,10 @@ function SectionBlock({ def, page, section, selection, overId, activeId, disable
         {section.showIf && <Tag color="blue" variant="outlined">Has a rule</Tag>}
         {!disabled && (
           <span className="clb-field-tools">
-            <Tooltip title="Move section up"><Button type="text" size="small" disabled={index === 0} icon={<ArrowUpOutlined />} aria-label="Move section up" onClick={() => setSection((_s, p) => moveItem(p.sections, index, index - 1))} /></Tooltip>
-            <Tooltip title="Move section down"><Button type="text" size="small" disabled={index === page.sections.length - 1} icon={<ArrowDownOutlined />} aria-label="Move section down" onClick={() => setSection((_s, p) => moveItem(p.sections, index, index + 1))} /></Tooltip>
-            <Tooltip title="Section settings and rules"><Button type="text" size="small" icon={<SettingOutlined />} aria-label="Section settings" onClick={() => actions.select({ kind: 'section', page: page.key, key: section.key })} /></Tooltip>
-            <Tooltip title="Remove section"><Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="Remove section" onClick={remove} /></Tooltip>
+            <Tooltip title="Move section up"><Button type="text" size="small" disabled={index === 0} icon={<Icon name="up" />} aria-label="Move section up" onClick={() => setSection((_s, p) => moveItem(p.sections, index, index - 1))} /></Tooltip>
+            <Tooltip title="Move section down"><Button type="text" size="small" disabled={index === page.sections.length - 1} icon={<Icon name="down" />} aria-label="Move section down" onClick={() => setSection((_s, p) => moveItem(p.sections, index, index + 1))} /></Tooltip>
+            <Tooltip title="Section settings and rules"><Button type="text" size="small" icon={<Icon name="settings" />} aria-label="Section settings" onClick={() => actions.select({ kind: 'section', page: page.key, key: section.key })} /></Tooltip>
+            <Tooltip title="Remove section"><Button type="text" size="small" danger icon={<Icon name="trash" />} aria-label="Remove section" onClick={remove} /></Tooltip>
           </span>
         )}
       </div>
@@ -179,21 +179,27 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
     const active = String(event.active.id); const over = event.over ? String(event.over.id) : null;
     setActiveId(null); setOverId(null);
     if (!over || active === over) return;
+    // Dropped on the right third of a question: the two stand side by side.
+    const at = event.active.rect.current.translated; const on = event.over!.rect;
+    const beside = !over.startsWith('sec:') && Boolean(at) && at!.left + at!.width / 2 > on.left + on.width * 0.67 && at!.left > on.left + on.width * 0.33;
     let added = '';
     mutate((draft) => {
+      const half = (f: FormField) => { f.layout = { ...(f.layout ?? {}), span: 2 }; };
       const overSection = over.startsWith('sec:') ? findSection(draft, over)?.section : undefined;
       const overSpot = overSection ? null : findField(draft, over);
       const target = overSection ?? (overSpot ? draft.pages[overSpot.page]!.sections[overSpot.section]! : undefined);
       if (!target) return;
       if (active.startsWith('new:')) {
         const field = newField(active.slice(4) as FormFieldType, draft); added = field.key;
-        target.fields.splice(overSpot ? overSpot.index : target.fields.length, 0, field);
+        if (beside && overSpot) { half(field); half(overSpot.field); }
+        target.fields.splice(overSpot ? overSpot.index + (beside ? 1 : 0) : target.fields.length, 0, field);
         return;
       }
       const from = findField(draft, active); if (!from) return;
       draft.pages[from.page]!.sections[from.section]!.fields.splice(from.index, 1);
       const index = overSpot ? target.fields.findIndex((f) => f.key === over) : target.fields.length;
-      target.fields.splice(index < 0 ? target.fields.length : index, 0, from.field);
+      if (beside && index >= 0) { half(from.field); half(target.fields[index]!); }
+      target.fields.splice(index < 0 ? target.fields.length : index + (beside ? 1 : 0), 0, from.field);
     });
     if (added) setSelection({ kind: 'field', key: added });
   };
@@ -219,7 +225,7 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
       <div className={`clb-build${wide ? ' clb-build-wide' : ''}`}>
         {wide && !disabled && <aside className="clb-pane clb-pane-palette" aria-label="Field types"><Typography.Text strong>Field types</Typography.Text><Palette onAdd={add} draggable /></aside>}
         <div className="clb-canvas" aria-label="Form">
-          {!wide && !disabled && <Button type="primary" icon={<PlusOutlined />} className="clb-add-floating" onClick={() => setPaletteOpen(true)}>Add question</Button>}
+          {!wide && !disabled && <Button type="primary" icon={<Icon name="plus" />} className="clb-add-floating" onClick={() => setPaletteOpen(true)}>Add question</Button>}
           {def.pages.map((page, index) => (
             <div key={page.key} className={`clb-page${selection?.kind === 'page' && selection.key === page.key ? ' clb-selected' : ''}`}>
               <div className="clb-page-head">
@@ -228,18 +234,18 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
                 {page.showIf && <Tag color="blue" variant="outlined">Has a rule</Tag>}
                 {!disabled && (
                   <span className="clb-field-tools">
-                    <Tooltip title="Move page up"><Button type="text" size="small" disabled={index === 0} icon={<ArrowUpOutlined />} aria-label="Move page up" onClick={() => mutate((draft) => moveItem(draft.pages, index, index - 1))} /></Tooltip>
-                    <Tooltip title="Move page down"><Button type="text" size="small" disabled={index === def.pages.length - 1} icon={<ArrowDownOutlined />} aria-label="Move page down" onClick={() => mutate((draft) => moveItem(draft.pages, index, index + 1))} /></Tooltip>
-                    <Tooltip title="Page settings and rules"><Button type="text" size="small" icon={<SettingOutlined />} aria-label="Page settings" onClick={() => setSelection({ kind: 'page', key: page.key })} /></Tooltip>
-                    <Tooltip title="Remove page"><Button type="text" size="small" danger disabled={def.pages.length === 1} icon={<DeleteOutlined />} aria-label="Remove page" onClick={() => removePage(page)} /></Tooltip>
+                    <Tooltip title="Move page up"><Button type="text" size="small" disabled={index === 0} icon={<Icon name="up" />} aria-label="Move page up" onClick={() => mutate((draft) => moveItem(draft.pages, index, index - 1))} /></Tooltip>
+                    <Tooltip title="Move page down"><Button type="text" size="small" disabled={index === def.pages.length - 1} icon={<Icon name="down" />} aria-label="Move page down" onClick={() => mutate((draft) => moveItem(draft.pages, index, index + 1))} /></Tooltip>
+                    <Tooltip title="Page settings and rules"><Button type="text" size="small" icon={<Icon name="settings" />} aria-label="Page settings" onClick={() => setSelection({ kind: 'page', key: page.key })} /></Tooltip>
+                    <Tooltip title="Remove page"><Button type="text" size="small" danger disabled={def.pages.length === 1} icon={<Icon name="trash" />} aria-label="Remove page" onClick={() => removePage(page)} /></Tooltip>
                   </span>
                 )}
               </div>
               {page.sections.map((section) => <SectionBlock key={section.key} def={def} page={page} section={section} selection={selection} overId={overId} activeId={activeId} disabled={disabled} actions={actions} mutate={mutate} firstKey={order[0]} lastKey={order[order.length - 1]} />)}
-              {!disabled && <Button type="dashed" size="small" icon={<PlusOutlined />} onClick={() => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.sections.push({ key: uniqueKey(`s${p.sections.length + 1}`, p.sections.map((s) => s.key)), fields: [] }); })}>Add section</Button>}
+              {!disabled && <Button type="dashed" size="small" icon={<Icon name="plus" />} onClick={() => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.sections.push({ key: uniqueKey(`s${p.sections.length + 1}`, p.sections.map((s) => s.key)), fields: [] }); })}>Add section</Button>}
             </div>
           ))}
-          {!disabled && <Button type="dashed" block icon={<PlusOutlined />} onClick={addPage}>Add a page</Button>}
+          {!disabled && <Button type="dashed" block icon={<Icon name="plus" />} onClick={addPage}>Add a page</Button>}
         </div>
         {wide && <aside className="clb-pane clb-pane-props" aria-label="Settings">{panel}</aside>}
       </div>

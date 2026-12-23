@@ -15,7 +15,7 @@ import { asksAreas, createCarePlan, getCarePlan } from './careplans.js';
 import { sysCreate, sysUpdate, todayOf } from './common.js';
 import { stepsMadeFor } from './goal-steps.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
-import { addDays, carePlanDomains, planArea, toDay } from './rules.js';
+import { addDays, carePlanDomains, planArea, saysNoNeed, toDay } from './rules.js';
 import { assistantScope } from '../assistant/scope.js';
 
 type Row = Record<string, any>;
@@ -26,6 +26,7 @@ const Goal = z.object({
   title: z.string().trim().max(200).nullish().describe('Short name.'), text: words(600).describe('The goal.'), domain: words(60).describe('Area of need.'), problem: z.string().trim().max(2000).nullish().describe('The need behind it.'), measurable: z.string().trim().max(1000).nullish().describe('How it is measured.'),
   target_days: z.number().int().min(1).max(3650).nullish().describe('Days until the target date.'), objectives: z.array(z.object({ text: words(400).describe('The objective.'), days: z.number().int().min(1).max(3650).nullish().describe('Days until it is due.') })).max(12).default([]).describe('Measurable steps.'),
   interventions: z.array(Action).max(15).default([]).describe('Actions.'), core_services: z.array(z.string().max(40)).max(7).default([]).describe('ECM core services.'),
+  found_in: z.array(z.object({ label: z.string().max(300), quote: z.string().max(4000).nullish(), path: z.string().max(300).nullish() })).max(12).nullish().describe('The assessment findings behind the need.'),
   steps_for: z.string().trim().max(600).nullish().describe('The wording of the goal that the objectives and actions were made for, when the goal was reworded since.'),
 });
 export type PlanGoal = z.infer<typeof Goal>;
@@ -71,6 +72,12 @@ export function goalsFromAssessment(answers: Row, about: { label: string; path: 
   for (const g of goals) none.delete(g.domain); return { goals, no_need: [...none].map(([domain, source]) => ({ domain, label: areaName.get(domain)!, source })) };
 }
 
+/** What the signed assessment found, one line per need, for a goal to point to. */
+export async function findingsOf(ctx: Ctx, episodeId: string): Promise<Array<{ label: string; quote: string | null; path: string | null; domain: string }>> {
+  const episode = await getRecord(ctx, 'episode', episodeId); const a = await signedAssessment(ctx, episode); if (!a) return [];
+  return goalsFromAssessment(a.answers, a).goals.map((g) => ({ label: g.sources[0]!.label, quote: g.sources[0]!.quote ?? null, path: g.sources[0]!.path ?? null, domain: g.domain }));
+}
+
 // ---------- From a template ----------
 
 async function templateFor(ctx: Ctx, id: string): Promise<Row> { const t = await getRecord(ctx, 'care_plan_set', id); if (t.status !== 'active') throw badRequest('This template is not published.'); return t; }
@@ -99,7 +106,7 @@ async function fromNotes(ctx: Ctx, episode: Row, assessment: Assessed | null): P
     kind: 'draft_new_plan', material: { data, pronouns }, schema: Found,
     task: 'Propose the goals of a first care plan for this member, only for needs that the text clearly shows. One goal for each need, the most important first, at most eight. Word the goal as what will be different, starting with a verb, not in the first person and not as the member’s words. Give one way to measure it, up to three small steps, and the first actions with who does them. Suggest no treatment, medicine or diagnosis. For each goal name the sources and copy the words that show the need. An empty list is a good answer.',
     form: '{"goals": [{"title": "two to six words", "text": "the goal", "domain": "one of allowed_domains value", "problem": "the need in one sentence", "measurable": "how it is measured", "objectives": ["a small step"], "actions": [{"what": "the action", "who": "staff | member | family | outside_provider"}], "sources": [{"source": "R1", "quote": "words copied exactly, at most 25 words"}]}]}',
-    check: (v) => v.goals.flatMap((g, i) => { const at = `Goal ${i + 1}`; const out: string[] = []; if (!domains.some((d) => d.value === g.domain)) out.push(`${at}: use one of the allowed domains.`); for (const s of g.sources) { const found = sources.find((x) => x.key === s.source); if (!found) out.push(`${at}: there is no source ${s.source}.`); else if (!flat(found.text).includes(flat(s.quote).replace(/[.…]+$/, ''))) out.push(`${at}: the quote is not in ${s.source}. Copy the words exactly.`); } if (/^(i|my)\b/i.test(g.text)) out.push(`${at}: do not write in the first person.`); const bad = newNumbers(JSON.stringify([g.title, g.text, g.problem, g.measurable, g.objectives, g.actions]), data); if (bad.length) out.push(`${at}: these numbers are not in the data: ${bad.join(', ')}.`); return out; }),
+    check: (v) => v.goals.flatMap((g, i) => { const at = `Goal ${i + 1}`; const out: string[] = []; if (saysNoNeed(g.text)) out.push(`${at}: leave out an area without a need. It is not a goal.`); if (!domains.some((d) => d.value === g.domain)) out.push(`${at}: use one of the allowed domains.`); for (const s of g.sources) { const found = sources.find((x) => x.key === s.source); if (!found) out.push(`${at}: there is no source ${s.source}.`); else if (!flat(found.text).includes(flat(s.quote).replace(/[.…]+$/, ''))) out.push(`${at}: the quote is not in ${s.source}. Copy the words exactly.`); } if (/^(i|my)\b/i.test(g.text)) out.push(`${at}: do not write in the first person.`); const bad = newNumbers(JSON.stringify([g.title, g.text, g.problem, g.measurable, g.objectives, g.actions]), data); if (bad.length) out.push(`${at}: these numbers are not in the data: ${bad.join(', ')}.`); return out; }),
   });
   // An area the assessment found no need in is answered, however the draft was started.
   const have = new Set(r.goals.map((g) => planArea(g.domain))); const none = assessment ? goalsFromAssessment(assessment.answers, assessment).no_need.filter((n) => !have.has(n.domain)) : [];
@@ -125,7 +132,7 @@ async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanG
   // Days until a target count from the day the plan starts.
   const [{ start }] = (await query<{ start: string | null }>(`select start_date::text as start from o_care_plan where id = $1`, [planId])) as [{ start: string | null }]; const today = start ?? todayOf(ctx); const [{ n }] = (await query<{ n: number }>(`select coalesce(max(position), 0)::int as n from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])) as [{ n: number }]; const due = (d?: number | null) => (d ? addDays(today, d) : null);
   for (const [i, g] of goals.entries()) {
-    const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, position: n + i + 1 });
+    const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, found_in: g.found_in?.length ? g.found_in : null, position: n + i + 1 });
     const madeFor = g.steps_for ?? (await stepsMadeFor(ctx, g)); if (madeFor) await sysUpdate(ctx, 'care_plan_goal', goal.id, { steps_for: madeFor });
     for (const [k, a] of g.interventions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: planId, goal_id: goal.id, member_id: memberId, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, responsible_user_id: a.responsible_type === 'staff' ? manager : null, position: k + 1 });
   }

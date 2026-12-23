@@ -102,10 +102,25 @@ function LeaveOutModal({ row, onClose }: { row: DataRow; onClose: (changed: bool
   );
 }
 
+/** A protected address or phone number that changed: a person says whether the plan gets it. The value itself is never shown or typed here. */
+function ProtectedModal({ row, onClose }: { row: DataRow; onClose: (changed: boolean) => void }) {
+  const [form] = Form.useForm<{ share: boolean; reason: string }>(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const save = async (x: { share: boolean; reason: string }) => { setBusy(true); setProblem(null); try { await api(`/api/exchange/rows/${row.id}/protected-contact`, { json: x }); onClose(true); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); } };
+  return (
+    <Modal title="Protected contact details" open onCancel={() => onClose(false)} onOk={() => form.submit()} okText="Save" confirmLoading={busy} destroyOnHidden>
+      {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
+      <Form form={form} layout="vertical" onFinish={(x) => void save(x)}>
+        <Form.Item name="share" label={row.member_label ?? 'Member'} rules={[{ required: true, message: 'Choose whether the plan gets it.' }]}><Radio.Group options={[{ value: false, label: 'Leave out of the file' }, { value: true, label: 'Send to the plan' }]} /></Form.Item>
+        <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
 function ProblemRows({ fileId, show, editable, onChanged }: { fileId: string; show: 'errors' | 'warnings'; editable: boolean; onChanged: () => void }) {
   const [page, setPage] = useState(1);
   const rows = useRows(fileId, show, page, 10);
-  const [out, setOut] = useState<DataRow | null>(null);
+  const [out, setOut] = useState<DataRow | null>(null); const [guard, setGuard] = useState<DataRow | null>(null);
   if (rows.isLoading) return <Skeleton active paragraph={{ rows: 3 }} />;
   if (rows.error) return <Alert type="error" showIcon title="Could not load rows" description={errorText(rows.error)} />;
   const list = (rows.data?.rows ?? []).filter((r) => !r.excluded);
@@ -124,7 +139,7 @@ function ProblemRows({ fileId, show, editable, onChanged }: { fileId: string; sh
               <li key={`${p.column}-${i}`} className={`exch-problem exch-problem-${p.level}`}>
                 <ProblemIcon level={p.level} />
                 <span className="exch-problem-text">{p.label && <strong>{p.label}: </strong>}{p.message}</span>
-                <span className="exch-problem-actions">{p.fix && fixLink(p.fix)}</span>
+                <span className="exch-problem-actions">{p.code === 'protected_contact' && editable ? <Button size="small" onClick={() => setGuard(row)}>Decide</Button> : p.fix && fixLink(p.fix)}</span>
               </li>
             ))}
           </ul>
@@ -132,6 +147,7 @@ function ProblemRows({ fileId, show, editable, onChanged }: { fileId: string; sh
       ))}
       {(rows.data?.total ?? 0) > 10 && <div className="exch-row-tight"><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><span className="exch-muted">Rows {(page - 1) * 10 + 1}–{Math.min(page * 10, rows.data!.total)} of {rows.data!.total}</span><Button disabled={page * 10 >= rows.data!.total} onClick={() => setPage(page + 1)}>Next</Button></div>}
       {out && <LeaveOutModal row={out} onClose={(changed) => { setOut(null); if (changed) onChanged(); }} />}
+      {guard && <ProtectedModal row={guard} onClose={(changed) => { setGuard(null); if (changed) onChanged(); }} />}
     </div>
   );
 }
@@ -308,7 +324,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
                   <Form layout="vertical" className="ss-gap-top">
                     <div className="exch-row">
                       <Form.Item label="Template and recipient" required><Input value={handNote} onChange={(e) => setHandNote(e.target.value)} maxLength={1000} placeholder="February return template, ECM mailbox" /></Form.Item>
-                      <Form.Item label="Reference (optional)"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item>
+                      <Form.Item label="Reference"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item>
                     </div>
                   </Form>
                   <div className="exch-actions"><Button disabled={handNote.trim().length < 10} loading={busy === 'entered-by-hand'} onClick={() => void run('entered-by-hand', { route: handRoute, reference: reference || null, note: handNote }, 'Manual submission recorded')}>Record manual submission</Button></div>
@@ -324,7 +340,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
                 <Radio value="portal">Uploaded to plan portal</Radio>
                 <Radio value="secure_email">Sent by secure email</Radio>
               </Radio.Group>
-              {route !== 'sftp' && <Form layout="vertical" className="ss-gap-top"><Form.Item label="Reference (optional)"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item></Form>}
+              {route !== 'sftp' && <Form layout="vertical" className="ss-gap-top"><Form.Item label="Reference"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item></Form>}
               <div className="exch-actions">
                 <Button type="primary" loading={busy === 'deliver'} onClick={() => void run('deliver', { route, reference: reference || null }, route === 'sftp' ? 'File sent' : 'Submission recorded')}>{route === 'sftp' ? 'Send via SFTP' : 'Record submission'}</Button>
                 <Typography.Text type="secondary">A sent file can’t change. Create a corrected version instead.</Typography.Text>
@@ -344,7 +360,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
                 <div className="exch-row">
                   <Form.Item label="Confirmation number"><Input value={planRef} onChange={(e) => setPlanRef(e.target.value)} maxLength={250} /></Form.Item>
                   <Form.Item label="Acknowledgment date"><DatePicker className="exch-wide" allowClear={false} value={planDate} format={DATE_FORMATS} onChange={(v) => v && setPlanDate(v)} /></Form.Item>
-                  <Form.Item label="Notes (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Form.Item>
+                  <Form.Item label="Notes"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Form.Item>
                 </div>
               </Form>
               <div className="exch-actions"><Button type="primary" disabled={!planRef.trim()} loading={busy === 'acknowledge'} onClick={() => void run('acknowledge', { reference: planRef, receivedOn: planDate.format('YYYY-MM-DD'), note: note || null }, 'Acknowledgment recorded')}>Record acknowledgment</Button></div>

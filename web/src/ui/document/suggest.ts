@@ -71,13 +71,20 @@ export const ifRejected = (doc: Node) => settled(doc, false);
 /** One block as it reads once its suggestions are accepted, or nothing when they take it away. */
 const settledBlock = (block: Node): Node | null => { const type = block.type.schema.topNodeType; const alone = ifAccepted(type.create(null, block)); return alone.childCount === 1 ? alone.child(0) : null; };
 
+function changedPart(old: Node, target: Node): { old: Node; target: Node; base: number } {
+  if (old.type.name !== 'doc' || !['part', 'slot'].includes(old.firstChild?.type.name ?? '') || old.childCount !== target.childCount) return { old, target, base: 0 };
+  let at = -1; let pos = 0; let base = 0; for (let i = 0; i < old.childCount; i += 1) { if (!old.child(i).eq(target.child(i))) { if (at >= 0) throw new Error('Only one part can be changed at a time'); at = i; base = pos + 1; } pos += old.child(i).nodeSize; }
+  return at < 0 ? { old, target, base: 0 } : { old: old.child(at), target: target.child(at), base };
+}
+
 /** The changed blocks struck, the new ones beside them, under one id. */
 function asWholeBlocks(state: EditorState, wanted: Node, id: SuggestionId): Transaction {
   // Only the blocks this change touched: the suggestions in all the others stay as they are.
-  const old = state.doc; const { insertion, deletion } = marksOf(old.type.schema); const target = wanted;
+  // In a document made of parts (parts.ts) the parts themselves never change, only the blocks in one of them.
+  const { old, target, base } = changedPart(state.doc, wanted); const { insertion, deletion } = marksOf(old.type.schema);
   let first = 0; while (first < old.childCount && first < target.childCount && old.child(first).eq(target.child(first))) first += 1;
   let tail = 0; while (tail < old.childCount - first && tail < target.childCount - first && old.child(old.childCount - 1 - tail).eq(target.child(target.childCount - 1 - tail))) tail += 1;
-  let from = 0; for (let i = 0; i < first; i += 1) from += old.child(i).nodeSize;
+  let from = base; for (let i = 0; i < first; i += 1) from += old.child(i).nodeSize;
   const kept: Node[] = []; let to = from;
   for (let i = first; i < old.childCount - tail; i += 1) {
     const block = old.child(i); to += block.nodeSize;
@@ -103,6 +110,8 @@ export const joinOwnBreak = (forward: boolean): Command => (state, dispatch) => 
   if (forward) { const end = $from.end(); state.doc.nodesBetween(end, state.doc.content.size, (n, pos) => { if (to < 0 && n.isTextblock && pos >= end) to = pos + 1; return to < 0; }); from = end; }
   else { const start = $from.start(); state.doc.nodesBetween(0, start - 1, (n, pos) => { if (n.isTextblock && pos + n.nodeSize < start) from = pos + n.nodeSize - 1; return !n.isTextblock; }); to = start; }
   if (from < 0 || to < 0) return false;
+  // Never across the edge of a part: what stands there belongs to another record.
+  if ($from.depth > 0 && $from.node(1).type.name === 'part' && (from < $from.before(1) || to > $from.after(1))) return false;
   while (from > 0 && state.doc.textBetween(from - 1, from) === HOLD) from -= 1; while (state.doc.textBetween(to, Math.min(to + 1, state.doc.content.size)) === HOLD) to += 1;
   let tr: Transaction; try { tr = state.tr.delete(from, to); if (reads(ifRejected(tr.doc)) !== reads(ifRejected(state.doc))) return false; } catch { return false; }
   dispatch?.(tr.setMeta(suggestChangesKey, { skip: true }).scrollIntoView()); return true;

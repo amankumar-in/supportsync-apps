@@ -58,8 +58,8 @@ export function GoalLinksEditor({ memberId, value, onChange, disabled }: { membe
                 {link && (
                   <div className="cln-goal-detail">
                     {goal.interventions.length > 0 && (
-                      <div role="group" aria-label="Interventions">
-                        <div className="cln-field-label">Interventions</div>
+                      <div role="group" aria-label="Actions">
+                        <div className="cln-field-label">Actions</div>
                         <Checkbox.Group className="cln-goal-actions" disabled={disabled} value={link.intervention_ids ?? []} onChange={(ids) => update(goal.id, { intervention_ids: ids as string[] })} options={goal.interventions.map((a) => ({ value: a.id, label: a.description }))} />
                       </div>
                     )}

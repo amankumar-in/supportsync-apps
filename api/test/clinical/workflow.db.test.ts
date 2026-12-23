@@ -518,7 +518,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(created.plan).toMatchObject({ status: 'draft', version: 1, review_cycle_months: 6, author_id: manager.user.id });
       expect((await error(() => careplans.createCarePlan(relaxed(manager), { episodeId: episode.id }))).statusCode).toBe(409);
       expect((await error(() => careplans.submitCarePlan(relaxed(manager), planId))).message).toMatch(/Add at least one goal/);
-      const goal = await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: planId, domain: 'housing', goal: 'I will have a safe, stable place to live.', target_date: rules.addDays(today, 120), member_words: 'I want my own key.' });
+      const goal = await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: planId, domain: 'housing', goal: 'I will have a safe, stable place to live.', target_date: rules.addDays(today, 120), member_words: 'I want my own key.', core_services: ['coordination'] });
       goalId = goal.id;
       expect(goal.member_id).toBe(member.id); expect(goal.lineage_id).toBeTruthy();
       await engine.createRecord(manager, 'care_plan_intervention', { goal_id: goalId, description: 'Complete the housing application with the member.', responsible_type: 'staff', responsible_user_id: manager.user.id, frequency: 'Weekly', due_date: rules.addDays(today, 14) });
@@ -578,7 +578,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => careplans.newVersion(manager, planId, 'Again'))).statusCode).toBe(409);
       const copied = draft.goals[0]!;
       await engine.updateRecord(manager, 'care_plan_goal', String(copied.id), { target_date: rules.addDays(today, 60) });
-      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.' }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
+      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
       const diff = await careplans.compareCarePlans(manager, draft.plan.id);
       expect(diff.from).toMatchObject({ version: 1 }); expect(diff.to).toMatchObject({ version: 2 });
       expect(diff.diff!.goals.added.map((g) => g.goal)).toEqual(['Enough food each month.']);

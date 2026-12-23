@@ -5,5 +5,5 @@ import { CarePlanView } from './PlanView';
 export function CarePlanPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  return <div className="ss-page"><CarePlanView key={id} planId={id!} onOpenPlan={(next) => navigate(next ? `/care-plans/${next}` : '/o/care_plan')} /></div>;
+  return <CarePlanView key={id} planId={id!} onOpenPlan={(next) => navigate(next ? `/care-plans/${next}` : '/o/care_plan')} />;
 }

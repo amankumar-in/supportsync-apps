@@ -1,11 +1,11 @@
 /* One icon component for the whole product, drawn with Phosphor. Names say what a thing is on our screens, so a different
    drawing is changed here once. 16 px icons are bold and 20 px and larger are regular, so every line is about 1.5 px. */
 import { ListBullets,
-  ArrowBendUpLeft, ArrowClockwise, ArrowDown, ArrowLeft, ArrowRight, ArrowsClockwise, ArrowsDownUp, ArrowsLeftRight, ArrowUp, ArrowUUpLeft, Bank, Bell, Buildings, CalendarBlank, CalendarCheck, CalendarX, Car, CaretDown, CaretLeft, CaretRight, CaretUp, ChartBar, ChatCircle, Check,
+  ArrowBendUpLeft, ArrowClockwise, ArrowDown, ArrowLeft, ArrowRight, ArrowsClockwise, ArrowsDownUp, ArrowsLeftRight, ArrowUp, ArrowUUpLeft, Bank, Bell, Buildings, CalendarBlank, CalendarCheck, CalendarX, Camera, Car, CaretDown, CaretLeft, CaretRight, CaretUp, ChartBar, ChatCircle, Check,
   CheckCircle, CheckSquare, ClipboardText, Clock, ClockCountdown, ClockCounterClockwise, Columns, Copy, CurrencyCircleDollar, Database, DotsThree, DownloadSimple, EnvelopeSimple, Export, Eye, EyeSlash, FileText, FirstAidKit, Flag, FloppyDisk, FolderSimple, FunnelSimple, GearSix, Globe,
   Handshake, Heartbeat, House, HouseLine, IdentificationCard, Info, Kanban, LinkSimple, List, Lock, MagnifyingGlass, MapPin, Microphone, Moon, Notepad, Palette, Paperclip, PaperPlaneTilt, PencilSimple, Phone, Pill, Plugs, Plus, Printer, PushPin, Question, Repeat, ShareNetwork, ShieldCheck,
   SidebarSimple, Signature, SignOut, SlidersHorizontal, Sparkle, SquaresFour, Star, Stethoscope, Storefront, Syringe, Table, Tag, Translate, Trash, Tray, TreeStructure, UploadSimple, User, UserPlus, Users, UsersThree, VideoCamera, Warning, WarningCircle, X, XCircle,
-  Camera, ChalkboardSimple, ClosedCaptioning, CornersOut, HandPalm, LockOpen, MicrophoneSlash, Pause, PhoneDisconnect, Play, Quotes, Record, Screencast, Smiley, SpeakerHigh, Stop, ThumbsDown, ThumbsUp, VideoCameraSlash, Waveform,
+  ChalkboardSimple, ClosedCaptioning, CornersOut, HandPalm, LockOpen, MicrophoneSlash, Pause, PhoneDisconnect, Play, Quotes, Record, Screencast, Smiley, SpeakerHigh, Stop, ThumbsDown, ThumbsUp, VideoCameraSlash, Waveform,
 } from '@phosphor-icons/react';
 
 const DRAWINGS = {

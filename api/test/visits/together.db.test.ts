@@ -109,7 +109,7 @@ describe.skipIf(!url)('together in a visit', () => {
     const [seat] = await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = 'member'`, [r.id]); const [host] = await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = 'host'`, [r.id]);
     const give = (to: string) => share.giveTask(h.ana, r.id, { seat: to, request_id: request.id, signer_id: tasks.to_sign[0]!.signer_id }); await expect(give(seat!.id)).rejects.toThrow(/Confirm who the member is/);
     await h.visits.saveChecks(h.ana, r.id, { identity: { identifiers: (await import('../../src/modules/visits/settings.js')).visitSettings(h.ana.agency).identifiers.slice(0, 2) } }); await expect(give(host!.id)).rejects.toThrow(/not in the visit/); await give(seat!.id);
-    const task = await r.guest.until((x) => x.t === 'task'); expect(task).toMatchObject({ kind: 'sign', title: 'ZZTEST release 2027-05-18' }); const token = String(task.url).split('/sign/')[1]!; expect(await esign.publicConsent(token, true, '', 'test')).toBeTruthy();
+    const task = await r.guest.until((x) => x.t === 'task'); expect(task).toMatchObject({ kind: 'sign', title: 'ZZTEST release 2027-05-18' }); const token = String(task.url).split('/sign/')[1]!; await esign.publicSample(token, 'test'); expect(await esign.publicConsent(token, true, '', 'test')).toBeTruthy();
     expect(r.host.got.some((x) => x.t === 'task')).toBe(false); r.host.close(); r.guest.close();
   });
 });
