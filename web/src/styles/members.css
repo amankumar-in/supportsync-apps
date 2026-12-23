@@ -18,6 +18,7 @@
 .cs > .pg-lead { padding-bottom: var(--ss-24); }
 .cs > .pg-facts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 var(--ss-32); }
 .cs-wrap > * { white-space: normal; }
+.cs-anchor { scroll-margin-top: calc(var(--ss-top) + var(--ss-16)); }
 .cs-card { display: grid; gap: var(--ss-8); }
 .cs-card h5.ant-typography, .cs-auth-head, .cs .pf-card h5.ant-typography, .cs .bf-head { margin: 0; padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); font-size: var(--ss-text-section); }
 .cs .bf-head h5, .cs-auth-head h5 { padding: 0 !important; border: 0 !important; font-size: var(--ss-text-section) !important; }

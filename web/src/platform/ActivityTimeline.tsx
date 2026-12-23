@@ -38,7 +38,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   const [contact, setContact] = useState<string | null>(null);
   const METHOD: Record<string, string> = { call: 'phone', sms: 'text', email: 'email', meeting: 'in_person' };
   const client = useQueryClient();
-  const [type, setType] = useState('note'); const [writing, setWriting] = useState(false); const [all, setAll] = useState(false);
+  const [type, setType] = useState('note'); const [writing, setWriting] = useState(false); const [all, setAll] = useState(false); const [copies, setCopies] = useState(false);
   const [form] = Form.useForm();
   const key = ['activity', object, id];
   const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<{ entries: Entry[] }>(`/api/o/${object}/${id}/activity`) });
@@ -51,7 +51,8 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   const pin = async (entry: Entry) => { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json: { pinned: !entry.pinned } }); void refresh(); };
   const remove = (entry: Entry) => modal.confirm({ title: 'Delete this entry?', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
   const icon = (t: string, kind?: unknown): IconName => (t === 'related' ? RELATED_ICON[String(kind)] ?? 'file' : t === 'stage_change' ? 'swap' : TYPES.find((x) => x.value === t)?.icon ?? 'note');
-  const entries = data?.entries ?? []; const shown = all ? entries : entries.slice(0, FIRST);
+  // The copies the software files of finished records are one line, at the day of the newest, so that they never push out what people did.
+  const every = data?.entries ?? []; const filed = every.filter((e) => e.meta?.auto && !e.pinned); const entries = filed.length > 1 ? every.filter((e) => !filed.includes(e) || e === filed[0]) : every; const shown = all ? entries : entries.slice(0, FIRST);
 
   return (
     <div className="ss-activity">
@@ -82,6 +83,13 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
       {isLoading ? <Skeleton active /> : !entries.length ? <p className="ss-quiet">No activity yet</p> : (
         <ul className="at-list">
           {shown.map((entry) => {
+            if (filed.length > 1 && entry === filed[0]) return (
+              <li key="filed"><Icon name="file" size={20} /><div>
+                <button type="button" className="at-what at-group" aria-expanded={copies} onClick={() => setCopies(!copies)}>{filed.length} documents filed<Icon name={copies ? 'up' : 'down'} size={12} /></button>
+                {copies && <ul className="at-copies">{filed.map((e) => <li key={e.id}>{e.meta.link ? <Link to={String(e.meta.link)}>{plain(e.meta.text)}</Link> : plain(e.meta.text)}</li>)}</ul>}
+                <div className="at-by">Copies of finished records, last {fromNow(entry.occurred_at)}</div>
+              </div></li>
+            );
             const m = entry.meta ?? {}; const related = entry.type === 'related'; const attempt = Boolean(m.attempt); const outcome = attempt ? option('outreach_outcome', m.outcome) : null;
             const verb = related ? String(m.verb ?? '') : entry.type === 'stage_change' ? 'changed the status' : TYPES.find((t) => t.value === entry.type)?.verb ?? entry.type;
             return (

@@ -214,6 +214,9 @@ th.ls-wide, td.ls-wide { min-width: 14rem; }
 .at-list > li.is-pinned { padding: var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
 .at-what, .at-what a { color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
 .at-what a:hover { color: var(--ant-color-link); text-decoration: underline; }
+.at-group { display: inline-flex; align-items: center; gap: var(--ss-8); padding: 0; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.at-group:hover { color: var(--ant-color-link); }
+.at-copies { display: grid; gap: var(--ss-4); margin: var(--ss-8) 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .at-by { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .at-all.ant-btn { margin-top: var(--ss-12); padding: 0; }
 
@@ -296,6 +299,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):last-child { padding-inline-end: 0; }
 
 @media (min-width: 601px) and (max-width: 900px) { .ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td) { padding-inline: 6px; } }
+
+/* A word in a table never breaks in the middle: a column is as wide as its longest word. Only a code longer than the cell breaks. */
+.ant-table-wrapper .ant-table-cell, .ant-table-wrapper .ant-table-cell .ant-typography { word-break: normal; overflow-wrap: break-word; }
 
 /* What stays on one line in a table (platform/DataTable.tsx). */
 .ss-keep, .ant-table-wrapper .ant-table-cell :is(.ant-tag, .ss-num, .ant-btn, time, a[href^='tel:']) { white-space: nowrap; }

@@ -9,6 +9,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
+import type { IconName } from '../../ui/Icon';
 import { Facts, Fold, Folds, Lead, Nothing, Section, Stages, Status, type Tone } from '../../ui/Page';
 import { BenefitCard } from '../benefits/BenefitCard';
 import { act } from '../cards/data';
@@ -20,22 +21,17 @@ import { useCase, type Overview } from './case';
 import '../../styles/day.css';
 import '../../styles/members.css';
 
-const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 const day = (d: string) => formatDate(d).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '');
 
-/** The one thing to do now: late work, then moving the case on, then what the next stage waits for. */
-function NextStep({ d, memberId, onEnroll, busy }: { d: Overview; memberId: string; onEnroll: () => void; busy: boolean }) {
-  const { can, personName } = useMeta(); const ep = d.episode!;
-  const late = d.tasks.rows.filter((t) => t.due_date && t.due_date < d.today); const needs = d.next?.needs ?? [];
-  if (ep.stage === 'closing') return <Lead icon="flag" tone="warn" title="Finish closing the case" actions={<Link to={`/closing/${ep.id}`}><Button type="primary">Continue closing</Button></Link>} />;
-  if (late[0]) return <Lead icon="late" tone="bad" title={late[0].subject} actions={<Link to={`/tasks?task=${late[0].id}`}><Button type="primary">Open task</Button></Link>}>Due {day(late[0].due_date!)}{late[0].assignee_id ? `, ${personName(late[0].assignee_id)}` : ', not assigned'}.{late.length > 1 && ` ${late.length - 1} more late.`}</Lead>;
-  if (d.next?.stage === 'enrolled' && !needs.length) return <Lead icon="ok" tone="good" title="Ready to enroll" actions={can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button>}>Everything needed for enrollment is on file.</Lead>;
-  if (d.next && needs.length) {
-    const plan = !needs.some((n) => /assessment/.test(n)) && needs.some((n) => /care plan/.test(n)); const assess = needs.some((n) => /assessment/.test(n));
-    const go = assess ? { to: `/o/member/${memberId}?tab=care&sub=chart-assessments`, label: 'Open assessments' } : plan ? { to: `/care-plans/start?member=${memberId}`, label: 'Start care plan' } : null;
-    return <Lead icon="clock" tone="warn" title={`Still needed: ${list(needs)}`} actions={go && <Link to={go.to}><Button type="primary">{go.label}</Button></Link>}>Required before the case is {d.next.stage}.</Lead>;
-  }
-  return null;
+const ICON: Record<string, IconName> = { closing: 'flag', enroll: 'ok', care_manager: 'person', coverage: 'shield', agreement: 'phone', consent: 'signature', service: 'note', contact: 'phone' };
+
+/** The one thing to do now: a late task, else the step the server worked out from the records. */
+function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; busy: boolean }) {
+  const { can, personName } = useMeta(); const late = d.tasks.rows.filter((t) => t.due_date && t.due_date < d.today); const s = d.lead;
+  if (late[0]) return <Lead icon="late" tone="bad" title={late[0].subject} actions={<Link to={`/tasks?task=${late[0].id}`}><Button type="primary">Open task</Button></Link>}>Due {day(late[0].due_date!)}{late[0].assignee_id ? `, ${personName(late[0].assignee_id)}` : ', not assigned'}.</Lead>;
+  if (!s) return null;
+  const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>{s.action}</Button> : s.link?.startsWith('#') ? <Button type="primary" onClick={() => document.querySelector(s.link!)?.scrollIntoView({ behavior: 'smooth' })}>{s.action}</Button> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
+  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}</Lead>;
 }
 
 export function CaseOverview({ member }: { member: RecordRow }) {
@@ -66,7 +62,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const named = team.filter(([n]) => n && n !== 'Unassigned').map(([n]) => String(n));
   return (
     <div className="cs">
-      <NextStep d={d} memberId={member.id} onEnroll={() => void enroll()} busy={busy} />
+      <NextStep d={d} onEnroll={() => void enroll()} busy={busy} />
       <Stages label="Case stage" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label }))} />
       <Facts items={[
         ['Case', <Link key="ep" to={`/o/episode/${ep.id}`}>{ep.number}</Link>],
@@ -119,7 +115,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       </Folds>
       <BenefitCard memberId={member.id} />
       {can('authorization.view') && <AuthorizationCard memberId={member.id} onChanged={() => void refresh()} />}
-      {can('plan_form.view') && <PlanFormsCard subject={{ memberId: member.id, episodeId: ep.id }} />}
+      {can('plan_form.view') && <div id="plan-forms" className="cs-anchor"><PlanFormsCard subject={{ memberId: member.id, episodeId: ep.id }} /></div>}
       {can('plan_form.view') && <FormHoldsCard episodeId={String(ep.id)} />}
       {adding && <RecordForm object="task" open defaults={{ member_id: member.id, episode_id: ep.id, status: 'open' }} title="New task" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refresh(); }} />}
     </div>

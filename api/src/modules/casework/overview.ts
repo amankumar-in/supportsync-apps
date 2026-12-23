@@ -8,6 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { getRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { enrollmentGaps } from './gates.js';
+import { assessmentWork, lastContact, nextStep, planWork } from './next-step.js';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
@@ -24,6 +25,8 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const episode = episodes.find((e) => OPEN_STAGES.includes(String(e.stage ?? 'referral'))) ?? episodes[0] ?? null;
   const stage = episode ? String(episode.stage ?? 'referral') : null;
 
+  // Read from the records, so that a finished assessment or plan is never asked for again.
+  const work = episode ? { assessment: await assessmentWork(ctx, episode), plan: await planWork(ctx, episode), last: await lastContact(ctx, episode) } : null;
   // What the next stage still needs, in plain words (the gates in gates.ts).
   let next: { stage: string; needs: string[] } | null = null;
   if (episode && (stage === 'referral' || stage === 'outreach')) {
@@ -33,7 +36,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     ];
     next = { stage: 'enrolled', needs };
   } else if (episode && stage === 'enrolled') {
-    const needs = [...(!episode.assessment_done ? [`the assessment${episode.assessment_due ? ` (due ${day(episode.assessment_due)})` : ''}`] : []), ...(!episode.care_plan_done ? [`the care plan${episode.care_plan_due ? ` (due ${day(episode.care_plan_due)})` : ''}`] : [])];
+    const needs = [...(work!.assessment.state !== 'done' ? [`the assessment${episode.assessment_due ? ` (due ${day(episode.assessment_due)})` : ''}`] : []), ...(work!.plan.state !== 'done' ? [`the care plan${episode.care_plan_due ? ` (due ${day(episode.care_plan_due)})` : ''}`] : [])];
     next = needs.length ? { stage: 'assessed and planned', needs } : null;
   }
 
@@ -81,10 +84,10 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       id: String(episode.id), number: episode.number, stage, engagement_status: episode.engagement_status ?? null, program_id: episode.program_id ?? null, payer_id: episode.payer_id ?? null,
       care_manager_id: episode.care_manager_id ?? null, backup_care_manager_id: episode.backup_care_manager_id ?? null, supervisor_id: episode.supervisor_id ?? null,
       enrolled_on: day(episode.enrolled_on), outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
-      last_contact_on: day(episode.last_contact_on), next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: day(episode.assessment_done), care_plan_done: day(episode.care_plan_done), populations: episode.populations ?? [],
+      last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
-    next, steps,
+    next, lead: episode ? await nextStep(ctx, episode, today, work!) : null, steps,
     tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
     consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
     authorizations: {
