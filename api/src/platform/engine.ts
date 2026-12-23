@@ -4,7 +4,7 @@
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
-import { careTeamClause, emergencyClause } from './care-access.js';
+import { careTeamClause, emergencyClause, programOfReferralSql } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
@@ -424,7 +424,8 @@ function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<
     ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
     : `t.owner_id = ${me} or t.created_by = ${me}`;
   const emergency = def && linked ? emergencyClause(def, 't', agency, me) : null;
-  return `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
+  return def?.key === 'referral' ? `(${reach} and ${programOfReferralSql('t', me)})` : reach;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
@@ -977,9 +978,13 @@ async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<str
   return openTags('inherit', async () => (await query<{ tag: string }>(`select distinct unnest(t) as tag from (${parts.join(' union all ')}) x order by 1`, sql.params)).map((r) => r.tag));
 }
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
-  const tags = await inheritedTags(ctx, await resolveObject(ctx.agency.id, key), input);
+  const whole = await resolveObject(ctx.agency.id, key);
+  const linked = await inheritedTags(ctx, whole, input);
+  // A program can put its tag on what is opened in it (MEMB-225). It comes from the program's setup, so nobody has to have opened anything.
+  const own = !id && whole.fieldMap.has('sensitive_tags') && isUuid(input.program_id) ? (await query<{ tag: string | null }>(`select record_tag as tag from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, input.program_id]))[0]?.tag : null;
+  const tags = own ? [...new Set([...linked, own])] : linked;
   // A person must have opened the tagged case themself; only the product's own work gets in by the named way.
-  const run = () => (tags.length && options.system ? openTags('inherit', () => write(ctx, key, id, input, options, tags)) : write(ctx, key, id, input, options, tags));
+  const run = () => (tags.length && (options.system || !linked.length) ? openTags('inherit', () => write(ctx, key, id, input, options, tags)) : write(ctx, key, id, input, options, tags));
   // The key that seals belongs to one agency, so work over all agencies saves a tagged record inside its own.
   return !scopeNow()?.agency && (tags.length || (id && await isTagged(ctx, key, id))) ? inAgency(ctx.agency.id, run) : run();
 }
