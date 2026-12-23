@@ -5,7 +5,7 @@ import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
-import { formatDate, formatDateTime } from '../lib/format';
+import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
 import { useDeleteRecord, useRecord } from '../lib/records';
