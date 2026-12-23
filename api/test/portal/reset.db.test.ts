@@ -29,6 +29,10 @@ describe.skipIf(!url)('a new password for a member', () => {
     const [mail] = await mails(`mila@${slug}.test`); expect(mail).toMatchObject({ agency_id: ids[B], subject: 'Your password for ZZTEST Second Agency' }); expect(mail!.body).not.toMatch(/mila|care|health|SupportSync/i);
     const page = await open(linkIn(mail!.body)); expect(`${page.origin}${page.pathname}`).toBe(`${site}/my/new-password`); expect(page.searchParams.get('agency')).toBe(B); expect(page.searchParams.get('token')).toBeTruthy();
   });
+  it('holds a new password to the rules, wherever the link’s token stands in the request', async () => {
+    const email = `mila@${slug}.test`; const token = (await open(linkIn((await mails(email))[0]!.body))).searchParams.get('token')!; const own = 'zztest-mila-2027-long'; const by = async (path: string, body: object) => { const r = await call('POST', path, body); return [r.statusCode, r.json().code]; };
+    expect(await by('/api/auth/reset-password', { newPassword: own, token })).toEqual([400, 'PASSWORD_REFUSED']); expect(await by(`/api/auth/reset-password?token=${token}`, { newPassword: own })).toEqual([400, 'PASSWORD_REFUSED']); expect(await by(`/api/auth/reset-password?token=${token}`, { newPassword: own, token: '' })).toEqual([400, 'PASSWORD_REFUSED']); expect(await signIn(email, OLD)).toBe(200);
+  });
   it('changes the password once: the old one and the link stop working, and other devices are signed out', async () => {
     const email = `mila@${slug}.test`; const session = await call('POST', '/api/auth/sign-in/email', { email, password: OLD }); const cookie = [session.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '); expect((await call('GET', '/api/portal/me', undefined, { cookie, 'x-agency-id': ids[A]! })).json().signed_in).toBe(true);
     const token = (await open(linkIn((await mails(email))[0]!.body))).searchParams.get('token'); expect((await save(token, 'short')).statusCode).toBe(400); expect((await save(token, NEW)).statusCode).toBe(200);
